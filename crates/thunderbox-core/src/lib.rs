@@ -13,6 +13,7 @@
 mod dashboard;
 mod error;
 mod frame;
+mod input;
 pub mod legend;
 mod query;
 mod reduce;
@@ -26,6 +27,7 @@ pub use dashboard::{
 };
 pub use error::{Error, Result};
 pub use frame::{Field, FieldConfig, Frame, Threshold, Values};
+pub use input::{INPUT_UNITS, InputUnit};
 pub use query::{Query, QueryRequest, SourceUid, max_data_points};
 pub use reduce::Reduce;
 pub use scale::Scale;

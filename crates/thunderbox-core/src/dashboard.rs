@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Query, Reduce, Result, Scale, Threshold, TimeRange, variable};
+use crate::{
+    Error, INPUT_UNITS, InputUnit, Query, Reduce, Result, Scale, Threshold, TimeRange, variable,
+};
 
 /// The width of the layout grid, in grid columns.
 ///
@@ -135,7 +137,11 @@ impl Dashboard {
     /// - a variable names a data source that the dashboard does not declare,
     ///   and the dashboard declares at least one data source;
     /// - the query of a variable refers to a variable;
-    /// - a panel refers to a variable that the dashboard does not declare.
+    /// - a panel refers to a variable that the dashboard does not declare;
+    /// - a target states an input unit that [`INPUT_UNITS`] does not hold, with
+    ///   or without the suffix `/s`;
+    /// - a target states an input unit, and its panel states the unit `percent`
+    ///   or the unit `seconds`. An input unit gives a count of bytes.
     ///
     /// Both checks read the data sources that the dashboard declares. This
     /// method therefore accepts any name in a dashboard that declares no data
@@ -304,6 +310,32 @@ impl Dashboard {
                             panel.title, name
                         )));
                     }
+                }
+                // A text that no rule knows would leave the numbers as the
+                // data source gave them. The panel would then draw a wrong
+                // number with no sign of the fault.
+                if let Some(input) = &target.input
+                    && InputUnit::parse(input).is_none()
+                {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the input unit {input:?}. The known input units \
+                         are {}, each with or without /s",
+                        panel.title,
+                        INPUT_UNITS.join(", ")
+                    )));
+                }
+                // An input unit turns the numbers into bytes. A panel whose
+                // unit is a share or a time would draw those bytes with that
+                // unit, and the number would mean nothing.
+                if let Some(input) = &target.input
+                    && let Some(unit) = panel.unit.as_deref()
+                    && matches!(unit, "percent" | "seconds")
+                {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the unit {unit}, and a target of it states the \
+                         input unit {input:?}. An input unit gives a count of bytes",
+                        panel.title
+                    )));
                 }
             }
         }
@@ -613,6 +645,15 @@ pub struct Target {
     /// [`crate::legend`] states the whole rule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legend: Option<String>,
+    /// The unit that the tool behind the query reports.
+    ///
+    /// The runtime multiplies each number of the answer so that it holds
+    /// bytes, or bytes for each second. The values are `B`, `kB`, `KB`, `MB`,
+    /// `GB`, `TB`, `KiB`, `MiB`, `GiB`, and `TiB`. Each value can end in `/s`.
+    /// [`crate::INPUT_UNITS`] holds the list. A target that states no unit
+    /// leaves the numbers as the data source gave them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
 }
 
 impl Target {
@@ -631,7 +672,8 @@ impl Target {
     /// The query holds no pattern. A data source answers the query, and
     /// [`crate::legend::apply`] then applies the pattern to that answer. The
     /// pattern belongs to the side that draws, so it never reaches a data
-    /// source.
+    /// source. The input unit follows the same rule. The runtime converts the
+    /// numbers of the answer, and the data source never reads the unit.
     pub fn to_query(&self, values: &BTreeMap<String, String>) -> Query {
         Query {
             source: self.source.clone(),
@@ -1561,6 +1603,96 @@ expr = "q"
         }
     }
 
+    /// Returns the text of a dashboard whose one panel holds one target with
+    /// this extra line.
+    fn target_with(line: &str) -> String {
+        format!(
+            "title = \"x\"\n[[panel]]\ntitle = \"net\"\nkind = \"stat\"\n\
+             grid = {{ x = 0, y = 0, w = 6, h = 4 }}\n\
+             [[panel.target]]\nsource = \"s\"\nexpr = \"up\"\n{line}\n"
+        )
+    }
+
+    #[test]
+    fn from_toml_reads_the_input_unit_of_a_target() {
+        let dash = Dashboard::from_toml(&target_with("input = \"MiB/s\"")).unwrap();
+        assert_eq!(dash.panels[0].targets[0].input.as_deref(), Some("MiB/s"));
+        let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
+        assert_eq!(round, dash);
+        let plain = Dashboard::from_toml(&target_with("")).unwrap();
+        assert_eq!(plain.panels[0].targets[0].input, None);
+        assert!(
+            !plain.to_toml().unwrap().contains("input"),
+            "The writer leaves out a field that the target does not state."
+        );
+    }
+
+    #[test]
+    fn validate_accepts_each_input_unit_with_and_without_the_suffix_s() {
+        for unit in crate::INPUT_UNITS {
+            for text in [unit.to_string(), format!("{unit}/s")] {
+                assert!(
+                    Dashboard::from_toml(&target_with(&format!("input = \"{text}\""))).is_ok(),
+                    "The input unit {text} is in the list."
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_that_lists_the_input_units() {
+        for text in ["mb", "PB", "bytes", "", "MB/s/s", "MiB "] {
+            let error = Dashboard::from_toml(&target_with(&format!("input = \"{text}\"")))
+                .expect_err("An input unit that no rule knows is a fault.")
+                .to_string();
+            assert_eq!(
+                error,
+                format!(
+                    "The dashboard is not correct. panel \"net\" states the input unit \
+                     {text:?}. The known input units are B, kB, KB, MB, GB, TB, KiB, MiB, \
+                     GiB, TiB, each with or without /s"
+                )
+            );
+        }
+    }
+
+    /// Returns the text of a dashboard whose panel states a unit and holds one
+    /// target that states the input unit `KiB`.
+    fn unit_and_input(unit: &str) -> String {
+        format!(
+            "title = \"x\"\n[[panel]]\ntitle = \"net\"\nkind = \"stat\"\n\
+             grid = {{ x = 0, y = 0, w = 6, h = 4 }}\nunit = \"{unit}\"\n\
+             [[panel.target]]\nsource = \"s\"\nexpr = \"up\"\ninput = \"KiB\"\n"
+        )
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_an_input_unit_on_a_panel_of_percent_or_seconds() {
+        for unit in ["percent", "seconds"] {
+            let error = Dashboard::from_toml(&unit_and_input(unit))
+                .expect_err("An input unit gives bytes, and the panel states another unit.")
+                .to_string();
+            assert_eq!(
+                error,
+                format!(
+                    "The dashboard is not correct. panel \"net\" states the unit {unit}, and a \
+                     target of it states the input unit \"KiB\". An input unit gives a count \
+                     of bytes"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn validate_accepts_an_input_unit_on_a_panel_of_bytes() {
+        for unit in ["bytes", "bytes/s"] {
+            assert!(
+                Dashboard::from_toml(&unit_and_input(unit)).is_ok(),
+                "The unit {unit} can hold an input unit."
+            );
+        }
+    }
+
     #[test]
     fn a_source_keeps_the_options_that_its_own_type_reads() {
         let toml = r#"
@@ -1630,6 +1762,7 @@ expr = "up{job=\"$job\"}"
             source: "a".into(),
             expr: r#"up{job="$job"}"#.into(),
             legend: None,
+            input: None,
         };
         let mut values = BTreeMap::new();
         values.insert("job".to_string(), "web".to_string());

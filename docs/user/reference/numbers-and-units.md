@@ -4,6 +4,7 @@ This page states how a panel writes a number. It lists these parts:
 
 - the units;
 - the scales and the forms of a count of bytes;
+- the input unit of a target, and the field `input` that converts it;
 - the decimal places;
 - the steps of the field `reduce`;
 - the thresholds;
@@ -133,6 +134,113 @@ above list the letters.
   because the number 0.986 rounds to 1.0. A panel that states `decimals = 2`
   writes `0.99MiB`.
 - A negative number keeps its minus sign, as `-1.5K` does.
+
+## Input unit
+
+The input unit of a target is the unit that the tool behind the query reports.
+One tool can report memory in `KiB`, and another tool can report a rate in `MB/s`.
+The field `input` of a target states the input unit. The runtime then
+multiplies each number of the answer, so that the number holds bytes. The panel
+chooses the letter of the scale, as it does for any other count of bytes.
+
+The field `input` names the input unit, and it does not name the unit that a
+person reads. The field `unit` of a panel is a different field. The page
+[Dashboard file](dashboard-file.md#table-paneltarget) lists both.
+
+| `input` | the factor | the unit of the column after the conversion |
+|---|---|---|
+| `B` | 1 | `bytes` |
+| `kB`, `KB` | 1000 | `bytes` |
+| `MB` | 1000000 | `bytes` |
+| `GB` | 1000000000 | `bytes` |
+| `TB` | 1000000000000 | `bytes` |
+| `KiB` | 1024 | `bytes` |
+| `MiB` | 1048576 | `bytes` |
+| `GiB` | 1073741824 | `bytes` |
+| `TiB` | 1099511627776 | `bytes` |
+
+Each text of the first column can also end in `/s`, as in `MB/s` and `KiB/s`.
+The factor stays the same. The column then holds the unit `bytes/s`.
+
+The match is exact. The program rejects `mb`, `Kb`, `PB`, and `bytes`. The
+error lists the known texts, and the table of errors on the page
+[Dashboard file](dashboard-file.md#second-step-dashboardvalidate) quotes it.
+
+| the number of the tool | `input` | the column after the conversion | the text of the panel |
+|---|---|---|---|
+| 1536 | `KiB` | 1572864 `bytes` | `1.5MiB` |
+| 1500 | `KB` | 1500000 `bytes` | `1.4MiB`, or `1.5MB` with `scale = "si"` |
+| 12 | `MB/s` | 12000000 `bytes/s` | `11.4MiB/s`, or `11.4Mi/s` with `short = true` |
+| 2 | `GiB` | 2147483648 `bytes` | `2GiB` |
+
+The example below is a whole dashboard file. It needs a Prometheus server at
+the stated address, because the data sources `sysinfo` and `testdata` state
+their own units. The server holds two metrics. One metric counts memory in `KiB`,
+and the other metric counts a rate in `MB/s`. Without the server, each panel shows
+an error:
+
+```toml
+title = "tools that report their own unit"
+
+[source.prom]
+kind = "prometheus"
+url = "http://127.0.0.1:9090"
+
+[[panel]]
+title = "cache"
+kind = "timeseries"
+grid = { x = 0, y = 0, w = 12, h = 8 }
+
+[[panel.target]]
+source = "prom"
+expr = "legacy_cache_used_kib"
+legend = "cache"
+input = "KiB"
+
+[[panel]]
+title = "disk writes"
+kind = "timeseries"
+short = true
+grid = { x = 12, y = 0, w = 12, h = 8 }
+
+[[panel.target]]
+source = "prom"
+expr = "legacy_disk_written_mb_per_second"
+legend = "disk"
+input = "MB/s"
+```
+
+The runtime applies the factor in this way:
+
+- The runtime multiplies each column of numbers of each frame of the target. It
+  skips an identifier, a time column, a column of text, and a column of true and
+  false values.
+- A hole in the data stays a hole.
+- The runtime sets the unit of each column that it multiplied. The unit is
+  `bytes`, or `bytes/s` for a text that ends in `/s`.
+- A target multiplies the columns of its own answer alone. A panel of two
+  targets can hold two input units.
+- A data source that states the unit of each column of numbers needs no
+  `input`. The data sources `sysinfo` and `testdata` are two of them.
+- A column that already holds a unit gives the panel an error. For example,
+  the query `random_walk` of `testdata` gives a column with the unit `percent`.
+  The error then reads `The target states the input unit "MB", and the column
+  "random_walk" holds percent.` A column of percent or of seconds never holds
+  bytes. A column that holds `bytes` needs no factor, and a second factor would
+  count the number twice.
+- A number that is finite before the factor can pass the largest number that
+  the program holds after the factor. The panel then shows an error. For
+  example, 1e300 with `input = "TB"` gives `The target states the input unit
+  "TB", and a number of the column "used" does not fit after the conversion.`
+  A number that is not finite before the factor stays as it is.
+- A panel that states the unit `percent` or the unit `seconds` cannot hold a
+  target that states `input`. The input unit gives a count of bytes, and the
+  unit of the panel would replace that unit. The program returns the error
+  `panel "NAME" states the unit UNIT, and a target of it states the input unit
+  "TEXT". An input unit gives a count of bytes`.
+- The factor does not change the range or the thresholds that a data source
+  attaches to a column. The `min`, the `max`, and the thresholds of the panel
+  compare with the number after the conversion, which holds bytes.
 
 ## Decimal places
 

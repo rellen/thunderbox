@@ -140,3 +140,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0095](0095-the-checks-run-with-the-newest-release-and-with-the-oldest-release.md) | The checks run with the newest release and with the oldest release | Accepted | new |
 | [0096](0096-a-filled-chart-of-several-series-chooses-one-series-for-each-cell.md) | A filled chart of several series chooses one series for each cell | Accepted | new |
 | [0097](0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md) | A count of bytes uses the IEC scale, and a panel can choose the scale and the short form | Accepted | [ADR 0088](0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md) |
+| [0098](0098-a-target-can-state-an-input-unit.md) | A target can state an input unit | Accepted | new |

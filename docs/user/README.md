@@ -33,6 +33,7 @@ the need of the reader. A person who contributes to thunderbox reads
 | [Group panels under row panels](how-to/group-panels-under-row-panels.md) | Add row panels, and collapse them. |
 | [Let a person select a value](how-to/let-a-person-select-a-value.md) | Add a variable, and refer to it in a query. |
 | [Name each series](how-to/name-each-series.md) | Write a pattern in the `legend` field. |
+| [Convert an input unit into bytes](how-to/convert-an-input-unit-into-bytes.md) | Add the field `input` to a target. |
 | [Colour a value that reaches a bound](how-to/colour-a-value-that-reaches-a-bound.md) | Add thresholds to a panel. |
 | [Show an earlier window](how-to/show-an-earlier-window.md) | Move and scale the time range with the keys. |
 | [Start each chart of a stack at the same cell](how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | Use the rule `align = "column"`. |
@@ -49,7 +50,7 @@ the need of the reader. A person who contributes to thunderbox reads
 | [The dashboard file](reference/dashboard-file.md) | Every table and every field of a dashboard file. |
 | [Panels](reference/panels/README.md) | Each kind of panel, and the fields that it reads. |
 | [Data sources](reference/data-sources/README.md) | Each data source, its queries, and its options. |
-| [Numbers and units](reference/numbers-and-units.md) | The units, the decimal places, the steps that reduce a column, and the thresholds. |
+| [Numbers and units](reference/numbers-and-units.md) | The units, the scales of a count of bytes, the input unit, the decimal places, the steps that reduce a column, and the thresholds. |
 | [Time ranges](reference/time-ranges.md) | The form of a moment and of a duration. |
 | [Variables](reference/variables.md) | The fields of a variable, and the form of a reference. |
 | [Legend patterns](reference/legend-patterns.md) | The form of a pattern that names a series. |

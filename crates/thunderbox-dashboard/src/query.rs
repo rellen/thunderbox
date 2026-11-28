@@ -12,7 +12,10 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use thunderbox_core::{Frame, Query, QueryRequest, Target, TimeRange, Timestamp, legend, variable};
+use thunderbox_core::{
+    Frame, INPUT_UNITS, InputUnit, Query, QueryRequest, Target, TimeRange, Timestamp, Values,
+    legend, variable,
+};
 use thunderbox_source::{DataSource, Registry};
 use tokio::task::JoinSet;
 
@@ -249,7 +252,10 @@ where
 /// a target holds both the query and the pattern. This function is the
 /// one place that sees both a target and the answer of that target. It calls
 /// [`legend::apply`] on that answer alone, so a pattern never reaches the
-/// frames of another target.
+/// frames of another target. It calls [`convert_input`] on that answer alone
+/// for the same reason. The input unit of a target therefore never reaches the
+/// numbers of another target. The conversion runs before the pattern. A target
+/// that states an input unit that a column contradicts gives the panel an error.
 ///
 /// The function holds each query to a limit. [`answer_limit`] states that
 /// limit. A data source that passes the limit gives its panel an error that
@@ -303,6 +309,11 @@ async fn run_panel(
                 if let Some(error) = uneven_frame(&target.source, &answer) {
                     return PanelState::Error(error);
                 }
+                if let Some(input) = &target.input
+                    && let Err(error) = convert_input(input, &mut answer)
+                {
+                    return PanelState::Error(error);
+                }
                 legend::apply(target.legend.as_deref(), &mut answer);
                 frames.append(&mut answer);
             }
@@ -310,6 +321,69 @@ async fn run_panel(
         }
     }
     PanelState::Ready(Arc::new(frames))
+}
+
+/// Multiplies each number of an answer so that it holds bytes.
+///
+/// `input` is the unit that the tool behind the query reports. [`InputUnit`]
+/// reads it. The function multiplies each number by the factor of that unit.
+/// It sets the unit of the column to `bytes`, or to `bytes/s` for a rate. A
+/// panel then chooses the letter of the scale, as it does for any other column
+/// of bytes. ADR 0098 in `docs/contributor/adr` states the rule.
+///
+/// The function changes a series alone. [`thunderbox_core::Field::is_numeric`]
+/// decides what a series is. The function skips an identifier, a time column, a
+/// column of text, and a column of true and false values. A hole stays a hole.
+///
+/// # Errors
+///
+/// The function returns the text of an error for a panel in each of these
+/// conditions:
+///
+/// - `input` is not a text that [`INPUT_UNITS`] holds, with or without the
+///   suffix `/s`. [`thunderbox_core::Dashboard::validate`] rejects such a text,
+///   but a program that embeds thunderbox can skip that method;
+/// - a series already holds a unit. A data source that states a unit has
+///   already told the panel what the number means. A second factor could count
+///   the number twice;
+/// - a number that is finite before the factor is not finite after it. The
+///   product passes the largest number of the type `f64`. A panel would draw
+///   no data for it, with no sign of the cause. A number that is not finite
+///   before the factor stays as it is.
+fn convert_input(input: &str, answer: &mut [Frame]) -> Result<(), String> {
+    let Some(unit) = InputUnit::parse(input) else {
+        return Err(format!(
+            "The target states the input unit {input:?}. The known input units are {}, each \
+             with or without /s.",
+            INPUT_UNITS.join(", ")
+        ));
+    };
+    for frame in answer {
+        for field in frame.fields.iter_mut().filter(|f| f.is_numeric()) {
+            if let Some(held) = &field.config.unit {
+                return Err(format!(
+                    "The target states the input unit {input:?}, and the column {:?} holds \
+                     {held}.",
+                    field.name
+                ));
+            }
+            if let Values::F64(numbers) = &mut field.values {
+                for number in numbers.iter_mut().flatten() {
+                    let converted = *number * unit.factor();
+                    if number.is_finite() && !converted.is_finite() {
+                        return Err(format!(
+                            "The target states the input unit {input:?}, and a number of the \
+                             column {:?} does not fit after the conversion.",
+                            field.name
+                        ));
+                    }
+                    *number = converted;
+                }
+            }
+            field.config.unit = Some(unit.unit().to_string());
+        }
+    }
+    Ok(())
 }
 
 /// Returns the error for an answer that holds a frame of two lengths.
@@ -756,6 +830,7 @@ mod tests {
             source: "s".into(),
             expr: expr.into(),
             legend: pattern.map(str::to_string),
+            input: None,
         }
     }
 
@@ -870,6 +945,7 @@ mod tests {
             source: "silent".into(),
             expr: "up".into(),
             legend: None,
+            input: None,
         };
         let panels = vec![vec![silent], vec![target("up", None)]];
         let snapshot = run_all(
@@ -889,6 +965,240 @@ mod tests {
             "The other panel must hold its answer. {:?}",
             snapshot.panel(1)
         );
+    }
+
+    /// Returns a target of the data source `s` that states an input unit.
+    fn target_with_input(input: &str) -> Target {
+        Target {
+            input: Some(input.to_string()),
+            ..target("up", None)
+        }
+    }
+
+    /// Returns the state that a panel of one target holds after the run.
+    async fn run_fixed(frames: Vec<Frame>, target: Target) -> PanelState {
+        let sources = Registry::new().with("s", Arc::new(Fixed(frames)));
+        run_panel(&sources, &[target], &range(), 10, 1_000_000, &no_values()).await
+    }
+
+    /// Returns the frames of a state that holds an answer.
+    fn answered(state: PanelState) -> Vec<Frame> {
+        let PanelState::Ready(frames) = state else {
+            panic!("The panel must hold an answer. {state:?}");
+        };
+        frames.to_vec()
+    }
+
+    /// Returns the numbers of a column.
+    fn numbers(field: &Field) -> Vec<Option<f64>> {
+        field
+            .values
+            .as_f64()
+            .expect("The column holds numbers.")
+            .to_vec()
+    }
+
+    #[tokio::test]
+    async fn a_target_that_states_an_input_unit_gets_each_number_in_bytes() {
+        let frame = Frame::new(vec![
+            Field::time("time", vec![0, 1000, 2000]),
+            Field::f64("used", vec![Some(1.0), None, Some(2.5)]),
+        ]);
+        let frames = answered(run_fixed(vec![frame], target_with_input("KiB")).await);
+        let field = &frames[0].fields[1];
+        assert_eq!(numbers(field), vec![Some(1024.0), None, Some(2560.0)]);
+        assert_eq!(
+            field.config.unit.as_deref(),
+            Some("bytes"),
+            "The column must hold the unit bytes, so that a panel chooses the letter."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_target_that_states_a_rate_gets_each_number_in_bytes_for_each_second() {
+        let frame = Frame::new(vec![
+            Field::time("time", vec![0, 1000]),
+            Field::f64("rx", vec![Some(2.0), Some(3.0)]),
+        ]);
+        let frames = answered(run_fixed(vec![frame], target_with_input("MB/s")).await);
+        let field = &frames[0].fields[1];
+        assert_eq!(numbers(field), vec![Some(2e6), Some(3e6)]);
+        assert_eq!(field.config.unit.as_deref(), Some("bytes/s"));
+    }
+
+    #[tokio::test]
+    async fn every_input_unit_multiplies_by_its_own_factor() {
+        for (text, factor) in [
+            ("B", 1.0),
+            ("kB", 1e3),
+            ("KB", 1e3),
+            ("MB", 1e6),
+            ("GB", 1e9),
+            ("TB", 1e12),
+            ("KiB", 1024.0),
+            ("MiB", 1_048_576.0),
+            ("GiB", 1_073_741_824.0),
+            ("TiB", 1_099_511_627_776.0),
+        ] {
+            let frame = Frame::new(vec![Field::f64("v", vec![Some(2.0)])]);
+            let frames = answered(run_fixed(vec![frame], target_with_input(text)).await);
+            assert_eq!(
+                numbers(&frames[0].fields[0]),
+                vec![Some(2.0 * factor)],
+                "{text}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_input_unit_skips_an_identifier_a_time_column_and_a_column_that_holds_no_number() {
+        let mut pid = Field::f64("pid", vec![Some(7.0)]);
+        pid.config.identifier = true;
+        let frame = Frame::new(vec![
+            Field::time("time", vec![5]),
+            pid,
+            Field {
+                name: "name".into(),
+                values: thunderbox_core::Values::Str(vec![Some("init".into())]),
+                ..Default::default()
+            },
+            Field {
+                name: "up".into(),
+                values: thunderbox_core::Values::Bool(vec![Some(true)]),
+                ..Default::default()
+            },
+            Field::f64("mem", vec![Some(1.0)]),
+        ]);
+        let frames = answered(run_fixed(vec![frame.clone()], target_with_input("KB")).await);
+        let out = &frames[0];
+        assert_eq!(out.fields[0], frame.fields[0], "The time column must stay.");
+        assert_eq!(out.fields[1], frame.fields[1], "An identifier must stay.");
+        assert_eq!(
+            out.fields[2], frame.fields[2],
+            "A column of text must stay."
+        );
+        assert_eq!(
+            out.fields[3], frame.fields[3],
+            "A column of true and false values must stay."
+        );
+        assert_eq!(numbers(&out.fields[4]), vec![Some(1000.0)]);
+    }
+
+    #[tokio::test]
+    async fn the_input_unit_reaches_every_column_of_every_frame_of_its_target() {
+        let one = Frame::new(vec![
+            Field::f64("a", vec![Some(1.0)]),
+            Field::f64("b", vec![Some(2.0)]),
+        ]);
+        let two = Frame::new(vec![Field::f64("c", vec![Some(3.0)])]);
+        let frames = answered(run_fixed(vec![one, two], target_with_input("KB")).await);
+        assert_eq!(numbers(&frames[0].fields[0]), vec![Some(1000.0)]);
+        assert_eq!(numbers(&frames[0].fields[1]), vec![Some(2000.0)]);
+        assert_eq!(numbers(&frames[1].fields[0]), vec![Some(3000.0)]);
+    }
+
+    #[tokio::test]
+    async fn the_input_unit_of_one_target_does_not_reach_another_target() {
+        let sources = Registry::new().with(
+            "s",
+            Arc::new(Fixed(vec![Frame::new(vec![Field::f64(
+                "v",
+                vec![Some(1.0)],
+            )])])),
+        );
+        let targets = [target_with_input("KB"), target("up", None)];
+        let state = run_panel(&sources, &targets, &range(), 10, 1_000_000, &no_values()).await;
+        let frames = answered(state);
+        assert_eq!(numbers(&frames[0].fields[0]), vec![Some(1000.0)]);
+        assert_eq!(numbers(&frames[1].fields[0]), vec![Some(1.0)]);
+        assert_eq!(frames[1].fields[0].config.unit, None);
+    }
+
+    #[tokio::test]
+    async fn a_target_that_states_no_input_unit_keeps_the_numbers_and_the_unit() {
+        let mut field = Field::f64("v", vec![Some(1.0)]);
+        field.config.unit = Some("percent".into());
+        let frame = Frame::new(vec![field]);
+        let frames = answered(run_fixed(vec![frame.clone()], target("up", None)).await);
+        assert_eq!(frames[0], frame);
+    }
+
+    #[tokio::test]
+    async fn a_column_that_holds_a_unit_of_its_own_gives_the_panel_an_error() {
+        for unit in ["percent", "seconds", "bytes"] {
+            let mut field = Field::f64("cpu", vec![Some(1.0)]);
+            field.config.unit = Some(unit.into());
+            let frame = Frame::new(vec![field]);
+            let state = run_fixed(vec![frame], target_with_input("MB")).await;
+            let want = format!(
+                "The target states the input unit \"MB\", and the column \"cpu\" holds {unit}."
+            );
+            assert_eq!(state.error(), Some(want.as_str()), "{unit}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_identifier_that_holds_a_unit_gives_the_panel_no_error() {
+        let mut pid = Field::f64("pid", vec![Some(7.0)]);
+        pid.config.identifier = true;
+        pid.config.unit = Some("percent".into());
+        let frame = Frame::new(vec![pid]);
+        let state = run_fixed(vec![frame], target_with_input("MB")).await;
+        assert!(state.error().is_none(), "{state:?}");
+    }
+
+    /// A program that embeds thunderbox can skip `Dashboard::validate`.
+    #[tokio::test]
+    async fn an_input_unit_that_no_rule_knows_gives_the_panel_an_error() {
+        let frame = Frame::new(vec![Field::f64("v", vec![Some(1.0)])]);
+        let state = run_fixed(vec![frame], target_with_input("mb")).await;
+        assert_eq!(
+            state.error(),
+            Some(
+                "The target states the input unit \"mb\". The known input units are B, kB, \
+                 KB, MB, GB, TB, KiB, MiB, GiB, TiB, each with or without /s."
+            )
+        );
+    }
+
+    /// A product that passes the largest `f64` is `inf`. A panel draws no
+    /// data for `inf`, so the function returns an error in its place.
+    #[tokio::test]
+    async fn a_number_that_does_not_fit_after_the_conversion_gives_the_panel_an_error() {
+        let frame = Frame::new(vec![Field::f64("used", vec![Some(1.0), Some(1.0e300)])]);
+        let state = run_fixed(vec![frame], target_with_input("TB")).await;
+        assert_eq!(
+            state.error(),
+            Some(
+                "The target states the input unit \"TB\", and a number of the column \
+                 \"used\" does not fit after the conversion."
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_number_that_is_not_finite_before_the_conversion_stays_as_it_is() {
+        let frame = Frame::new(vec![Field::f64(
+            "used",
+            vec![Some(f64::INFINITY), Some(f64::NAN), Some(2.0)],
+        )]);
+        let frames = answered(run_fixed(vec![frame], target_with_input("KB")).await);
+        let used = numbers(&frames[0].fields[0]);
+        assert_eq!(used[0], Some(f64::INFINITY));
+        assert!(used[1].is_some_and(f64::is_nan));
+        assert_eq!(used[2], Some(2000.0));
+    }
+
+    #[tokio::test]
+    async fn the_input_unit_and_the_pattern_of_the_legend_both_apply() {
+        let frame = Frame::new(vec![
+            Field::f64("v", vec![Some(1.0)]).with_label("host", "a"),
+        ]);
+        let mut with_both = target_with_input("KB");
+        with_both.legend = Some("{{host}}".into());
+        let frames = answered(run_fixed(vec![frame], with_both).await);
+        assert_eq!(frames[0].fields[0].display_name(), "a");
+        assert_eq!(numbers(&frames[0].fields[0]), vec![Some(1000.0)]);
     }
 
     /// Returns the name of the first column of numbers that a panel holds.
@@ -994,6 +1304,7 @@ mod tests {
             source: "panics".into(),
             expr: "up".into(),
             legend: None,
+            input: None,
         };
         let panels = vec![vec![panics], vec![target("up", None)]];
         let snapshot = run_all(
