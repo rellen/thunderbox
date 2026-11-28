@@ -256,9 +256,9 @@ impl TestData {
     /// Returns the list of invented processes at one moment.
     ///
     /// The frame holds one row for each process, and the four columns of the
-    /// list of the sysinfo data source: `pid` as an identifier, `name`, `cpu` as a
-    /// share, and `MemB` in bytes with no unit. The rows come in the order of the number
-    /// of each process, as the rows of that list do.
+    /// list of the sysinfo data source: `pid` as an identifier, `name`, `cpu` as
+    /// a share, and `MemB` in bytes, in the short form. The rows come in the
+    /// order of the number of each process, as the rows of that list do.
     ///
     /// Each value depends only on the seed and on `at`. The share of each
     /// process moves slowly, so the order of a top panel changes over a few
@@ -289,11 +289,13 @@ impl TestData {
             width: Some(4),
             ..Default::default()
         });
-        // The column holds bytes and states no unit, as the list of the sysinfo
+        // The column holds bytes in the short form, as the list of the sysinfo
         // data source does.
         let memory = Field::f64("MemB", memory).with_config(FieldConfig {
+            unit: Some("bytes".into()),
+            short: Some(true),
             min: Some(0.0),
-            width: Some(4),
+            width: Some(5),
             ..Default::default()
         });
         let identifier = Field::f64("pid", pids).with_config(FieldConfig {
@@ -681,12 +683,14 @@ mod tests {
         assert!(frame.fields.iter().all(|f| f.len() == frame.len()));
         assert!(frame.time_field().is_none(), "A row describes a process.");
         assert_eq!(frame.fields[2].config.unit.as_deref(), Some("percent"));
+        assert_eq!(frame.fields[3].config.unit.as_deref(), Some("bytes"));
         assert_eq!(
-            frame.fields[3].config.unit, None,
-            "The column MemB holds no unit, so a panel writes the letter of the scale alone."
+            frame.fields[3].config.short,
+            Some(true),
+            "The column MemB takes the short form, so a panel writes `855Mi`."
         );
         let widths: Vec<Option<u16>> = frame.fields.iter().map(|f| f.config.width).collect();
-        assert_eq!(widths, vec![Some(6), None, Some(4), Some(4)]);
+        assert_eq!(widths, vec![Some(6), None, Some(4), Some(5)]);
         assert!(frame.fields[0].config.identifier);
         let pids = frame.fields[0]
             .values

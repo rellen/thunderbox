@@ -72,6 +72,8 @@ states the pattern.
 
 - The fields `unit` and `decimals` and the thresholds of the panel apply to the
   column that gives the order. They apply to no other column.
+- The fields `scale` and `short` apply to every column. A column that holds
+  bytes reads them, and a column of another unit ignores them.
 - Every other column keeps the configuration that its data source states. A
   list of processes holds a share of the processor beside a count of bytes, and
   one unit cannot describe both.
@@ -90,7 +92,7 @@ The panel shares the layout of the [table panel](table.md):
 - A number that does not fit its column loses decimal places, one at each step,
   until it fits. The number `12.3M` in a column of 4 cells shows `12M`. The
   panel shows `—` when the number with no decimal place still does not fit. The
-  number `855MB` in a column of 4 cells shows `—`. An identifier never loses a
+  number `855MiB` in a column of 4 cells shows `—`. An identifier never loses a
   decimal place.
 - A cell shows `—` for a hole in the data, and for a value that is not finite.
 - A column can take a fixed number of cells. The hint `width` of the data source
@@ -147,6 +149,8 @@ The panel shares the layout of the [table panel](table.md):
 | `widths` | The panel gives the columns of these headers a fixed number of cells. |
 | `unit` | The panel writes the column that gives the order in this unit. |
 | `decimals` | The panel writes the column that gives the order with this number of decimal places. |
+| `scale` | The panel writes each column of bytes on this scale. |
+| `short` | The panel writes each column of bytes with no letter `B` when the value is `true`. |
 | `[[panel.threshold]]` | The panel colours each number of the column that gives the order with the colour of the threshold that it reaches. |
 | `[[panel.target]]` | The panel puts the rows of the answer of each target into the list. |
 

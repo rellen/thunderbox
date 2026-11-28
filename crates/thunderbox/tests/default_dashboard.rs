@@ -130,3 +130,17 @@ async fn the_panel_of_the_processes_lists_the_process_that_runs_this_test() {
         "The list must hold the process that runs this test."
     );
 }
+
+/// The panel `network` states the short form of a count of bytes, so that a
+/// label of its axis reads `12.3Mi/s`. No other panel states a scale or a
+/// form, because the other panels leave both to their data source.
+#[test]
+fn only_the_panel_of_the_network_states_the_short_form_of_a_count_of_bytes() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    for panel in &dashboard.panels {
+        let expected = (panel.title == "network").then_some(true);
+        assert_eq!(panel.short, expected, "The panel {:?}.", panel.title);
+        assert_eq!(panel.scale, None, "The panel {:?}.", panel.title);
+    }
+}

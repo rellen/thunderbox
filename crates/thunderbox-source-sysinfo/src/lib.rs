@@ -48,8 +48,9 @@
 //! - `cpu`, the share of the processor since the sample before. A value of 100
 //!   is one whole core, as in the program `top`;
 //! - `MemB`, the memory that the process holds in physical memory, in bytes. The
-//!   column states no unit, so a panel writes the letter of the scale alone, as
-//!   in `855M`.
+//!   column states the unit `bytes` and the short form, so a panel writes the
+//!   letter of the scale alone, as in `855Mi`. The column leaves the scale to
+//!   the panel, and the default scale is the IEC scale.
 //!
 //! The rows come in the order of the number of each process. A top panel puts
 //! them in another order. The frame holds no time column, because a row

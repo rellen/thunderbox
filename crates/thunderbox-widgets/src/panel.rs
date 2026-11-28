@@ -12,9 +12,9 @@ use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
 use ratatui_widgets::block::Block;
 use ratatui_widgets::borders::BorderType;
-use thunderbox_core::{FieldConfig, Frame, Panel, Reduce, Threshold};
+use thunderbox_core::{FieldConfig, Frame, Panel, Reduce, Scale, Threshold};
 
-use crate::{PanelData, Theme, format_value};
+use crate::{NumberFormat, PanelData, Theme};
 
 /// The text that a panel shows before the data source answers.
 ///
@@ -84,6 +84,12 @@ pub struct PanelOptions<'a> {
     pub unit: Option<&'a str>,
     /// The number of decimal places that the panel shows.
     pub decimals: Option<u8>,
+    /// The scale that writes a count of bytes. A panel that states no scale
+    /// uses the scale of the column, and then [`Scale::Iec`].
+    pub scale: Option<Scale>,
+    /// States whether a count of bytes leaves out the letter `B`. A panel that
+    /// states no value uses the form of the column, and then the long form.
+    pub short: Option<bool>,
     /// The smallest value that a meter shows.
     pub min: Option<f64>,
     /// The largest value that a meter shows.
@@ -120,6 +126,8 @@ impl<'a> PanelOptions<'a> {
         Self {
             unit: panel.unit.as_deref(),
             decimals: panel.decimals,
+            scale: panel.scale,
+            short: panel.short,
             min: panel.min,
             max: panel.max,
             reduce: panel.reduce,
@@ -137,15 +145,47 @@ impl<'a> PanelOptions<'a> {
         self.decimals.or(config.decimals)
     }
 
+    /// Returns the scale of the panel, or the scale of the column.
+    ///
+    /// The method returns [`Scale::Iec`] when neither states a scale.
+    pub fn scale_for(&self, config: &FieldConfig) -> Scale {
+        self.scale.or(config.scale).unwrap_or_default()
+    }
+
+    /// Returns `true` when the panel, or the column, asks for the short form
+    /// of a count of bytes.
+    ///
+    /// The method returns `false` when neither states the form.
+    pub fn short_for(&self, config: &FieldConfig) -> bool {
+        self.short.or(config.short).unwrap_or_default()
+    }
+
+    /// Returns the format that writes a number of this column.
+    ///
+    /// The panel wins over the column for each of the four fields. The
+    /// default value serves a field that neither states. This method is the
+    /// one place that holds that rule, so that every panel writes a number in
+    /// the same way. A caller passes the column of the number, or the column
+    /// of the first series of a chart.
+    pub fn format_for<'b>(&'b self, config: &'b FieldConfig) -> NumberFormat<'b> {
+        NumberFormat {
+            unit: self.unit_for(config),
+            decimals: self.decimals_for(config),
+            scale: self.scale_for(config),
+            short: self.short_for(config),
+        }
+    }
+
     /// Returns the text of one value.
     ///
     /// A column that is an identifier is an exception to the rule that the
     /// panel wins over the column. The method writes every digit of the
     /// number, with no letter of the scale and with no unit. It ignores the
-    /// `unit` and the `decimals` of the panel, and it ignores the `unit` of
-    /// the column. It applies the `decimals` of the column when the column
-    /// states them. A whole number holds no decimal point when the column
-    /// states no `decimals`.
+    /// `unit`, the `decimals`, the `scale`, and the `short` of the panel. It
+    /// also ignores the `unit`, the `scale`, and the `short` of the column. It
+    /// applies the `decimals` of the column when the column states them. A
+    /// whole number holds no decimal point when the column states no
+    /// `decimals`.
     pub fn text(&self, value: f64, config: &FieldConfig) -> String {
         if config.identifier {
             return match config.decimals {
@@ -153,7 +193,7 @@ impl<'a> PanelOptions<'a> {
                 None => format!("{value}"),
             };
         }
-        format_value(value, self.unit_for(config), self.decimals_for(config))
+        self.format_for(config).text(value)
     }
 
     /// Returns the smallest and the largest value that a meter shows.
@@ -417,6 +457,109 @@ mod tests {
         assert_eq!(options.unit_for(&config), Some("bytes"));
         assert_eq!(options.decimals_for(&config), Some(2));
         assert_eq!(options.bounds_for(&config, None), (1.0, 9.0));
+    }
+
+    #[test]
+    fn the_panel_wins_over_the_column_for_the_scale_and_the_short_form() {
+        let column = FieldConfig {
+            scale: Some(Scale::Si),
+            short: Some(true),
+            ..config()
+        };
+        let panel = PanelOptions {
+            scale: Some(Scale::Iec),
+            short: Some(false),
+            ..Default::default()
+        };
+        assert_eq!(panel.scale_for(&column), Scale::Iec);
+        assert!(!panel.short_for(&column));
+        assert_eq!(panel.text(1_536.0, &column), "1.50KiB");
+    }
+
+    #[test]
+    fn the_column_serves_a_panel_that_states_no_scale_and_no_short_form() {
+        let column = FieldConfig {
+            scale: Some(Scale::Si),
+            short: Some(true),
+            ..config()
+        };
+        let options = PanelOptions::default();
+        assert_eq!(options.scale_for(&column), Scale::Si);
+        assert!(options.short_for(&column));
+        assert_eq!(options.text(1_500.0, &column), "1.50K");
+    }
+
+    #[test]
+    fn a_panel_and_a_column_that_state_nothing_take_the_iec_scale_and_the_long_form() {
+        let options = PanelOptions::default();
+        let column = config();
+        assert_eq!(options.scale_for(&column), Scale::Iec);
+        assert!(!options.short_for(&column));
+        assert_eq!(options.text(1_536.0, &column), "1.50KiB");
+    }
+
+    #[test]
+    fn the_panel_can_state_one_field_and_leave_the_other_to_the_column() {
+        let column = FieldConfig {
+            short: Some(true),
+            ..config()
+        };
+        let options = PanelOptions {
+            scale: Some(Scale::Si),
+            ..Default::default()
+        };
+        assert_eq!(options.text(1_500.0, &column), "1.50K");
+    }
+
+    #[test]
+    fn format_for_resolves_the_four_fields() {
+        let column = FieldConfig {
+            short: Some(true),
+            ..config()
+        };
+        let options = PanelOptions {
+            unit: Some("bytes/s"),
+            scale: Some(Scale::Si),
+            ..Default::default()
+        };
+        assert_eq!(
+            options.format_for(&column),
+            NumberFormat {
+                unit: Some("bytes/s"),
+                decimals: Some(2),
+                scale: Scale::Si,
+                short: true,
+            }
+        );
+    }
+
+    #[test]
+    fn from_panel_reads_the_scale_and_the_short_form() {
+        let text = r#"
+title = "board"
+[[panel]]
+title = "net"
+kind = "stat"
+unit = "bytes/s"
+scale = "si"
+short = true
+grid = { x = 0, y = 0, w = 6, h = 4 }
+"#;
+        let dashboard = thunderbox_core::Dashboard::from_toml(text).unwrap();
+        let options = PanelOptions::from_panel(&dashboard.panels[0]);
+        assert_eq!(options.scale, Some(Scale::Si));
+        assert_eq!(options.short, Some(true));
+    }
+
+    #[test]
+    fn text_ignores_the_scale_and_the_short_form_for_an_identifier() {
+        let options = PanelOptions {
+            unit: Some("bytes"),
+            scale: Some(Scale::Iec),
+            short: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(options.text(1_234_567.0, &identifier_config()), "1234567");
     }
 
     #[test]

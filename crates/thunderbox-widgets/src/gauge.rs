@@ -595,6 +595,34 @@ mod tests {
     }
 
     #[test]
+    fn the_panel_writes_a_count_of_bytes_with_the_scale_and_the_form_that_the_caller_states() {
+        let f = frames(&[("mem", 1.5 * 1_048_576.0)]);
+        let theme = Theme::default();
+        let draw = |options| {
+            let p = GaugePanel::new("mem", PanelData::Frames(&f), &theme).options(options);
+            text(&render(&p, 40, 8))
+        };
+        let bytes = PanelOptions {
+            unit: Some("bytes"),
+            max: Some(4_194_304.0),
+            ..Default::default()
+        };
+        assert!(
+            draw(bytes).contains("1.5MiB"),
+            "The default is the IEC scale and the long form."
+        );
+        let si_short = PanelOptions {
+            scale: Some(thunderbox_core::Scale::Si),
+            short: Some(true),
+            ..bytes
+        };
+        assert!(
+            draw(si_short).contains("1.6M"),
+            "The panel states the SI scale and the short form."
+        );
+    }
+
+    #[test]
     fn the_panel_reports_no_data_for_a_value_that_is_not_finite() {
         // The sum of two large numbers is not finite. The panel must drop that
         // series, and it must not draw a bar of no length.

@@ -853,6 +853,33 @@ mod tests {
     }
 
     #[test]
+    fn the_panel_writes_a_count_of_bytes_with_the_scale_and_the_form_that_the_caller_states() {
+        let f = frames(vec![Some(1.5 * 1_048_576.0)]);
+        let theme = Theme::default();
+        let draw = |options| {
+            let p = StatPanel::new("mem", PanelData::Frames(&f), &theme).options(options);
+            text(&render(&p, 20, 4))
+        };
+        let bytes = PanelOptions {
+            unit: Some("bytes"),
+            ..Default::default()
+        };
+        assert!(
+            draw(bytes).contains("1.5MiB"),
+            "The default is the IEC scale and the long form."
+        );
+        let si_short = PanelOptions {
+            scale: Some(thunderbox_core::Scale::Si),
+            short: Some(true),
+            ..bytes
+        };
+        assert!(
+            draw(si_short).contains("1.6M"),
+            "The panel states the SI scale and the short form."
+        );
+    }
+
+    #[test]
     fn the_panel_draws_plain_text_in_a_tile_that_is_too_short() {
         let f = frames(vec![Some(8.0)]);
         let theme = Theme::default();
@@ -1034,6 +1061,8 @@ mod tests {
     #[test]
     fn split_number_cuts_the_text_at_the_first_letter() {
         assert_eq!(split_number("1.5KB"), ("1.5", "KB"));
+        assert_eq!(split_number("1.5KiB"), ("1.5", "KiB"));
+        assert_eq!(split_number("12.3Mi/s"), ("12.3", "Mi/s"));
         assert_eq!(split_number("42%"), ("42", "%"));
         assert_eq!(split_number("-1.5K"), ("-1.5", "K"));
         assert_eq!(split_number("7"), ("7", ""));

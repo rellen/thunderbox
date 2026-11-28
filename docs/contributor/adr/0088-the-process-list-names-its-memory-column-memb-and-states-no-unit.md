@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [ADR 0097](0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md) |
 | Recorded | 2026-11-27 |
 | Source | new |
 | Code | `crates/thunderbox-source-sysinfo/src/process.rs`, `crates/thunderbox-source-testdata/src/lib.rs` |

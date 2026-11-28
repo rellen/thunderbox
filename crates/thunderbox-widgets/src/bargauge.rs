@@ -693,6 +693,33 @@ mod tests {
     }
 
     #[test]
+    fn the_panel_writes_a_count_of_bytes_with_the_scale_and_the_form_that_the_caller_states() {
+        let f = frames(&[("a", 1.5 * 1_048_576.0)]);
+        let theme = Theme::default();
+        let draw = |options| {
+            let p = BarGaugePanel::new("mem", PanelData::Frames(&f), &theme).options(options);
+            text(&render(&p, 40, 5))
+        };
+        let bytes = PanelOptions {
+            unit: Some("bytes"),
+            ..Default::default()
+        };
+        assert!(
+            draw(bytes).contains("1.5MiB"),
+            "The default is the IEC scale and the long form."
+        );
+        let si_short = PanelOptions {
+            scale: Some(thunderbox_core::Scale::Si),
+            short: Some(true),
+            ..bytes
+        };
+        assert!(
+            draw(si_short).contains("1.6M"),
+            "The panel states the SI scale and the short form."
+        );
+    }
+
+    #[test]
     fn the_panel_reads_the_step_that_the_caller_states() {
         let f = vec![Frame::named(
             "load",

@@ -9,12 +9,12 @@ use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
 use ratatui_widgets::block::Block;
 use ratatui_widgets::chart::{Axis, Chart, Dataset, GraphType};
-use thunderbox_core::{Frame, LabelAlign, TimeWindow, Timestamp};
+use thunderbox_core::{FieldConfig, Frame, LabelAlign, TimeWindow, Timestamp};
 
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
 use crate::{
-    Marker, PanelData, PanelOptions, Theme, draws_a_panel, format_clock, format_from_now,
-    format_value,
+    Marker, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel, format_clock,
+    format_from_now,
 };
 
 /// The text that a panel writes at each label of its axis of time.
@@ -204,8 +204,7 @@ impl<'a> TimeSeriesPanel<'a> {
             &plot,
             self.time_labels,
             now,
-            self.options.unit.or(plot.unit.as_deref()),
-            self.options.decimals.or(plot.decimals),
+            self.options.format_for(&plot.config),
         )
     }
 
@@ -214,8 +213,7 @@ impl<'a> TimeSeriesPanel<'a> {
     fn chart_parts(&self, plot: &Plot, now: f64, area: Rect, block: Block<'a>) -> ChartParts<'a> {
         let mut value_labels = y_labels(
             plot.y_bounds,
-            self.options.unit.or(plot.unit.as_deref()),
-            self.options.decimals.or(plot.decimals),
+            self.options.format_for(&plot.config),
             self.theme.muted,
         );
         // A caller that draws a stack of panels states one width for the whole
@@ -393,10 +391,10 @@ struct Plot {
     series: Vec<Series>,
     x_bounds: [f64; 2],
     y_bounds: [f64; 2],
-    /// The unit that the first series states, if the data source stated one.
-    unit: Option<String>,
-    /// The number of decimal places that the first series states.
-    decimals: Option<u8>,
+    /// The configuration that the first series states. A label of the axis of
+    /// values takes its unit, its decimal places, its scale, and its form from
+    /// this value. The panel wins where it states a field.
+    config: FieldConfig,
 }
 
 /// One series of the chart.
@@ -425,8 +423,7 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
     let mut series = Vec::new();
     let mut x: Option<(f64, f64)> = None;
     let mut y: Option<(f64, f64)> = None;
-    let mut unit: Option<String> = None;
-    let mut decimals: Option<u8> = None;
+    let mut config = FieldConfig::default();
     // A data source can state the limits of a value. A share of use runs from
     // 0 to 100, whatever the data holds today.
     let mut declared_min: Option<f64> = None;
@@ -478,8 +475,7 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
             }
             if !points.is_empty() {
                 if series.is_empty() {
-                    unit = field.config.unit.clone();
-                    decimals = field.config.decimals;
+                    config = field.config.clone();
                 }
                 series.push(Series {
                     name: field.display_name(),
@@ -525,8 +521,7 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
         series,
         x_bounds: [x0, x1],
         y_bounds: [y0, y1],
-        unit,
-        decimals,
+        config,
     })
 }
 
@@ -598,16 +593,11 @@ fn cover_window(plot: &mut Plot, window: TimeWindow) {
     plot.x_bounds[1] = plot.x_bounds[1].max(window.to as f64);
 }
 
-fn y_labels(
-    bounds: [f64; 2],
-    unit: Option<&str>,
-    decimals: Option<u8>,
-    style: Style,
-) -> Vec<Line<'static>> {
+fn y_labels(bounds: [f64; 2], format: NumberFormat<'_>, style: Style) -> Vec<Line<'static>> {
     (0..3)
         .map(|i| {
             let v = bounds[0] + (bounds[1] - bounds[0]) * i as f64 / 2.0;
-            Line::from(Span::styled(format_value(v, unit, decimals), style))
+            Line::from(Span::styled(format.text(v), style))
         })
         .collect()
 }
@@ -624,10 +614,9 @@ fn needed_label_width(
     plot: &Plot,
     time_labels: TimeLabels,
     now: f64,
-    unit: Option<&str>,
-    decimals: Option<u8>,
+    format: NumberFormat<'_>,
 ) -> u16 {
-    let values = y_labels(plot.y_bounds, unit, decimals, Style::default())
+    let values = y_labels(plot.y_bounds, format, Style::default())
         .iter()
         .map(Line::width)
         .max()
@@ -1276,8 +1265,7 @@ mod tests {
                     .labels_alignment(Alignment::Right)
                     .labels(y_labels(
                         plot.y_bounds,
-                        panel.options.unit.or(plot.unit.as_deref()),
-                        panel.options.decimals.or(plot.decimals),
+                        panel.options.format_for(&plot.config),
                         panel.theme.muted,
                     )),
             )
@@ -1966,8 +1954,7 @@ ________________________________________________________________________________
                     .labels_alignment(Alignment::Right)
                     .labels(y_labels(
                         plot.y_bounds,
-                        panel.options.unit.or(plot.unit.as_deref()),
-                        panel.options.decimals.or(plot.decimals),
+                        panel.options.format_for(&plot.config),
                         panel.theme.muted,
                     )),
             );
@@ -2387,8 +2374,7 @@ ________________________________________________________________________________
                     .labels_alignment(Alignment::Right)
                     .labels(y_labels(
                         plot.y_bounds,
-                        panel.options.unit.or(plot.unit.as_deref()),
-                        panel.options.decimals.or(plot.decimals),
+                        panel.options.format_for(&plot.config),
                         panel.theme.muted,
                     )),
             );
@@ -2875,10 +2861,17 @@ mod bounds_tests {
     fn a_declared_limit_keeps_the_labels_of_the_axis_apart() {
         let frames = percent_frame(vec![Some(4.1), Some(4.2), Some(4.3)]);
         let plot = collect(&frames).expect("The frames hold data.");
-        let labels: Vec<String> = y_labels(plot.y_bounds, Some("percent"), None, Style::default())
-            .iter()
-            .map(|line| line.spans.iter().map(|s| s.content.as_ref()).collect())
-            .collect();
+        let labels: Vec<String> = y_labels(
+            plot.y_bounds,
+            NumberFormat {
+                unit: Some("percent"),
+                ..NumberFormat::default()
+            },
+            Style::default(),
+        )
+        .iter()
+        .map(|line| line.spans.iter().map(|s| s.content.as_ref()).collect())
+        .collect();
         assert_eq!(labels, vec!["0%", "50%", "100%"], "{labels:?}");
     }
 }
@@ -2934,6 +2927,105 @@ mod align_tests {
                     .collect::<String>()
             })
             .collect()
+    }
+
+    /// Returns the labels of a chart of a rate, drawn with these options. The
+    /// column states this configuration.
+    fn rate_labels(options: PanelOptions<'_>, config: FieldConfig) -> String {
+        let theme = Theme::default();
+        let stamps = vec![0, 1000, 2000];
+        let frames = vec![Frame::named(
+            "s",
+            vec![
+                Field::time("time", stamps),
+                Field::f64("v", vec![Some(1.0e9), Some(5.0e9), Some(8.0e9)]).with_config(config),
+            ],
+        )];
+        let panel = TimeSeriesPanel::new("p", PanelData::Frames(&frames), &theme).options(options);
+        drawn_labels(&panel, 40, 8).join(" ")
+    }
+
+    #[test]
+    fn the_labels_of_a_rate_take_the_iec_scale_and_the_long_form_by_default() {
+        let labels = rate_labels(
+            PanelOptions {
+                unit: Some("bytes/s"),
+                ..Default::default()
+            },
+            FieldConfig::default(),
+        );
+        assert!(labels.contains("GiB/s"), "{labels}");
+    }
+
+    #[test]
+    fn the_labels_follow_the_scale_and_the_short_form_of_the_panel() {
+        let labels = rate_labels(
+            PanelOptions {
+                unit: Some("bytes/s"),
+                scale: Some(thunderbox_core::Scale::Si),
+                short: Some(true),
+                ..Default::default()
+            },
+            FieldConfig::default(),
+        );
+        assert!(labels.contains("G/s"), "{labels}");
+        assert!(!labels.contains('B') && !labels.contains('i'), "{labels}");
+    }
+
+    #[test]
+    fn the_labels_follow_the_scale_and_the_short_form_of_the_first_column() {
+        let column = FieldConfig {
+            unit: Some("bytes/s".into()),
+            scale: Some(thunderbox_core::Scale::Si),
+            short: Some(true),
+            ..Default::default()
+        };
+        let labels = rate_labels(PanelOptions::default(), column.clone());
+        assert!(labels.contains("G/s"), "{labels}");
+        assert!(!labels.contains('B') && !labels.contains('i'), "{labels}");
+        let panel_wins = rate_labels(
+            PanelOptions {
+                scale: Some(thunderbox_core::Scale::Iec),
+                short: Some(false),
+                ..Default::default()
+            },
+            column,
+        );
+        assert!(panel_wins.contains("GiB/s"), "{panel_wins}");
+    }
+
+    /// A stack of panels measures the width of the labels of each chart. The
+    /// measure must follow the scale and the form that the chart draws.
+    #[test]
+    fn the_measured_label_width_follows_the_short_form_of_the_panel() {
+        let theme = Theme::default();
+        let rate = frames(vec![Some(1.0e9), Some(8.0e9)]);
+        let measured = |short: bool| {
+            let options = PanelOptions {
+                unit: Some("bytes/s"),
+                short: Some(short),
+                ..Default::default()
+            };
+            let panel =
+                TimeSeriesPanel::new("p", PanelData::Frames(&rate), &theme).options(options);
+            let drawn = drawn_labels(&panel, 40, 8)
+                .iter()
+                .map(|label| label.trim().chars().count())
+                .max()
+                .unwrap();
+            (panel.measure_label_width(), drawn)
+        };
+        let (long, long_drawn) = measured(false);
+        let (short, short_drawn) = measured(true);
+        assert!(
+            short < long,
+            "The short form needs fewer cells than the long form. {short} and {long}."
+        );
+        assert_eq!(
+            (long as usize, short as usize),
+            (long_drawn, short_drawn),
+            "The measured width must equal the widest label that the chart draws."
+        );
     }
 
     /// A share of use and a rate hold labels of different widths. This test

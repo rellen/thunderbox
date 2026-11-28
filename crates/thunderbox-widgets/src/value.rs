@@ -1,6 +1,6 @@
 //! Text for a number, and text for a moment in time.
 
-use thunderbox_core::{TimeWindow, Timestamp};
+use thunderbox_core::{Scale, TimeWindow, Timestamp};
 
 /// A count of milliseconds in one second.
 const SECOND_MS: f64 = 1_000.0;
@@ -20,34 +20,124 @@ const DAY_MS: f64 = 86_400_000.0;
 /// it is not punctuation.
 pub const MISSING: &str = "—";
 
+/// The rules that write one number.
+///
+/// A panel resolves these four fields from the panel and from the column, and
+/// then it calls [`NumberFormat::text`]. [`crate::PanelOptions::format_for`] holds that
+/// rule of resolution. The default value writes a count of bytes on the IEC
+/// scale, in the long form.
+///
+/// A count of bytes is the unit `bytes` or the unit `bytes/s`. Only a count of
+/// bytes reads `scale` and `short`. A number with no unit keeps the SI scale.
+/// A unit that no rule knows also keeps it, because a count of things has no
+/// scale of 1024.
+///
+/// # Examples
+///
+/// ```
+/// use thunderbox_core::Scale;
+/// use thunderbox_widgets::NumberFormat;
+/// let format = NumberFormat {
+///     unit: Some("bytes/s"),
+///     short: true,
+///     ..NumberFormat::default()
+/// };
+/// assert_eq!(format.text(12.3 * 1024.0 * 1024.0), "12.3Mi/s");
+/// let si = NumberFormat {
+///     scale: Scale::Si,
+///     ..format
+/// };
+/// assert_eq!(si.text(12_300_000.0), "12.3M/s");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct NumberFormat<'a> {
+    /// The name of the unit. The values `percent`, `bytes`, `bytes/s`, and
+    /// `seconds` have a rule of their own.
+    pub unit: Option<&'a str>,
+    /// The number of decimal places. The format selects a number of places
+    /// itself when this field is `None`.
+    pub decimals: Option<u8>,
+    /// The scale that writes a count of bytes.
+    pub scale: Scale,
+    /// States whether a count of bytes leaves out the letter `B`.
+    pub short: bool,
+}
+
+impl NumberFormat<'_> {
+    /// Returns the text of a number.
+    ///
+    /// A terminal has few columns. The method therefore keeps the text short. It
+    /// returns `1.2Gi` in place of `1288490188`, for a count of bytes in the
+    /// short form. It returns [`MISSING`] for a value that is not finite.
+    ///
+    /// The method selects a number of places itself when `decimals` is `None`.
+    /// It also removes a zero at the end of the text in that case.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use thunderbox_widgets::NumberFormat;
+    /// let format = NumberFormat {
+    ///     unit: Some("bytes"),
+    ///     ..NumberFormat::default()
+    /// };
+    /// assert_eq!(format.text(1_536.0), "1.5KiB");
+    /// assert_eq!(format.text(f64::NAN), thunderbox_widgets::MISSING);
+    /// ```
+    pub fn text(&self, v: f64) -> String {
+        if !v.is_finite() {
+            return MISSING.into();
+        }
+        match self.unit {
+            Some("percent") => format!("{}%", places(v, self.decimals, 0)),
+            Some("bytes") => self.bytes(v, ""),
+            Some("bytes/s") => self.bytes(v, "/s"),
+            Some("seconds") => format!("{}s", places(v, self.decimals, 2)),
+            _ => {
+                let (number, letter) = with_letter(v, self.decimals, Scale::Si);
+                format!("{number}{letter}")
+            }
+        }
+    }
+
+    /// Returns the text of a count of bytes.
+    ///
+    /// The `suffix` argument is the text at the end. A rate of bytes passes
+    /// `/s`, and a count of bytes passes the empty text.
+    fn bytes(&self, v: f64, suffix: &str) -> String {
+        let (number, letter) = with_letter(v, self.decimals, self.scale);
+        let b = if self.short { "" } else { "B" };
+        format!("{number}{letter}{b}{suffix}")
+    }
+}
+
 /// Returns the text of a number, in the form that the unit needs.
 ///
 /// A terminal has few columns. The function therefore keeps the text short. It
-/// returns `1.2G` in place of `1234567890`. It returns [`MISSING`] for a value
+/// returns `1.2GiB` in place of `1288490188`. It returns [`MISSING`] for a value
 /// that is not finite.
 ///
 /// The `decimals` argument states the number of decimal places. The function
 /// selects a number of places itself when the argument is `None`. It also
 /// removes a zero at the end of the text in that case.
 ///
+/// The function writes a count of bytes on the IEC scale, in the long form.
+/// [`NumberFormat`] holds the other scale and the short form.
+///
 /// # Examples
 ///
 /// ```
 /// use thunderbox_widgets::format_value;
-/// assert_eq!(format_value(1_500.0, Some("bytes"), None), "1.5KB");
+/// assert_eq!(format_value(1_536.0, Some("bytes"), None), "1.5KiB");
 /// assert_eq!(format_value(42.7, Some("percent"), Some(1)), "42.7%");
 /// ```
 pub fn format_value(v: f64, unit: Option<&str>, decimals: Option<u8>) -> String {
-    if !v.is_finite() {
-        return MISSING.into();
+    NumberFormat {
+        unit,
+        decimals,
+        ..NumberFormat::default()
     }
-    match unit {
-        Some("percent") => format!("{}%", places(v, decimals, 0)),
-        Some("bytes") => format!("{}B", si(v, decimals)),
-        Some("bytes/s") => format!("{}B/s", si(v, decimals)),
-        Some("seconds") => format!("{}s", places(v, decimals, 2)),
-        _ => si(v, decimals),
-    }
+    .text(v)
 }
 
 /// Returns the text of a moment in time, as a time of day.
@@ -301,40 +391,52 @@ fn units(count: i64, name: &str) -> String {
     }
 }
 
-/// Returns the text of a number, with a letter that states the scale.
+/// Returns the text of a number and the letter of its scale.
 ///
-/// The letters are `K`, `M`, `G`, `T`, and `P`. Each letter is 1000 times the
-/// letter before it. A system monitor shows a number in this form.
+/// The SI scale holds the letters `K`, `M`, `G`, `T`, and `P`. Each letter is
+/// 1000 times the letter before it. The IEC scale holds the letters `Ki`, `Mi`,
+/// `Gi`, `Ti`, and `Pi`. Each letter is 1024 times the letter before it. A
+/// system monitor shows a number in one of these forms.
+///
+/// The function takes the next letter when the number reaches 1000, on both
+/// scales. The whole part of the text therefore holds three digits at most. A
+/// number of 1010 `Ki` thus takes the letter `Mi`, and it reads `1`.
 ///
 /// The function rounds the number before it keeps a letter. The value 999.9
 /// rounds to 1000 with no decimal place, so the function takes the next letter
-/// and writes `1K`. The whole part of the text therefore holds three digits at
-/// most. The letter `P` is the one exception, because no larger letter exists.
-fn si(v: f64, decimals: Option<u8>) -> String {
-    const UNITS: [&str; 6] = ["", "K", "M", "G", "T", "P"];
+/// and writes `1K`. The letter `P` is the one exception, because no larger
+/// letter exists.
+fn with_letter(v: f64, decimals: Option<u8>, scale: Scale) -> (String, &'static str) {
+    const SI: [&str; 6] = ["", "K", "M", "G", "T", "P"];
+    const IEC: [&str; 6] = ["", "Ki", "Mi", "Gi", "Ti", "Pi"];
+    let letters = match scale {
+        Scale::Si => SI,
+        Scale::Iec => IEC,
+    };
+    let step = scale.step();
     let sign = if v < 0.0 { "-" } else { "" };
     let mut n = v.abs();
     let mut i = 0;
-    while n >= 1000.0 && i < UNITS.len() - 1 {
-        n /= 1000.0;
+    while n >= 1000.0 && i < letters.len() - 1 {
+        n /= step;
         i += 1;
     }
     let mut text = scaled(n, i, decimals);
     // The rounded number can reach 1000. The function then takes the next
     // letter, and the number needs fewer digits.
-    if whole_digits(&text) > 3 && i < UNITS.len() - 1 {
-        n /= 1000.0;
+    if whole_digits(&text) > 3 && i < letters.len() - 1 {
+        n /= step;
         i += 1;
         text = scaled(n, i, decimals);
     }
-    format!("{sign}{text}{}", UNITS[i])
+    (format!("{sign}{text}"), letters[i])
 }
 
 /// Returns the text of a number that the caller divided by its scale.
 ///
-/// The `step` argument is the position of the letter in the list of `si`. The
-/// function selects no decimal place by itself for a number with no letter, or
-/// for a number of 100 or more.
+/// The `step` argument is the position of the letter in the list of
+/// `with_letter`. The function selects no decimal place by itself for a number
+/// with no letter, or for a number of 100 or more.
 fn scaled(n: f64, step: usize, decimals: Option<u8>) -> String {
     let automatic = if step == 0 || n >= 100.0 { 0 } else { 1 };
     places(n, decimals, automatic)
@@ -342,7 +444,7 @@ fn scaled(n: f64, step: usize, decimals: Option<u8>) -> String {
 
 /// Returns the number of digits before the decimal point of a text.
 ///
-/// The text holds no sign, because `si` formats the absolute value.
+/// The text holds no sign, because `with_letter` formats the absolute value.
 fn whole_digits(text: &str) -> usize {
     text.find('.').unwrap_or(text.len())
 }
@@ -379,9 +481,9 @@ mod tests {
     #[test]
     fn format_value_adds_a_letter_for_the_scale_of_a_byte_count() {
         assert_eq!(format_value(999.0, Some("bytes"), None), "999B");
-        assert_eq!(format_value(1_500.0, Some("bytes"), None), "1.5KB");
-        assert_eq!(format_value(2_000_000.0, Some("bytes"), None), "2MB");
-        assert_eq!(format_value(3_000_000_000.0, Some("bytes"), None), "3GB");
+        assert_eq!(format_value(1_536.0, Some("bytes"), None), "1.5KiB");
+        assert_eq!(format_value(2_097_152.0, Some("bytes"), None), "2MiB");
+        assert_eq!(format_value(3_221_225_472.0, Some("bytes"), None), "3GiB");
     }
 
     #[test]
@@ -392,6 +494,7 @@ mod tests {
     #[test]
     fn format_value_keeps_the_sign_of_a_negative_number() {
         assert_eq!(format_value(-1_500.0, None, None), "-1.5K");
+        assert_eq!(format_value(-1_536.0, Some("bytes"), None), "-1.5KiB");
     }
 
     #[test]
@@ -427,7 +530,7 @@ mod tests {
     #[test]
     fn format_value_keeps_every_place_that_the_caller_asks_for() {
         assert_eq!(format_value(42.0, Some("percent"), Some(2)), "42.00%");
-        assert_eq!(format_value(1_500.0, Some("bytes"), Some(2)), "1.50KB");
+        assert_eq!(format_value(1_536.0, Some("bytes"), Some(2)), "1.50KiB");
         assert_eq!(format_value(2.6, Some("seconds"), Some(0)), "3s");
         assert_eq!(format_value(7.0, None, Some(1)), "7.0");
     }
@@ -437,11 +540,11 @@ mod tests {
     #[test]
     fn format_value_takes_the_next_letter_when_the_rounded_number_reaches_1000() {
         for (value, unit, decimals, expected) in [
-            (999.9, Some("bytes"), None, "1KB"),
-            (999_999.0, Some("bytes"), Some(2), "1.00MB"),
-            (999_999.0, Some("bytes"), None, "1MB"),
+            (999.9, Some("bytes"), None, "1KiB"),
+            (1_023_999.0, Some("bytes"), Some(2), "0.98MiB"),
+            (1_048_000.0, Some("bytes"), None, "1MiB"),
             (999.6, None, Some(0), "1K"),
-            (-999.9, Some("bytes"), None, "-1KB"),
+            (-999.9, Some("bytes"), None, "-1KiB"),
             (999_600.0, None, None, "1M"),
             (999_600_000.0, None, None, "1G"),
             (999_600_000_000.0, None, None, "1T"),
@@ -466,8 +569,8 @@ mod tests {
             (999_400_000.0, None, None, "999M"),
             (999_400_000_000.0, None, None, "999G"),
             (999_400_000_000_000.0, None, None, "999T"),
-            (999_994.0, Some("bytes"), Some(2), "999.99KB"),
             (1234.5678, None, Some(4), "1.2346K"),
+            (1_023_989.0, Some("bytes"), Some(2), "999.99KiB"),
         ] {
             assert_eq!(
                 format_value(value, unit, decimals),
@@ -483,6 +586,155 @@ mod tests {
     fn format_value_keeps_the_largest_letter_for_a_number_of_1000_or_more() {
         assert_eq!(format_value(1.5e18, None, Some(0)), "1500P");
         assert_eq!(format_value(999.6e15, None, None), "1000P");
+        assert_eq!(bytes(Scale::Iec, false).text(2f64.powi(60)), "1024PiB");
+    }
+
+    fn bytes(scale: Scale, short: bool) -> NumberFormat<'static> {
+        NumberFormat {
+            unit: Some("bytes"),
+            decimals: None,
+            scale,
+            short,
+        }
+    }
+
+    /// The IEC scale counts in steps of 1024, and its letters hold two
+    /// characters. Each row holds a count of bytes and the text of the long
+    /// form.
+    #[test]
+    fn the_iec_scale_counts_in_steps_of_1024() {
+        for (value, expected) in [
+            (0.0, "0B"),
+            (512.0, "512B"),
+            (1_024.0, "1KiB"),
+            (1_536.0, "1.5KiB"),
+            (12.3 * 1_048_576.0, "12.3MiB"),
+            (855.0 * 1_048_576.0, "855MiB"),
+            (1_024.0_f64.powi(3), "1GiB"),
+            (1_024.0_f64.powi(4), "1TiB"),
+            (1.5 * 1_024.0_f64.powi(5), "1.5PiB"),
+        ] {
+            assert_eq!(
+                bytes(Scale::Iec, false).text(value),
+                expected,
+                "The value {value} on the IEC scale."
+            );
+        }
+    }
+
+    /// The whole part holds three digits at most on the IEC scale too. The
+    /// number 1010 KiB therefore takes the letter `Mi`.
+    #[test]
+    fn the_iec_scale_keeps_three_digits_in_the_whole_part() {
+        assert_eq!(bytes(Scale::Iec, false).text(1_010.0 * 1_024.0), "1MiB");
+        assert_eq!(bytes(Scale::Iec, false).text(999.0 * 1_024.0), "999KiB");
+        assert_eq!(bytes(Scale::Iec, false).text(1_000.0), "1KiB");
+        assert_eq!(bytes(Scale::Iec, false).text(1_023.0), "1KiB");
+        assert_eq!(bytes(Scale::Iec, false).text(999.4), "999B");
+    }
+
+    #[test]
+    fn the_si_scale_counts_in_steps_of_1000() {
+        for (value, expected) in [
+            (999.0, "999B"),
+            (1_500.0, "1.5KB"),
+            (2_000_000.0, "2MB"),
+            (3_000_000_000.0, "3GB"),
+            (999_999.0, "1MB"),
+        ] {
+            assert_eq!(
+                bytes(Scale::Si, false).text(value),
+                expected,
+                "The value {value} on the SI scale."
+            );
+        }
+    }
+
+    /// The short form writes the letter of the scale alone. A number with no
+    /// letter then holds no unit at all.
+    #[test]
+    fn the_short_form_leaves_out_the_letter_b() {
+        assert_eq!(bytes(Scale::Iec, true).text(512.0), "512");
+        assert_eq!(bytes(Scale::Iec, true).text(1_536.0), "1.5Ki");
+        assert_eq!(bytes(Scale::Iec, true).text(12.3 * 1_048_576.0), "12.3Mi");
+        assert_eq!(bytes(Scale::Si, true).text(1_500.0), "1.5K");
+        assert_eq!(bytes(Scale::Si, true).text(512.0), "512");
+        assert_eq!(bytes(Scale::Iec, true).text(-1_536.0), "-1.5Ki");
+    }
+
+    #[test]
+    fn a_rate_of_bytes_keeps_its_suffix_in_both_forms() {
+        let rate = |scale, short| NumberFormat {
+            unit: Some("bytes/s"),
+            decimals: None,
+            scale,
+            short,
+        };
+        assert_eq!(
+            rate(Scale::Iec, false).text(12.3 * 1_048_576.0),
+            "12.3MiB/s"
+        );
+        assert_eq!(rate(Scale::Iec, true).text(12.3 * 1_048_576.0), "12.3Mi/s");
+        assert_eq!(rate(Scale::Iec, false).text(512.0), "512B/s");
+        assert_eq!(rate(Scale::Iec, true).text(512.0), "512/s");
+        assert_eq!(rate(Scale::Si, false).text(1_500.0), "1.5KB/s");
+        assert_eq!(rate(Scale::Si, true).text(1_500.0), "1.5K/s");
+    }
+
+    /// A count of things has no scale of 1024, and a unit that has no scale
+    /// ignores both fields.
+    #[test]
+    fn a_number_that_is_not_a_count_of_bytes_ignores_the_scale_and_the_short_form() {
+        for unit in [None, Some("furlongs"), Some("percent"), Some("seconds")] {
+            let plain = NumberFormat {
+                unit,
+                ..NumberFormat::default()
+            };
+            let set = NumberFormat {
+                unit,
+                decimals: None,
+                scale: Scale::Iec,
+                short: true,
+            };
+            let other = NumberFormat {
+                scale: Scale::Si,
+                short: false,
+                ..set
+            };
+            assert_eq!(set.text(1_536.0), plain.text(1_536.0), "The unit {unit:?}.");
+            assert_eq!(
+                other.text(1_536.0),
+                plain.text(1_536.0),
+                "The unit {unit:?}."
+            );
+        }
+        assert_eq!(NumberFormat::default().text(1_500.0), "1.5K");
+    }
+
+    #[test]
+    fn the_default_format_is_the_iec_scale_and_the_long_form() {
+        let format = NumberFormat::default();
+        assert_eq!((format.scale, format.short), (Scale::Iec, false));
+        let of_bytes = NumberFormat {
+            unit: Some("bytes"),
+            ..format
+        };
+        assert_eq!(of_bytes.text(1_536.0), "1.5KiB");
+    }
+
+    #[test]
+    fn a_format_keeps_every_place_that_the_caller_asks_for() {
+        let format = NumberFormat {
+            decimals: Some(2),
+            ..bytes(Scale::Iec, true)
+        };
+        assert_eq!(format.text(1_536.0), "1.50Ki");
+        assert_eq!(format.text(512.0), "512.00");
+    }
+
+    #[test]
+    fn a_format_returns_a_symbol_for_a_value_that_is_not_finite() {
+        assert_eq!(bytes(Scale::Iec, true).text(f64::NAN), MISSING);
     }
 
     #[test]

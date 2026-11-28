@@ -95,6 +95,8 @@ its series.
 |---|---|
 | `unit` | The panel writes each number in this unit. |
 | `decimals` | The panel writes each number with this number of decimal places. |
+| `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
+| `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
 | `min` | The panel puts this value at the bottom of the small chart. |
 | `max` | The panel puts this value at the top of the small chart. |
 | `reduce` | The panel reduces each series to one number with this step. |

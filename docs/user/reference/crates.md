@@ -61,10 +61,11 @@ on `thunderbox-core`.
 | `TopPanel` | The panel of the kind `top`. |
 | `RowPanel` | The line of a row panel. |
 | `PanelData` | The data that a panel shows: `Loading`, `Frames`, or `Error`. |
-| `PanelOptions` | The unit, the decimal places, the range, the step of `reduce`, and the thresholds of a panel. |
+| `PanelOptions` | The unit, the decimal places, the scale, the short form, the range, the step of `reduce`, and the thresholds of a panel. |
 | `Theme` | The colours that a panel uses. |
 | `Marker` | The glyph that a chart draws a point with. |
 | `draws_a_panel` | The function that states whether a panel of one size holds a cell for its data. |
+| `NumberFormat` | The value that states how to write a number: the unit, the decimal places, the scale, and the short form. `NumberFormat::text` writes the number. |
 | `format_value`, `format_time`, `format_clock`, `format_from_now`, `format_window`, `format_held_window`, `format_held_window_short` | The functions that write a number, a time of day, a time of day with a date for a long span, a label of the axis of time, the sentence of a window, the sentence of a held window, and the short form of that sentence. |
 | `last_value` | The function that returns the most recent value of some frames. |
 | `LOADING`, `NO_DATA`, `MISSING` | The texts `loading…`, `no data`, and `—`. |
@@ -141,6 +142,7 @@ cargo run -p thunderbox-dashboard --example full_embed
 | `Query`, `QueryRequest`, `SourceUid` | A query, and the context that a data source needs to answer it. |
 | `max_data_points` | The function that returns the point limit of a panel. |
 | `Reduce` | The step that reduces a column of numbers to one number. |
+| `Scale` | The scale that writes a count of bytes: `Iec` or `Si`. |
 | `TimeRange`, `RelativeTime`, `TimeWindow`, `Timestamp` | The time range, a moment, a window, and a count of milliseconds after the Unix epoch. |
 | `MIN_SPAN_MS`, `MAX_SPAN_MS` | The narrowest and the widest time range that the keys give, and that `TimeRange::validate` accepts. |
 | `now_ms`, `parse_duration_ms` | The functions that read the clock, and that read a duration. `parse_duration_ms` returns an error for a duration that does not fit. |

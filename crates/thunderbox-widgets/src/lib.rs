@@ -18,8 +18,9 @@
 //! # The panels
 //!
 //! Each panel takes a title, the data, and a theme. Each panel also takes a
-//! [`PanelOptions`] value, which states the unit, the number of decimal places,
-//! the range of a meter, and the thresholds.
+//! [`PanelOptions`] value. That value states the unit, the number of decimal
+//! places, the scale, the short form, the range of a meter, and the
+//! thresholds.
 //!
 //! - [`TimeSeriesPanel`] draws one or more values against time.
 //! - [`StatPanel`] draws one large number for each series.
@@ -65,8 +66,8 @@ pub use theme::Theme;
 pub use timeseries::{TimeLabels, TimeSeriesPanel, last_value};
 pub use top::TopPanel;
 pub use value::{
-    MISSING, format_clock, format_from_now, format_held_window, format_held_window_short,
-    format_time, format_value, format_window,
+    MISSING, NumberFormat, format_clock, format_from_now, format_held_window,
+    format_held_window_short, format_time, format_value, format_window,
 };
 
 use thunderbox_core::Frame;

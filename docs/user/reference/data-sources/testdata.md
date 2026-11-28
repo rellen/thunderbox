@@ -87,7 +87,7 @@ shape of the list of the data source `sysinfo`, so a top panel can draw it.
 | `pid` | An invented number of the process. | numbers, and an identifier | none | 6 cells |
 | `name` | The name of the process. | text | none | none |
 | `cpu` | A share of the processor that moves slowly. | numbers | `percent` | 4 cells |
-| `MemB` | An amount of memory that moves slowly, in bytes. | numbers | none | 4 cells |
+| `MemB` | An amount of memory that moves slowly, in bytes. | numbers | `bytes`, in the short form | 5 cells |
 
 The list holds these processes, in this order:
 
@@ -108,8 +108,9 @@ The list holds these processes, in this order:
 
 - A share of 100 is one whole core. The process `compiler` therefore reaches
   almost two cores.
-- The column `MemB` holds bytes and states no unit, as in the list of the data
-  source `sysinfo`. A panel writes the letter of the scale alone, as in `855M`.
+- The column `MemB` holds bytes in the short form, as in the list of the data
+  source `sysinfo`. A panel writes the letter of the scale alone, as in `855Mi`.
+  The column states no scale, so the panel chooses it.
 - The memory of each process moves between 0.8 and 1.2 times its mean.
 - Each value depends on the seed and on the end of the window alone. A window
   in the past therefore shows the list of that moment.

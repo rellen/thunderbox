@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, Timestamp};
+use crate::{Error, Result, Scale, Timestamp};
 
 /// A set of columns that a data source returns.
 ///
@@ -227,6 +227,17 @@ pub struct FieldConfig {
     pub unit: Option<String>,
     /// The number of decimal places that a panel shows.
     pub decimals: Option<u8>,
+    /// The scale that writes a count of bytes. A panel that states a scale
+    /// wins over this field. A column that states no scale takes
+    /// [`Scale::Iec`]. Only a count of bytes has a scale.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale: Option<Scale>,
+    /// States whether a count of bytes takes the short form, which leaves out
+    /// the letter `B`. A panel that states this field wins over this field. A
+    /// column that states no value takes the long form. Only a count of bytes
+    /// has a short form.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub short: Option<bool>,
     /// The smallest value that an axis shows.
     pub min: Option<f64>,
     /// The largest value that an axis shows.
@@ -244,9 +255,9 @@ pub struct FieldConfig {
     ///   for it, so a legend pattern, a reduction, and a chart skip it.
     /// - A panel writes every digit of each number. It writes no letter of the
     ///   scale, such as `K`, and it writes no unit.
-    /// - The `unit`, the `decimals`, and the thresholds of a panel never apply
-    ///   to it. The `decimals` of this configuration applies when the data
-    ///   source states it.
+    /// - The `unit`, the `decimals`, the `scale`, the `short` field, and the
+    ///   thresholds of a panel never apply to it. The `decimals` of this
+    ///   configuration applies when the data source states it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub identifier: bool,
     /// The number of cells that the column takes in a table panel or a top
@@ -507,6 +518,29 @@ mod tests {
         };
         let text = toml::to_string(&config).unwrap();
         assert!(text.contains("width = 6"), "{text}");
+        let back: FieldConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back, config);
+    }
+
+    #[test]
+    fn an_ordinary_configuration_writes_no_scale_key_and_no_short_key() {
+        let text = toml::to_string(&FieldConfig::default()).unwrap();
+        assert!(!text.contains("scale"), "The form changed. {text}");
+        assert!(!text.contains("short"), "The form changed. {text}");
+        let back: FieldConfig = toml::from_str(&text).unwrap();
+        assert_eq!((back.scale, back.short), (None, None));
+    }
+
+    #[test]
+    fn a_scale_and_a_short_form_survive_a_round_trip_through_toml() {
+        let config = FieldConfig {
+            scale: Some(Scale::Si),
+            short: Some(true),
+            ..Default::default()
+        };
+        let text = toml::to_string(&config).unwrap();
+        assert!(text.contains("scale = \"si\""), "{text}");
+        assert!(text.contains("short = true"), "{text}");
         let back: FieldConfig = toml::from_str(&text).unwrap();
         assert_eq!(back, config);
     }

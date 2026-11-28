@@ -130,7 +130,7 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0085](0085-a-panel-can-keep-a-column-of-numbers-at-the-left.md) | A panel can keep a column of numbers at the left | Accepted | new |
 | [0086](0086-a-table-rounds-a-number-to-fit-its-column.md) | A table rounds a number to fit its column | Accepted | new |
 | [0087](0087-a-column-can-take-a-fixed-width-and-the-other-columns-share-the-rest.md) | A column can take a fixed width, and the other columns share the rest | Accepted | new |
-| [0088](0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md) | The process list names its memory column MemB and states no unit | Accepted | new |
+| [0088](0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md) | The process list names its memory column MemB and states no unit | Superseded by [0097](0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md) | new |
 | [0089](0089-the-labels-of-the-axis-of-values-stand-at-the-right.md) | The labels of the axis of values stand at the right | Accepted | new |
 | [0090](0090-a-filled-chart-draws-no-line-over-the-fill-of-its-last-series.md) | A filled chart draws no line over the fill of its last series | Superseded by [0096](0096-a-filled-chart-of-several-series-chooses-one-series-for-each-cell.md) | new |
 | [0091](0091-a-held-window-labels-its-time-axis-with-clock-times.md) | A held window labels its time axis with clock times | Accepted | new |
@@ -139,3 +139,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0094](0094-the-program-draws-a-frame-only-when-the-screen-can-change.md) | The program draws a frame only when the screen can change | Accepted | new |
 | [0095](0095-the-checks-run-with-the-newest-release-and-with-the-oldest-release.md) | The checks run with the newest release and with the oldest release | Accepted | new |
 | [0096](0096-a-filled-chart-of-several-series-chooses-one-series-for-each-cell.md) | A filled chart of several series chooses one series for each cell | Accepted | new |
+| [0097](0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md) | A count of bytes uses the IEC scale, and a panel can choose the scale and the short form | Accepted | [ADR 0088](0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md) |

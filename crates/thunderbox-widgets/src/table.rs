@@ -26,7 +26,7 @@ use ratatui_widgets::table::{Cell, Row, Table};
 use thunderbox_core::{Field, Frame, Values};
 
 use crate::panel::{NO_DATA, clip, frames_or_message, panel_block, render_message};
-use crate::{MISSING, PanelData, PanelOptions, Theme, draws_a_panel, format_time, format_value};
+use crate::{MISSING, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel, format_time};
 
 /// The smallest width that the panel gives to a column.
 ///
@@ -272,7 +272,7 @@ pub(crate) fn missing_entry(theme: &Theme) -> Entry {
 /// fewest.
 ///
 /// The function writes the number again with one decimal place fewer at each
-/// step, down to no decimal place. It calls [`format_value`] for each text. The
+/// step, down to no decimal place. It calls [`NumberFormat::text`] for each text. The
 /// format therefore decides how a number rounds, and which letter of the scale
 /// it takes. The number 999.9K becomes `1M` with no decimal place. The function
 /// keeps a text only when it needs fewer cells than the text before it. The
@@ -280,12 +280,16 @@ pub(crate) fn missing_entry(theme: &Theme) -> Entry {
 ///
 /// The `decimals` argument is the number of decimal places that the panel
 /// asks for. The format writes at most two places when `decimals` is `None`.
-fn shorter_texts(value: f64, unit: Option<&str>, decimals: Option<u8>, full: &str) -> Vec<String> {
-    let most = decimals.unwrap_or(2);
+fn shorter_texts(value: f64, format: NumberFormat<'_>, full: &str) -> Vec<String> {
+    let most = format.decimals.unwrap_or(2);
     let mut kept: Vec<String> = Vec::new();
     let mut width = display_width(full);
     for places in (0..most).rev() {
-        let text = format_value(value, unit, Some(places));
+        let text = NumberFormat {
+            decimals: Some(places),
+            ..format
+        }
+        .text(value);
         let cells = display_width(&text);
         if cells < width {
             width = cells;
@@ -323,12 +327,7 @@ pub(crate) fn entry(field: &Field, row: usize, options: &PanelOptions<'_>, theme
                 let shorter = if field.config.identifier {
                     Vec::new()
                 } else {
-                    shorter_texts(
-                        v,
-                        options.unit_for(&field.config),
-                        options.decimals_for(&field.config),
-                        &text,
-                    )
+                    shorter_texts(v, options.format_for(&field.config), &text)
                 };
                 Entry {
                     text,
@@ -704,7 +703,7 @@ pub(crate) fn draw_sheet(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use thunderbox_core::{FieldConfig, Threshold};
+    use thunderbox_core::{FieldConfig, Scale, Threshold};
 
     /// Returns a list that holds one frame. The frame holds a time column and
     /// one column of numbers.
@@ -1007,6 +1006,33 @@ mod tests {
         let p = TablePanel::new("CPU", PanelData::Frames(&f), &theme).options(options);
         let out = text(&render(&p, 20, 5));
         assert!(out.contains("42%"), "The panel wins over the column. {out}");
+    }
+
+    #[test]
+    fn the_panel_writes_a_count_of_bytes_with_the_scale_and_the_form_of_the_panel_and_the_column() {
+        let theme = Theme::default();
+        let f = vec![Frame::new(vec![
+            Field::f64("x", vec![Some(1.5 * 1_048_576.0)]).with_config(FieldConfig {
+                unit: Some("bytes".into()),
+                short: Some(true),
+                ..Default::default()
+            }),
+        ])];
+        let draw = |options| {
+            let p = TablePanel::new("mem", PanelData::Frames(&f), &theme).options(options);
+            text(&render(&p, 20, 5))
+        };
+        let column = draw(PanelOptions::default());
+        assert!(
+            column.contains("1.5Mi") && !column.contains("1.5MiB"),
+            "{column}"
+        );
+        let panel = draw(PanelOptions {
+            scale: Some(Scale::Si),
+            short: Some(false),
+            ..Default::default()
+        });
+        assert!(panel.contains("1.6MB"), "{panel}");
     }
 
     #[test]
@@ -1795,16 +1821,57 @@ mod tests {
         assert_eq!(cell_text("1.26G", &one, 2, true).as_deref(), Some("1G"));
     }
 
+    /// Returns a format for a unit and a count of decimal places. The format
+    /// takes the IEC scale and the long form.
+    fn format(unit: Option<&str>, decimals: Option<u8>) -> NumberFormat<'_> {
+        NumberFormat {
+            unit,
+            decimals,
+            ..NumberFormat::default()
+        }
+    }
+
     #[test]
     fn shorter_texts_round_with_the_format_and_never_cut_a_digit() {
-        assert_eq!(shorter_texts(12_300_000.0, None, None, "12.3M"), ["12M"]);
         assert_eq!(
-            shorter_texts(1_260_000_000.0, None, Some(2), "1.26G"),
+            shorter_texts(12_300_000.0, format(None, None), "12.3M"),
+            ["12M"]
+        );
+        assert_eq!(
+            shorter_texts(1_260_000_000.0, format(None, Some(2)), "1.26G"),
             ["1.3G", "1G"]
         );
-        assert_eq!(shorter_texts(999_950.0, None, Some(1), "1.0M"), ["1M"]);
-        assert!(shorter_texts(855_000_000.0, Some("bytes"), None, "855MB").is_empty());
-        assert!(shorter_texts(98_765.0, Some("percent"), Some(0), "98765%").is_empty());
+        assert_eq!(
+            shorter_texts(999_950.0, format(None, Some(1)), "1.0M"),
+            ["1M"]
+        );
+        assert!(
+            shorter_texts(855.0 * 1_048_576.0, format(Some("bytes"), None), "855MiB").is_empty()
+        );
+        assert!(shorter_texts(98_765.0, format(Some("percent"), Some(0)), "98765%").is_empty());
+    }
+
+    #[test]
+    fn shorter_texts_keep_the_scale_and_the_short_form_of_the_format() {
+        let short = NumberFormat {
+            unit: Some("bytes"),
+            decimals: Some(2),
+            scale: Scale::Iec,
+            short: true,
+        };
+        assert_eq!(
+            shorter_texts(1_261.0 * 1_048_576.0, short, "1.23Gi"),
+            ["1.2Gi", "1Gi"]
+        );
+        let si = NumberFormat {
+            scale: Scale::Si,
+            short: false,
+            ..short
+        };
+        assert_eq!(
+            shorter_texts(1_260_000_000.0, si, "1.26GB"),
+            ["1.3GB", "1GB"]
+        );
     }
 
     #[test]
@@ -1986,12 +2053,32 @@ mod tests {
             unit: Some("bytes"),
             ..Default::default()
         };
-        // The text `855MB` needs five cells, and its form with no decimal place
+        // The text `855MiB` needs six cells, and its form with no decimal place
         // is the same text.
         assert_eq!(
-            one_number(855_000_000.0, options, FieldConfig::default(), 4),
+            one_number(855.0 * 1_048_576.0, options, FieldConfig::default(), 4),
             MISSING
         );
+    }
+
+    #[test]
+    fn the_panel_drops_decimal_places_of_a_count_of_bytes_in_the_short_form() {
+        let options = PanelOptions {
+            unit: Some("bytes"),
+            decimals: Some(2),
+            short: Some(true),
+            ..Default::default()
+        };
+        let value = 1.26 * 1_073_741_824.0;
+        assert_eq!(
+            one_number(value, options, FieldConfig::default(), 6),
+            "1.26Gi"
+        );
+        assert_eq!(
+            one_number(value, options, FieldConfig::default(), 5),
+            "1.3Gi"
+        );
+        assert_eq!(one_number(value, options, FieldConfig::default(), 4), "1Gi");
     }
 
     #[test]

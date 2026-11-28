@@ -108,6 +108,8 @@ compare two refreshes.
 |---|---|
 | `unit` | The panel writes the number and the range row in this unit. |
 | `decimals` | The panel writes the number and the range row with this number of decimal places. |
+| `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
+| `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
 | `min` | The panel puts this value at the left end of each meter. |
 | `max` | The panel puts this value at the right end of each meter. |
 | `reduce` | The panel reduces each series to one number with this step. |

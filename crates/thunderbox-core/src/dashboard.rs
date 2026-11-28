@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Query, Reduce, Result, Threshold, TimeRange, variable};
+use crate::{Error, Query, Reduce, Result, Scale, Threshold, TimeRange, variable};
 
 /// The width of the layout grid, in grid columns.
 ///
@@ -104,6 +104,9 @@ impl Dashboard {
     /// - the refresh duration is 0, in any unit;
     /// - a panel has a width or a height of 0;
     /// - a panel states a unit that [`UNITS`] does not hold;
+    /// - a panel that is not a top panel states the field `scale` or the field
+    ///   `short`, and its unit is `percent` or `seconds`. No count of bytes can
+    ///   reach such a panel;
     /// - a panel reaches past the right edge of the grid;
     /// - a panel sets a `min` that is not smaller than its `max`;
     /// - a panel that is not a top panel states a `sort` column;
@@ -184,6 +187,29 @@ impl Dashboard {
                     panel.title,
                     UNITS.join(", ")
                 )));
+            }
+            // Only a count of bytes has a scale and a short form. A panel whose
+            // unit is not a count of bytes would ignore both fields. A panel
+            // that states no unit can state them, because its columns can hold
+            // bytes. A top panel can also state them, because its unit
+            // describes one column alone, and the two fields reach each of the
+            // other columns.
+            if panel.kind != PanelKind::Top
+                && let Some(unit) = panel.unit.as_deref()
+                && !matches!(unit, "bytes" | "bytes/s")
+            {
+                for (field, noun, stated) in [
+                    ("scale", "scale", panel.scale.is_some()),
+                    ("short", "short form", panel.short.is_some()),
+                ] {
+                    if stated {
+                        return Err(Error::Dashboard(format!(
+                            "panel {:?} states the field {field}, and its unit is {unit}. \
+                             Only a count of bytes has a {noun}",
+                            panel.title
+                        )));
+                    }
+                }
             }
             if let (Some(min), Some(max)) = (panel.min, panel.max)
                 && min >= max
@@ -456,8 +482,8 @@ pub struct Variable {
 
 /// One panel, and its place on the grid.
 ///
-/// The `unit`, `decimals`, `min`, `max`, and `thresholds` fields repeat the
-/// fields of [`crate::FieldConfig`]. A data source fills the column configuration. The
+/// The `unit`, `decimals`, `scale`, `short`, `min`, `max`, and `thresholds`
+/// fields repeat the fields of [`crate::FieldConfig`]. A data source fills the column configuration. The
 /// panel wins where the two disagree, because a person wrote the panel and a
 /// machine wrote the column configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -473,6 +499,23 @@ pub struct Panel {
     /// The number of decimal places that the panel shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decimals: Option<u8>,
+    /// The scale that writes a count of bytes. The value is `iec` or `si`. A
+    /// panel that states no scale takes the scale of the column, and then
+    /// [`Scale::Iec`].
+    ///
+    /// [`Dashboard::validate`] rejects the field when the unit of the panel is
+    /// `percent` or `seconds`, unless the panel is a top panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<Scale>,
+    /// States whether a count of bytes takes the short form, which leaves out
+    /// the letter `B`. The text `1.5Ki` is the short form, and `1.5KiB` is the
+    /// long form. A panel that states no value takes the form of the column, and
+    /// then the long form.
+    ///
+    /// [`Dashboard::validate`] rejects the field when the unit of the panel is
+    /// `percent` or `seconds`, unless the panel is a top panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short: Option<bool>,
     /// The smallest value that a meter shows. A gauge needs this value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
@@ -605,7 +648,7 @@ impl Target {
 /// A chart keeps a column of cells at its left edge. That column holds the
 /// labels of the axis of values. The chart takes the width of that column from
 /// its own widest label. A panel that shows a share of use writes `100%`, and a
-/// panel that shows a rate writes `8.3GB/s`. The second panel therefore draws
+/// panel that shows a rate writes `8.3GiB/s`. The second panel therefore draws
 /// the narrower chart. A person who reads one panel above the other reads two
 /// axes of time that start at different cells.
 ///
@@ -1009,10 +1052,10 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
     fn a_table_panel_and_a_top_panel_read_the_widths_of_their_columns() {
         for kind in ["table", "top"] {
             let dash =
-                Dashboard::from_toml(&one_panel(kind, "widths = { pid = 6, cpu = 4, MemB = 4 }"))
+                Dashboard::from_toml(&one_panel(kind, "widths = { pid = 6, cpu = 4, MemB = 5 }"))
                     .expect("The reader must accept a panel that states its widths.");
             assert_eq!(dash.panels[0].widths.get("pid"), Some(&6));
-            assert_eq!(dash.panels[0].widths.get("MemB"), Some(&4));
+            assert_eq!(dash.panels[0].widths.get("MemB"), Some(&5));
             let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
             assert_eq!(round, dash, "The widths must survive a round trip.");
         }
@@ -1429,6 +1472,92 @@ expr = "q"
                     "The message must list the unit {name}. {error}"
                 );
             }
+        }
+    }
+
+    /// Returns the text of a dashboard whose one panel states this unit, and
+    /// this extra line.
+    fn unit_and_line(unit: Option<&str>, line: &str) -> String {
+        let unit = unit
+            .map(|u| format!("unit = \"{u}\"\n"))
+            .unwrap_or_default();
+        format!(
+            "title = \"x\"\n[[panel]]\ntitle = \"net\"\nkind = \"stat\"\n\
+             grid = {{ x = 0, y = 0, w = 6, h = 4 }}\n{unit}{line}\n"
+        )
+    }
+
+    #[test]
+    fn from_toml_reads_the_scale_and_the_short_form_of_a_panel() {
+        let text = unit_and_line(Some("bytes"), "scale = \"si\"\nshort = true");
+        let dash = Dashboard::from_toml(&text).unwrap();
+        assert_eq!(dash.panels[0].scale, Some(Scale::Si));
+        assert_eq!(dash.panels[0].short, Some(true));
+        let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
+        assert_eq!(round, dash);
+        let plain = Dashboard::from_toml(&unit_and_line(Some("bytes"), "")).unwrap();
+        assert_eq!((plain.panels[0].scale, plain.panels[0].short), (None, None));
+        assert!(!plain.to_toml().unwrap().contains("scale"));
+        assert!(!plain.to_toml().unwrap().contains("short"));
+    }
+
+    #[test]
+    fn validate_accepts_a_scale_and_a_short_form_for_a_count_of_bytes() {
+        for unit in [Some("bytes"), Some("bytes/s"), None] {
+            for line in [
+                "scale = \"iec\"",
+                "short = false",
+                "scale = \"si\"\nshort = true",
+            ] {
+                assert!(
+                    Dashboard::from_toml(&unit_and_line(unit, line)).is_ok(),
+                    "The unit {unit:?} can hold the line {line}."
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_scale_or_a_short_form_on_a_unit_without_bytes() {
+        for unit in ["percent", "seconds"] {
+            for (field, noun, line) in [
+                ("scale", "scale", "scale = \"iec\""),
+                ("short", "short form", "short = true"),
+            ] {
+                let error = Dashboard::from_toml(&unit_and_line(Some(unit), line))
+                    .expect_err("A unit that is not a count of bytes has no scale.")
+                    .to_string();
+                assert!(
+                    error.contains(&format!(
+                        "panel \"net\" states the field {field}, and its unit is {unit}. \
+                         Only a count of bytes has a {noun}"
+                    )),
+                    "The message is wrong. {error}"
+                );
+            }
+        }
+    }
+
+    /// A top panel states a unit for the column that gives the order alone. The
+    /// fields `scale` and `short` reach every other column, so no unit of the
+    /// panel makes them useless.
+    #[test]
+    fn validate_accepts_a_scale_and_a_short_form_on_a_top_panel_of_any_unit() {
+        for unit in ["percent", "seconds", "bytes"] {
+            let text = unit_and_line(Some(unit), "scale = \"si\"\nshort = true")
+                .replace("kind = \"stat\"", "kind = \"top\"");
+            assert!(
+                Dashboard::from_toml(&text).is_ok(),
+                "A top panel of the unit {unit} can state both fields."
+            );
+        }
+    }
+
+    #[test]
+    fn from_toml_returns_an_error_for_a_scale_that_no_rule_knows() {
+        for name in ["binary", "Iec", ""] {
+            let text = unit_and_line(Some("bytes"), &format!("scale = \"{name}\""));
+            assert!(Dashboard::from_toml(&text).is_err(), "The scale {name:?}.");
         }
     }
 

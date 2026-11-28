@@ -103,7 +103,7 @@ The query `processes` reads no store. Its answer holds one frame, named
 | `pid` | The number of the process. | numbers, and an identifier | none | 6 cells |
 | `name` | The short name of the program that the process runs. | text | none | none |
 | `cpu` | The share of the processor since the sample before. A value of 100 is one whole core, as in the program `top`. | numbers | `percent` | 4 cells |
-| `MemB` | The memory that the process holds in physical memory, in bytes. | numbers | none | 4 cells |
+| `MemB` | The memory that the process holds in physical memory, in bytes. | numbers | `bytes`, in the short form | 5 cells |
 
 - The frame holds no time column, because a row describes a process and not a
   moment.
@@ -111,10 +111,13 @@ The query `processes` reads no store. Its answer holds one frame, named
   process 1234 as `1234`, and never as `1.2K`. A top panel never puts the rows
   in order by this column. The page [Numbers and units](../numbers-and-units.md)
   states the rules for an identifier.
-- The column `MemB` holds bytes and states no unit. A panel writes the letter of
-  the scale alone, as in `855M` and `2.1G`. A table panel or a top panel rounds a
-  number that does not fit its 4 cells, so `12.3M` shows `12M`. The header
-  `MemB` states that the values are bytes.
+- The column `MemB` holds bytes. It states the unit `bytes` and the short form.
+  A panel writes the letter of the scale alone, as in `855Mi` and `2.1Gi`. The
+  column states no scale, so the panel chooses it, and the default is the IEC
+  scale. The field `scale = "si"` of a panel gives `900M` in place of `858Mi`
+  for 900 million bytes. A table panel or a top panel rounds a number that does
+  not fit its 5 cells, so `12.3Mi` shows `12Mi`. The header `MemB` states that
+  the values are bytes.
 - The data source states a width for three columns. A table panel or a top
   panel gives each of them exactly that many cells, and the column `name` takes
   the rest. The field `widths` of a panel replaces a width. A number of 7 digits

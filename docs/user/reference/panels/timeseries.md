@@ -115,6 +115,8 @@ explains the rule.
 |---|---|
 | `unit` | The panel writes the labels of the axis of values in this unit. A panel that states no unit takes the unit of the first series. |
 | `decimals` | The panel writes the labels of the axis of values with this number of decimal places. A panel that states no number takes the number of the first series. |
+| `scale` | The panel writes the labels of the axis of values on this scale, when the labels hold a count of bytes. A panel that states no scale takes the scale of the first series, and then the IEC scale. |
+| `short` | The panel writes the labels of the axis of values with no letter `B` when the value is `true`. A panel that states no value takes the form of the first series, and then the long form. |
 | `min` | The panel puts this value at the bottom of the axis of values. |
 | `max` | The panel puts this value at the top of the axis of values. |
 | `value_labels` | The panel draws the labels of the axis of values at this side of their column. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. A panel that states no value uses `"right"`. |

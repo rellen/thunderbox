@@ -96,6 +96,8 @@ The panel finds each end of the range with the first rule that applies:
 |---|---|
 | `unit` | The panel writes each number in this unit. |
 | `decimals` | The panel writes each number with this number of decimal places. |
+| `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
+| `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
 | `min` | The panel puts this value at the left end of each bar. |
 | `max` | The panel puts this value at the right end of each bar. |
 | `reduce` | The panel reduces each series to one number with this step. |

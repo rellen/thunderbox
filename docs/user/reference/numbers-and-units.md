@@ -1,10 +1,16 @@
 # Numbers and units
 
-This page states how a panel writes a number. It lists the units, the decimal
-places, the steps of the field `reduce`, the thresholds, and the symbol `—`.
+This page states how a panel writes a number. It lists these parts:
+
+- the units;
+- the scales and the forms of a count of bytes;
+- the decimal places;
+- the steps of the field `reduce`;
+- the thresholds;
+- the symbol `—`.
 
 A terminal has few columns, so a panel keeps the text of a number short. It
-writes `1.2G` in place of `1234567890`.
+writes `1.1GiB` in place of `1234567890`.
 
 ## Units
 
@@ -16,11 +22,11 @@ field of the panel replaces it.
 | unit | the form of the text | examples |
 |---|---|---|
 | `percent` | The number, and then `%`. The number takes no letter of the scale, and no decimal place by default. | `43%`, `0%` |
-| `bytes` | The number with a letter of the scale, and then `B`. | `999B`, `1.5KB`, `2MB`, `3GB` |
-| `bytes/s` | The number with a letter of the scale, and then `B/s`. | `1.2MB/s`, `8.3GB/s` |
+| `bytes` | The number with a letter of the scale, and then `B`. The short form leaves out the `B`. | `999B`, `1.5KiB`, `2MiB`, `3GiB`, `1.5Ki` |
+| `bytes/s` | The number with a letter of the scale, and then `B/s`. The short form leaves out the `B`. | `1.2MiB/s`, `8.3GiB/s`, `1.2Mi/s` |
 | `seconds` | The number, and then `s`. The number takes two decimal places or fewer by default, and it takes no letter of the scale. | `1.5s`, `0.12s`, `3600s` |
-| a name of a data source that no rule knows | The number with a letter of the scale. The panel writes no name of a unit. | `1.5K`, `150K` |
-| no unit | The number with a letter of the scale. | `43`, `150K`, `-1.5K` |
+| a name of a data source that no rule knows | The number with a letter of the SI scale. The panel writes no name of a unit. | `1.5K`, `150K` |
+| no unit | The number with a letter of the SI scale. | `43`, `150K`, `-1.5K` |
 
 The panel knows these four names alone: `percent`, `bytes`, `bytes/s`, and
 `seconds`. The program returns an error for a panel that states any other name,
@@ -42,27 +48,90 @@ Two rules of format need care:
   and the number 86400 draws `86400s`. State `decimals` for a small number of
   seconds.
 
+### Scales of a count of bytes
+
+A count of bytes has two scales. The field `scale` of a panel chooses one. The
+value is `iec` or `si`. The default is `iec`.
+
+| scale | the step | the letters |
+|---|---|---|
+| `iec` | 1024 | `Ki`, `Mi`, `Gi`, `Ti`, `Pi` |
+| `si` | 1000 | `K`, `M`, `G`, `T`, `P` |
+
+- The scale applies to a count of bytes alone. A count of bytes is the unit
+  `bytes` or the unit `bytes/s`.
+- A number with no unit keeps the SI scale. A number with a unit that no rule
+  knows also keeps the SI scale. A count of things has no scale of 1024.
+- The units `percent` and `seconds` have no scale.
+- Tools such as `top` count memory in steps of 1024. The default scale
+  therefore shows the same number as such a tool.
+
+### Forms of a count of bytes
+
+A count of bytes has two forms. The field `short` of a panel chooses one. The
+value is `true` or `false`. The default is `false`.
+
+- The long form writes the letter of the scale, and then `B`. The texts `512B`,
+  `1.5KiB`, and `12.3MiB/s` are examples.
+- The short form writes the letter of the scale alone. The texts `512`, `1.5Ki`,
+  and `12.3Mi/s` are examples. A number with no letter holds no unit in this
+  form. The header of the column or the title of the panel then names the
+  unit.
+- A rate keeps `/s` at its end in both forms.
+
+The short form needs fewer cells. A narrow chart or a narrow column can use it.
+
+| value | unit | `scale` | `short` | text |
+|---|---|---|---|---|
+| 512 | `bytes` | `iec` | `false` | `512B` |
+| 512 | `bytes` | `iec` | `true` | `512` |
+| 1536 | `bytes` | `iec` | `false` | `1.5KiB` |
+| 1536 | `bytes` | `iec` | `true` | `1.5Ki` |
+| 1500 | `bytes` | `si` | `false` | `1.5KB` |
+| 1500 | `bytes` | `si` | `true` | `1.5K` |
+| 12900000 | `bytes/s` | `iec` | `false` | `12.3MiB/s` |
+| 12900000 | `bytes/s` | `iec` | `true` | `12.3Mi/s` |
+
+### Where the scale and the form come from
+
+A panel can state both fields. A data source can also attach both fields to a
+column. The panel wins over the column. When neither states a field, the scale
+is `iec` and the form is the long form. A panel can state one field and leave
+the other field to the column.
+
+The program returns an error for a panel that states `scale` or `short` when
+its unit is `percent` or `seconds`. No count of bytes can reach such a panel.
+The error reads `panel "net" states the field scale, and its unit is percent.
+Only a count of bytes has a scale`. A panel that states no unit can state both
+fields, because its columns can hold bytes. A top panel is the exception. Its
+unit describes one column, and the two fields reach every other column. The
+program therefore accepts both fields on a top panel of any unit.
+
+An identifier ignores both fields, as it ignores the unit.
+
+A top panel applies the unit and the decimal places of the panel to the column
+that puts the rows in order. It applies `scale` and `short` to every column,
+because only a column of bytes reads them.
+
 ### Letters of the scale
 
-| letter | the factor |
-|---|---|
-| none | 1 |
-| `K` | 1000 |
-| `M` | 1000 times `K` |
-| `G` | 1000 times `M` |
-| `T` | 1000 times `G` |
-| `P` | 1000 times `T` |
+Each letter is the step of its scale times the letter before it. The tables
+above list the letters.
 
-- The panel divides the number by 1000 while the number is 1000 or more, up to
-  the letter `P`.
+- The panel divides the number by the step of the scale while the number is 1000
+  or more. It stops at the letter `P` or `Pi`. The limit is 1000 on both
+  scales.
 - The panel then rounds the number to its decimal places. A number that rounds
-  to 1000 or more takes the next letter. The unit `bytes` therefore writes `1KB`
-  for 999.9 bytes, and not `1000B`.
-- The whole part of a number therefore holds three digits at most. The letter
-  `P` is the one exception, because no larger letter exists. A number of 1000
-  `P` or more keeps the letter `P`, as `1500P` does.
-- The letters count in steps of 1000, and not of 1024. The unit `bytes`
-  therefore writes `1.5KB` for 1500 bytes.
+  to 1000 or more takes the next letter. The unit `bytes` therefore writes
+  `1KiB` for 999.9 bytes, and not `1000B`.
+- The whole part of a number therefore holds three digits at most, on both
+  scales. The letter `P` and the letter `Pi` are the one exception, because no
+  larger letter exists. A number of 1000 `P` or more keeps the letter `P`, as
+  `1500P` does.
+- A number of 1000 or more on the IEC scale takes the next letter, although
+  the number is then less than 1. The unit `bytes` writes `1MiB` for 1010 `KiB`,
+  because the number 0.986 rounds to 1.0. A panel that states `decimals = 2`
+  writes `0.99MiB`.
 - A negative number keeps its minus sign, as `-1.5K` does.
 
 ## Decimal places
@@ -77,7 +146,7 @@ of decimal places. The panel removes no zero.
 | value | unit | `decimals` | text |
 |---|---|---|---|
 | 42 | `percent` | 2 | `42.00%` |
-| 1500 | `bytes` | 2 | `1.50KB` |
+| 1536 | `bytes` | 2 | `1.50KiB` |
 | 2.6 | `seconds` | 0 | `3s` |
 | 7 | none | 1 | `7.0` |
 
@@ -119,6 +188,8 @@ on it:
 |---|---|
 | `unit` | none |
 | `decimals` | none |
+| `scale` | none |
+| `short` | none |
 | `[[panel.threshold]]` | none, so the identifier keeps its usual colour |
 
 An identifier is not a series. The panels `stat`, `gauge`, `bargauge`, and
@@ -220,8 +291,8 @@ A table panel and a top panel first drop decimal places from a number that does
 not fit its column. They drop one place at each step, down to no place, and they
 draw the first text that fits. The number `12.3M` in a column of 4 cells shows
 `12M`. The panel keeps every digit of the whole part, the letter of the scale,
-the sign, and the unit. The number `855MB` in a column of 4 cells shows `—`,
-because its form with no decimal place is still `855MB`. An identifier never
+the sign, and the unit. The number `855MiB` in a column of 5 cells shows `—`,
+because its form with no decimal place is still `855MiB`. An identifier never
 loses a decimal place. A stat panel, a gauge, a bar gauge, and a chart keep the
 decimal places that the format gives.
 

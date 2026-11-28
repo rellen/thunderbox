@@ -288,14 +288,21 @@ fn rank(
     places.sort_by(|a, b| largest_first(a.0, b.0));
 
     let shown = total.min(limit);
-    let plain_options = PanelOptions::default();
+    // The scale and the short form describe a count of bytes, and a column of
+    // another unit ignores both. They therefore reach every column.
+    let plain_options = PanelOptions {
+        scale: options.scale,
+        short: options.short,
+        ..PanelOptions::default()
+    };
     let columns = headers
         .into_iter()
         .enumerate()
         .map(|(column, (header, right, _))| {
             let sorted = key == Some(column);
-            // The settings of the panel describe the column that gives the
-            // order. Every other column keeps the settings of its data source.
+            // The unit and the decimal places of the panel describe the column
+            // that gives the order. Every other column keeps the settings of
+            // its data source.
             let settings = if sorted { options } else { &plain_options };
             Column {
                 header,
@@ -762,9 +769,33 @@ mod tests {
             "The panel sets the column cpu. {out}"
         );
         assert!(
-            out.contains("150MB"),
+            out.contains("143MiB"),
             "The column memory keeps the unit of its data source. {out}"
         );
+    }
+
+    /// The scale and the short form describe a count of bytes, so they reach
+    /// every column. The unit and the decimal places of the panel describe the
+    /// column that gives the order alone.
+    #[test]
+    fn the_scale_and_the_short_form_of_the_panel_reach_every_column() {
+        let theme = Theme::default();
+        let f = processes();
+        let options = PanelOptions {
+            unit: Some("percent"),
+            scale: Some(thunderbox_core::Scale::Si),
+            short: Some(true),
+            ..Default::default()
+        };
+        let p = TopPanel::new("processes", PanelData::Frames(&f), &theme)
+            .sort_by("cpu")
+            .options(options);
+        let out = text(&render(&p, 40, 8));
+        assert!(
+            out.contains("150M") && !out.contains("150MB") && !out.contains("143Mi"),
+            "The column memory takes the SI scale and the short form. {out}"
+        );
+        assert!(out.contains("97%"), "The column cpu keeps its unit. {out}");
     }
 
     #[test]
@@ -1119,7 +1150,7 @@ mod tests {
         let f = vec![Frame::new(vec![number_field(
             "v",
             "bytes",
-            vec![Some(855_000_000.0)],
+            vec![Some(855.0 * 1_048_576.0)],
         )])];
         let p = TopPanel::new("T", PanelData::Frames(&f), &theme);
         let out = text(&render(&p, 6, 4));
@@ -1133,8 +1164,9 @@ mod tests {
         );
     }
 
-    /// Returns one frame of four processes in the shape of the process list.
-    /// The columns `pid`, `cpu`, and `MemB` state their widths.
+    /// Returns one frame of processes in the shape of the process list. The
+    /// column `MemB` holds bytes in the short form. The columns `pid`, `cpu`,
+    /// and `MemB` state the widths 6, 4, and 5.
     fn processes_with_widths(names: &[&str]) -> Vec<Frame> {
         let sized = |field: Field, width: u16| {
             let mut config = field.config.clone();
@@ -1154,7 +1186,14 @@ mod tests {
                 ),
                 text_field("name", names),
                 sized(number_field("cpu", "percent", vec![Some(5.0); rows]), 4),
-                sized(Field::f64("MemB", vec![Some(12_000_000.0); rows]), 4),
+                sized(
+                    Field::f64("MemB", vec![Some(12_000_000.0); rows]).with_config(FieldConfig {
+                        unit: Some("bytes".into()),
+                        short: Some(true),
+                        ..Default::default()
+                    }),
+                    5,
+                ),
             ],
         )]
     }
@@ -1165,10 +1204,10 @@ mod tests {
         let f = processes_with_widths(&["init", "shell"]);
         let p = TopPanel::new("processes", PanelData::Frames(&f), &theme);
         let header = line(&render(&p, 40, 8), 1);
-        // The 38 inner cells hold the widths 6, 4, and 4, three gaps, and the
-        // name with the other 21 cells. The `pid` ends at the cell 6, the name
-        // starts at the cell 8, the `cpu` ends at the cell 33, and the `MemB`
-        // fills the cells 35 to 38.
+        // The 38 inner cells hold the widths 6, 4, and 5, three gaps, and the
+        // name with the other 20 cells. The `pid` ends at the cell 6, and the
+        // name starts at the cell 8. The `cpu` ends at the cell 32, and the
+        // `MemB` ends at the cell 38.
         assert_eq!(
             header.chars().skip(4).take(3).collect::<String>(),
             "pid",
@@ -1180,7 +1219,7 @@ mod tests {
             "{header}"
         );
         assert_eq!(
-            header.chars().skip(31).take(3).collect::<String>(),
+            header.chars().skip(30).take(3).collect::<String>(),
             "cpu",
             "{header}"
         );
@@ -1191,8 +1230,8 @@ mod tests {
         );
         let row = line(&render(&p, 40, 8), 2);
         assert_eq!(
-            row.chars().skip(35).take(4).collect::<String>(),
-            " 12M",
+            row.chars().skip(34).take(5).collect::<String>(),
+            " 11Mi",
             "{row}"
         );
     }
@@ -1218,7 +1257,7 @@ mod tests {
         let widths = BTreeMap::from([("pid".to_string(), 8_u16), ("cpu".to_string(), 5)]);
         let p = TopPanel::new("processes", PanelData::Frames(&f), &theme).widths(&widths);
         let header = line(&render(&p, 40, 8), 1);
-        // The widths are 8, 5, and 4, so the name takes 38 - 17 - 3 = 18 cells
+        // The widths are 8, 5, and 5, so the name takes 38 - 18 - 3 = 17 cells
         // and starts at the cell 10.
         assert_eq!(
             header.chars().skip(6).take(3).collect::<String>(),
@@ -1231,7 +1270,7 @@ mod tests {
             "{header}"
         );
         assert_eq!(
-            header.chars().skip(31).take(3).collect::<String>(),
+            header.chars().skip(30).take(3).collect::<String>(),
             "cpu",
             "{header}"
         );

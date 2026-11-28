@@ -92,10 +92,12 @@ A writer can use these abbreviations without a definition:
 | CSV | comma separated values, a file format |
 | GIF | Graphics Interchange Format, a file format that holds a short picture that moves |
 | HTTP | HyperText Transfer Protocol, the rules that carry a request to a server |
+| IEC | International Electrotechnical Commission, the body that defines the prefixes `Ki`, `Mi`, and `Gi`, which count in steps of 1024 |
 | JSON | JavaScript Object Notation, a file format |
 | LTTB | Largest Triangle Three Buckets, an algorithm that reduces the number of points in a series |
 | PAM | Pluggable Authentication Modules, the system that Linux uses to check a password |
 | PromQL | the query language of Prometheus |
+| SI | International System of Units, the system of prefixes `K`, `M`, and `G`, which count in steps of 1000 |
 | SQL | Structured Query Language |
 | SSH | Secure Shell |
 | TLS | Transport Layer Security, the rules that keep a connection private |
@@ -422,12 +424,12 @@ The measurement: one link to an item that does not exist gives
 `cargo doc --no-deps` one warning and the code 0. The same link gives
 `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` the code 101.
 
-The count of the doctests must not fall. That count is 30 today:
+The count of the doctests must not fall. That count is 34 today:
 
 | crate | doctests |
 |---|---|
-| `thunderbox-core` | 14 |
-| `thunderbox-widgets` | 14 |
+| `thunderbox-core` | 16 |
+| `thunderbox-widgets` | 16 |
 | `thunderbox-dashboard` | 1 |
 | `thunderbox-source-prometheus` | 1 |
 | each other crate | 0 |

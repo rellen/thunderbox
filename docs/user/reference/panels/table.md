@@ -54,8 +54,8 @@ each column holds one value for each row.
 | the type of the column | the text of a cell | the place of the text |
 |---|---|---|
 | time | The time of day as `HH:MM:SS`, on the clock of Coordinated Universal Time. | left |
-| numbers | The number in the unit and with the decimal places of the panel. | right |
-| numbers that are an identifier | Every digit of the number, with no letter of the scale and no unit. The unit, the decimal places, and the thresholds of the panel do not apply. | right |
+| numbers | The number in the unit, with the decimal places, the scale, and the form of the panel. | right |
+| numbers that are an identifier | Every digit of the number, with no letter of the scale and no unit. The unit, the decimal places, the scale, the form, and the thresholds of the panel do not apply. | right |
 | text | The text. Each control character becomes a space. | left |
 | true or false | `true` or `false` | left |
 
@@ -142,7 +142,7 @@ The panel gives the width in these steps:
   decimal places, one at each step, until it fits. The number `12.3M` in a column
   of 4 cells shows `12M`. The panel never drops a digit of the whole part, a
   letter of the scale, a sign, or a unit. It shows `—` when the number with no
-  decimal place still does not fit. The number `855MB` in a column of 4 cells
+  decimal place still does not fit. The number `855MiB` in a column of 4 cells
   shows `—`. An identifier never loses a decimal place. A number of 7 digits in
   a fixed column of 6 cells shows `—`.
 - A panel that is too narrow for one column and its note draws the first
@@ -157,6 +157,8 @@ The panel gives the width in these steps:
 |---|---|
 | `unit` | The panel writes each number in this unit. |
 | `decimals` | The panel writes each number with this number of decimal places. |
+| `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
+| `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
 | `left` | The panel keeps the columns of these headers at the left. |
 | `widths` | The panel gives the columns of these headers a fixed number of cells. |
 | `[[panel.threshold]]` | The panel colours each number with the colour of the threshold that the number reaches. |

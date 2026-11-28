@@ -132,12 +132,15 @@ impl ProcessSampler {
                 ..Default::default()
             })
         };
-        // The memory column holds bytes and states no unit. A panel then writes
-        // the letter of the scale alone, as in `855M`.
+        // The memory column holds bytes in the short form. A panel then writes
+        // the letter of the scale alone, as in `855Mi`. The column takes five
+        // cells, because the letters of the IEC scale hold two characters.
         let memory = |values: Vec<f64>, name: &str| {
             Field::f64(name, values.into_iter().map(Some).collect()).with_config(FieldConfig {
+                unit: Some("bytes".to_string()),
+                short: Some(true),
                 min: Some(0.0),
-                width: Some(4),
+                width: Some(5),
                 ..Default::default()
             })
         };
@@ -228,9 +231,15 @@ mod tests {
             "The fifth duty of a data source asks for one length."
         );
         assert_eq!(frame.fields[2].config.unit.as_deref(), Some("percent"));
+        assert_eq!(frame.fields[3].config.unit.as_deref(), Some("bytes"));
         assert_eq!(
-            frame.fields[3].config.unit, None,
-            "The column MemB holds no unit, so a panel writes the letter of the scale alone."
+            frame.fields[3].config.short,
+            Some(true),
+            "The column MemB takes the short form, so a panel writes `855Mi`."
+        );
+        assert_eq!(
+            frame.fields[3].config.scale, None,
+            "The column MemB leaves the scale to the panel."
         );
     }
 
@@ -240,7 +249,7 @@ mod tests {
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
         let widths: Vec<Option<u16>> = frame.fields.iter().map(|f| f.config.width).collect();
-        assert_eq!(widths, vec![Some(6), None, Some(4), Some(4)]);
+        assert_eq!(widths, vec![Some(6), None, Some(4), Some(5)]);
     }
 
     #[test]

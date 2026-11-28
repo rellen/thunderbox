@@ -59,10 +59,11 @@ The data source `sysinfo` keeps no list from the past. The panel therefore shows
 The panel now puts the process that holds the most memory first. A process
 that holds 1000000000 bytes or more is red in the column `MemB`.
 
-The column `MemB` holds bytes and shows the letter of the scale alone, as in
-`855M`. The thresholds and the field `unit` of a top panel describe the column
-of the field `sort` alone. [The top panel](../reference/panels/top.md) states the
-rules of the order and of each column.
+The column `MemB` holds bytes in the short form. It shows the letter of the
+scale alone, as in `855Mi`. The thresholds and the fields `unit` and `decimals`
+of a top panel describe the column of the field `sort` alone. The fields
+`scale` and `short` reach every column. [The top panel](../reference/panels/top.md)
+states the rules of the order and of each column.
 
 ## Keep the number of the process at the left
 

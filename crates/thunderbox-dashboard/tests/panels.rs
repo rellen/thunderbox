@@ -557,7 +557,7 @@ async fn process_list() -> Vec<Frame> {
 }
 
 /// A top panel that draws the process list of the data source testdata gives
-/// `pid` 6 cells, `cpu` 4 cells, and `MemB` 4 cells. The name takes the rest.
+/// `pid` 6 cells, `cpu` 4 cells, and `MemB` 5 cells. The name takes the rest.
 #[tokio::test]
 async fn a_top_panel_gives_the_columns_of_the_process_list_the_widths_that_the_data_source_states()
 {
@@ -582,11 +582,11 @@ grid = { x = 0, y = 0, w = 24, h = 10 }
     let out = draw(frames.clone());
     let header: Vec<char> = out.lines().nth(1).unwrap_or_default().chars().collect();
     let at = |start: usize, count: usize| header[start..start + count].iter().collect::<String>();
-    // The 38 inner cells hold 6, 4, and 4 cells, three gaps, and 21 cells of
+    // The 38 inner cells hold 6, 4, and 5 cells, three gaps, and 20 cells of
     // the name. The border stands in the cell 0.
     assert_eq!(at(4, 3), "pid", "{out}");
     assert_eq!(at(8, 4), "name", "{out}");
-    assert_eq!(at(31, 3), "cpu", "{out}");
+    assert_eq!(at(30, 3), "cpu", "{out}");
     assert_eq!(at(35, 4), "MemB", "{out}");
     // A list with other rows keeps every column at the same cells.
     let mut other = frames;

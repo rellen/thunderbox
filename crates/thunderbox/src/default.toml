@@ -65,10 +65,13 @@ source = "machine"
 expr = "cpu.cores"
 legend = "C{{core}}"
 
+# The panel states the short form of a count of bytes. A label of the axis then
+# reads `12.3Mi/s`, and it fits a narrow chart.
 [[panel]]
 title = "network"
 kind = "timeseries"
 unit = "bytes/s"
+short = true
 grid = { x = 16, y = 7, w = 8, h = 6 }
 [[panel.target]]
 source = "machine"
@@ -88,10 +91,10 @@ source = "machine"
 expr = "cpu.cores"
 legend = "C{{core}}"
 
-# The settings of a top panel describe the column that puts the rows in
-# order. The other columns keep the hints that the data source states. The
-# column MemB holds bytes and shows the letter of the scale alone, and the
-# data source gives the columns pid, cpu, and MemB a fixed width.
+# The unit and the decimal places of a top panel describe the column that puts
+# the rows in order. The other columns keep the hints that the data source
+# states. The column MemB holds bytes in the short form, so it reads `855Mi`.
+# The data source gives the columns pid, cpu, and MemB a fixed width.
 [[panel]]
 title = "processes"
 kind = "top"

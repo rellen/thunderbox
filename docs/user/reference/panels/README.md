@@ -24,6 +24,8 @@ and `grid`.
 |---|---|---|---|---|---|---|---|
 | `unit` | x | x | x | x | x | x | |
 | `decimals` | x | x | x | x | x | x | |
+| `scale` | x | x | x | x | x | x | |
+| `short` | x | x | x | x | x | x | |
 | `min` | x | x | x | x | | | |
 | `max` | x | x | x | x | | | |
 | `reduce` | | x | x | x | | | |
@@ -65,8 +67,8 @@ The rules in this section apply to every kind except `row`. The page
 
 ### Configuration of a column
 
-A data source can attach a unit, decimal places, a range, and thresholds to a
-column. The field of the panel replaces the value of the column for each of
+A data source can attach a unit, decimal places, a scale, a form, a range, and
+thresholds to a column. The field of the panel replaces the value of the column for each of
 these. A panel that states no such field uses the value that the column states.
 
 A panel replaces the whole list of the thresholds of a column when it states
