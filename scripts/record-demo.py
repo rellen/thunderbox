@@ -65,6 +65,7 @@ key of a scene, and the `start_load` function. No scene asks for it today.
 """
 
 import argparse
+import codecs
 import contextlib
 import fcntl
 import json
@@ -584,6 +585,12 @@ def record(program, cols, rows, steps, out_path, workers=0, args=(), to_file=Fal
 
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
+    # One read can end in the middle of a character of several bytes. The
+    # decoder keeps those bytes, and it joins them to the next read. A decode
+    # of each read alone would write a replacement character there, and the
+    # picture would then draw a box in place of the character.
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+
     def drain(seconds):
         """Reads what the program draws for a number of seconds."""
         end = time.time() + seconds
@@ -597,7 +604,9 @@ def record(program, cols, rows, steps, out_path, workers=0, args=(), to_file=Fal
                 return False
             if not data:
                 return False
-            events.append([round(time.time() - start, 3), "o", data.decode("utf-8", "replace")])
+            text = decoder.decode(data)
+            if text:
+                events.append([round(time.time() - start, 3), "o", text])
         return True
 
     for pause, keys in steps:
