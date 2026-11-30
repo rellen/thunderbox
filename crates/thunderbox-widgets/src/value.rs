@@ -104,6 +104,7 @@ impl NumberFormat<'_> {
             Some("bytes") => self.bytes(v, ""),
             Some("bytes/s") => self.bytes(v, "/s"),
             Some("seconds") => format!("{}s", places(v, self.decimals, 2)),
+            Some("celsius") => format!("{}°C", places(v, self.decimals, 0)),
             _ => {
                 let (number, letter) = with_letter(v, self.decimals, Scale::Si);
                 format!("{number}{letter}")
@@ -496,6 +497,15 @@ mod tests {
     }
 
     #[test]
+    fn format_value_writes_a_temperature_as_a_number_and_the_degree_sign_and_c() {
+        assert_eq!(format_value(49.0, Some("celsius"), None), "49°C");
+        assert_eq!(format_value(48.6, Some("celsius"), None), "49°C");
+        assert_eq!(format_value(-4.0, Some("celsius"), None), "-4°C");
+        assert_eq!(format_value(48.6, Some("celsius"), Some(1)), "48.6°C");
+        assert_eq!(format_value(f64::NAN, Some("celsius"), None), MISSING);
+    }
+
+    #[test]
     fn format_value_adds_a_letter_for_the_scale_of_a_byte_count() {
         assert_eq!(format_value(999.0, Some("bytes"), None), "999B");
         assert_eq!(format_value(1_536.0, Some("bytes"), None), "1.5KiB");
@@ -710,7 +720,13 @@ mod tests {
     /// ignores both fields.
     #[test]
     fn a_number_that_is_not_a_count_of_bytes_ignores_the_scale_and_the_short_form() {
-        for unit in [None, Some("furlongs"), Some("percent"), Some("seconds")] {
+        for unit in [
+            None,
+            Some("furlongs"),
+            Some("percent"),
+            Some("seconds"),
+            Some("celsius"),
+        ] {
             let plain = NumberFormat {
                 unit,
                 ..NumberFormat::default()
@@ -819,7 +835,13 @@ mod tests {
     /// number of another unit, keep their text.
     #[test]
     fn a_number_that_is_not_a_count_of_bytes_ignores_the_bits_field() {
-        for unit in [None, Some("furlongs"), Some("percent"), Some("seconds")] {
+        for unit in [
+            None,
+            Some("furlongs"),
+            Some("percent"),
+            Some("seconds"),
+            Some("celsius"),
+        ] {
             let plain = NumberFormat {
                 unit,
                 ..NumberFormat::default()

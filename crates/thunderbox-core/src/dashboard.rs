@@ -32,9 +32,10 @@ pub const GRID_COLUMNS: u16 = 24;
 /// ```
 /// use thunderbox_core::UNITS;
 /// assert!(UNITS.contains(&"bytes/s"));
+/// assert!(UNITS.contains(&"celsius"));
 /// assert!(!UNITS.contains(&"Percent"));
 /// ```
-pub const UNITS: [&str; 4] = ["percent", "bytes", "bytes/s", "seconds"];
+pub const UNITS: [&str; 5] = ["percent", "bytes", "bytes/s", "seconds", "celsius"];
 
 /// A dashboard document.
 ///
@@ -372,7 +373,7 @@ impl Dashboard {
                 // unit, and the number would mean nothing.
                 if let Some(input) = &target.input
                     && let Some(unit) = panel.unit.as_deref()
-                    && matches!(unit, "percent" | "seconds")
+                    && matches!(unit, "percent" | "seconds" | "celsius")
                 {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states the unit {unit}, and a target of it states the \
@@ -1878,7 +1879,7 @@ expr = "q"
 
     #[test]
     fn validate_returns_an_error_for_a_scale_or_a_short_form_on_a_unit_without_bytes() {
-        for unit in ["percent", "seconds"] {
+        for unit in ["percent", "seconds", "celsius"] {
             for (field, noun, line) in [
                 ("scale", "scale", "scale = \"iec\""),
                 ("short", "short form", "short = true"),
@@ -1902,7 +1903,7 @@ expr = "q"
     /// panel makes them useless.
     #[test]
     fn validate_accepts_a_scale_and_a_short_form_on_a_top_panel_of_any_unit() {
-        for unit in ["percent", "seconds", "bytes"] {
+        for unit in ["percent", "seconds", "celsius", "bytes"] {
             let text = unit_and_line(Some(unit), "scale = \"si\"\nshort = true")
                 .replace("kind = \"stat\"", "kind = \"top\"");
             assert!(
@@ -1940,7 +1941,7 @@ expr = "q"
 
     #[test]
     fn validate_returns_an_error_for_the_bits_field_on_a_unit_without_bytes() {
-        for unit in ["percent", "seconds"] {
+        for unit in ["percent", "seconds", "celsius"] {
             let error = Dashboard::from_toml(&unit_and_line(Some(unit), "bits = true"))
                 .expect_err("A unit that is not a count of bytes has no form in bits.")
                 .to_string();
@@ -1956,7 +1957,7 @@ expr = "q"
 
     #[test]
     fn validate_accepts_the_bits_field_on_a_top_panel_of_any_unit() {
-        for unit in ["percent", "seconds", "bytes"] {
+        for unit in ["percent", "seconds", "celsius", "bytes"] {
             let text = unit_and_line(Some(unit), "bits = true")
                 .replace("kind = \"stat\"", "kind = \"top\"");
             assert!(
@@ -2053,6 +2054,19 @@ expr = "q"
                 )
             );
         }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_an_input_unit_on_a_panel_of_celsius() {
+        let error = Dashboard::from_toml(&unit_and_input("celsius"))
+            .expect_err("An input unit gives bytes, and the panel states a temperature.")
+            .to_string();
+        assert_eq!(
+            error,
+            "The dashboard is not correct. panel \"net\" states the unit celsius, and a \
+             target of it states the input unit \"KiB\". An input unit gives a count \
+             of bytes"
+        );
     }
 
     #[test]

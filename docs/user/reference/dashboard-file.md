@@ -164,7 +164,7 @@ kind.
 | `title` | text | required | every kind | The name that the border of the panel shows. A row panel shows the name in its line. |
 | `kind` | text | required | every kind | The kind of the panel. The page [The panels](panels/README.md) lists each kind. |
 | `grid` | inline table | required | every kind | The place of the panel on the grid. |
-| `unit` | text | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The unit of each value. The value must be `percent`, `bytes`, `bytes/s`, or `seconds`. The page [Numbers and units](numbers-and-units.md) states the rule of each unit. |
+| `unit` | text | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The unit of each value. The value must be `percent`, `bytes`, `bytes/s`, `seconds`, or `celsius`. The page [Numbers and units](numbers-and-units.md) states the rule of each unit. |
 | `decimals` | whole number from 0 to 255 | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The number of decimal places. |
 | `scale` | `"iec"` or `"si"` | `"iec"` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The scale that writes a count of bytes. The IEC scale counts in steps of 1024, with the letters `Ki`, `Mi`, and `Gi`. The SI scale counts in steps of 1000, with the letters `K`, `M`, and `G`. |
 | `short` | true or false | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The form of a count of bytes. The value `true` leaves out the letter `B`, so the text `1.5Ki` replaces `1.5KiB`. |
@@ -189,7 +189,7 @@ These rules apply to the fields of a panel:
 - Only a count of bytes reads `scale`, `short`, and `bits`. A count of bytes is
   the unit `bytes` or the unit `bytes/s`. The page [Numbers and units](numbers-and-units.md)
   states the rule.
-- The program matches the field `unit` against the four names exactly. The
+- The program matches the field `unit` against the five names exactly. The
   name `Percent` is a fault, and so is an empty name.
 - A top panel applies `unit`, `decimals`, and the thresholds to one column
   alone. That column is the column that puts the rows in order. The panel
@@ -313,7 +313,7 @@ rule of a threshold.
 - A panel that holds no target shows `no data`.
 - A target that states `input` converts the numbers of its own answer alone.
   A column that holds a unit already gives the panel an error. A panel that
-  states the unit `percent` or the unit `seconds` cannot hold such a target.
+  states the unit `percent`, the unit `seconds`, or the unit `celsius` cannot hold such a target.
 - The page [Variables](variables.md#form-of-a-reference) states the form of
   a reference to a variable.
 
@@ -398,10 +398,10 @@ table `[time]`. Both texts name the same moment.
 | The field `refresh` holds a duration of 0, in any unit. | `The field refresh holds "TEXT". The value must be more than 0. A dashboard with no field refresh does not refresh on a clock.` |
 | A panel has a width or a height of 0. | `panel "NAME" has zero extent` |
 | A panel reaches past the right edge of the grid. | `panel "NAME" spans past the 24-column grid (x=X w=W)` |
-| A panel states a `unit` that is not one of the four names. | `The panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds.` |
-| A panel that is not a top panel states `scale`, and its unit is `percent` or `seconds`. | `panel "NAME" states the field scale, and its unit is UNIT. Only a count of bytes has a scale` |
-| A panel that is not a top panel states `short`, and its unit is `percent` or `seconds`. | `panel "NAME" states the field short, and its unit is UNIT. Only a count of bytes has a short form` |
-| A panel that is not a top panel states `bits`, and its unit is `percent` or `seconds`. | `panel "NAME" states the field bits, and its unit is UNIT. Only a count of bytes has a form in bits` |
+| A panel states a `unit` that is not one of the five names. | `The panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius.` |
+| A panel that is not a top panel states `scale`, and its unit is `percent`, `seconds`, or `celsius`. | `panel "NAME" states the field scale, and its unit is UNIT. Only a count of bytes has a scale` |
+| A panel that is not a top panel states `short`, and its unit is `percent`, `seconds`, or `celsius`. | `panel "NAME" states the field short, and its unit is UNIT. Only a count of bytes has a short form` |
+| A panel that is not a top panel states `bits`, and its unit is `percent`, `seconds`, or `celsius`. | `panel "NAME" states the field bits, and its unit is UNIT. Only a count of bytes has a form in bits` |
 | A panel states a `min` that is not smaller than its `max`. | `panel "NAME" has min MIN and max MAX; min must be smaller than max` |
 | A panel that is not a top panel states a `sort` column. | `panel "NAME" states the sort column "COLUMN". Only a panel of the kind top reads that field` |
 | A top panel states a `sort` column that has an empty name. | `panel "NAME" states a sort column with an empty name` |
@@ -433,7 +433,7 @@ table `[time]`. Both texts name the same moment.
 | The query of a variable refers to a variable. | `variable "NAME" refers to the variable "OTHER". The query of a variable refers to no variable` |
 | A panel refers to a variable that the dashboard does not declare. | `panel "NAME" refers to undeclared variable "VARIABLE"` |
 | A target states an `input` that is not one of the known texts. | `panel "NAME" states the input unit "TEXT". The known input units are B, kB, KB, MB, GB, TB, KiB, MiB, GiB, TiB, bit, kbit, Kbit, Mbit, Gbit, Tbit, Kibit, Mibit, Gibit, Tibit, each with or without /s` |
-| A target states an `input`, and its panel states the unit `percent` or the unit `seconds`. | `panel "NAME" states the unit UNIT, and a target of it states the input unit "TEXT". An input unit gives a count of bytes` |
+| A target states an `input`, and its panel states the unit `percent`, the unit `seconds`, or the unit `celsius`. | `panel "NAME" states the unit UNIT, and a target of it states the input unit "TEXT". An input unit gives a count of bytes` |
 
 The program checks every variable before it checks a panel. A dashboard can
 therefore declare a variable after the panel that refers to it.

@@ -1154,7 +1154,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_column_that_holds_a_unit_of_its_own_gives_the_panel_an_error() {
-        for unit in ["percent", "seconds", "bytes"] {
+        for unit in ["percent", "seconds", "celsius", "bytes"] {
             let mut field = Field::f64("cpu", vec![Some(1.0)]);
             field.config.unit = Some(unit.into());
             let frame = Frame::new(vec![field]);

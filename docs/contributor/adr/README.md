@@ -145,6 +145,7 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0100](0100-a-panel-can-show-a-count-of-bytes-in-bits.md) | A panel can show a count of bytes in bits | Accepted | [ADR 0099](0099-a-target-can-state-an-input-unit-of-bits.md) |
 | [0101](0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md) | The program shows each frame at once with a synchronized update | Accepted | new |
 | [0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md) | A chart of one series can colour its cells by their height | Accepted | new |
+| [0103](0103-a-temperature-has-the-unit-celsius-and-a-panel-writes-it-as-49c.md) | A temperature has the unit celsius, and a panel writes it as 49°C | Accepted | new |
 | [0108](0108-a-gradient-can-colour-a-number-by-its-value.md) | A gradient can colour a number by its value | Accepted | [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md) |
 | [0109](0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md) | A short chart with a gradient keeps the hot colours | Accepted | [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md) |
 | [0110](0110-the-title-of-a-panel-and-the-header-of-a-table-are-bold.md) | The title of a panel and the header of a table are bold | Accepted | new |

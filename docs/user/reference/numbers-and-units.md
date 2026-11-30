@@ -17,7 +17,7 @@ writes `1.1GiB` in place of `1234567890`.
 ## Units
 
 The field `unit` of a panel names the unit. The name must be `percent`,
-`bytes`, `bytes/s`, or `seconds`. The match is exact, so the program rejects
+`bytes`, `bytes/s`, `seconds`, or `celsius`. The match is exact, so the program rejects
 `Percent` and `byte`. A data source can also attach a unit to a column, and the
 field of the panel replaces it.
 
@@ -27,12 +27,13 @@ field of the panel replaces it.
 | `bytes` | The number with a letter of the scale, and then `B`. The short form leaves out the `B`. | `999B`, `1.5KiB`, `2MiB`, `3GiB`, `1.5Ki` |
 | `bytes/s` | The number with a letter of the scale, and then `B/s`. The short form leaves out the `B`. | `1.2MiB/s`, `8.3GiB/s`, `1.2Mi/s` |
 | `seconds` | The number, and then `s`. The number takes two decimal places or fewer by default, and it takes no letter of the scale. | `1.5s`, `0.12s`, `3600s` |
+| `celsius` | The number, and then `°C`. The number takes no decimal place by default, and it takes no letter of the scale. | `49°C`, `-4°C`, `48.6°C` with `decimals = 1` |
 | a name of a data source that no rule knows | The number with a letter of the SI scale. The panel writes no name of a unit. | `1.5K`, `150K` |
 | no unit | The number with a letter of the SI scale. | `43`, `150K`, `-1.5K` |
 
-The panel knows these four names alone: `percent`, `bytes`, `bytes/s`, and
-`seconds`. The program returns an error for a panel that states any other name,
-and it writes the four names in that error. A data source can still attach any
+The panel knows these five names alone: `percent`, `bytes`, `bytes/s`,
+`seconds`, and `celsius`. The program returns an error for a panel that states any other name,
+and it writes the five names in that error. A data source can still attach any
 name to a column. No check reads that name, so such a column takes the format
 of no unit.
 
@@ -49,6 +50,10 @@ Two rules of format need care:
 - The unit `seconds` does not change the scale. The number 0.002 draws `0s`,
   and the number 86400 draws `86400s`. State `decimals` for a small number of
   seconds.
+- The unit `celsius` does not convert the number. A number must already count
+  degrees Celsius. Convert a number in kelvin or in degrees Fahrenheit in the
+  query. The panel writes the degree sign, and then the letter `C`, with no
+  space. A negative number keeps its minus sign, as in `-4°C`.
 
 ### Scales of a count of bytes
 
@@ -64,7 +69,7 @@ value is `iec` or `si`. The default is `iec`.
   `bytes` or the unit `bytes/s`.
 - A number with no unit keeps the SI scale. A number with a unit that no rule
   knows also keeps the SI scale. A count of things has no scale of 1024.
-- The units `percent` and `seconds` have no scale.
+- The units `percent`, `seconds`, and `celsius` have no scale.
 - Tools such as `top` count memory in steps of 1024. The default scale
   therefore shows the same number as such a tool.
 
@@ -102,7 +107,7 @@ the form. The value is `true` or `false`. The default is `false`.
 - The column stays in bytes. The panel multiplies each number by 8 when it
   writes the number.
 - The field applies to a count of bytes alone. A count of bytes is the unit
-  `bytes` or the unit `bytes/s`. The units `percent` and `seconds`, a number
+  `bytes` or the unit `bytes/s`. The units `percent`, `seconds`, and `celsius`, a number
   with no unit, and an identifier ignore the field.
 - The panel then applies the rules of the scale to the product with no change.
   The default scale is `iec`, as for bytes. The value `scale = "si"` selects
