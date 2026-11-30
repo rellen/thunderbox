@@ -95,6 +95,16 @@ async fn a_panel_writes_the_number_of_a_tool_that_reports_kib_on_the_iec_scale()
 }
 
 #[tokio::test]
+async fn a_panel_writes_the_number_of_a_tool_that_reports_mibit_in_bytes() {
+    let drawn = screen(&dashboard("", "input = \"Mibit\"")).await;
+    assert!(
+        drawn.contains("192MiB"),
+        "1536 Mibit is 201326592 bytes, and the IEC scale writes 192MiB. {drawn}"
+    );
+    assert!(!drawn.contains("bit"), "A panel never writes bits. {drawn}");
+}
+
+#[tokio::test]
 async fn the_panel_chooses_the_scale_and_the_short_form_of_the_converted_number() {
     let drawn = screen(&dashboard("short = true", "input = \"KiB\"")).await;
     assert!(

@@ -1027,6 +1027,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_target_that_states_a_rate_in_bits_gets_each_number_in_bytes_for_each_second() {
+        let frame = Frame::new(vec![
+            Field::time("time", vec![0, 1000, 2000]),
+            Field::f64("rx", vec![Some(8.0), None, Some(16.0)]),
+        ]);
+        let frames = answered(run_fixed(vec![frame], target_with_input("Mbit/s")).await);
+        let field = &frames[0].fields[1];
+        assert_eq!(
+            numbers(field),
+            vec![Some(1_000_000.0), None, Some(2_000_000.0)]
+        );
+        assert_eq!(
+            field.config.unit.as_deref(),
+            Some("bytes/s"),
+            "The column must hold bytes, and not bits."
+        );
+    }
+
+    #[tokio::test]
     async fn every_input_unit_multiplies_by_its_own_factor() {
         for (text, factor) in [
             ("B", 1.0),
@@ -1039,6 +1058,16 @@ mod tests {
             ("MiB", 1_048_576.0),
             ("GiB", 1_073_741_824.0),
             ("TiB", 1_099_511_627_776.0),
+            ("bit", 0.125),
+            ("kbit", 125.0),
+            ("Kbit", 125.0),
+            ("Mbit", 125_000.0),
+            ("Gbit", 125_000_000.0),
+            ("Tbit", 125_000_000_000.0),
+            ("Kibit", 128.0),
+            ("Mibit", 131_072.0),
+            ("Gibit", 134_217_728.0),
+            ("Tibit", 137_438_953_472.0),
         ] {
             let frame = Frame::new(vec![Field::f64("v", vec![Some(2.0)])]);
             let frames = answered(run_fixed(vec![frame], target_with_input(text)).await);
@@ -1156,7 +1185,8 @@ mod tests {
             state.error(),
             Some(
                 "The target states the input unit \"mb\". The known input units are B, kB, \
-                 KB, MB, GB, TB, KiB, MiB, GiB, TiB, each with or without /s."
+                 KB, MB, GB, TB, KiB, MiB, GiB, TiB, bit, kbit, Kbit, Mbit, Gbit, Tbit, Kibit, \
+                 Mibit, Gibit, Tibit, each with or without /s."
             )
         );
     }

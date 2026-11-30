@@ -143,6 +143,10 @@ The field `input` of a target states the input unit. The runtime then
 multiplies each number of the answer, so that the number holds bytes. The panel
 chooses the letter of the scale, as it does for any other count of bytes.
 
+A tool can also report bits. One byte holds 8 bits, so the factor of a bit
+unit is the number of bytes in one of that unit. A panel never shows bits. It
+shows the number of bytes that the conversion gives.
+
 The field `input` names the input unit, and it does not name the unit that a
 person reads. The field `unit` of a panel is a different field. The page
 [Dashboard file](dashboard-file.md#table-paneltarget) lists both.
@@ -158,11 +162,20 @@ person reads. The field `unit` of a panel is a different field. The page
 | `MiB` | 1048576 | `bytes` |
 | `GiB` | 1073741824 | `bytes` |
 | `TiB` | 1099511627776 | `bytes` |
+| `bit` | 0.125 | `bytes` |
+| `kbit`, `Kbit` | 125 | `bytes` |
+| `Mbit` | 125000 | `bytes` |
+| `Gbit` | 125000000 | `bytes` |
+| `Tbit` | 125000000000 | `bytes` |
+| `Kibit` | 128 | `bytes` |
+| `Mibit` | 131072 | `bytes` |
+| `Gibit` | 134217728 | `bytes` |
+| `Tibit` | 137438953472 | `bytes` |
 
-Each text of the first column can also end in `/s`, as in `MB/s` and `KiB/s`.
+Each text of the first column can also end in `/s`, as in `MB/s`, `KiB/s`, and `Mbit/s`.
 The factor stays the same. The column then holds the unit `bytes/s`.
 
-The match is exact. The program rejects `mb`, `Kb`, `PB`, and `bytes`. The
+The match is exact. The program rejects `mb`, `Kb`, `Mb`, `Mbps`, `PB`, and `bytes`. The
 error lists the known texts, and the table of errors on the page
 [Dashboard file](dashboard-file.md#second-step-dashboardvalidate) quotes it.
 
@@ -172,6 +185,7 @@ error lists the known texts, and the table of errors on the page
 | 1500 | `KB` | 1500000 `bytes` | `1.4MiB`, or `1.5MB` with `scale = "si"` |
 | 12 | `MB/s` | 12000000 `bytes/s` | `11.4MiB/s`, or `11.4Mi/s` with `short = true` |
 | 2 | `GiB` | 2147483648 `bytes` | `2GiB` |
+| 100 | `Mbit/s` | 12500000 `bytes/s` | `11.9MiB/s` |
 
 The example below is a whole dashboard file. It needs a Prometheus server at
 the stated address, because the data sources `sysinfo` and `testdata` state

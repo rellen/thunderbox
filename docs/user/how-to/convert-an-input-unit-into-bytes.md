@@ -46,6 +46,38 @@ The runtime multiplies each number of the answer by the factor of the unit. A
 number of 1536 with `input = "KiB"` becomes 1572864 bytes, and the panel shows
 `1.5MiB`.
 
+## State a rate in bits
+
+A network tool often reports a rate in bits for each second, for example
+`Mbit/s`. Use the same field with a text for bits. One byte holds 8 bits, so
+the runtime multiplies each number by the factor of that text. The factor of
+`Mbit` is 125000.
+
+A panel shows bytes, and not bits. A number of 100 with `input = "Mbit/s"`
+becomes 12500000 bytes for each second, and the panel shows `11.9MiB/s`. This
+dashboard file holds one such target:
+
+```toml
+title = "network"
+
+[source.prom]
+kind = "prometheus"
+url = "http://127.0.0.1:9090"
+
+[[panel]]
+title = "link"
+kind = "timeseries"
+grid = { x = 0, y = 0, w = 24, h = 8 }
+
+[[panel.target]]
+source = "prom"
+expr = "link_rate_mbit"
+input = "Mbit/s"
+```
+
+The text must match exactly. The program rejects `Mb`, `Mbps`, and `mbit`,
+because a wrong case would change a number by a factor of 8.
+
 ## Choose the scale and the form
 
 The panel chooses the letter after the conversion. These fields of the panel

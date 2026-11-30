@@ -648,10 +648,13 @@ pub struct Target {
     /// The unit that the tool behind the query reports.
     ///
     /// The runtime multiplies each number of the answer so that it holds
-    /// bytes, or bytes for each second. The values are `B`, `kB`, `KB`, `MB`,
-    /// `GB`, `TB`, `KiB`, `MiB`, `GiB`, and `TiB`. Each value can end in `/s`.
-    /// [`crate::INPUT_UNITS`] holds the list. A target that states no unit
-    /// leaves the numbers as the data source gave them.
+    /// bytes, or bytes for each second. The tool can report bytes or bits.
+    /// The values for bytes are `B`, `kB`, `KB`, `MB`, `GB`, `TB`, `KiB`,
+    /// `MiB`, `GiB`, and `TiB`. The values for bits are `bit`, `kbit`,
+    /// `Kbit`, `Mbit`, `Gbit`, `Tbit`, `Kibit`, `Mibit`, `Gibit`, and `Tibit`.
+    /// Each value can end in `/s`. [`crate::INPUT_UNITS`] holds the list. A
+    /// target that states no unit leaves the numbers as the data source gave
+    /// them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
 }
@@ -1641,7 +1644,7 @@ expr = "q"
 
     #[test]
     fn validate_returns_an_error_that_lists_the_input_units() {
-        for text in ["mb", "PB", "bytes", "", "MB/s/s", "MiB "] {
+        for text in ["mb", "PB", "bytes", "", "MB/s/s", "MiB ", "Mb", "Mbps"] {
             let error = Dashboard::from_toml(&target_with(&format!("input = \"{text}\"")))
                 .expect_err("An input unit that no rule knows is a fault.")
                 .to_string();
@@ -1650,7 +1653,8 @@ expr = "q"
                 format!(
                     "The dashboard is not correct. panel \"net\" states the input unit \
                      {text:?}. The known input units are B, kB, KB, MB, GB, TB, KiB, MiB, \
-                     GiB, TiB, each with or without /s"
+                     GiB, TiB, bit, kbit, Kbit, Mbit, Gbit, Tbit, Kibit, Mibit, Gibit, \
+                     Tibit, each with or without /s"
                 )
             );
         }

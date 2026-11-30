@@ -166,6 +166,7 @@
   - [ADR 0096: A filled chart of several series chooses one series for each cell](contributor/adr/0096-a-filled-chart-of-several-series-chooses-one-series-for-each-cell.md)
   - [ADR 0097: A count of bytes uses the IEC scale, and a panel can choose the scale and the short form](contributor/adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md)
   - [ADR 0098: A target can state an input unit](contributor/adr/0098-a-target-can-state-an-input-unit.md)
+  - [ADR 0099: A target can state an input unit of bits](contributor/adr/0099-a-target-can-state-an-input-unit-of-bits.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

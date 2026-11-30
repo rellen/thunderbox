@@ -241,7 +241,7 @@ rule of a threshold.
 | `source` | text | required | The name of a data source of the dashboard. |
 | `expr` | text | required | The text of the query. Only the data source reads this text. The text can hold a reference to a variable. |
 | `legend` | text | none | The pattern that names each series of the answer. The page [Legend patterns](legend-patterns.md) states the form. |
-| `input` | text | none | The unit that the tool behind the query reports. The runtime multiplies each number of the answer, so that it holds bytes, or bytes for each second. The values are `B`, `kB`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB`, and `TiB`, each with or without `/s`. The page [Numbers and units](numbers-and-units.md#input-unit) states the rule. |
+| `input` | text | none | The unit that the tool behind the query reports. The runtime multiplies each number of the answer, so that it holds bytes, or bytes for each second. The tool can report bytes or bits. The values for bytes are `B`, `kB`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB`, and `TiB`. The values for bits are `bit`, `kbit`, `Kbit`, `Mbit`, `Gbit`, `Tbit`, `Kibit`, `Mibit`, `Gibit`, and `Tibit`. Each value can end in `/s`. The page [Numbers and units](numbers-and-units.md#input-unit) states the rule. |
 
 - A panel that holds several targets joins the answers of all of them.
 - The panel runs its targets in order. It stops at the first target that
@@ -360,7 +360,7 @@ table `[time]`. Both texts name the same moment.
 | A variable names a data source that the dashboard does not declare. The program makes this check only when the dashboard declares one data source or more. | `variable "NAME" refers to undeclared source "SOURCE"` |
 | The query of a variable refers to a variable. | `variable "NAME" refers to the variable "OTHER". The query of a variable refers to no variable` |
 | A panel refers to a variable that the dashboard does not declare. | `panel "NAME" refers to undeclared variable "VARIABLE"` |
-| A target states an `input` that is not one of the known texts. | `panel "NAME" states the input unit "TEXT". The known input units are B, kB, KB, MB, GB, TB, KiB, MiB, GiB, TiB, each with or without /s` |
+| A target states an `input` that is not one of the known texts. | `panel "NAME" states the input unit "TEXT". The known input units are B, kB, KB, MB, GB, TB, KiB, MiB, GiB, TiB, bit, kbit, Kbit, Mbit, Gbit, Tbit, Kibit, Mibit, Gibit, Tibit, each with or without /s` |
 | A target states an `input`, and its panel states the unit `percent` or the unit `seconds`. | `panel "NAME" states the unit UNIT, and a target of it states the input unit "TEXT". An input unit gives a count of bytes` |
 
 The program checks every variable before it checks a panel. A dashboard can

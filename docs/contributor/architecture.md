@@ -131,7 +131,7 @@ records govern that way:
 | the area of the panels | [0021](adr/0021-a-new-area-waits.md), [0022](adr/0022-an-area-that-changes-no-point-limit-starts-no-set.md), [0028](adr/0028-the-caller-reports-one-area-as-a-size.md), [0029](adr/0029-the-runtime-asks-about-every-panel-until-an-area-arrives.md) |
 | the jobs of one set | [0030](adr/0030-a-set-of-queries-holds-one-job-for-each-panel.md), [0045](adr/0045-the-panels-of-one-set-of-queries-run-at-the-same-time.md) |
 | the tests of that way | [0032](adr/0032-each-rule-of-the-path-of-an-area-holds-a-test.md) |
-| the input unit of a target | [0098](adr/0098-a-target-can-state-an-input-unit.md) |
+| the input unit of a target | [0098](adr/0098-a-target-can-state-an-input-unit.md), [0099](adr/0099-a-target-can-state-an-input-unit-of-bits.md) |
 | the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md) |
 
 ### 5.1 Facts of a frame
@@ -420,7 +420,7 @@ documents of each feature that exists.
 | the legend pattern | [how-to](../user/how-to/name-each-series.md), [reference](../user/reference/legend-patterns.md) | 0017 |
 | the thresholds and the units | [how-to](../user/how-to/colour-a-value-that-reaches-a-bound.md), [reference](../user/reference/numbers-and-units.md) | 0007, 0080 |
 | the field `scale` and the field `short` of a panel and of a column, which write a count of bytes | [reference of the dashboard file](../user/reference/dashboard-file.md), [numbers and units](../user/reference/numbers-and-units.md) | 0097 |
-| the field `input` of a target, which converts the input unit into bytes | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/convert-an-input-unit-into-bytes.md), [numbers and units](../user/reference/numbers-and-units.md) | 0098 |
+| the field `input` of a target, which converts the input unit into bytes | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/convert-an-input-unit-into-bytes.md), [numbers and units](../user/reference/numbers-and-units.md) | 0098, 0099 |
 | one width for a stack of charts | [how-to](../user/how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | 0039, 0089 |
 | the marker | [how-to](../user/how-to/change-the-glyph-of-a-chart.md) | 0009 |
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |
