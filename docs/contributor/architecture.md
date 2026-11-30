@@ -46,6 +46,13 @@ decision. `crates/thunderbox-core/src/frame.rs` holds the types `Frame`,
 holds `Query`, which is a name of a data source and a text, and
 `QueryRequest`, which adds the window and the point limit.
 
+A target of a panel can state a name. The runtime of `thunderbox-dashboard`
+writes that name on each frame of the answer of the target, in the field
+`Frame::target`. The function `run_panel` does this work in the place where it
+applies the legend pattern and the input unit. A data source never sets the
+field. [ADR 0105](adr/0105-a-target-can-state-a-name-and-the-runtime-writes-it-on-each-frame.md)
+records the decision.
+
 ## 3. The crates
 
 | crate | what it holds | what it depends on |

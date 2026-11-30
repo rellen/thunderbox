@@ -138,7 +138,7 @@ cargo run -p thunderbox-dashboard --example full_embed
 | `Dashboard` | The dashboard document. `Dashboard::from_toml` reads it, and `Dashboard::validate` checks it. |
 | `Panel`, `PanelKind`, `GridPos`, `Target`, `Variable`, `SourceDecl`, `Align` | The parts of a dashboard. |
 | `GRID_COLUMNS` | The width of the grid: 24 columns. |
-| `Frame`, `Field`, `FieldConfig`, `Values`, `Threshold` | The answer of a data source, and the configuration of a column. `FieldConfig` holds the unit, the decimal places, the scale, the short form, the form in bits, the range, and the thresholds of a column. |
+| `Frame`, `Field`, `FieldConfig`, `Values`, `Threshold` | The answer of a data source, and the configuration of a column. A `Frame` holds the field `target`, which the runtime sets to the name of the target that the frame answers. A data source never sets that field. `FieldConfig` holds the unit, the decimal places, the scale, the short form, the form in bits, the range, and the thresholds of a column. |
 | `Query`, `QueryRequest`, `SourceUid` | A query, and the context that a data source needs to answer it. |
 | `max_data_points` | The function that returns the point limit of a panel. |
 | `Reduce` | The step that reduces a column of numbers to one number. |

@@ -254,7 +254,9 @@ where
 /// [`legend::apply`] on that answer alone, so a pattern never reaches the
 /// frames of another target. It calls [`convert_input`] on that answer alone
 /// for the same reason. The input unit of a target therefore never reaches the
-/// numbers of another target. The conversion runs before the pattern. A target
+/// numbers of another target. It calls [`name_frames`] in the same way, so the
+/// name of a target never reaches the frames of another target. The conversion
+/// runs before the pattern. A target
 /// that states an input unit that a column contradicts gives the panel an error.
 ///
 /// The function holds each query to a limit. [`answer_limit`] states that
@@ -315,12 +317,29 @@ async fn run_panel(
                     return PanelState::Error(error);
                 }
                 legend::apply(target.legend.as_deref(), &mut answer);
+                name_frames(target.name.as_deref(), &mut answer);
                 frames.append(&mut answer);
             }
             Err(error) => return PanelState::Error(error.to_string()),
         }
     }
     PanelState::Ready(Arc::new(frames))
+}
+
+/// Writes the name of a target on each frame of the answer of that target.
+///
+/// A target that states no name leaves the field [`Frame::target`] as the data
+/// source gave it. A data source never sets that field, so it then holds
+/// `None`. This function is the one place that writes the field. It runs on
+/// the answer of one target alone, so a name never reaches the frames of
+/// another target.
+fn name_frames(name: Option<&str>, answer: &mut [Frame]) {
+    let Some(name) = name else {
+        return;
+    };
+    for frame in answer {
+        frame.target = Some(name.to_string());
+    }
 }
 
 /// Multiplies each number of an answer so that it holds bytes.
@@ -829,6 +848,7 @@ mod tests {
         Target {
             source: "s".into(),
             expr: expr.into(),
+            name: None,
             legend: pattern.map(str::to_string),
             input: None,
         }
@@ -944,6 +964,7 @@ mod tests {
         let silent = Target {
             source: "silent".into(),
             expr: "up".into(),
+            name: None,
             legend: None,
             input: None,
         };
@@ -1219,6 +1240,71 @@ mod tests {
         assert_eq!(used[2], Some(2000.0));
     }
 
+    /// Returns a target of the data source `s` that states a name.
+    fn named_target(name: &str) -> Target {
+        Target {
+            name: Some(name.to_string()),
+            ..target("up", None)
+        }
+    }
+
+    /// Returns the target of each frame, in order.
+    fn target_names(frames: &[Frame]) -> Vec<Option<&str>> {
+        frames.iter().map(|f| f.target.as_deref()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_named_target_writes_its_name_on_a_frame() {
+        let frames =
+            answered(run_fixed(vec![series(vec![0], vec![Some(1.0)])], named_target("load")).await);
+        assert_eq!(target_names(&frames), vec![Some("load")]);
+    }
+
+    #[tokio::test]
+    async fn a_named_target_writes_its_name_on_each_frame_of_a_long_answer() {
+        let one = series(vec![0], vec![Some(1.0)]);
+        let frames =
+            answered(run_fixed(vec![one.clone(), one.clone(), one], named_target("load")).await);
+        assert_eq!(
+            target_names(&frames),
+            vec![Some("load"), Some("load"), Some("load")]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_target_with_no_name_leaves_the_field_target_empty() {
+        let frames =
+            answered(run_fixed(vec![series(vec![0], vec![Some(1.0)])], target("up", None)).await);
+        assert_eq!(target_names(&frames), vec![None]);
+    }
+
+    #[tokio::test]
+    async fn two_targets_of_one_panel_write_two_names_in_the_order_of_the_targets() {
+        let sources =
+            Registry::new().with("s", Arc::new(Fixed(vec![series(vec![0], vec![Some(1.0)])])));
+        let targets = [
+            named_target("load"),
+            named_target("heat"),
+            target("up", None),
+        ];
+        let state = run_panel(&sources, &targets, &range(), 10, 1_000_000, &no_values()).await;
+        let frames = answered(state);
+        assert_eq!(
+            target_names(&frames),
+            vec![Some("load"), Some("heat"), None]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_name_of_a_target_reaches_the_snapshot_that_a_panel_reads() {
+        let sources =
+            Registry::new().with("s", Arc::new(Fixed(vec![series(vec![0], vec![Some(1.0)])])));
+        let panels = asks(vec![vec![named_target("load")]], 10);
+        let snapshot = run_all(&sources, &panels, &range(), 1_000_000, &no_values()).await;
+        let frames = answered(snapshot.panel(0).clone());
+        assert_eq!(target_names(&frames), vec![Some("load")]);
+    }
+
     #[tokio::test]
     async fn the_input_unit_and_the_pattern_of_the_legend_both_apply() {
         let frame = Frame::new(vec![
@@ -1333,6 +1419,7 @@ mod tests {
         let panics = Target {
             source: "panics".into(),
             expr: "up".into(),
+            name: None,
             legend: None,
             input: None,
         };

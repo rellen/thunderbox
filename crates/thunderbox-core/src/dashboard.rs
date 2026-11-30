@@ -145,6 +145,8 @@ impl Dashboard {
     ///   and the dashboard declares at least one data source;
     /// - the query of a variable refers to a variable;
     /// - a panel refers to a variable that the dashboard does not declare;
+    /// - a target states a name that is empty;
+    /// - two targets of one panel state the same name;
     /// - a target states an input unit that [`INPUT_UNITS`] does not hold, with
     ///   or without the suffix `/s`;
     /// - a target states an input unit, and its panel states the unit `percent`
@@ -340,7 +342,26 @@ impl Dashboard {
                     )));
                 }
             }
+            // A panel finds the frames of a target by its name. An empty name
+            // and a name that two targets share would give no answer to that
+            // search.
+            let mut target_names: BTreeSet<&str> = BTreeSet::new();
             for target in &panel.targets {
+                if let Some(name) = target.name.as_deref() {
+                    if name.is_empty() {
+                        return Err(Error::Dashboard(format!(
+                            "panel {:?} states a target with an empty name",
+                            panel.title
+                        )));
+                    }
+                    if !target_names.insert(name) {
+                        return Err(Error::Dashboard(format!(
+                            "panel {:?} states the target name {name:?} two times. Each \
+                             target of a panel needs its own name",
+                            panel.title
+                        )));
+                    }
+                }
                 if !self.sources.is_empty() && !self.sources.contains_key(&target.source) {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} refers to undeclared source {:?}",
@@ -719,6 +740,15 @@ pub struct Panel {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
+    /// The name of this target.
+    ///
+    /// The runtime writes the name on each frame of the answer, in the field
+    /// [`crate::Frame::target`]. A panel can then tell the frames of one target
+    /// from the frames of another target. A target that states no name leaves
+    /// that field empty. A name must not be empty, and two targets of one
+    /// panel must not state the same name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// The name of the data source that answers this query.
     pub source: String,
     /// The query text. Only the data source reads this text.
@@ -1999,6 +2029,82 @@ expr = "q"
         );
     }
 
+    /// Returns the text of a dashboard whose one panel holds two targets, with
+    /// the lines `first` and `second` after the first and the second target.
+    fn two_targets(first: &str, second: &str) -> String {
+        format!(
+            "title = \"x\"\n[[panel]]\ntitle = \"net\"\nkind = \"stat\"\n\
+             grid = {{ x = 0, y = 0, w = 6, h = 4 }}\n\
+             [[panel.target]]\nsource = \"s\"\nexpr = \"up\"\n{first}\n\
+             [[panel.target]]\nsource = \"s\"\nexpr = \"down\"\n{second}\n"
+        )
+    }
+
+    #[test]
+    fn from_toml_reads_and_writes_the_name_of_a_target() {
+        let dash = Dashboard::from_toml(&target_with("name = \"load\"")).unwrap();
+        assert_eq!(dash.panels[0].targets[0].name.as_deref(), Some("load"));
+        let text = dash.to_toml().unwrap();
+        assert!(
+            text.contains("name = \"load\""),
+            "The writer must write the name of a target."
+        );
+        assert_eq!(Dashboard::from_toml(&text).unwrap(), dash);
+    }
+
+    #[test]
+    fn a_target_that_states_no_name_holds_none_and_the_writer_leaves_the_field_out() {
+        let dash = Dashboard::from_toml(&target_with("")).unwrap();
+        assert_eq!(dash.panels[0].targets[0].name, None);
+        assert!(
+            !dash.to_toml().unwrap().contains("name ="),
+            "The writer leaves out a field that the target does not state."
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_target_with_an_empty_name() {
+        let error = Dashboard::from_toml(&target_with("name = \"\""))
+            .expect_err("An empty name finds no frame.")
+            .to_string();
+        assert_eq!(
+            error,
+            "The dashboard is not correct. panel \"net\" states a target with an empty name"
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_two_targets_of_one_panel_with_one_name() {
+        let error = Dashboard::from_toml(&two_targets("name = \"a\"", "name = \"a\""))
+            .expect_err("Two targets of one panel share a name.")
+            .to_string();
+        assert_eq!(
+            error,
+            "The dashboard is not correct. panel \"net\" states the target name \"a\" two \
+             times. Each target of a panel needs its own name"
+        );
+    }
+
+    #[test]
+    fn validate_accepts_two_names_that_differ_and_two_targets_that_state_no_name() {
+        assert!(Dashboard::from_toml(&two_targets("name = \"a\"", "name = \"b\"")).is_ok());
+        assert!(Dashboard::from_toml(&two_targets("", "")).is_ok());
+        assert!(Dashboard::from_toml(&two_targets("name = \"a\"", "")).is_ok());
+    }
+
+    #[test]
+    fn validate_accepts_one_name_on_the_targets_of_two_panels() {
+        let text = "title = \"x\"\n\
+            [[panel]]\ntitle = \"a\"\nkind = \"stat\"\ngrid = { x = 0, y = 0, w = 6, h = 4 }\n\
+            [[panel.target]]\nsource = \"s\"\nexpr = \"up\"\nname = \"load\"\n\
+            [[panel]]\ntitle = \"b\"\nkind = \"stat\"\ngrid = { x = 6, y = 0, w = 6, h = 4 }\n\
+            [[panel.target]]\nsource = \"s\"\nexpr = \"up\"\nname = \"load\"\n";
+        assert!(
+            Dashboard::from_toml(text).is_ok(),
+            "A name needs to be unique inside one panel only."
+        );
+    }
+
     #[test]
     fn validate_accepts_each_input_unit_with_and_without_the_suffix_s() {
         for unit in crate::INPUT_UNITS {
@@ -2147,6 +2253,7 @@ expr = "up{job=\"$job\"}"
         let target = Target {
             source: "a".into(),
             expr: r#"up{job="$job"}"#.into(),
+            name: None,
             legend: None,
             input: None,
         };

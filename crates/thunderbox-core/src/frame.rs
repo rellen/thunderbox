@@ -15,6 +15,15 @@ use crate::{Error, Result, Scale, Timestamp};
 pub struct Frame {
     /// The name of the result set. A legend can show this name.
     pub name: Option<String>,
+    /// The name of the target that this frame answers.
+    ///
+    /// The runtime of `thunderbox-dashboard` writes this field on each frame
+    /// of a target that states a name. A data source never sets this field,
+    /// and it leaves the field `None`. A panel can use the field to find the
+    /// frames of one target. The field is not the same as `name`, which a data
+    /// source sets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
     /// The columns, in the order that the data source supplied them.
     pub fields: Vec<Field>,
 }
@@ -22,13 +31,18 @@ pub struct Frame {
 impl Frame {
     /// Returns a frame that has no name.
     pub fn new(fields: Vec<Field>) -> Self {
-        Self { name: None, fields }
+        Self {
+            name: None,
+            target: None,
+            fields,
+        }
     }
 
     /// Returns a frame that has a name.
     pub fn named(name: impl Into<String>, fields: Vec<Field>) -> Self {
         Self {
             name: Some(name.into()),
+            target: None,
             fields,
         }
     }
@@ -570,5 +584,25 @@ mod tests {
         assert!(text.contains("short = true"), "{text}");
         let back: FieldConfig = toml::from_str(&text).unwrap();
         assert_eq!(back, config);
+    }
+
+    #[test]
+    fn a_new_frame_and_a_named_frame_hold_no_target() {
+        assert_eq!(Frame::new(Vec::new()).target, None);
+        assert_eq!(Frame::named("a", Vec::new()).target, None);
+    }
+
+    #[test]
+    fn the_target_of_a_frame_survives_the_toml_form_and_a_frame_with_none_leaves_it_out() {
+        let mut frame = Frame::new(Vec::new());
+        let plain = toml::to_string(&frame).unwrap();
+        assert!(
+            !plain.contains("target"),
+            "The writer leaves out a target that is None."
+        );
+        frame.target = Some("load".into());
+        let text = toml::to_string(&frame).unwrap();
+        let back: Frame = toml::from_str(&text).unwrap();
+        assert_eq!(back.target.as_deref(), Some("load"));
     }
 }

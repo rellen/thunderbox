@@ -175,6 +175,7 @@
   - [ADR 0102: A chart of one series can colour its cells by their height](contributor/adr/0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md)
   - [ADR 0103: A temperature has the unit celsius, and a panel writes it as 49°C](contributor/adr/0103-a-temperature-has-the-unit-celsius-and-a-panel-writes-it-as-49c.md)
   - [ADR 0104: The temperature of a core is its own sensor, or the average of the processor sensors](contributor/adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md)
+  - [ADR 0105: A target can state a name, and the runtime writes it on each frame](contributor/adr/0105-a-target-can-state-a-name-and-the-runtime-writes-it-on-each-frame.md)
   - [ADR 0108: A gradient can colour a number by its value](contributor/adr/0108-a-gradient-can-colour-a-number-by-its-value.md)
   - [ADR 0109: A short chart with a gradient keeps the hot colours](contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
   - [ADR 0110: The title of a panel and the header of a table are bold](contributor/adr/0110-the-title-of-a-panel-and-the-header-of-a-table-are-bold.md)

@@ -302,6 +302,7 @@ rule of a threshold.
 
 | field | type | default | what it states |
 |---|---|---|---|
+| `name` | text | none | The name of the target. The runtime writes the name on each frame of the answer of the target. A grid panel uses the name to find the frames of one target. The name must not be empty. Two targets of one panel must not state the same name. |
 | `source` | text | required | The name of a data source of the dashboard. |
 | `expr` | text | required | The text of the query. Only the data source reads this text. The text can hold a reference to a variable. |
 | `legend` | text | none | The pattern that names each series of the answer. The page [Legend patterns](legend-patterns.md) states the form. |
@@ -311,6 +312,7 @@ rule of a threshold.
 - The panel runs its targets in order. It stops at the first target that
   returns an error, and the whole panel then shows that error.
 - A panel that holds no target shows `no data`.
+- A target that states `name` marks each frame of its answer with that name. A target that states no name leaves its frames with no mark.
 - A target that states `input` converts the numbers of its own answer alone.
   A column that holds a unit already gives the panel an error. A panel that
   states the unit `percent`, the unit `seconds`, or the unit `celsius` cannot hold such a target.
@@ -432,6 +434,8 @@ table `[time]`. Both texts name the same moment.
 | A variable names a data source that the dashboard does not declare. The program makes this check only when the dashboard declares one data source or more. | `variable "NAME" refers to undeclared source "SOURCE"` |
 | The query of a variable refers to a variable. | `variable "NAME" refers to the variable "OTHER". The query of a variable refers to no variable` |
 | A panel refers to a variable that the dashboard does not declare. | `panel "NAME" refers to undeclared variable "VARIABLE"` |
+| A target states the `name` with an empty text. | `panel "NAME" states a target with an empty name` |
+| Two targets of one panel state the same `name`. | `panel "NAME" states the target name "TEXT" two times. Each target of a panel needs its own name` |
 | A target states an `input` that is not one of the known texts. | `panel "NAME" states the input unit "TEXT". The known input units are B, kB, KB, MB, GB, TB, KiB, MiB, GiB, TiB, bit, kbit, Kbit, Mbit, Gbit, Tbit, Kibit, Mibit, Gibit, Tibit, each with or without /s` |
 | A target states an `input`, and its panel states the unit `percent`, the unit `seconds`, or the unit `celsius`. | `panel "NAME" states the unit UNIT, and a target of it states the input unit "TEXT". An input unit gives a count of bytes` |
 
