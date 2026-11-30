@@ -1,0 +1,332 @@
+//! The ends of the axis of values of a chart.
+//!
+//! A chart that states no limit takes the next round number above its data as
+//! the top of its axis. The axis then changes only when the data passes a round
+//! number, and not each time a new largest value arrives. This module holds
+//! that rule. It draws nothing. ADR 0113 in `docs/contributor/adr` records the
+//! decision.
+//!
+//! The round numbers depend on the unit and on the scale:
+//!
+//! - A count of bytes on the IEC scale takes 1, 2, 4, 8, 16, 32, 64, 128, 256,
+//!   and 512 times a power of 1024. A label then reads `16Mi/s` and not
+//!   `15.3Mi/s`. These numbers are the powers of 2.
+//! - Every other value takes 1, 2, and 5 times a power of 10. This holds for
+//!   `percent`, for `seconds`, for `celsius`, for a number with no unit, and for
+//!   a count of bytes on the SI scale.
+//!
+//! A panel that shows a count of bytes in bits writes `8` times the number. The
+//! round number is a round number of the text that the screen shows. The
+//! functions here therefore compute in the unit of the screen, and they give the
+//! result back in the unit of the data.
+
+use thunderbox_core::{BITS_IN_A_BYTE, Scale};
+
+use crate::NumberFormat;
+
+/// The relative error that the comparison of two round numbers accepts.
+const TOLERANCE: f64 = 1e-12;
+
+/// The share of the range that a chart added above the largest value and below
+/// the smallest value before the round ends. The rule for the place of 0 keeps
+/// this share.
+const PADDING: f64 = 0.05;
+
+/// The share of the smallest value that lies between that value and a bottom
+/// that is not 0.
+const MARGIN: f64 = 0.01;
+
+/// The round numbers of one unit, and the factor from the data to the screen.
+struct Rule {
+    /// The number that the data takes before the screen writes it. The factor
+    /// is 8 for a count of bytes that the screen shows in bits, and 1 for
+    /// each other value.
+    factor: f64,
+    /// States whether the round numbers are the powers of 2.
+    binary: bool,
+}
+
+impl Rule {
+    /// Returns the rule of a format.
+    fn of(format: &NumberFormat<'_>) -> Self {
+        let bytes = matches!(format.unit, Some("bytes" | "bytes/s"));
+        Self {
+            factor: if bytes && format.bits {
+                BITS_IN_A_BYTE
+            } else {
+                1.0
+            },
+            binary: bytes && format.scale == Scale::Iec,
+        }
+    }
+
+    /// Returns the smallest round number that is not below `value`, for a
+    /// `value` of 0 or more.
+    fn up(&self, value: f64) -> f64 {
+        if value <= 0.0 {
+            return 0.0;
+        }
+        if self.binary && value >= 1.0 {
+            let mut round = 2_f64.powf(value.log2().ceil());
+            while round / 2.0 >= value * (1.0 - TOLERANCE) {
+                round /= 2.0;
+            }
+            while round < value * (1.0 - TOLERANCE) {
+                round *= 2.0;
+            }
+            return round;
+        }
+        let base = power_of_ten(value);
+        [1.0, 2.0, 5.0, 10.0]
+            .into_iter()
+            .map(|multiple| base * multiple)
+            .find(|round| *round >= value * (1.0 - TOLERANCE))
+            .unwrap_or(base * 10.0)
+    }
+
+    /// Returns the largest round number that is not above `value`, for a
+    /// `value` of 0 or more.
+    fn down(&self, value: f64) -> f64 {
+        if value <= 0.0 {
+            return 0.0;
+        }
+        if self.binary && value >= 1.0 {
+            let mut round = 2_f64.powf(value.log2().floor());
+            while round * 2.0 <= value * (1.0 + TOLERANCE) {
+                round *= 2.0;
+            }
+            while round > value * (1.0 + TOLERANCE) {
+                round /= 2.0;
+            }
+            return round;
+        }
+        let base = power_of_ten(value);
+        [10.0, 5.0, 2.0, 1.0]
+            .into_iter()
+            .map(|multiple| base * multiple)
+            .find(|round| *round <= value * (1.0 + TOLERANCE))
+            .unwrap_or(base)
+    }
+
+    /// Returns the round number that lies below a `value` of the data, with a
+    /// margin. A line on the lower border has no fill and no room. The result
+    /// therefore lies below `value` by the share [`MARGIN`] or more. The
+    /// `value` is not 0.
+    fn below(&self, value: f64) -> f64 {
+        if value > 0.0 {
+            let round = self.down(value);
+            if round > value * (1.0 - MARGIN) {
+                self.down(round * (1.0 - MARGIN))
+            } else {
+                round
+            }
+        } else {
+            let size = -value;
+            let round = self.up(size);
+            -if round < size * (1.0 + MARGIN) {
+                self.up(size * (1.0 + MARGIN))
+            } else {
+                round
+            }
+        }
+    }
+
+    /// Returns the round number after `value`, which is a round number.
+    /// The result is 1 for a `value` of 0.
+    fn above(&self, value: f64) -> f64 {
+        let next = self.up(value * 1.5);
+        if next > value { next } else { 1.0 }
+    }
+}
+
+/// Returns the power of 10 that is not above `value`, for a `value` above 0.
+fn power_of_ten(value: f64) -> f64 {
+    let mut power = 10_f64.powi(value.log10().floor() as i32);
+    // The logarithm can round to the wrong side of a power of 10.
+    if power > value * (1.0 + TOLERANCE) {
+        power /= 10.0;
+    } else if power * 10.0 <= value * (1.0 + TOLERANCE) {
+        power *= 10.0;
+    }
+    power
+}
+
+/// Returns the smallest round number that is not below `value`.
+///
+/// A `value` of 0 or less returns 0. The round numbers are those of the unit
+/// and the scale of `format`. A count of bytes in bits takes the round
+/// numbers of the bits.
+pub(crate) fn round_up(value: f64, format: &NumberFormat<'_>) -> f64 {
+    let rule = Rule::of(format);
+    rule.up(value * rule.factor) / rule.factor
+}
+
+/// Returns the two ends of the axis of values for the ends of the data.
+///
+/// The argument `data` holds the smallest value and the largest value. The
+/// function applies these rules:
+///
+/// 1. The top is the smallest round number that is not below the largest value.
+/// 2. The bottom is 0 when the smallest value is 0 or more and lies near 0.
+///    The data lies near 0 when the rule of the 5 percent of padding
+///    before this module placed the bottom at 0.
+/// 3. The bottom is the largest round number that lies below the smallest
+///    value by 1 percent or more, in every other case. The line of the
+///    smallest value then does not lie on the lower border. A negative value
+///    takes the round number away from 0 on both ends.
+/// 4. Data of one value, 0 or more, takes a bottom of 0. Its top is the round
+///    number after the round number above that value. The line then lies
+///    inside the chart.
+///
+/// The ends depend on the data through its round numbers alone. A chart
+/// whose data stays inside the same pair of round numbers keeps its axis.
+pub(crate) fn axis_ends(data: [f64; 2], format: &NumberFormat<'_>) -> [f64; 2] {
+    let rule = Rule::of(format);
+    let (low, high) = (data[0] * rule.factor, data[1] * rule.factor);
+    let up = |v: f64| {
+        if v >= 0.0 { rule.up(v) } else { -rule.down(-v) }
+    };
+    let padded_top = high + PADDING * (high - low);
+    let near_zero = low >= 0.0 && low - PADDING * (padded_top - low) <= 0.0;
+    let (mut bottom, mut top) = if near_zero {
+        (0.0, up(high))
+    } else {
+        (rule.below(low), up(high))
+    };
+    if low == high && low >= 0.0 {
+        // A line of one value lies in the middle of the chart, and not on a
+        // border.
+        (bottom, top) = (0.0, rule.above(top));
+    } else if top <= bottom {
+        top = rule.above(top.max(bottom));
+    }
+    [bottom / rule.factor, top / rule.factor]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decimal() -> NumberFormat<'static> {
+        NumberFormat::default()
+    }
+
+    fn bytes(scale: Scale, bits: bool) -> NumberFormat<'static> {
+        NumberFormat {
+            unit: Some("bytes/s"),
+            scale,
+            bits,
+            ..NumberFormat::default()
+        }
+    }
+
+    const MI: f64 = 1024.0 * 1024.0;
+
+    #[test]
+    fn the_round_numbers_of_a_value_are_1_2_and_5_times_a_power_of_ten() {
+        for (value, top) in [
+            (0.9, 1.0),
+            (1.0, 1.0),
+            (1.1, 2.0),
+            (2.0, 2.0),
+            (2.1, 5.0),
+            (5.0, 5.0),
+            (5.1, 10.0),
+            (63.0, 100.0),
+            (101.0, 200.0),
+            (4_300.0, 5_000.0),
+        ] {
+            assert_eq!(round_up(value, &decimal()), top, "The value is {value}.");
+        }
+    }
+
+    #[test]
+    fn the_round_numbers_of_a_small_value_follow_the_powers_of_ten_below_1() {
+        assert_eq!(round_up(0.03, &decimal()), 0.05);
+        assert_eq!(round_up(0.02, &decimal()), 0.02);
+    }
+
+    #[test]
+    fn a_count_of_bytes_on_the_iec_scale_takes_the_powers_of_2() {
+        let format = bytes(Scale::Iec, false);
+        for (value, top) in [
+            (15.3 * MI, 16.0 * MI),
+            (16.0 * MI, 16.0 * MI),
+            (17.0 * MI, 32.0 * MI),
+            (3.0, 4.0),
+            (600.0, 1024.0),
+            (1025.0, 2048.0),
+        ] {
+            assert_eq!(round_up(value, &format), top, "The value is {value}.");
+        }
+    }
+
+    #[test]
+    fn a_count_of_bytes_on_the_si_scale_takes_the_numbers_of_a_decimal_value() {
+        let format = bytes(Scale::Si, false);
+        assert_eq!(round_up(15.3e6, &format), 20e6);
+    }
+
+    #[test]
+    fn a_count_of_bytes_in_bits_takes_the_round_number_of_the_bits() {
+        // 3 bytes are 24 bits. The next round number of the bits is 32.
+        assert_eq!(round_up(3.0, &bytes(Scale::Iec, true)), 4.0);
+        // 3 bytes are 24 bits. The decimal scale takes 50 bits.
+        assert_eq!(round_up(3.0, &bytes(Scale::Si, true)), 6.25);
+    }
+
+    #[test]
+    fn percent_stops_at_100_for_data_that_does_not_pass_100() {
+        let format = NumberFormat {
+            unit: Some("percent"),
+            ..NumberFormat::default()
+        };
+        assert_eq!(axis_ends([0.0, 63.0], &format), [0.0, 100.0]);
+        assert_eq!(axis_ends([0.0, 100.0], &format), [0.0, 100.0]);
+        assert_eq!(axis_ends([0.0, 101.0], &format), [0.0, 200.0]);
+    }
+
+    #[test]
+    fn the_top_is_never_below_the_largest_value() {
+        for value in [0.7, 1.0, 3.3, 7.0, 99.0, 1_234.0, 3.0e9] {
+            for format in [decimal(), bytes(Scale::Iec, false), bytes(Scale::Iec, true)] {
+                let [_, top] = axis_ends([0.0, value], &format);
+                assert!(top >= value, "The top {top} is below {value}.");
+            }
+        }
+    }
+
+    #[test]
+    fn data_that_stays_between_two_round_numbers_keeps_the_axis() {
+        let format = bytes(Scale::Iec, false);
+        let first = axis_ends([0.0, 9.0 * MI], &format);
+        for peak in [9.1, 12.0, 15.9, 16.0] {
+            assert_eq!(axis_ends([0.0, peak * MI], &format), first);
+        }
+        assert_ne!(axis_ends([0.0, 16.1 * MI], &format), first);
+    }
+
+    #[test]
+    fn the_bottom_is_0_for_data_near_0() {
+        assert_eq!(axis_ends([0.0, 80.0], &decimal())[0], 0.0);
+        assert_eq!(axis_ends([3.0, 80.0], &decimal())[0], 0.0);
+    }
+
+    #[test]
+    fn the_bottom_is_a_round_number_below_data_that_lies_far_from_0() {
+        assert_eq!(axis_ends([53.0, 57.0], &decimal()), [50.0, 100.0]);
+    }
+
+    #[test]
+    fn a_negative_value_takes_the_round_number_away_from_0() {
+        assert_eq!(axis_ends([-3.0, 40.0], &decimal()), [-5.0, 50.0]);
+        assert_eq!(axis_ends([-30.0, -3.0], &decimal()), [-50.0, -2.0]);
+    }
+
+    #[test]
+    fn data_with_no_height_gets_an_axis_with_a_height() {
+        assert_eq!(axis_ends([0.0, 0.0], &decimal()), [0.0, 1.0]);
+        assert_eq!(axis_ends([5.0, 5.0], &decimal()), [0.0, 10.0]);
+        assert_eq!(axis_ends([3.0, 3.0], &decimal()), [0.0, 10.0]);
+    }
+}

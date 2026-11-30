@@ -266,9 +266,9 @@ the lower side. The chart follows these rules:
   on the upper side, and it goes down on the lower side.
 - The two sides share no cell. Each side holds a row of dots of its own for
   the value 0, next to the zero line.
-- Each side has a scale of its own. Each side ends at the largest value of its
-  own series, so a small upload keeps its shape beside a large download. The
-  labels state the two ends.
+- Each side has a scale of its own. Each side ends at the round number above
+  the largest value of its own series. A small upload therefore keeps its shape
+  beside a large download. The labels state the two ends.
 - The field `max` of the panel gives both sides one end. The heights of the
   two sides then compare.
 - The axis of values holds three labels. The top row holds the end of the upper
@@ -303,13 +303,42 @@ The panel finds each end of the axis with the first rule that applies:
 2. A data source can attach a smallest value and a largest value to a column.
    The axis then reaches at least those values. A value past such a limit still
    widens the axis.
-3. The data sets the end in every other condition. The axis adds 5 percent of
-   the height of the data above the largest value. When the smallest value is
-   above zero, the axis also adds 5 percent below that value, and it stops at
-   zero.
+3. The data sets the end in every other condition. The top is the smallest
+   round number that is not below the largest value. The bottom is 0 when the
+   smallest value is 0 or more and lies near 0. Otherwise the bottom is the
+   largest round number that lies below the smallest value by 1 percent or
+   more. A negative value takes the round number away from 0.
 
 The data source `sysinfo` attaches the range 0 to 100 to each share of use. A
 chart of such a share therefore reaches 100.
+
+### Round numbers
+
+The round numbers depend on the unit and on the scale:
+
+| value | round numbers |
+|---|---|
+| a count of bytes on the IEC scale | 1, 2, 4, 8, 16, 32, 64, 128, 256, and 512 times a power of 1024 |
+| each other value | 1, 2, and 5 times a power of 10 |
+
+A label of a count of bytes on the IEC scale therefore reads `16Mi/s`, and not
+`15.3Mi/s`. A percent, a number of seconds, a temperature, and a number with
+no unit take 1, 2, and 5 times a power of 10. A count of bytes on the SI scale
+takes them too. The top of a share of use stops at 100 while the data does not
+pass 100. A panel that shows a count of bytes in bits takes the round number of
+the bits that the labels show.
+
+The axis scales again only when the data passes a round number. A value that
+stays below the top does not move any end. When the data does pass a round
+number, the axis changes one time, and the whole shape of the chart changes
+with it. The reason is the same as for the scale of the grid of time. The page
+[Numbers and units](../numbers-and-units.md#round-numbers-of-an-axis) holds the
+numbers of each unit.
+
+A diverging chart applies the same rule to each side. The top of the upper
+side and the end of the lower side are round numbers of their own data. A
+gradient divides the axis that the chart shows, so its levels follow the round
+ends.
 
 ## The point limit
 

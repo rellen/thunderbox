@@ -14,6 +14,7 @@ use thunderbox_core::{
     Timestamp,
 };
 
+use crate::axis::{axis_ends, round_up};
 use crate::cellvalue::{carry_values, values_of_cells};
 use crate::diverging::{self, DotAxis, LOWER_BASE, UPPER_BASE};
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
@@ -357,7 +358,7 @@ impl<'a> TimeSeriesPanel<'a> {
     /// reads no field `min`, because each side starts at the zero line.
     fn ends_of(&self, plot: &Plot) -> Ends {
         let (_, max) = self.options.limits_of_panel(&plot.config);
-        Ends::of(plot, max)
+        Ends::of(plot, max, &self.options.format_for(&plot.config))
     }
 
     /// Returns the text of the end of the upper side, of the zero line, and
@@ -916,6 +917,10 @@ impl<'a> TimeSeriesPanel<'a> {
             return None;
         };
         let mut plot = collect(frames)?;
+        // The axis of values has round ends, so that it scales again only when
+        // the data passes a round number.
+        let format = self.options.format_for(&plot.config);
+        plot.y_bounds = round_ends(&plot, &format);
         // A limit that the panel states wins over the data source, and over the
         // data. The meter panels follow the same order.
         let (min, max) = self.options.limits_of_panel(&plot.config);
@@ -941,6 +946,12 @@ struct Plot {
     /// states `None`, and the labels then name the two ends of `x_bounds`.
     label_bounds: Option<[f64; 2]>,
     y_bounds: [f64; 2],
+    /// The smallest value and the largest value of the data. [`collect`]
+    /// holds them before it adds any space. [`TimeSeriesPanel::plot`] reads
+    /// them to find the round ends of the axis of values.
+    data_y: [f64; 2],
+    /// The smallest limit and the largest limit that a data source declares.
+    declared_y: [Option<f64>; 2],
     /// The configuration that the first series states. A label of the axis of
     /// values takes its unit, its decimal places, its scale, and its form from
     /// this value. The panel wins where it states a field.
@@ -1063,6 +1074,7 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
 
     let (mut x0, mut x1) = x?;
     let (mut y0, mut y1) = y?;
+    let data_y = [y0, y1];
     // A range that has no width would make the chart divide by zero.
     if (x1 - x0).abs() < f64::EPSILON {
         x1 = x0 + 1.0;
@@ -1097,6 +1109,8 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
         x_bounds: [x0, x1],
         label_bounds: None,
         y_bounds: [y0, y1],
+        data_y,
+        declared_y: [declared_min, declared_max],
         config,
         diverged: false,
     })
@@ -1120,19 +1134,41 @@ impl Ends {
     /// `max` of the panel, which is the end of both sides.
     /// [`diverging::side_end`] holds the rule of one side. A value below 0
     /// has no size, so it counts as 0.
-    fn of(plot: &Plot, max: Option<f64>) -> Self {
+    fn of(plot: &Plot, max: Option<f64>, format: &NumberFormat<'_>) -> Self {
         let end = |below: bool| {
             let side = || plot.series.iter().filter(move |s| s.below == below);
             let largest = side()
                 .flat_map(|s| s.points.iter().map(|(_, v)| v.max(0.0)))
                 .reduce(f64::max);
             let declared = side().filter_map(|s| s.declared_max).reduce(f64::max);
-            diverging::side_end(largest, declared, max)
+            diverging::side_end(largest, declared, max, &|value| round_up(value, format))
         };
         Self {
             upper: end(false),
             lower: end(true),
         }
+    }
+}
+
+/// Returns the ends of the axis of values of a chart that does not diverge.
+///
+/// [`axis_ends`] holds the rule of the round ends. A limit that the data
+/// source declares wins over the data until a value passes it, as it did
+/// before the round ends. The data source declares a limit for a share of
+/// use, which runs from 0 to 100 whatever the data holds. The function keeps
+/// the ends that [`collect`] found when the round ends have no height.
+fn round_ends(plot: &Plot, format: &NumberFormat<'_>) -> [f64; 2] {
+    let [mut bottom, mut top] = axis_ends(plot.data_y, format);
+    if let Some(limit) = plot.declared_y[1].filter(|limit| *limit >= plot.data_y[1]) {
+        top = limit;
+    }
+    if let Some(limit) = plot.declared_y[0] {
+        bottom = bottom.min(limit);
+    }
+    if top > bottom {
+        [bottom, top]
+    } else {
+        plot.y_bounds
     }
 }
 
@@ -1182,6 +1218,8 @@ fn diverge(plot: &Plot, ends: &Ends, axis: &DotAxis) -> Plot {
         x_bounds: plot.x_bounds,
         label_bounds: plot.label_bounds,
         y_bounds: axis.bounds(),
+        data_y: plot.data_y,
+        declared_y: plot.declared_y,
         config: plot.config.clone(),
         diverged: true,
     }
@@ -1502,6 +1540,8 @@ fn on_columns(plot: &Plot, columns: &TimeColumns, window: TimeWindow) -> Plot {
         x_bounds: [0.0, f64::from(columns.dots() - 1)],
         label_bounds: Some([from as f64, to as f64]),
         y_bounds: plot.y_bounds,
+        data_y: plot.data_y,
+        declared_y: plot.declared_y,
         config: plot.config.clone(),
         diverged: plot.diverged,
     }
@@ -1938,7 +1978,11 @@ mod tests {
         let f = frames(values);
         let theme = Theme::default();
         for filled in [false, true] {
-            let p = TimeSeriesPanel::new("CPU", PanelData::Frames(&f), &theme).filled(filled);
+            // The axis ends at 80, so that the point is the one mark in the
+            // top row. The round end of a chart with no limit is 100.
+            let p = TimeSeriesPanel::new("CPU", PanelData::Frames(&f), &theme)
+                .filled(filled)
+                .options(top_of(80.0));
             let buf = render(&p, 62, 12);
             assert!(
                 marks_in_row(&buf, 1) >= 1,
@@ -2673,13 +2717,25 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 ________________________________________________________________________________";
 
+    /// Returns the options that state the top of the axis of values. The
+    /// three pictures above hold the axis of the first version, which ended 5
+    /// percent above the largest value. The round ends of ADR 0113 end the axis
+    /// at another number, so the pictures state the old end.
+    fn top_of(max: f64) -> PanelOptions<'static> {
+        PanelOptions {
+            max: Some(max),
+            ..PanelOptions::default()
+        }
+    }
+
     #[test]
     fn a_composed_chart_of_the_shape_of_rx_and_tx_draws_the_cells_of_the_first_version() {
         let theme = Theme::default();
         let f = rx_and_tx();
         let p = TimeSeriesPanel::new("network", PanelData::Frames(&f), &theme)
             .filled(true)
-            .show_legend(false);
+            .show_legend(false)
+            .options(top_of(42.0));
         assert_eq!(picture_of(&render(&p, 70, 12), &theme, 2), PICTURE_A);
     }
 
@@ -2690,7 +2746,8 @@ ________________________________________________________________________________
         let f = three_series_that_cross();
         let p = TimeSeriesPanel::new("mix", PanelData::Frames(&f), &theme)
             .filled(true)
-            .marker(Marker::HalfBlock);
+            .marker(Marker::HalfBlock)
+            .options(top_of(63.0));
         assert_eq!(picture_of(&render(&p, 60, 16), &theme, 3), PICTURE_B);
     }
 
@@ -2698,7 +2755,9 @@ ________________________________________________________________________________
     fn a_composed_chart_of_three_series_with_a_legend_draws_the_cells_of_the_first_version() {
         let theme = Theme::default();
         let f = three_series_that_cross();
-        let p = TimeSeriesPanel::new("mix", PanelData::Frames(&f), &theme).filled(true);
+        let p = TimeSeriesPanel::new("mix", PanelData::Frames(&f), &theme)
+            .filled(true)
+            .options(top_of(63.0));
         assert_eq!(picture_of(&render(&p, 80, 26), &theme, 3), PICTURE_C);
     }
 
@@ -4658,9 +4717,9 @@ ________________________________________________________________________________
             .diverging(true);
         let buf = render(&p, 60, 12);
         let (upper, _) = sides(&buf);
-        // The largest value is 10, so the side ends 5 percent above it. The
-        // number -500 counts as 0.
-        assert_eq!(label_at(&buf, upper.start), "10.5", "{}", text(&buf));
+        // The largest value is 10, which is a round number, so the side ends
+        // at 10. The number -500 counts as 0.
+        assert_eq!(label_at(&buf, upper.start), "10.0", "{}", text(&buf));
         assert!(
             mark_colour(&buf, middle_column(&buf), upper.start).is_some(),
             "The value 10 must reach the top row.\n{}",
@@ -5692,3 +5751,7 @@ mod align_tests {
 #[cfg(test)]
 #[path = "timeseries_steady_tests.rs"]
 mod steady_tests;
+
+#[cfg(test)]
+#[path = "timeseries_axis_tests.rs"]
+mod value_axis_tests;

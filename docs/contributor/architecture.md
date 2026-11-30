@@ -499,6 +499,13 @@ column of dots, and it draws nothing. `TimeSeriesPanel::settle` in
    so ratatui puts each point in its own column.
 4. The labels of the axis of time still name the two ends of the window.
 
+The axis of values follows a rule of the same kind. `axis_ends` in
+`crates/thunderbox-widgets/src/axis.rs` holds it, and it draws nothing. It
+takes the two ends of the data, the unit, and the scale, and it returns the
+two ends of the axis. Each end is a round number, so the axis changes only when
+the data passes a round number. `TimeSeriesPanel::plot` applies it before the
+limits of the panel, and a diverging chart applies `round_up` to each side.
+
 A chart that holds two series or more on one side of its plot moves by whole
 cells. The last column of its plot is then always the last column of dots of a
 cell. A panel that holds no window takes no grid, and it draws as it did before

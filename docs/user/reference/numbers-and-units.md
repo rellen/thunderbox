@@ -194,6 +194,25 @@ above list the letters.
   writes `0.99MiB`.
 - A negative number keeps its minus sign, as `-1.5K` does.
 
+## Round numbers of an axis
+
+A chart that states no `min` and no `max` takes round ends for its axis of
+values. The axis then changes only when the data passes a round number. The
+round numbers depend on the unit:
+
+| unit | round numbers |
+|---|---|
+| `bytes` or `bytes/s`, scale `iec` | 1, 2, 4, 8, 16, 32, 64, 128, 256, and 512 times a power of 1024 |
+| `bytes` or `bytes/s`, scale `si` | 1, 2, and 5 times a power of 10 |
+| `percent` | 1, 2, and 5 times a power of 10, and the top stops at 100 for data that does not pass 100 |
+| `seconds`, `celsius`, and no unit | 1, 2, and 5 times a power of 10 |
+
+A panel that shows a count of bytes in bits takes the round number of the bits.
+A rate of 3 MiB/s is 24 Mibit/s, so the top is 32 Mibit/s. The panel computes
+the round number in the unit that the labels show. The page
+[The time series panel](panels/timeseries.md#round-numbers) states the full
+rule.
+
 ## Input unit
 
 The input unit of a target is the unit that the tool behind the query reports.

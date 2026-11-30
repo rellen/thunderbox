@@ -72,7 +72,27 @@ point on a grid of time that does not move with the window.
    history of sysinfo never drops the largest sample. This is answer 3.
 5. A chart with no stated limits takes the next round number above the data as
    its top: 1, 2, 5, or 10 times a power of ten, or of 1024 for a count of bytes
-   on the IEC scale. This is answer 4.
+   on the IEC scale. This is answer 4. The code holds the rule in `axis_ends` of
+   `crates/thunderbox-widgets/src/axis.rs`, which draws nothing:
+   - The round numbers of a count of bytes on the IEC scale are the powers of 2.
+     They are 1, 2, 4, 8, 16, 32, 64, 128, 256, and 512 times a power of 1024.
+     A label reads `16Mi/s` and not `15.3Mi/s`.
+   - Each other value takes 1, 2, and 5 times a power of 10. A share of use
+     stops at 100 while the data does not pass 100.
+   - A panel in bits takes the round number of the bits, because the labels
+     show bits. The function computes in the unit of the screen.
+   - The bottom is 0 when the smallest value is 0 or more and lies near 0. The
+     data lies near 0 by the rule of 5 percent of padding that the chart used
+     before. Otherwise the bottom is the largest round number that lies below
+     the smallest value by 1 percent or more. A value of 0 or more that has
+     no height gets a bottom of 0 and the round number after its top.
+   - A limit that a data source declares wins over the data until a value
+     passes it. A field `min` or `max` of the panel wins over everything.
+   - A diverging chart applies the rule to each side (`diverging::side_end`
+     takes the function that rounds as an argument).
+   - The axis changes only when the data passes a round number. A change of
+     the axis still changes the whole shape one time, as a change of the scale
+     does.
 6. The column of the value labels has one width that depends on the unit and the
    form, as the columns of a table have (ADR 0087). This is answer 5.
 7. The chart draws the newest step at once. The last column of dots can grow one
@@ -158,7 +178,7 @@ step. A panel and a data source both use it, so they cannot differ.
 | 1 | The type `TimeGrid`, its tests, and this record (decisions 1, 2, and 4 in the form of the type) | in the code |
 | 2 | The sysinfo data source and the testdata data source reduce on the grid (decision 4). The Prometheus data source already puts both ends of its range on whole steps, and stage 2 adds one test of that rule. | in the code |
 | 3 | `TimeSeriesPanel` on the grid, the moves of decision 3, the edges, and the panel field of decision 2 (decisions 1, 2, 3, 7, 10, and 11) | in the code |
-| 4 | The axis of values and the width of the labels (decisions 5 and 6) | later |
+| 4 | The axis of values and the width of the labels (decisions 5 and 6) | part A, the round ends, is in the code |
 | 5 | Tests that the stat tile chart and the small chart of the grid panel move as one shape | later |
 | 6 | The documents and the pictures of each chart that moves | later |
 | 7 | The refresh against a fixed clock (decision 8) | in the code; ADR 0114 records it |
@@ -335,6 +355,20 @@ that rule out, because the fill of ratatui already reaches the largest sample
 of a column. The code now gives each point to ratatui.
 
 ## Designs that the project rejected
+
+- **A bottom that is a round number that is not above the smallest value, with
+  no margin.** A series that stays at a round value (20, for example) then lies
+  on the lower border. A filled chart draws no fill there, and a line has no
+  room. The test `a_filled_chart_of_one_series_draws_a_fill_below_its_line_in_the_bottom_row`
+  found this fault. The chosen rule keeps 1 percent between the smallest value
+  and the bottom.
+- **A bottom of 0 for all data of 0 or more.** A chart of a temperature of 45
+  to 60 degrees would then use the lower half of its height for nothing. The
+  chosen rule keeps the rule of the 5 percent of padding for the place of 0.
+- **A round number from the height of the data, as a classic axis does.** The
+  step would follow the range of the data, so the ends would change each time
+  the range changes. Fault: the axis would scale again in most frames, which is
+  the fault that this decision removes.
 
 - **Snap the window in the runtime.** The runtime would round `to` to a whole
   step. Fault: the runtime does not know the count of columns of dots. The

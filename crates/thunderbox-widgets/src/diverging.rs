@@ -21,12 +21,6 @@ pub(crate) const UPPER_BASE: f64 = 0.0;
 /// [`UPPER_BASE`]. The two sides therefore share no cell.
 pub(crate) const LOWER_BASE: f64 = -1.0;
 
-/// The share of the largest value that a side adds above that value.
-///
-/// A peak then does not touch the border. A chart that does not diverge adds
-/// the same share.
-const HEADROOM: f64 = 0.05;
-
 /// Returns the rows of cells of the upper side and of the lower side.
 ///
 /// The zero line lies in the middle of the plot. A plot with an odd count of
@@ -39,28 +33,31 @@ pub(crate) fn side_rows(rows: u16) -> (u16, u16) {
 /// Returns the largest value that one side shows, or `None` for a side that
 /// holds no value.
 ///
-/// The function takes three arguments. The first is the largest value of the
+/// The function takes four arguments. The first is the largest value of the
 /// series of the side. The second is the largest limit that a data source
 /// declares for those series. The third is the field `max` of the panel. The
-/// function applies these rules in order:
+/// fourth gives the smallest round number that is not below a value
+/// ([`crate::axis::round_up`] is that function). The function applies these
+/// rules in order:
 ///
 /// 1. A side that holds no value has no end.
 /// 2. The `max` of the panel is the end, when it is finite and more than 0.
-/// 3. The limit of the data source is the end. The data still moves the end
-///    when a value passes the limit.
-/// 4. The end is the largest value, and 5 percent more.
+/// 3. The limit of the data source is the end. The data moves the end to a
+///    round number when a value passes the limit.
+/// 4. The end is the round number above the largest value.
 ///
 /// An end that is not more than 0 becomes 1, so that the side has a height.
 pub(crate) fn side_end(
     largest: Option<f64>,
     declared: Option<f64>,
     stated: Option<f64>,
+    round_up: &dyn Fn(f64) -> f64,
 ) -> Option<f64> {
     let largest = largest?;
     let end = match (stated.filter(|max| max.is_finite() && *max > 0.0), declared) {
         (Some(max), _) => max,
-        (None, Some(limit)) => largest.max(limit),
-        (None, None) => largest * (1.0 + HEADROOM),
+        (None, Some(limit)) if largest <= limit => limit,
+        (None, _) => round_up(largest),
     };
     Some(if end.is_finite() && end > 0.0 {
         end
@@ -202,37 +199,63 @@ mod tests {
 
     #[test]
     fn a_side_that_holds_no_value_has_no_end() {
-        assert_eq!(side_end(None, Some(100.0), Some(50.0)), None);
+        assert_eq!(side_end(None, Some(100.0), Some(50.0), &hundred), None);
+    }
+
+    /// The tests round a value up to the next multiple of 100.
+    fn hundred(value: f64) -> f64 {
+        (value / 100.0).ceil() * 100.0
     }
 
     #[test]
     fn the_max_of_the_panel_is_the_end_of_a_side() {
-        assert_eq!(side_end(Some(30.0), Some(100.0), Some(50.0)), Some(50.0));
-        assert_eq!(side_end(Some(70.0), None, Some(50.0)), Some(50.0));
+        assert_eq!(
+            side_end(Some(30.0), Some(100.0), Some(50.0), &hundred),
+            Some(50.0)
+        );
+        assert_eq!(side_end(Some(70.0), None, Some(50.0), &hundred), Some(50.0));
     }
 
     #[test]
     fn a_max_of_the_panel_that_is_not_more_than_0_is_not_an_end() {
         for max in [0.0, -5.0, f64::NAN, f64::INFINITY] {
-            assert_eq!(side_end(Some(40.0), Some(100.0), Some(max)), Some(100.0));
+            assert_eq!(
+                side_end(Some(40.0), Some(100.0), Some(max), &hundred),
+                Some(100.0)
+            );
         }
     }
 
     #[test]
     fn the_limit_of_the_data_source_is_the_end_until_a_value_passes_it() {
-        assert_eq!(side_end(Some(30.0), Some(100.0), None), Some(100.0));
-        assert_eq!(side_end(Some(130.0), Some(100.0), None), Some(130.0));
+        assert_eq!(
+            side_end(Some(30.0), Some(100.0), None, &hundred),
+            Some(100.0)
+        );
+        assert_eq!(
+            side_end(Some(100.0), Some(100.0), None, &hundred),
+            Some(100.0)
+        );
     }
 
     #[test]
-    fn a_side_with_no_limit_ends_5_percent_above_its_largest_value() {
-        assert_eq!(side_end(Some(200.0), None, None), Some(210.0));
+    fn a_value_that_passes_the_limit_of_the_data_source_takes_a_round_end() {
+        assert_eq!(
+            side_end(Some(130.0), Some(100.0), None, &hundred),
+            Some(200.0)
+        );
+    }
+
+    #[test]
+    fn a_side_with_no_limit_ends_at_the_round_number_above_its_largest_value() {
+        assert_eq!(side_end(Some(120.0), None, None, &hundred), Some(200.0));
+        assert_eq!(side_end(Some(200.0), None, None, &hundred), Some(200.0));
     }
 
     #[test]
     fn a_side_whose_values_are_all_0_ends_at_1() {
-        assert_eq!(side_end(Some(0.0), None, None), Some(1.0));
-        assert_eq!(side_end(Some(0.0), Some(0.0), None), Some(1.0));
+        assert_eq!(side_end(Some(0.0), None, None, &hundred), Some(1.0));
+        assert_eq!(side_end(Some(0.0), Some(0.0), None, &hundred), Some(1.0));
     }
 
     #[test]
