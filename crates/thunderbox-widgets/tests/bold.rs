@@ -10,8 +10,8 @@ use ratatui_core::style::{Modifier, Style};
 use ratatui_core::widgets::Widget;
 use thunderbox_core::{Field, Frame};
 use thunderbox_widgets::{
-    BarGaugePanel, GaugePanel, PanelData, RowPanel, StatPanel, TablePanel, Theme, TimeSeriesPanel,
-    TopPanel,
+    BarGaugePanel, GaugePanel, GridPanel, PanelData, RowPanel, StatPanel, TablePanel, Theme,
+    TimeSeriesPanel, TopPanel,
 };
 
 /// The title of each panel.
@@ -103,6 +103,7 @@ fn each_kind_of_panel_draws_a_bold_title() {
         &draw(TopPanel::new(TITLE, data(), &theme).sort_by("user")),
         "a top panel",
     );
+    assert_bold_title(&draw(GridPanel::new(TITLE, data(), &theme)), "a grid panel");
 }
 
 #[test]
