@@ -62,7 +62,7 @@ on `thunderbox-core`.
 | `RowPanel` | The line of a row panel. |
 | `PanelData` | The data that a panel shows: `Loading`, `Frames`, or `Error`. |
 | `PanelOptions` | The unit, the decimal places, the scale, the short form, the form in bits, the range, the step of `reduce`, the thresholds, and the gradient of a panel. |
-| `Theme` | The colours that a panel uses. |
+| `Theme` | The colours and the styles that a panel uses. The default theme draws a title and a table header in bold. |
 | `Marker` | The glyph that a chart draws a point with. |
 | `draws_a_panel` | The function that states whether a panel of one size holds a cell for its data. |
 | `NumberFormat` | The value that states how to write a number: the unit, the decimal places, the scale, the short form, and the form in bits. `NumberFormat::text` writes the number. |

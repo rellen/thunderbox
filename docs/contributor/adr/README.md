@@ -147,3 +147,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md) | A chart of one series can colour its cells by their height | Accepted | new |
 | [0108](0108-a-gradient-can-colour-a-number-by-its-value.md) | A gradient can colour a number by its value | Accepted | [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md) |
 | [0109](0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md) | A short chart with a gradient keeps the hot colours | Accepted | [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md) |
+| [0110](0110-the-title-of-a-panel-and-the-header-of-a-table-are-bold.md) | The title of a panel and the header of a table are bold | Accepted | new |

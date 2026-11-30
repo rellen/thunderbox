@@ -175,6 +175,7 @@
   - [ADR 0102: A chart of one series can colour its cells by their height](contributor/adr/0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md)
   - [ADR 0108: A gradient can colour a number by its value](contributor/adr/0108-a-gradient-can-colour-a-number-by-its-value.md)
   - [ADR 0109: A short chart with a gradient keeps the hot colours](contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
+  - [ADR 0110: The title of a panel and the header of a table are bold](contributor/adr/0110-the-title-of-a-panel-and-the-header-of-a-table-are-bold.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

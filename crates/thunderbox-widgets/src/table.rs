@@ -658,15 +658,15 @@ pub(crate) fn draw_sheet(
             .map(|(width, column)| {
                 let text = clip_cells(&column.header, *width);
                 let style = if column.sorted {
-                    theme.title.add_modifier(Modifier::UNDERLINED)
+                    theme.header.add_modifier(Modifier::UNDERLINED)
                 } else {
-                    theme.title
+                    theme.header
                 };
                 cell(text, style, at_right(column))
             })
             .collect::<Vec<Cell<'_>>>(),
     )
-    .style(theme.title);
+    .style(theme.header);
 
     let rows: Vec<Row<'_>> = (0..sheet.rows)
         .map(|row| {

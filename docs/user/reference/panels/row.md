@@ -46,7 +46,8 @@ The line holds these parts, from the left to the right:
 
 1. A mark: `▾` for a row panel that shows its panels, and `▸` for a row panel
    that hides them.
-2. One space, and the title.
+2. One space, and the title. The title is bold, as the title of every other
+   panel is bold.
 3. One space, and a rule of the character `─` to the right end of the line.
 4. A collapsed row panel adds a note at the right end. The note counts the
    panels that the row panel holds. A row panel that holds no panel writes no

@@ -1,6 +1,6 @@
 //! The colours that a panel uses.
 
-use ratatui_core::style::{Color, Style};
+use ratatui_core::style::{Color, Modifier, Style};
 use thunderbox_core::GradientColor;
 
 /// The colours that a panel uses.
@@ -11,7 +11,16 @@ pub struct Theme {
     /// The border of the panel that a person has selected.
     pub border_focused: Style,
     /// The title in the border of a panel.
+    ///
+    /// The default theme draws the title in bold, because the title is a
+    /// heading.
     pub title: Style,
+    /// The header row of a table, which holds the names of the columns.
+    ///
+    /// The default theme draws the header in bold, because the header is a
+    /// heading. The panel adds an underline to the header of the column that
+    /// gives the order.
+    pub header: Style,
     /// The lines and the labels of an axis.
     pub axis: Style,
     /// Ordinary text inside a panel.
@@ -33,7 +42,12 @@ impl Default for Theme {
         Self {
             border: Style::default().fg(Color::DarkGray),
             border_focused: Style::default().fg(Color::Cyan),
-            title: Style::default().fg(Color::Gray),
+            title: Style::default()
+                .fg(Color::Gray)
+                .add_modifier(Modifier::BOLD),
+            header: Style::default()
+                .fg(Color::Gray)
+                .add_modifier(Modifier::BOLD),
             axis: Style::default().fg(Color::DarkGray),
             text: Style::default().fg(Color::Gray),
             muted: Style::default().fg(Color::DarkGray),

@@ -40,7 +40,7 @@ each column holds one value for each row.
 ## Rows
 
 - The header takes the first row inside the border. The data takes every other
-  row.
+  row. The header is bold, and the data is not bold.
 - The panel shows the most recent rows that fit, and it drops the oldest rows.
   It writes no note for the rows that it drops.
 - The panel keeps the order of the data, so the newest row stands at the

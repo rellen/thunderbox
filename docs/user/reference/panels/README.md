@@ -43,7 +43,7 @@ The rules in this section apply to every kind except `row`. The page
 ### Border and the size
 
 - Each panel draws a border with round corners. The title stands in the top
-  edge of the border.
+  edge of the border. The title is bold. A title is a heading.
 - The border of the selected panel is cyan. The border of every other panel is
   dark grey.
 - A panel needs a place of 3 cells across and 3 cells down, or more. A smaller

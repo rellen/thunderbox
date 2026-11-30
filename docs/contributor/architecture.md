@@ -258,7 +258,12 @@ fault is inferred.
 | `row` | `RowPanel` | the line of a row panel, which shows no data |
 
 Each renderer that shows data takes a title, the data, a theme, and a
-`PanelOptions` value. `crates/thunderbox-widgets/src/panel.rs` holds the parts
+`PanelOptions` value. The theme holds the style of each heading. The field
+`title` styles the title of a panel and the title of a row panel. The field
+`header` styles the header row of the table panel and of the top panel. The
+default theme makes both bold. A panel adds no modifier of its own
+([ADR 0110](adr/0110-the-title-of-a-panel-and-the-header-of-a-table-are-bold.md)).
+`crates/thunderbox-widgets/src/panel.rs` holds the parts
 that those renderers share: the border, the three states that a panel reports,
 the step that reduces a column, and the step that cuts a name to a width.
 `crates/thunderbox-widgets/src/table.rs` holds the layout of a sheet, which the

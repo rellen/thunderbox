@@ -40,6 +40,8 @@ each column holds one value for each row.
 - The header of a column is the name of the column, after the pattern of the
   `legend` field. A column of one frame joins the column of another frame that
   shows the same header.
+- The header row is bold, and the data rows are not bold. The header of the
+  column that gives the order also carries a line under its text.
 - A frame that holds no column for a header shows `—` in that column.
 - The panel shows `no data` when every frame holds no row.
 
