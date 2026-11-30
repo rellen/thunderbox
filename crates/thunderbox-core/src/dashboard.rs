@@ -142,15 +142,19 @@ impl Dashboard {
     /// - a grid panel holds no part;
     /// - a part states a field that its kind does not read. A label reads
     ///   `text`, `width`, and `flex`. A chart reads `target`, `min`, `max`,
-    ///   `threshold`, `width`, and `flex`. A value reads `target`, `unit`,
-    ///   `decimals`, `scale`, `short`, `bits`, `threshold`, `width`, and
-    ///   `flex`;
+    ///   `threshold`, `gradient`, `width`, and `flex`. A value reads `target`,
+    ///   `min`, `max`, `unit`, `decimals`, `scale`, `short`, `bits`,
+    ///   `threshold`, `gradient`, `width`, and `flex`;
+    /// - a chart part or a value part states a gradient that
+    ///   [`Gradient::check`] rejects;
+    /// - a chart part or a value part states a gradient and a threshold;
     /// - a part states both `width` and `flex`;
     /// - a part states the width 0, or the flex 0;
     /// - a label part states no text, or an empty text;
     /// - a chart part or a value part states no target, or states a target
     ///   name that no target of the panel has;
-    /// - a chart part has a `min` that is not smaller than its `max`;
+    /// - a chart part or a value part has a `min` that is not smaller than its
+    ///   `max`;
     /// - a value part states a unit that [`UNITS`] does not hold;
     /// - a value part states `scale`, `short`, or `bits`, and its unit is not a
     ///   count of bytes;
@@ -570,15 +574,26 @@ impl Dashboard {
             let kind = part.kind.name();
             let used: &[&str] = match part.kind {
                 PartKind::Label => &["text", "width", "flex"],
-                PartKind::Chart => &["target", "min", "max", "threshold", "width", "flex"],
+                PartKind::Chart => &[
+                    "target",
+                    "min",
+                    "max",
+                    "threshold",
+                    "gradient",
+                    "width",
+                    "flex",
+                ],
                 PartKind::Value => &[
                     "target",
+                    "min",
+                    "max",
                     "unit",
                     "decimals",
                     "scale",
                     "short",
                     "bits",
                     "threshold",
+                    "gradient",
                     "width",
                     "flex",
                 ],
@@ -596,6 +611,7 @@ impl Dashboard {
                 ("width", part.width.is_some()),
                 ("flex", part.flex.is_some()),
                 ("threshold", !part.thresholds.is_empty()),
+                ("gradient", part.gradient.is_some()),
             ] {
                 if stated && !used.contains(&field) {
                     return Err(Error::Dashboard(format!(
@@ -659,6 +675,19 @@ impl Dashboard {
                 return Err(Error::Dashboard(format!(
                     "{place} has min {min} and max {max}; min must be smaller than max"
                 )));
+            }
+            if let Some(gradient) = &part.gradient {
+                if let Err(fault) = gradient.check() {
+                    return Err(Error::Dashboard(format!("{place} states {fault}")));
+                }
+                // One rule decides the colour of a part, as it does on a
+                // panel. ADR 0108 in docs/contributor/adr records the rule.
+                if !part.thresholds.is_empty() {
+                    return Err(Error::Dashboard(format!(
+                        "{place} states a gradient and a threshold. One of the two \
+                         decides the colour of a number"
+                    )));
+                }
             }
             let Some(unit) = part.unit.as_deref() else {
                 continue;
@@ -1244,11 +1273,13 @@ pub struct Part {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
     /// The number at the bottom of a chart part. A chart that states no number
-    /// reads the lowest number of its series.
+    /// reads the lowest number of its series. A value part reads this field for
+    /// the range of its gradient alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
     /// The number at the top of a chart part. A chart that states no number
-    /// reads the highest number of its series.
+    /// reads the highest number of its series. A value part reads this field
+    /// for the range of its gradient alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
     /// The name of the unit of a value part. [`UNITS`] lists the names.
@@ -1285,6 +1316,23 @@ pub struct Part {
     /// part.
     #[serde(default, rename = "threshold", skip_serializing_if = "Vec::is_empty")]
     pub thresholds: Vec<Threshold>,
+    /// The gradient that colours a chart part or a value part by its number.
+    ///
+    /// The field accepts the three forms of the field `gradient` of a panel:
+    /// `true`, `false`, or a table that states the colours, the levels, and the
+    /// blend. The part takes the colour of the gradient at the last number of
+    /// its series. A chart of one row takes that one colour for the whole
+    /// chart. The range of the gradient is the `min` and the `max` of the part.
+    /// A part that states no limit takes the smallest and the largest last
+    /// number of all the cells. A part that states a gradient must not state a
+    /// threshold. A label part cannot state this field. ADR 0106 in
+    /// `docs/contributor/adr` records the rule.
+    #[serde(
+        default,
+        deserialize_with = "crate::gradient::read_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub gradient: Option<Gradient>,
 }
 
 /// One query that belongs to a panel.
@@ -3453,6 +3501,7 @@ expr = "temperature.cores"
                     "scale = \"si\"",
                     "short = true",
                     "bits = true",
+                    "gradient = true",
                     "[[panel.part.threshold]]\nvalue = 1.0\ncolor = \"warning\"",
                 ],
             ),
@@ -3468,11 +3517,7 @@ expr = "temperature.cores"
                     "bits = true",
                 ],
             ),
-            (
-                "value",
-                value,
-                vec!["text = \"a\"", "min = 0.0", "max = 1.0"],
-            ),
+            ("value", value, vec!["text = \"a\""]),
         ] {
             for line in lines {
                 let field = line
@@ -3625,5 +3670,106 @@ expr = "temperature.cores"
     fn validate_reports_the_number_of_the_part_that_holds_the_fault() {
         let parts = format!("{PARTS}{PARTS}[[panel.part]]\nkind = \"chart\"\n");
         assert!(error_of("", &parts).contains("part 3 of panel"));
+    }
+
+    /// Returns the message of the error for one grid panel with a chart part
+    /// that holds the lines `lines`.
+    fn error_of_chart(lines: &str) -> String {
+        error_of(
+            "",
+            &format!("[[panel.part]]\nkind = \"chart\"\ntarget = \"load\"\n{lines}\n"),
+        )
+    }
+
+    #[test]
+    fn a_chart_part_and_a_value_part_read_the_gradient_in_the_three_forms() {
+        let default = Some(Gradient::default());
+        for kind in ["chart", "value"] {
+            for (lines, want) in [
+                ("gradient = true", default.clone()),
+                ("gradient = false", None),
+                ("", None),
+            ] {
+                let parts =
+                    format!("[[panel.part]]\nkind = \"{kind}\"\ntarget = \"load\"\n{lines}\n");
+                let dashboard = Dashboard::from_toml(&grid_text("", &parts)).unwrap();
+                assert_eq!(
+                    dashboard.panels[0].parts[0].gradient, want,
+                    "{kind} {lines}"
+                );
+            }
+            let table = format!(
+                "[[panel.part]]\nkind = \"{kind}\"\ntarget = \"load\"\n\
+                 [panel.part.gradient]\ncolors = [\"cyan\", \"white\"]\nblend = true\n"
+            );
+            let dashboard = Dashboard::from_toml(&grid_text("", &table)).unwrap();
+            let gradient = dashboard.panels[0].parts[0].gradient.clone().unwrap();
+            assert_eq!(
+                gradient.colors,
+                vec!["cyan".to_string(), "white".to_string()],
+                "{kind}"
+            );
+            assert!(gradient.blend, "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_value_part_reads_min_and_max() {
+        let parts = "[[panel.part]]\nkind = \"value\"\ntarget = \"load\"\nmin = 0.0\nmax = 100.0\n";
+        let dashboard = Dashboard::from_toml(&grid_text("", parts)).unwrap();
+        let part = &dashboard.panels[0].parts[0];
+        assert_eq!((part.min, part.max), (Some(0.0), Some(100.0)));
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_value_part_that_has_a_min_that_is_not_below_its_max() {
+        let parts = "[[panel.part]]\nkind = \"value\"\ntarget = \"load\"\nmin = 5.0\nmax = 5.0\n";
+        assert_eq!(
+            error_of("", parts),
+            is("part 1 of panel \"cores\" has min 5 and max 5; min must be smaller than max")
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_gradient_and_a_threshold_on_a_part() {
+        let threshold = "[[panel.part.threshold]]\nvalue = 1.0\ncolor = \"warning\"\n";
+        for kind in ["chart", "value"] {
+            let parts = format!(
+                "[[panel.part]]\nkind = \"{kind}\"\ntarget = \"load\"\ngradient = true\n{threshold}"
+            );
+            assert_eq!(
+                error_of("", &parts),
+                is(
+                    "part 1 of panel \"cores\" states a gradient and a threshold. One of \
+                    the two decides the colour of a number"
+                ),
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_part_that_states_the_gradient_false_can_state_a_threshold() {
+        let parts = "[[panel.part]]\nkind = \"chart\"\ntarget = \"load\"\ngradient = false\n\
+                     [[panel.part.threshold]]\nvalue = 1.0\ncolor = \"warning\"\n";
+        assert!(Dashboard::from_toml(&grid_text("", parts)).is_ok());
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_gradient_of_a_part_that_the_check_rejects() {
+        assert_eq!(
+            error_of_chart("[panel.part.gradient]\ncolors = [\"red\"]"),
+            is(
+                "part 1 of panel \"cores\" states a gradient with fewer than 2 colours. A \
+                gradient needs 2 colours or more"
+            )
+        );
+    }
+
+    #[test]
+    fn the_writer_leaves_out_a_gradient_that_a_part_does_not_state() {
+        let dashboard = Dashboard::from_toml(&grid_text("", PARTS)).unwrap();
+        let written = toml::to_string(&dashboard).unwrap();
+        assert!(!written.contains("gradient"), "{written}");
     }
 }

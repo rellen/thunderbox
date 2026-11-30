@@ -150,11 +150,39 @@ threshold, chart number `k` of the cell takes series colour `k` of the theme. A
 value takes the colour of its threshold, or the colour of ordinary text. A label
 takes the colour of ordinary text.
 
-The gradient of ADR 0102 does not reach a chart of one row. That gradient
-colours a cell by the height of its row. A chart of one row has one row, so
-every cell would take one colour, and the colour would say nothing about the
-value. The whole chart takes one colour by the number now. The stat tile uses
-the same rule.
+The gradient of a panel (ADR 0102) colours a cell by the height of its row. A
+chart of one row has one row, so every cell would take one colour, and the colour
+would say nothing about the value. The whole chart therefore takes one colour by
+the number now. The stat tile uses the same rule.
+
+### The gradient of a part
+
+A chart part or a value part can state `gradient`, in the three forms of a
+panel: `true`, `false`, or a table with `colors`, `levels`, and `blend`. ADR
+0108 gives a number a gradient, and this panel uses the same method.
+
+- The colour of a part with a gradient is the colour of the gradient at the
+  number now. The whole chart takes that one colour, as it takes a threshold
+  colour. A value writes its text in that colour.
+- Both parts call `PanelOptions::color_for` with the `PanelOptions` of the part.
+  The panel holds no second rule of a gradient. The chart builds its options
+  from its `min`, its `max`, its thresholds, and its gradient.
+- The range of the gradient is the `min` and the `max` of the part. A value
+  part reads `min` and `max` for that range alone. A part that states no limit
+  reads the data. It takes the smallest and the largest number now of all the
+  cells, as the table panel does for a column. The panel finds that range once
+  for each render and for each part that states a gradient. A part with no
+  gradient finds no range.
+- A part that states a gradient and a threshold returns an error at load time.
+  The error names the title of the panel, as ADR 0108 states for a panel. A
+  label cannot state `gradient`.
+- The rule of ADR 0109 for a short chart does not reach this chart. That rule
+  chooses the colour of a row of a plot with fewer rows than the gradient
+  holds. A chart of this panel has one row, and it takes the colour of its
+  number, with every colour of the gradient available.
+- A grid panel still rejects `gradient` on the panel itself, as it does for
+  `unit` and the thresholds. The parts state the field.
+- A part with no gradient draws as before.
 
 ### The fields of the dashboard file
 
@@ -176,8 +204,8 @@ load time rejects a key that the kind does not read:
 | kind | the keys that it reads |
 |---|---|
 | `label` | `text`, `width`, and `flex`. The label needs `text`, and the text must not be empty. |
-| `chart` | `target`, `min`, `max`, `[[panel.part.threshold]]`, `width`, and `flex`. The chart needs `target`. |
-| `value` | `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `[[panel.part.threshold]]`, `width`, and `flex`. The value needs `target`. |
+| `chart` | `target`, `min`, `max`, `[[panel.part.threshold]]`, `gradient`, `width`, and `flex`. The chart needs `target`. |
+| `value` | `target`, `min`, `max`, `unit`, `decimals`, `scale`, `short`, `bits`, `[[panel.part.threshold]]`, `gradient`, `width`, and `flex`. The value needs `target`. |
 
 The type `GridOrder` lives in `thunderbox-core`. The planner of `cells.rs` and
 the dashboard file use that one type, so no code converts between two types.
@@ -194,6 +222,8 @@ messages do:
 - A grid states no `by`, or a `by` with an empty name.
 - A grid states a limit of 0 for `columns` or `rows`, or a `min` above the `max`.
 - A part states both `width` and `flex`, or a `width` or a `flex` of 0.
+- A chart or a value states a gradient that `Gradient::check` rejects, or a
+  gradient and a threshold.
 - A grid holds no part.
 - A part states a key that its kind does not read.
 - A label states no text, or an empty text.
@@ -283,6 +313,16 @@ concern the widget:
 - **Four flat fields such as `min_columns`.** Four keys on the panel hide that
   the columns and the rows share one rule. A table with `min` and `max` gives
   the rule one name, and a number stays the short form of an exact count.
+- **The gradient of a panel on a chart of one row.** The gradient divides the
+  height of the chart into rows. A chart of one row has one row, so each cell
+  would show one colour that says nothing about its number. The number now
+  decides the colour, as it does for a threshold.
+- **A second rule of a gradient in the grid.** The panel would then repeat the
+  rule of `color_for`, and the two could differ. Each part builds a
+  `PanelOptions` and calls the method.
+- **A range from the series of one cell.** The colours of two cells would
+  stand on two ranges, so equal numbers would show two colours. The range
+  covers all the cells of the part.
 - **A colour for each cell of a chart by its own value.** A reader cannot tell
   the colour of a point from the colour of the series. The chart takes one
   colour by the number now.

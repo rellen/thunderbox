@@ -133,6 +133,13 @@ over them. The list of the processes is an example: its column `cpu` carries
 two thresholds, and a top panel that states a gradient colours that column by
 the gradient alone.
 
+## Colour the parts of a grid panel
+
+A chart part and a value part of a grid panel state `gradient` in the same
+three forms. The guide
+[Show one row of small charts for each core](show-one-row-of-small-charts-for-each-core.md#colour-a-part-by-its-number)
+shows how.
+
 ## When a number shows an unexpected colour
 
 - The panel states no `min` and no `max`. The range then follows the data, as

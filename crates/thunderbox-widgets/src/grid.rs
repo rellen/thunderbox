@@ -14,7 +14,7 @@ use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
 use ratatui_core::style::{Color, Style};
 use ratatui_core::widgets::Widget;
-use thunderbox_core::{Field, Frame, Threshold, legend};
+use thunderbox_core::{Field, Frame, Gradient, Threshold, legend};
 
 use crate::cells;
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
@@ -66,8 +66,9 @@ pub enum GridPart<'a> {
         /// to the text, or to `width`.
         flex: Option<u16>,
     },
-    /// A chart of one row. The chart takes the colour of the threshold that
-    /// the last number of the series reaches.
+    /// A chart of one row. The chart takes the colour of the gradient at the
+    /// last number of the series. A chart with no gradient takes the colour of
+    /// the threshold that the last number reaches.
     Chart {
         /// The name of the target that gives the series.
         target: &'a str,
@@ -77,8 +78,13 @@ pub enum GridPart<'a> {
         /// The number at the top of the chart. The chart reads the series when
         /// the field is `None`.
         max: Option<f64>,
-        /// The thresholds that change the colour of the chart.
+        /// The thresholds that change the colour of the chart. The chart
+        /// reads no threshold when it states a gradient.
         thresholds: &'a [Threshold],
+        /// The gradient that colours the whole chart by its last number. The
+        /// range is `min` and `max`, and then the smallest and the largest last
+        /// number of all the cells. The field `None` gives no gradient.
+        gradient: Option<&'a Gradient>,
         /// The fixed width of the chart, in cells. The field `None` leaves the
         /// width to `flex`.
         width: Option<u16>,
@@ -90,7 +96,8 @@ pub enum GridPart<'a> {
     Value {
         /// The name of the target that gives the series.
         target: &'a str,
-        /// The unit, the decimal places, and the thresholds of the number.
+        /// The unit, the decimal places, the thresholds, the gradient, and the
+        /// range of the gradient (`min` and `max`) of the number.
         options: PanelOptions<'a>,
         /// The fixed width of the value, in cells. The width follows the unit
         /// when `width` and `flex` are `None`.
@@ -121,6 +128,7 @@ impl<'a> GridPart<'a> {
                 min: part.min,
                 max: part.max,
                 thresholds: &part.thresholds,
+                gradient: part.gradient.as_ref(),
                 width: part.width,
                 flex: part.flex,
             },
@@ -132,7 +140,10 @@ impl<'a> GridPart<'a> {
                     scale: part.scale,
                     short: part.short,
                     bits: part.bits,
+                    min: part.min,
+                    max: part.max,
                     thresholds: &part.thresholds,
+                    gradient: part.gradient.as_ref(),
                     ..PanelOptions::default()
                 },
                 width: part.width,
@@ -147,6 +158,15 @@ impl<'a> GridPart<'a> {
             Self::Label { width, flex, .. }
             | Self::Chart { width, flex, .. }
             | Self::Value { width, flex, .. } => (width, flex),
+        }
+    }
+
+    /// Returns the gradient that the part states, if it states one.
+    fn gradient(&self) -> Option<&'a Gradient> {
+        match *self {
+            Self::Label { .. } => None,
+            Self::Chart { gradient, .. } => gradient,
+            Self::Value { options, .. } => options.gradient,
         }
     }
 
@@ -205,6 +225,7 @@ fn default_value_width(unit: Option<&str>) -> u16 {
 ///         min: Some(0.0),
 ///         max: Some(100.0),
 ///         thresholds: &[],
+///         gradient: None,
 ///         width: None,
 ///         flex: Some(2),
 ///     },
@@ -479,6 +500,10 @@ struct Texts {
     labels: Vec<Vec<String>>,
     /// The width of each part before the cell shares its spare cells.
     slots: Vec<Slot>,
+    /// For each part, the smallest and the largest last number of its series
+    /// across all the cells. The field is `None` for a part that states no
+    /// gradient, and for a part whose series hold no number.
+    ranges: Vec<Option<(f64, f64)>>,
 }
 
 impl Texts {
@@ -486,6 +511,22 @@ impl Texts {
     fn new(join: &Join<'_>, parts: &[GridPart<'_>]) -> Self {
         let mut labels = Vec::with_capacity(parts.len());
         let mut slots = Vec::with_capacity(parts.len());
+        let ranges = parts
+            .iter()
+            .enumerate()
+            .map(|(index, part)| {
+                part.gradient().and_then(|_| {
+                    let lasts = join.keys.iter().filter_map(|(key, _)| {
+                        let field = join.series[index].get(key)?;
+                        latest(field.values.as_f64().unwrap_or(&[]))
+                    });
+                    lasts.fold(None, |range, value| match range {
+                        None => Some((value, value)),
+                        Some((low, high)) => Some((low.min(value), high.max(value))),
+                    })
+                })
+            })
+            .collect();
         for (index, part) in parts.iter().enumerate() {
             let (width, flex) = part.sizes();
             // A width wins over a flex. The dashboard file allows one of the
@@ -529,7 +570,11 @@ impl Texts {
             };
             slots.push(slot);
         }
-        Self { labels, slots }
+        Self {
+            labels,
+            slots,
+            ranges,
+        }
     }
 }
 
@@ -568,28 +613,38 @@ impl GridPanel<'_> {
                     min,
                     max,
                     thresholds,
+                    gradient,
                     ..
                 } => {
-                    self.draw_chart(field, *min, *max, thresholds, chart_number, area, buf);
+                    let options = PanelOptions {
+                        min: *min,
+                        max: *max,
+                        thresholds,
+                        gradient: *gradient,
+                        ..PanelOptions::default()
+                    };
+                    let range = texts.ranges[part_index];
+                    self.draw_chart(field, &options, range, chart_number, area, buf);
                     chart_number += 1;
                 }
                 GridPart::Value { options, .. } => {
-                    self.draw_value(field, options, area, buf);
+                    self.draw_value(field, options, texts.ranges[part_index], area, buf);
                 }
             }
             x = x.saturating_add(width).saturating_add(PART_GAP);
         }
     }
 
-    /// Draws one chart. The chart takes the colour of the threshold that the
-    /// last number reaches, and otherwise the colour of its place in the cell.
-    #[allow(clippy::too_many_arguments)]
+    /// Draws one chart. The chart takes the colour that
+    /// [`PanelOptions::color_for`] gives for the last number: the colour of the
+    /// gradient, or the colour of the threshold that the number reaches. A
+    /// chart that reaches neither takes the colour of its place in the cell.
+    /// `range` holds the smallest and the largest last number of all the cells.
     fn draw_chart(
         &self,
         field: Option<&Field>,
-        min: Option<f64>,
-        max: Option<f64>,
-        thresholds: &[Threshold],
+        options: &PanelOptions<'_>,
+        range: Option<(f64, f64)>,
         number: usize,
         area: Rect,
         buf: &mut Buffer,
@@ -600,16 +655,12 @@ impl GridPanel<'_> {
         let points = field.values.as_f64().unwrap_or(&[]);
         let series = self.theme.series_color(number);
         let color = match latest(points) {
-            Some(value) => PanelOptions {
-                thresholds,
-                ..PanelOptions::default()
-            }
-            .color_for(value, &field.config, None, self.theme, series),
+            Some(value) => options.color_for(value, &field.config, range, self.theme, series),
             None => series,
         };
         SmallChart::new(points)
-            .min(min)
-            .max(max)
+            .min(options.min)
+            .max(options.max)
             .color(color)
             .marker(self.marker)
             .absent_style(self.theme.muted)
@@ -623,6 +674,7 @@ impl GridPanel<'_> {
         &self,
         field: Option<&Field>,
         options: &PanelOptions<'_>,
+        range: Option<(f64, f64)>,
         area: Rect,
         buf: &mut Buffer,
     ) {
@@ -633,7 +685,7 @@ impl GridPanel<'_> {
             let shorter = shorter_texts(value, options.format_for(&field.config), &full);
             let text = cell_text(&full, &shorter, width, true)?;
             let fallback = self.theme.text.fg.unwrap_or(Color::Reset);
-            let color = options.color_for(value, &field.config, None, self.theme, fallback);
+            let color = options.color_for(value, &field.config, range, self.theme, fallback);
             Some((text, self.theme.text.fg(color)))
         });
         let (text, style): (String, Style) =
@@ -727,6 +779,7 @@ impl Widget for &GridPanel<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use thunderbox_core::{Part, PartKind};
 
     /// The target names of the frames that `cores_frames` returns.
     const TARGETS: [Option<&str>; 2] = [Some("load"), Some("heat")];
@@ -782,6 +835,7 @@ mod tests {
                 min: Some(0.0),
                 max: Some(100.0),
                 thresholds,
+                gradient: None,
                 width: None,
                 flex: None,
             },
@@ -801,6 +855,7 @@ mod tests {
                 min: Some(30.0),
                 max: Some(100.0),
                 thresholds: &[],
+                gradient: None,
                 width: None,
                 flex: None,
             },
@@ -1188,6 +1243,7 @@ mod tests {
                 min: None,
                 max: None,
                 thresholds: &thresholds,
+                gradient: None,
                 width: None,
                 flex: None,
             },
@@ -1196,6 +1252,7 @@ mod tests {
                 min: None,
                 max: None,
                 thresholds: &[],
+                gradient: None,
                 width: None,
                 flex: None,
             },
@@ -1788,7 +1845,6 @@ mod tests {
 
     #[test]
     fn a_part_of_the_dashboard_file_gives_the_part_of_the_panel() {
-        use thunderbox_core::{Part, PartKind};
         let blank = Part {
             kind: PartKind::Label,
             text: None,
@@ -1799,6 +1855,7 @@ mod tests {
             decimals: None,
             scale: None,
             short: None,
+            gradient: None,
             bits: None,
             width: None,
             flex: None,
@@ -1835,6 +1892,7 @@ mod tests {
                 min: Some(0.0),
                 max: Some(100.0),
                 thresholds: std::slice::from_ref(&warning),
+                gradient: None,
                 width: None,
                 flex: None,
             }
@@ -1903,6 +1961,7 @@ mod tests {
             min: Some(0.0),
             max: Some(100.0),
             thresholds: &[],
+            gradient: None,
             width,
             flex,
         };
@@ -2094,5 +2153,308 @@ mod tests {
         };
         assert_eq!(place_of(8.0), place_of(100.0));
         assert_eq!(place_of(8.0), place_of(-4.0));
+    }
+
+    /// Returns a label, a chart, and a value of the target `load`. The chart
+    /// and the value state the gradient and the limits that the arguments give.
+    fn gradient_parts<'g>(
+        gradient: Option<&'g thunderbox_core::Gradient>,
+        limits: (Option<f64>, Option<f64>),
+    ) -> Vec<GridPart<'g>> {
+        vec![
+            GridPart::Label {
+                pattern: "C{{core}}",
+                width: None,
+                flex: None,
+            },
+            GridPart::Chart {
+                target: "load",
+                min: limits.0,
+                max: limits.1,
+                thresholds: &[],
+                gradient,
+                width: None,
+                flex: None,
+            },
+            GridPart::Value {
+                target: "load",
+                options: PanelOptions {
+                    unit: Some("percent"),
+                    decimals: Some(0),
+                    min: limits.0,
+                    max: limits.1,
+                    gradient,
+                    ..PanelOptions::default()
+                },
+                width: None,
+                flex: None,
+            },
+        ]
+    }
+
+    /// Draws one row of cells. Cell `c` ends at the load `lasts[c]`. The
+    /// buffer is 60 cells wide, so every cell has room for its chart.
+    fn gradient_buf(lasts: &[f64], parts: &[GridPart<'_>]) -> Buffer {
+        let cores: Vec<usize> = (0..lasts.len()).collect();
+        let frames = vec![frame_of(&cores, |c| lasts[c])];
+        let theme = Theme::default();
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(parts)
+            .targets(&[Some("load")]);
+        draw(&panel, 60, 3)
+    }
+
+    /// Returns the colour of the chart of one cell, and the colour of its
+    /// value. The cell is the cell `index` of one row.
+    fn colours_of(buf: &Buffer, index: usize) -> (Option<Color>, Option<Color>) {
+        let row = rows(buf)[1].clone();
+        let start = row.find(&format!("C{index}")).unwrap();
+        let start = row[..start].chars().count() as u16;
+        let end = row
+            .find(&format!("C{}", index + 1))
+            .map_or(buf.area.width - 1, |at| row[..at].chars().count() as u16);
+        let percent = (start..end)
+            .find(|x| buf[(*x, 1)].symbol() == "%")
+            .expect("The cell must hold a value in percent.");
+        (chart_color(buf, 1, start, end), Some(buf[(percent, 1)].fg))
+    }
+
+    #[test]
+    fn a_gradient_gives_the_chart_and_the_value_the_colour_at_the_last_number() {
+        let gradient = thunderbox_core::Gradient::default();
+        let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(100.0)));
+        for (last, want) in [
+            (10.0, Color::Green),
+            (50.0, Color::Yellow),
+            (90.0, Color::Red),
+        ] {
+            let buf = gradient_buf(&[last], &parts);
+            assert_eq!(colours_of(&buf, 0), (Some(want), Some(want)), "{last}");
+        }
+    }
+
+    #[test]
+    fn a_gradient_colours_each_cell_by_its_own_number() {
+        let gradient = thunderbox_core::Gradient::default();
+        let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(100.0)));
+        let buf = gradient_buf(&[10.0, 90.0], &parts);
+        assert_eq!(colours_of(&buf, 0).0, Some(Color::Green));
+        assert_eq!(colours_of(&buf, 1).0, Some(Color::Red));
+    }
+
+    #[test]
+    fn a_gradient_reads_the_colours_and_the_levels_that_it_states() {
+        let gradient = thunderbox_core::Gradient {
+            colors: vec!["blue".into(), "white".into()],
+            levels: vec![20.0],
+            blend: false,
+        };
+        let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(100.0)));
+        let low = gradient_buf(&[19.0], &parts);
+        let high = gradient_buf(&[21.0], &parts);
+        assert_eq!(colours_of(&low, 0), (Some(Color::Blue), Some(Color::Blue)));
+        assert_eq!(
+            colours_of(&high, 0),
+            (Some(Color::White), Some(Color::White))
+        );
+    }
+
+    #[test]
+    fn a_blend_gives_the_chart_and_the_value_a_colour_between_two_anchors() {
+        let gradient = thunderbox_core::Gradient {
+            blend: true,
+            ..thunderbox_core::Gradient::default()
+        };
+        let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(100.0)));
+        let (chart, value) = colours_of(&gradient_buf(&[30.0], &parts), 0);
+        assert_eq!(chart, value);
+        assert!(matches!(chart, Some(Color::Rgb(_, 205, 0))), "{chart:?}");
+    }
+
+    #[test]
+    fn a_part_with_a_gradient_and_no_limit_reads_the_range_of_the_last_numbers_of_all_cells() {
+        let gradient = thunderbox_core::Gradient::default();
+        let parts = gradient_parts(Some(&gradient), (None, None));
+        // The last numbers are 10 and 60. The range is 0 to 60, so 10 is
+        // green and 60 is red. A range of 0 to 1 would colour both red.
+        let buf = gradient_buf(&[10.0, 60.0], &parts);
+        assert_eq!(
+            colours_of(&buf, 0),
+            (Some(Color::Green), Some(Color::Green))
+        );
+        assert_eq!(colours_of(&buf, 1), (Some(Color::Red), Some(Color::Red)));
+    }
+
+    #[test]
+    fn a_limit_of_the_part_wins_over_the_range_of_the_data() {
+        let gradient = thunderbox_core::Gradient::default();
+        let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(1000.0)));
+        let buf = gradient_buf(&[10.0, 60.0], &parts);
+        assert_eq!(
+            colours_of(&buf, 1),
+            (Some(Color::Green), Some(Color::Green))
+        );
+    }
+
+    #[test]
+    fn each_part_reads_the_range_of_its_own_target() {
+        let gradient = thunderbox_core::Gradient::default();
+        let frames = cores_frames(2);
+        // The load of cell 0 ends at 8 in a range of 0 to 18, so its chart is
+        // yellow. The heat of cell 0 ends at 40 in a range of 0 to 41, so its
+        // chart is red. One shared range would colour the load green, or it
+        // would colour the heat yellow. The test names the two charts in both
+        // orders, so a range that belongs to the wrong part fails one order.
+        for (first, second, want) in [
+            ("load", "heat", [Color::Yellow, Color::Red]),
+            ("heat", "load", [Color::Red, Color::Yellow]),
+        ] {
+            let chart = |target| GridPart::Chart {
+                target,
+                min: None,
+                max: None,
+                thresholds: &[],
+                gradient: Some(&gradient),
+                width: None,
+                flex: None,
+            };
+            let parts = [
+                GridPart::Label {
+                    pattern: "C{{core}}",
+                    width: None,
+                    flex: None,
+                },
+                chart(first),
+                chart(second),
+            ];
+            let theme = Theme::default();
+            let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+                .by("core")
+                .parts(&parts)
+                .targets(&TARGETS);
+            let buf = draw(&panel, 60, 3);
+            let row = rows(&buf)[1].clone();
+            let split = row[..row.find("C1").unwrap()].chars().count() as u16;
+            let mut colours: Vec<Color> = (1..split)
+                .filter(|x| {
+                    buf[(*x, 1)]
+                        .symbol()
+                        .chars()
+                        .any(|c| ('\u{2801}'..='\u{28ff}').contains(&c))
+                })
+                .map(|x| buf[(x, 1)].fg)
+                .collect();
+            colours.dedup();
+            assert_eq!(colours, want, "{first} then {second}");
+        }
+    }
+
+    #[test]
+    fn a_gradient_reads_the_last_number_that_is_not_a_hole() {
+        let gradient = thunderbox_core::Gradient::default();
+        let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(100.0)));
+        let mut frames = vec![frame_of(&[0], |_| 90.0)];
+        let mut values: Vec<Option<f64>> = (0..23).map(|_| Some(90.0)).collect();
+        values.push(None);
+        frames[0].fields[1].values = thunderbox_core::Values::F64(values);
+        let theme = Theme::default();
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .targets(&[Some("load")]);
+        let buf = draw(&panel, 60, 3);
+        assert_eq!(colours_of(&buf, 0), (Some(Color::Red), Some(Color::Red)));
+    }
+
+    #[test]
+    fn a_gradient_of_a_chart_wins_over_the_thresholds_that_the_program_gives_it() {
+        let gradient = thunderbox_core::Gradient::default();
+        let thresholds = load_thresholds();
+        let parts = [
+            GridPart::Label {
+                pattern: "C{{core}}",
+                width: None,
+                flex: None,
+            },
+            GridPart::Chart {
+                target: "load",
+                min: Some(0.0),
+                max: Some(100.0),
+                thresholds: &thresholds,
+                gradient: Some(&gradient),
+                width: None,
+                flex: None,
+            },
+        ];
+        let frames = vec![frame_of(&[0], |_| 90.0)];
+        let theme = Theme::default();
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .targets(&[Some("load")]);
+        let buf = draw(&panel, 40, 3);
+        assert_eq!(chart_color(&buf, 1, 3, 38), Some(Color::Red));
+    }
+
+    #[test]
+    fn a_part_with_no_gradient_keeps_the_colour_of_the_series_and_the_text() {
+        let parts = gradient_parts(None, (Some(0.0), Some(100.0)));
+        let theme = Theme::default();
+        let buf = gradient_buf(&[90.0], &parts);
+        assert_eq!(
+            colours_of(&buf, 0),
+            (Some(theme.series_color(0)), theme.text.fg)
+        );
+    }
+
+    /// Returns a label part that states nothing.
+    fn blank_part() -> Part {
+        Part {
+            kind: PartKind::Label,
+            text: None,
+            target: None,
+            min: None,
+            max: None,
+            unit: None,
+            decimals: None,
+            scale: None,
+            short: None,
+            gradient: None,
+            bits: None,
+            width: None,
+            flex: None,
+            thresholds: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn from_part_reads_the_gradient_and_the_limits_of_a_part() {
+        let gradient = thunderbox_core::Gradient::default();
+        let chart = Part {
+            kind: PartKind::Chart,
+            target: Some("load".into()),
+            min: Some(0.0),
+            max: Some(100.0),
+            gradient: Some(gradient.clone()),
+            ..blank_part()
+        };
+        assert!(matches!(
+            GridPart::from_part(&chart),
+            GridPart::Chart { gradient: Some(g), .. } if *g == gradient
+        ));
+        let value = Part {
+            kind: PartKind::Value,
+            target: Some("load".into()),
+            min: Some(40.0),
+            max: Some(100.0),
+            gradient: Some(gradient.clone()),
+            ..blank_part()
+        };
+        let GridPart::Value { options, .. } = GridPart::from_part(&value) else {
+            panic!("A value part must give a value.");
+        };
+        assert_eq!(options.gradient, Some(&gradient));
+        assert_eq!((options.min, options.max), (Some(40.0), Some(100.0)));
     }
 }

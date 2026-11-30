@@ -5,6 +5,11 @@
 # temperature. The two targets carry a name, and each part reads the target
 # that it names. The grid panel joins the two targets by the label `core`.
 #
+# Each chart and each value states a gradient. The colour of the part follows
+# its number: green for a low number, yellow, and red for a high number. The
+# load has the range 0 to 100 percent. The temperature has the range 40 to 100
+# degrees.
+#
 # The data source is the sysinfo data source, so this dashboard shows this
 # machine. A machine that has no temperature sensor shows the symbol of a
 # missing number in place of a temperature.
@@ -41,23 +46,25 @@ kind = "chart"
 target = "load"
 min = 0.0
 max = 100.0
-[[panel.part.threshold]]
-value = 60.0
-color = "warning"
-[[panel.part.threshold]]
-value = 85.0
-color = "critical"
+gradient = true
 [[panel.part]]
 kind = "value"
 target = "load"
 unit = "percent"
 decimals = 0
+min = 0.0
+max = 100.0
+gradient = true
 [[panel.part]]
 kind = "chart"
 target = "heat"
-min = 30.0
+min = 40.0
 max = 100.0
+gradient = true
 [[panel.part]]
 kind = "value"
 target = "heat"
 unit = "celsius"
+min = 40.0
+max = 100.0
+gradient = true

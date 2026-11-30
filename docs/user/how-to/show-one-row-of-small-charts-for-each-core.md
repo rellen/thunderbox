@@ -40,26 +40,28 @@ its load, the load, a small chart of its temperature, and the temperature.
    target = "load"
    min = 0.0
    max = 100.0
-   [[panel.part.threshold]]
-   value = 60.0
-   color = "warning"
-   [[panel.part.threshold]]
-   value = 85.0
-   color = "critical"
+   gradient = true
    [[panel.part]]
    kind = "value"
    target = "load"
    unit = "percent"
    decimals = 0
+   min = 0.0
+   max = 100.0
+   gradient = true
    [[panel.part]]
    kind = "chart"
    target = "heat"
-   min = 30.0
+   min = 40.0
    max = 100.0
+   gradient = true
    [[panel.part]]
    kind = "value"
    target = "heat"
    unit = "celsius"
+   min = 40.0
+   max = 100.0
+   gradient = true
    ```
 
    The repository holds the same file as `dashboards/grid.toml`.
@@ -74,11 +76,12 @@ The panel shows one cell for each core. A cell holds these parts, in this
 order:
 
 1. The label `C0`, `C1`, and so on. The pattern `C{{core}}` builds the text.
-2. A chart of the load of the core. The chart is red when the load is 85 or
-   more, and yellow when the load is 60 or more.
-3. The load, as a whole number with the sign `%`.
-4. A chart of the temperature of the core.
-5. The temperature, as in `49°C`.
+2. A chart of the load of the core. The chart is green for a low load, yellow
+   for a middle load, and red for a high load.
+3. The load, as a whole number with the sign `%`, in the same colour.
+4. A chart of the temperature of the core, in a colour that follows the
+   temperature.
+5. The temperature, as in `49°C`, in the same colour.
 
 ## How the panel joins the two queries
 
@@ -87,6 +90,32 @@ the target that it reads, so the chart and the value of the load read `load`.
 The query `cpu.cores` and the query `temperature.cores` both give one series for
 each core, with the label `core`. The field `by = "core"` tells the panel to make
 one cell for each value of that label.
+
+## Colour a part by its number
+
+Each chart and each value of the file above states `gradient = true`. A part
+that states a gradient takes the colour of the gradient at its last number. A
+chart takes that one colour for the whole chart. The keys `min` and `max` give
+the range. The load runs from 0 to 100 percent, and the temperature runs from 40
+to 100 degrees.
+
+1. Replace `gradient = true` with a table to choose the colours. Write the table
+   after the plain keys of the part:
+
+   ```toml
+   [panel.part.gradient]
+   colors = ["cyan", "white"]
+   levels = [60.0]
+   ```
+
+2. Remove each `[[panel.part.threshold]]` table of that part. A part states a
+   gradient or a threshold, and not both.
+
+A part that states `gradient` and no `min` and `max` takes the smallest and the
+largest last number of all the cells. The colours then move with the data, so
+state both keys. The page
+[Colour a number by its value](colour-a-number-by-its-value.md) states the
+rules of a gradient.
 
 ## Choose the count of columns
 

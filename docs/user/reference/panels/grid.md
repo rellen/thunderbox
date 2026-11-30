@@ -83,8 +83,8 @@ grid.
 | kind | what the part draws | the keys that it reads |
 |---|---|---|
 | `label` | The text of the pattern `text`. Every label of the grid takes the width of the widest label. | `text`, `width`, `flex` |
-| `chart` | The series of a target, as a chart that is one cell tall. | `target`, `min`, `max`, `[[panel.part.threshold]]`, `width`, `flex` |
-| `value` | The last number of the series of a target, as text. | `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `[[panel.part.threshold]]`, `width`, `flex` |
+| `chart` | The series of a target, as a chart that is one cell tall. | `target`, `min`, `max`, `[[panel.part.threshold]]`, `gradient`, `width`, `flex` |
+| `value` | The last number of the series of a target, as text. | `target`, `min`, `max`, `unit`, `decimals`, `scale`, `short`, `bits`, `[[panel.part.threshold]]`, `gradient`, `width`, `flex` |
 
 The program rejects a key that the kind of the part does not read.
 
@@ -111,8 +111,9 @@ The program rejects a key that the kind of the part does not read.
 - A chart that reaches no threshold takes the colour of series number `k` of the
   theme. The number `k` is the place of the chart among the charts of the cell.
   The first chart takes series colour 0.
-- The gradient of the time series panel does not reach this chart. A chart of
-  one row has one row, so each cell would take the same colour.
+- A chart that states `gradient` takes the colour of the gradient at its last
+  number. The whole chart takes that one colour. The section
+  [The gradient of a part](#the-gradient-of-a-part) states the rule.
 
 ### Value
 
@@ -129,6 +130,32 @@ The program rejects a key that the kind of the part does not read.
   number that does not fit shows `—`. The panel never cuts a digit.
 - A value takes the colour of the threshold that its number reaches. A value
   that reaches no threshold takes the colour of ordinary text.
+- A value that states `gradient` takes the colour of the gradient at its
+  number. The section [The gradient of a part](#the-gradient-of-a-part) states
+  the rule.
+
+## The gradient of a part
+
+A chart part or a value part can state the key `gradient`, as a panel can. The
+key has three forms: `true`, `false`, or a table with the keys `colors`,
+`levels`, and `blend`. The page
+[The dashboard file](../dashboard-file.md#field-gradient) states each key.
+
+- The part takes the colour of the gradient at its last number, the last number
+  that is not a hole. A chart of one row takes that one colour for the whole
+  chart. The colour changes when the last number reaches another band.
+- The range of the gradient is the key `min` and the key `max` of the part. A
+  part that states neither takes the smallest and the largest last number of
+  its series across all the cells. The range then changes with the data, so the
+  guide asks for `min` and `max`.
+- A part states a gradient or a threshold, and not both. The program rejects a
+  part that states both.
+- A label cannot state a gradient. The program rejects the key on a label.
+- A part that states no gradient draws as before.
+- The rule of a short chart of the time series panel does not reach this chart.
+  A chart of this panel has one row, and it takes the colour of its number.
+  [Architecture decision record 0109](../../../contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
+  states that rule.
 
 ## The width of a part
 

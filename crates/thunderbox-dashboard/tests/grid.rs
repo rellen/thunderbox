@@ -343,6 +343,64 @@ async fn the_dashboard_file_of_the_guide_draws_the_cores_of_this_machine() {
     assert!(dump.contains('%'), "The grid must draw the load. {dump}");
 }
 
+/// A dashboard of one grid panel. The chart and the value of the load state a
+/// gradient with the range 0 to 100.
+const GRADIENT_CORES: &str = r#"
+title = "cores"
+[source.machine]
+kind = "machine"
+
+[[panel]]
+title = "core charts"
+kind = "grid"
+by = "core"
+grid = { x = 0, y = 0, w = 24, h = 6 }
+
+[[panel.target]]
+name = "load"
+source = "machine"
+expr = "cpu.cores"
+
+[[panel.part]]
+kind = "label"
+text = "C{{core}}"
+[[panel.part]]
+kind = "chart"
+target = "load"
+min = 0.0
+max = 100.0
+gradient = true
+[[panel.part]]
+kind = "value"
+target = "load"
+unit = "percent"
+decimals = 0
+min = 0.0
+max = 100.0
+gradient = true
+"#;
+
+#[tokio::test]
+async fn a_gradient_of_a_part_colours_the_chart_and_the_value_of_each_core() {
+    let sources = Registry::new().with("machine", Arc::new(Machine));
+    let (dashboard, snapshot) = answer(GRADIENT_CORES, sources).await;
+    let buf = draw(&dashboard, &snapshot, 60, 6);
+    // The loads are 10, 30, 50, and 70. The default gradient has 3 equal bands
+    // of the range 0 to 100.
+    let want = [Color::Green, Color::Green, Color::Yellow, Color::Red];
+    for (core, color) in want.into_iter().enumerate() {
+        let y = u16::try_from(core).unwrap() + 1;
+        let percent = (0..60).find(|x| buf[(*x, y)].symbol() == "%").unwrap();
+        assert_eq!(buf[(percent, y)].fg, color, "The value of core {core}.");
+        let chart = (0..percent)
+            .find(|x| {
+                ('\u{2801}'..='\u{28ff}').contains(&buf[(*x, y)].symbol().chars().next().unwrap())
+            })
+            .expect("The chart must draw a dot.");
+        assert_eq!(buf[(chart, y)].fg, color, "The chart of core {core}.");
+    }
+}
+
 #[tokio::test]
 async fn the_grid_draws_the_marker_of_the_view() {
     let sources = Registry::new().with("machine", Arc::new(Machine));
