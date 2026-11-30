@@ -47,6 +47,7 @@
 
 mod bargauge;
 mod cells;
+mod cellvalue;
 mod diverging;
 mod gauge;
 mod grid;

@@ -4,12 +4,14 @@ This guide gives a chart a gradient. A gradient is a list of colours, from the
 colour of a low value to the colour of a high value. The chart then draws each
 cell in the colour of its height, so a high value shows a warm colour.
 
-![Three charts of one wave. The left chart shows a green band, a yellow band, and a red band. The right chart changes from green through yellow to red without a step. The low chart below them holds two rows of cells, and it shows a yellow row below a red row.](../../media/gradient.gif)
+![Three charts of one wave. The left chart shows a green band, a yellow band, and a red band. The right chart changes from green through yellow to red without a step. The low chart at the left holds two rows of cells, and it shows a yellow row below a red row. The low chart at the right holds one row of cells, and it shows green, yellow, and red characters along the wave.](../../media/gradient.gif)
 
 The left chart states `gradient = true`, and it draws three bands. The right
 chart states a blend, and each row of it has a colour of its own. The low chart
 states `gradient = true` too. It holds 2 rows of cells, so it shows yellow
-below red, and it shows no green.
+below red, and it shows no green. The low chart at the right holds one row of
+cells. Each character of it takes the colour of its own value, so the row runs
+from green through yellow to red along the wave.
 
 ## Use the default gradient
 
@@ -96,13 +98,19 @@ places, each row of cells shows a mix of the two colours.
   series alone.
 - The values stay inside one band. A wave between 5 and 20 on an axis from 0
   to 100 stays in the first third, so the chart shows the first colour alone.
-- The chart holds one row of cells between its axes. Such a chart shows the
-  last colour alone.
+
+## When the chart is one row of cells tall
+
+A chart that holds one row of cells between its axes colours each character by
+the value of that character. A rise from a low value to a high value shows
+the first colour at the left. It shows the middle colours in the middle, and the
+last colour at the right. A character that holds two points takes the colour of the larger
+value. A hole draws no character, so it shows no colour.
 
 ## When the chart shows fewer colours than the gradient holds
 
-A chart with fewer rows of cells than colours cannot show each colour. It
-keeps the hot colours, which are the colours of the high values. A high value
+A chart of 2 rows or more, with fewer rows of cells than colours, cannot show
+each colour. It keeps the hot colours, which are the colours of the high values. A high value
 is the value that you must see.
 The top row takes the last colour, and each row below it takes the colour
 before. A chart of 2 rows with the default gradient shows yellow below red, and
@@ -122,3 +130,5 @@ it shows no green. Give the panel more height to see each colour.
   states why the colour follows the height of a cell.
 - [Architecture decision record 0109](../../contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
   states why a chart with few rows keeps the hot colours.
+- [Architecture decision record 0117](../../contributor/adr/0117-a-chart-of-one-row-colours-each-character-by-its-own-value.md)
+  states why a chart of one row colours each character by its own value.

@@ -57,9 +57,9 @@ target = "heat"
 unit = "celsius"
 ```
 
-![The panel core charts holds ten cells in two columns. Each cell shows the name of a core, a chart and the load in percent, and a chart and the temperature in degrees Celsius. Each chart and each number is green, yellow, or red.](../../../media/grid.gif)
+![The panel core charts holds ten cells in two columns. Each cell shows the name of a core, a chart and the load in percent, and a chart and the temperature in degrees Celsius. Each number is green, yellow, or red. Each chart changes colour along its length, because each character takes the colour of its own value.](../../../media/grid.gif)
 
-Look at the colours of one cell. Each chart and each number takes the colour of its gradient at its number now. The picture shows the test data of this project, so its numbers are not the numbers of your machine.
+Look at the colours of one cell. Each number takes the colour of its gradient at its number now. Each character of a chart takes the colour of its gradient at the value of that character. The picture shows the test data of this project, so its numbers are not the numbers of your machine.
 
 The guide
 [Show one row of small charts for each core](../../how-to/show-one-row-of-small-charts-for-each-core.md)
@@ -111,12 +111,14 @@ The program rejects a key that the kind of the part does not read.
   default marker is `braille`.
 - A chart that states no `width` and no `flex` takes `flex = 1`. The section
   [The width of a part](#the-width-of-a-part) states the rule.
-- A chart takes the colour of the threshold that its last number reaches.
-- A chart that reaches no threshold takes the colour of series number `k` of the
-  theme. The number `k` is the place of the chart among the charts of the cell.
+- Each character of a chart takes the colour of the threshold that its own
+  value reaches. The value of a character is the largest value of the points
+  in that character.
+- A character that reaches no threshold takes the colour of series number `k`
+  of the theme. The number `k` is the place of the chart among the charts of the cell.
   The first chart takes series colour 0.
-- A chart that states `gradient` takes the colour of the gradient at its last
-  number. The whole chart takes that one colour. The section
+- A chart that states `gradient` takes the colour of the gradient at the value
+  of each character. The section
   [The gradient of a part](#the-gradient-of-a-part) states the rule.
 
 ### Value
@@ -145,9 +147,13 @@ key has three forms: `true`, `false`, or a table with the keys `colors`,
 `levels`, and `blend`. The page
 [The dashboard file](../dashboard-file.md#field-gradient) states each key.
 
-- The part takes the colour of the gradient at its last number, the last number
-  that is not a hole. A chart of one row takes that one colour for the whole
-  chart. The colour changes when the last number reaches another band.
+- A value takes the colour of the gradient at its last number, the last number
+  that is not a hole. The colour changes when the last number reaches another
+  band.
+- A chart takes the colour of the gradient at the value of each character. A
+  hole draws no character, so it shows no colour. The number beside the chart
+  keeps the colour of the last number, so it can show another colour than the
+  left end of the chart.
 - The range of the gradient is the key `min` and the key `max` of the part. A
   part that states neither takes the smallest and the largest last number of
   its series across all the cells. The range then changes with the data, so the
@@ -156,9 +162,10 @@ key has three forms: `true`, `false`, or a table with the keys `colors`,
   part that states both.
 - A label cannot state a gradient. The program rejects the key on a label.
 - A part that states no gradient draws as before.
-- The rule of a short chart of the time series panel does not reach this chart.
-  A chart of this panel has one row, and it takes the colour of its number.
-  [Architecture decision record 0109](../../../contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
+- The rule of a short chart of 2 rows or more of the time series panel does not
+  reach this chart. A chart of this panel has one row, and each character takes
+  the colour of its own value.
+  [Architecture decision record 0117](../../../contributor/adr/0117-a-chart-of-one-row-colours-each-character-by-its-own-value.md)
   states that rule.
 
 ## The width of a part

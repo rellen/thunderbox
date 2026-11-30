@@ -13,6 +13,7 @@ use thunderbox_core::{
     AxisGradient, FieldConfig, Frame, Gradient, GradientColor, LabelAlign, TimeWindow, Timestamp,
 };
 
+use crate::cellvalue::{carry_values, values_of_cells};
 use crate::diverging::{self, DotAxis, LOWER_BASE, UPPER_BASE};
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
 use crate::theme::terminal_color;
@@ -564,9 +565,24 @@ impl<'a> TimeSeriesPanel<'a> {
         let Some(rows) = plot_rows(parts, plot, &empty, area) else {
             return;
         };
+        // A plot of one row colours each cell by the value of that cell. A
+        // plot of 2 rows or more colours each row (ADR 0117 and ADR 0109 in
+        // docs/contributor/adr).
+        let values = (rows.len() == 1)
+            .then(|| self.values_of_one_row(parts, plot, &empty, area, rows.start));
         for y in rows.clone() {
-            let colour = terminal_color(row_colour(y, &rows, plot.y_bounds, gradient));
+            let row = terminal_color(row_colour(y, &rows, plot.y_bounds, gradient));
             for x in area.left()..area.right() {
+                let colour = match &values {
+                    Some(values) => {
+                        let at = usize::from(x - area.left());
+                        match values.get(at).copied().flatten() {
+                            Some(value) => terminal_color(gradient.color_at(value)),
+                            None => continue,
+                        }
+                    }
+                    None => row,
+                };
                 let at = empty.index_of(x, y);
                 let (data, plain) = (&drawn.content()[at], &empty.content()[at]);
                 // A data cell holds a colour that the chart with no dataset
@@ -582,6 +598,67 @@ impl<'a> TimeSeriesPanel<'a> {
                 }
             }
         }
+    }
+
+    /// Returns the value of each cell of the plot row of a chart of one row.
+    ///
+    /// The list holds one item for each cell of the area, from the left edge
+    /// of the area. A cell outside the plot has no value. The method finds the
+    /// columns of the plot with a probe. It places each point of the series in a
+    /// column of dots, as ratatui does. [`values_of_cells`] then gives the value
+    /// of each cell. A cell that holds a line and no point has the value
+    /// of the nearest cell on its left ([`carry_values`]).
+    fn values_of_one_row(
+        &self,
+        parts: &ChartParts<'a>,
+        plot: &Plot,
+        empty: &Buffer,
+        area: Rect,
+        row: u16,
+    ) -> Vec<Option<f64>> {
+        let mut values = vec![None; usize::from(area.width)];
+        let [x0, x1] = plot.x_bounds;
+        let middle = (plot.y_bounds[0] + plot.y_bounds[1]) / 2.0;
+        let ends = [(x0, middle), (x1, middle)];
+        let probe = parts.scratch(
+            vec![
+                Dataset::default()
+                    .data(&ends)
+                    .marker(Marker::Block.into())
+                    .graph_type(GraphType::Line),
+            ],
+            area,
+        );
+        let columns: Vec<u16> = (area.left()..area.right())
+            .filter(|&x| {
+                let at = empty.index_of(x, row);
+                probe.content()[at] != empty.content()[at]
+            })
+            .collect();
+        let (Some(&left), Some(count), Some(series)) =
+            (columns.first(), Some(columns.len()), plot.series.first())
+        else {
+            return values;
+        };
+        let sub = usize::from(self.marker.horizontal_subcells());
+        let dots = count * sub;
+        let span = x1 - x0;
+        let place = |x: f64| ((x - x0) * (dots.saturating_sub(1)) as f64 / span).round() as usize;
+        let cells = values_of_cells(
+            count,
+            sub,
+            series.points.iter().map(|&(x, value)| (place(x), value)),
+        );
+        let drawn: Vec<Option<f64>> = {
+            let mut cells = cells;
+            carry_values(&mut cells);
+            cells
+        };
+        let from = usize::from(left - area.left());
+        for (i, value) in drawn.into_iter().enumerate() {
+            values[from + i] = value;
+        }
+        values
     }
 
     /// Draws a diverging chart.
@@ -1174,10 +1251,12 @@ fn row_value(y: u16, rows: &Range<u16>, bounds: [f64; 2]) -> f64 {
 /// Returns the colour of one row of cells of the plot.
 ///
 /// A plot can hold a row for each colour of the gradient. Each row then takes
-/// the colour of the value at its middle. A plot that holds fewer rows keeps
-/// the hot end of the gradient, and
+/// the colour of the value at its middle. A plot of 2 rows or more that holds
+/// fewer rows keeps the hot end of the gradient, and
 /// [`AxisGradient::color_of_short_plot`] holds that rule. ADR 0102 and ADR
-/// 0109 in docs/contributor/adr record the two rules.
+/// 0109 in docs/contributor/adr record the two rules. A plot of one row has no
+/// colour for each row, because [`TimeSeriesPanel::values_of_one_row`] gives
+/// the colour of each cell (ADR 0117).
 fn row_colour(
     y: u16,
     rows: &Range<u16>,
@@ -3638,16 +3717,24 @@ ________________________________________________________________________________
     }
 
     #[test]
-    fn a_plot_of_one_row_takes_the_last_colour() {
+    fn a_plot_of_one_row_takes_the_colour_of_each_value_and_not_the_last_colour() {
+        // The row holds the three colours of a rise from 0 to 90. The test
+        // lists the colours in the order of their names.
         for filled in [true, false] {
             assert_eq!(
                 colours_of_each_row(1, &Gradient::default(), filled, Marker::Braille),
-                vec![vec![Color::Red]],
+                vec![vec![Color::Green, Color::Red, Color::Yellow]],
                 "Filled {filled}."
             );
             assert_eq!(
                 colours_of_each_row(1, &gradient_of(&FIVE), filled, Marker::Braille),
-                vec![vec![Color::Red]],
+                vec![vec![
+                    Color::Blue,
+                    Color::Cyan,
+                    Color::Green,
+                    Color::Red,
+                    Color::Yellow
+                ]],
                 "Filled {filled}."
             );
         }
@@ -3679,10 +3766,10 @@ ________________________________________________________________________________
     }
 
     #[test]
-    fn a_gradient_of_two_colours_loses_its_first_colour_on_a_plot_of_one_row() {
+    fn a_gradient_of_two_colours_keeps_both_colours_on_a_plot_of_one_row() {
         let gradient = gradient_of(&["blue", "magenta"]);
-        // The level 80 lies above the middle of the one row, which is 45. The
-        // rule of the middle of a row gives blue there.
+        // The rise reaches 90, so it passes the level 80 at its right end. The
+        // gradient with no level changes colour at 45.
         let high_level = Gradient {
             levels: vec![80.0],
             ..gradient.clone()
@@ -3690,7 +3777,7 @@ ________________________________________________________________________________
         for one_row in [&gradient, &high_level] {
             assert_eq!(
                 colours_of_each_row(1, one_row, true, Marker::Braille),
-                vec![vec![Color::Magenta]]
+                vec![vec![Color::Blue, Color::Magenta]]
             );
         }
         assert_eq!(
@@ -3735,7 +3822,7 @@ ________________________________________________________________________________
     }
 
     #[test]
-    fn a_blend_on_a_plot_with_few_rows_takes_the_last_colours_with_no_mix() {
+    fn a_blend_on_a_plot_with_two_rows_takes_the_last_colours_with_no_mix() {
         let blend = Gradient {
             blend: true,
             ..Gradient::default()
@@ -3744,10 +3831,6 @@ ________________________________________________________________________________
             vec![Color::Rgb(205, 0, 0)],
             vec![Color::Rgb(205, 205, 0)],
             vec![Color::Rgb(0, 205, 0)],
-        );
-        assert_eq!(
-            colours_of_each_row(1, &blend, true, Marker::Braille),
-            vec![red.clone()]
         );
         assert_eq!(
             colours_of_each_row(2, &blend, true, Marker::Braille),
@@ -4461,6 +4544,156 @@ ________________________________________________________________________________
             "Both series start at the bottom of the axis.\n{}",
             text(&buf)
         );
+    }
+
+    // The tests below hold the rule of ADR 0117 in docs/contributor/adr. A
+    // plot of one row colours each character by its own value.
+
+    /// Draws the frames on a chart whose plot holds one row. The function
+    /// returns the colour of each cell of the plot row from the left, and a
+    /// blank cell gives `None`. The argument `width` is the width of the chart.
+    /// The axis of values runs from 0 to 90.
+    fn one_row_cells(
+        frames: &[Frame],
+        gradient: &Gradient,
+        filled: bool,
+        marker: Marker,
+        width: u16,
+    ) -> Vec<Option<Color>> {
+        let theme = Theme::default();
+        let p = TimeSeriesPanel::new("Load", PanelData::Frames(frames), &theme)
+            .options(from_0_to_90())
+            .filled(filled)
+            .marker(marker)
+            .gradient(Some(gradient));
+        let buf = render(&p, width, 5);
+        let (_, axis_y) = corner(&buf);
+        assert_eq!(axis_y - 1, 1, "The plot must hold one row.");
+        plot_columns(&buf)
+            .map(|x| {
+                let cell = &buf[(x, 1)];
+                if cell.bg != Color::Reset {
+                    Some(cell.bg)
+                } else {
+                    (cell.symbol() != " ").then_some(cell.fg)
+                }
+            })
+            .collect()
+    }
+
+    /// Returns the colours of the cells that hold a mark.
+    fn marked(cells: &[Option<Color>]) -> Vec<Color> {
+        cells.iter().flatten().copied().collect()
+    }
+
+    #[test]
+    fn a_plot_of_one_row_shows_the_first_colour_at_the_left_the_middle_colour_in_the_middle_and_the_last_colour_at_the_right()
+     {
+        for marker in MARKERS {
+            for filled in [true, false] {
+                let cells = one_row_cells(
+                    &a_rise_from_0_to_90(),
+                    &Gradient::default(),
+                    filled,
+                    marker,
+                    60,
+                );
+                let colours = marked(&cells);
+                assert_eq!(colours.first(), Some(&Color::Green), "{marker:?} {filled}");
+                assert_eq!(
+                    colours.get(colours.len() / 2),
+                    Some(&Color::Yellow),
+                    "{marker:?} {filled}"
+                );
+                assert_eq!(colours.last(), Some(&Color::Red), "{marker:?} {filled}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_plot_of_one_row_with_a_blend_mixes_the_colours_from_the_left_to_the_right() {
+        let blend = Gradient {
+            blend: true,
+            ..Gradient::default()
+        };
+        let cells = one_row_cells(&a_rise_from_0_to_90(), &blend, true, Marker::Braille, 60);
+        let colours = marked(&cells);
+        assert_eq!(colours.first(), Some(&Color::Rgb(0, 205, 0)));
+        assert_eq!(colours.last(), Some(&Color::Rgb(205, 0, 0)));
+        let Some(Color::Rgb(red, green, 0)) = colours.get(colours.len() / 2) else {
+            panic!("The middle must hold a colour between green and red. {colours:?}");
+        };
+        assert!(*red >= 190 && *green >= 190, "{red} {green}");
+        let mut distinct = colours.clone();
+        distinct.dedup();
+        assert!(distinct.len() > 3, "A blend holds more than the anchors.");
+    }
+
+    #[test]
+    fn a_plot_of_one_row_takes_the_larger_value_of_the_points_in_a_cell() {
+        // The values alternate between 5 and 85. A cell of the chart holds
+        // two points or more, so each cell holds the value 85.
+        let values = (0..60)
+            .map(|i| Some(if i % 2 == 0 { 5.0 } else { 85.0 }))
+            .collect();
+        let frames = frame_of(&[("load", values)]);
+        let cells = one_row_cells(&frames, &Gradient::default(), true, Marker::Braille, 30);
+        let colours = marked(&cells);
+        assert!(colours.len() > 10);
+        assert!(
+            colours.iter().all(|c| *c == Color::Red),
+            "Each cell takes the larger value. {colours:?}"
+        );
+    }
+
+    #[test]
+    fn a_hole_in_a_plot_of_one_row_draws_no_colour() {
+        let mut values = vec![Some(5.0); 20];
+        values.extend(vec![None; 20]);
+        values.extend(vec![Some(85.0); 20]);
+        let frames = frame_of(&[("load", values)]);
+        let cells = one_row_cells(&frames, &Gradient::default(), false, Marker::Block, 60);
+        let colours = marked(&cells);
+        assert_eq!(colours.first(), Some(&Color::Green));
+        assert_eq!(colours.last(), Some(&Color::Red));
+        assert!(
+            colours
+                .iter()
+                .all(|c| matches!(c, Color::Green | Color::Red)),
+            "A cell of the hole takes no colour of its own. {colours:?}"
+        );
+        assert!(cells.iter().any(Option::is_none), "The hole stays blank.");
+    }
+
+    #[test]
+    fn a_cell_that_holds_a_line_and_no_point_takes_the_colour_of_the_cell_on_its_left() {
+        // Three points lie far apart, so most cells hold a part of the line and
+        // no point.
+        let frames = frame_of(&[("load", vec![Some(5.0), Some(45.0), Some(85.0)])]);
+        let cells = one_row_cells(&frames, &Gradient::default(), false, Marker::Braille, 60);
+        let colours = marked(&cells);
+        assert!(colours.len() > 20, "The line crosses many cells.");
+        assert!(
+            colours
+                .iter()
+                .all(|c| matches!(c, Color::Green | Color::Yellow | Color::Red)),
+            "Each cell of the line takes a colour of the gradient. {colours:?}"
+        );
+        assert_eq!(colours.first(), Some(&Color::Green));
+        assert_eq!(colours.last(), Some(&Color::Red));
+    }
+
+    #[test]
+    fn a_plot_of_one_row_with_stated_levels_follows_those_levels() {
+        let gradient = Gradient {
+            colors: vec!["blue".into(), "white".into()],
+            levels: vec![80.0],
+            ..Gradient::default()
+        };
+        let cells = one_row_cells(&a_rise_from_0_to_90(), &gradient, true, Marker::Braille, 60);
+        let colours = marked(&cells);
+        assert_eq!(colours.first(), Some(&Color::Blue));
+        assert_eq!(colours.last(), Some(&Color::White));
     }
 }
 

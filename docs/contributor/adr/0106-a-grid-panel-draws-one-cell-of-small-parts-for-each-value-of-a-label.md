@@ -9,6 +9,8 @@
 | Tests | the tests of the module `grid` in `grid.rs`, the tests of the planner in `cells.rs`, the tests of the module `grid_tests` in `dashboard.rs`, and the tests in `crates/thunderbox-dashboard/tests/grid.rs` |
 | Related | [ADR 0107](0107-a-cell-of-a-grid-does-not-hold-a-whole-panel.md), [ADR 0105](0105-a-target-can-state-a-name-and-the-runtime-writes-it-on-each-frame.md), [ADR 0103](0103-a-temperature-has-the-unit-celsius-and-a-panel-writes-it-as-49c.md), [ADR 0008](0008-draw-each-chart-through-a-wrapper-of-the-project.md), [ADR 0023](0023-each-panel-asks-for-the-points-of-its-own-width.md), [ADR 0070](0070-each-panel-draws-inside-the-intersection-of-its-area-and-the-buffer.md), [ADR 0086](0086-a-table-rounds-a-number-to-fit-its-column.md) |
 
+ADR 0117 supersedes the rule of this record for the colour of a small chart.
+
 ## Context
 
 A person asked for a grid in which each cell shows one core of a processor: a

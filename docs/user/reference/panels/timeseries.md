@@ -120,11 +120,16 @@ The chart follows these rules:
 - Each row of cells of the chart has one colour. The chart takes the value of
   the axis at the middle of the row, and it finds the colour of that value. A
   value that is at a level takes the colour above that level.
-- A chart with fewer rows of cells than the gradient has colours cannot show
-  each colour. It keeps the hot colours, which are the colours of the high
+- A chart with 2 rows of cells or more, and fewer rows than the gradient has
+  colours, cannot show each colour. It keeps the hot colours, which are the colours of the high
   values. The top row takes the last colour, and each row below it takes the
   colour before. The chart thus loses the colours of the low values first. A chart of 2 rows with the default gradient
-  shows yellow below red, and a chart of 1 row shows red.
+  shows yellow below red.
+- A chart of one row of cells colours each character by the value of that
+  character. The value of a character is the largest value of the points in
+  that character. A character that holds a part of the line and no point takes
+  the colour of the character on its left. A hole shows no colour. The chart
+  takes the levels of the gradient from the axis, as a chart of more rows does.
 - The gradient colours each cell that holds a point, a line, or a fill. It
   changes no symbol of a cell. The border, the axes, and the labels keep their
   colours.
@@ -144,8 +149,8 @@ The key `blend = true` of the table removes the steps between the colours:
 - Between two anchors, each row shows a mix of the two colours.
 - Below the first anchor the chart shows the first colour, and above the last
   anchor it shows the last colour.
-- A chart with fewer rows of cells than colours keeps the hot colours, as a
-  chart with steps does. It shows no mix, because no row lies between two
+- A chart of 2 rows or more, with fewer rows than colours, keeps the hot
+  colours, as a chart with steps does. It shows no mix, because no row lies between two
   anchors.
 
 A colour of a gradient is one of the 16 colour names of a terminal, or a
@@ -322,6 +327,8 @@ The legend names each series. The page
   series alone.
 - [Architecture decision record 0109](../../../contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
   states why a chart with few rows keeps the hot colours.
+- [Architecture decision record 0117](../../../contributor/adr/0117-a-chart-of-one-row-colours-each-character-by-its-own-value.md)
+  states why a chart of one row colours each character by its own value.
 - [Architecture decision record 0111](../../../contributor/adr/0111-a-chart-can-draw-some-series-below-a-zero-line.md)
   states why a diverging chart mirrors a series, and why each side has a scale
   of its own.

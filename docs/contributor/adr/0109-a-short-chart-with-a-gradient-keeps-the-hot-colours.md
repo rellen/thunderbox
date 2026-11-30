@@ -11,6 +11,8 @@
 
 This record adds to ADR 0102. It does not supersede ADR 0102.
 
+ADR 0117 supersedes the rule of this record for a plot of one row.
+
 ## Context
 
 The plot of a chart is the part between the axes. ADR 0102 gives each row of

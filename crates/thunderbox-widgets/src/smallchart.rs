@@ -17,6 +17,7 @@ use ratatui_widgets::chart::{Axis, Chart, Dataset, GraphType};
 use ratatui_widgets::sparkline::{RenderDirection, Sparkline};
 
 use crate::Marker;
+use crate::cellvalue::values_of_cells;
 
 /// The largest bar height that the bar chart uses.
 ///
@@ -182,6 +183,28 @@ impl<'a> SmallChart<'a> {
     /// Returns the range of the points that fit in `room` positions.
     fn shown(&self, room: usize) -> Range<usize> {
         self.points.len().saturating_sub(room)..self.points.len()
+    }
+
+    /// Returns the value of each cell of a chart that is `width` cells wide.
+    ///
+    /// The chart draws the most recent points that fit, and it draws the most
+    /// recent point at the right edge. [`values_of_cells`] holds the rule of
+    /// the value of a cell. A cell with no point, and a cell that stands left
+    /// of the oldest point, has the value `None`. The values are the numbers of
+    /// the series, and not the numbers that the limits clamp.
+    pub(crate) fn cell_values(&self, width: u16) -> Vec<Option<f64>> {
+        let sub = usize::from(self.marker.horizontal_subcells());
+        let room = usize::from(width) * sub;
+        let shown = &self.points[self.shown(room)];
+        let offset = room - shown.len();
+        values_of_cells(
+            usize::from(width),
+            sub,
+            shown
+                .iter()
+                .enumerate()
+                .filter_map(|(i, v)| v.map(|v| (offset + i, v))),
+        )
     }
 
     /// Returns the limits of the chart for the points that it shows.
@@ -552,5 +575,35 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, 4, 2));
         limited(&points).render(Rect::new(2, 1, 20, 20), &mut buf);
         assert_eq!(rows(&buf), vec!["    ", "  ⣿⣿"]);
+    }
+
+    #[test]
+    fn the_chart_gives_the_value_of_each_cell_from_its_points() {
+        let points = some(&[1.0, 5.0, 2.0, 8.0, 3.0]);
+        // The chart draws five points at the right edge of three cells. The
+        // first cell holds one point, and the other cells hold two.
+        let values = limited(&points).cell_values(3);
+        assert_eq!(values, vec![Some(1.0), Some(5.0), Some(8.0)]);
+    }
+
+    #[test]
+    fn a_short_series_leaves_the_cells_at_the_left_with_no_value() {
+        let points = some(&[4.0, 6.0]);
+        let values = limited(&points).cell_values(3);
+        assert_eq!(values, vec![None, None, Some(6.0)]);
+        let block = limited(&points).marker(Marker::Block).cell_values(3);
+        assert_eq!(block, vec![None, Some(4.0), Some(6.0)]);
+    }
+
+    #[test]
+    fn a_hole_gives_a_cell_no_value() {
+        let points = [Some(1.0), None, None, Some(7.0)];
+        let values = limited(&points).cell_values(2);
+        assert_eq!(values, vec![Some(1.0), Some(7.0)]);
+        let hole = [Some(1.0), Some(2.0), None, None, Some(7.0), Some(8.0)];
+        assert_eq!(
+            limited(&hole).cell_values(3),
+            vec![Some(2.0), None, Some(8.0)]
+        );
     }
 }

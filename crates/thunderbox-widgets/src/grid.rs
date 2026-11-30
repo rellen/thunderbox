@@ -635,10 +635,14 @@ impl GridPanel<'_> {
         }
     }
 
-    /// Draws one chart. The chart takes the colour that
-    /// [`PanelOptions::color_for`] gives for the last number: the colour of the
-    /// gradient, or the colour of the threshold that the number reaches. A
-    /// chart that reaches neither takes the colour of its place in the cell.
+    /// Draws one chart. Each character of the chart takes the colour that
+    /// [`PanelOptions::color_for`] gives for the value of that character: the
+    /// colour of the gradient, or the colour of the threshold that the value
+    /// reaches. A character that reaches neither takes the colour of the place
+    /// of the chart in the cell. The value of a character is the largest
+    /// value of the points in its cell, and [`SmallChart::cell_values`] holds
+    /// that rule (ADR 0117 in docs/contributor/adr). The number beside the
+    /// chart keeps the colour of the newest number.
     /// `range` holds the smallest and the largest last number of all the cells.
     fn draw_chart(
         &self,
@@ -654,17 +658,25 @@ impl GridPanel<'_> {
         };
         let points = field.values.as_f64().unwrap_or(&[]);
         let series = self.theme.series_color(number);
-        let color = match latest(points) {
-            Some(value) => options.color_for(value, &field.config, range, self.theme, series),
-            None => series,
-        };
-        SmallChart::new(points)
+        let chart = SmallChart::new(points)
             .min(options.min)
             .max(options.max)
-            .color(color)
+            .color(series)
             .marker(self.marker)
-            .absent_style(self.theme.muted)
-            .render(area, buf);
+            .absent_style(self.theme.muted);
+        let values = chart.cell_values(area.width);
+        chart.render(area, buf);
+        for (x, value) in (area.x..area.right()).zip(values) {
+            let Some(value) = value else {
+                continue;
+            };
+            let color = options.color_for(value, &field.config, range, self.theme, series);
+            // The chart draws the part of the area that the buffer holds, so
+            // the recolour does the same.
+            if color != series && buf.area.contains((x, area.y).into()) {
+                buf[(x, area.y)].set_fg(color);
+            }
+        }
     }
 
     /// Draws one value at the right of its area. The symbol `MISSING` stands
@@ -1529,6 +1541,20 @@ mod tests {
             .map(|x| buf[(x, y)].fg)
     }
 
+    /// Returns the foreground colour of the last cell in a range that holds a
+    /// chart character.
+    fn last_chart_color(buf: &Buffer, y: u16, from: u16, to: u16) -> Option<Color> {
+        (from..to)
+            .rev()
+            .find(|x| {
+                let symbol = buf[(*x, y)].symbol();
+                symbol
+                    .chars()
+                    .any(|c| ('\u{2801}'..='\u{28ff}').contains(&c))
+            })
+            .map(|x| buf[(x, y)].fg)
+    }
+
     /// Draws one cell with the example parts and the load `last`, and returns
     /// the buffer.
     fn one_cell(last: f64) -> Buffer {
@@ -1545,11 +1571,20 @@ mod tests {
     }
 
     #[test]
-    fn a_chart_takes_the_colour_of_the_threshold_that_its_last_number_reaches() {
+    fn the_last_character_of_a_chart_takes_the_colour_of_the_threshold_that_its_last_number_reaches()
+     {
         let theme = Theme::default();
-        // The first chart of the cell spans the cells 4 to 12.
-        assert_eq!(chart_color(&one_cell(90.0), 1, 4, 12), Some(theme.critical));
-        assert_eq!(chart_color(&one_cell(70.0), 1, 4, 12), Some(theme.warning));
+        // The first chart of the cell spans the cells 4 to 12. The first
+        // character of the chart holds an older number, which is lower.
+        assert_eq!(
+            last_chart_color(&one_cell(90.0), 1, 4, 12),
+            Some(theme.critical)
+        );
+        assert_eq!(chart_color(&one_cell(90.0), 1, 4, 12), Some(theme.warning));
+        assert_eq!(
+            last_chart_color(&one_cell(70.0), 1, 4, 12),
+            Some(theme.warning)
+        );
     }
 
     #[test]
@@ -2220,6 +2255,18 @@ mod tests {
         (chart_color(buf, 1, start, end), Some(buf[(percent, 1)].fg))
     }
 
+    /// Returns the colour of the last character of the chart of one cell. The
+    /// cell is the cell `index` of one row.
+    fn last_colour_of(buf: &Buffer, index: usize) -> Option<Color> {
+        let row = rows(buf)[1].clone();
+        let start = row.find(&format!("C{index}")).unwrap();
+        let start = row[..start].chars().count() as u16;
+        let end = row
+            .find(&format!("C{}", index + 1))
+            .map_or(buf.area.width - 1, |at| row[..at].chars().count() as u16);
+        last_chart_color(buf, 1, start, end)
+    }
+
     #[test]
     fn a_gradient_gives_the_chart_and_the_value_the_colour_at_the_last_number() {
         let gradient = thunderbox_core::Gradient::default();
@@ -2254,10 +2301,12 @@ mod tests {
         let low = gradient_buf(&[19.0], &parts);
         let high = gradient_buf(&[21.0], &parts);
         assert_eq!(colours_of(&low, 0), (Some(Color::Blue), Some(Color::Blue)));
+        // The first character of the chart holds an older number below 20.
         assert_eq!(
             colours_of(&high, 0),
-            (Some(Color::White), Some(Color::White))
+            (Some(Color::Blue), Some(Color::White))
         );
+        assert_eq!(last_colour_of(&high, 0), Some(Color::White));
     }
 
     #[test]
@@ -2267,7 +2316,9 @@ mod tests {
             ..thunderbox_core::Gradient::default()
         };
         let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(100.0)));
-        let (chart, value) = colours_of(&gradient_buf(&[30.0], &parts), 0);
+        let buf = gradient_buf(&[30.0], &parts);
+        let (_, value) = colours_of(&buf, 0);
+        let chart = last_colour_of(&buf, 0);
         assert_eq!(chart, value);
         assert!(matches!(chart, Some(Color::Rgb(_, 205, 0))), "{chart:?}");
     }
@@ -2301,14 +2352,14 @@ mod tests {
     fn each_part_reads_the_range_of_its_own_target() {
         let gradient = thunderbox_core::Gradient::default();
         let frames = cores_frames(2);
-        // The load of cell 0 ends at 8 in a range of 0 to 18, so its chart is
-        // yellow. The heat of cell 0 ends at 40 in a range of 0 to 41, so its
-        // chart is red. One shared range would colour the load green, or it
-        // would colour the heat yellow. The test names the two charts in both
+        // The load of cell 0 ends at 8 in a range of 0 to 18, so its chart
+        // runs from green to yellow. The heat of cell 0 ends at 40 in a range
+        // of 0 to 41, so its chart is red. One shared range would colour the
+        // load green alone, or it would colour the heat yellow. The test names the two charts in both
         // orders, so a range that belongs to the wrong part fails one order.
         for (first, second, want) in [
-            ("load", "heat", [Color::Yellow, Color::Red]),
-            ("heat", "load", [Color::Red, Color::Yellow]),
+            ("load", "heat", [Color::Green, Color::Yellow, Color::Red]),
+            ("heat", "load", [Color::Red, Color::Green, Color::Yellow]),
         ] {
             let chart = |target| GridPart::Chart {
                 target,
@@ -2456,5 +2507,218 @@ mod tests {
         };
         assert_eq!(options.gradient, Some(&gradient));
         assert_eq!((options.min, options.max), (Some(40.0), Some(100.0)));
+    }
+
+    // The tests below hold the rule of ADR 0117 in docs/contributor/adr. Each
+    // character of a small chart takes the colour of its own value.
+
+    /// Returns a frame that holds one series of 24 points. Point `i` holds the
+    /// number `i * step`, so the series rises.
+    fn rise_frame(step: f64) -> Frame {
+        let values = (0..24).map(|i| Some(f64::from(i) * step)).collect();
+        Frame::new(vec![
+            Field::time("time", (0..24).map(|i| i * 1000).collect()),
+            Field::f64("cpu", values).with_label("core", "0"),
+        ])
+    }
+
+    /// Returns true for a character that a small chart draws: a braille
+    /// character, a block element, or the light shade.
+    fn is_chart_char(symbol: &str) -> bool {
+        symbol.chars().any(|c| {
+            ('\u{2801}'..='\u{28ff}').contains(&c) || ('\u{2580}'..='\u{259f}').contains(&c)
+        })
+    }
+
+    /// Draws one cell of the parts over a series. The function returns the colour
+    /// of each character of the chart from the left, and it folds a repeat into
+    /// one colour. The second item holds the colour of the character `%` of the
+    /// value.
+    fn chart_colours(
+        frame: Frame,
+        parts: &[GridPart<'_>],
+        marker: Marker,
+    ) -> (Vec<Color>, Option<Color>) {
+        let frames = vec![frame];
+        let theme = Theme::default();
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(parts)
+            .targets(&[Some("load")])
+            .marker(marker);
+        let buf = draw(&panel, 60, 3);
+        let mut colours: Vec<Color> = (1..59)
+            .filter(|x| is_chart_char(buf[(*x, 1)].symbol()))
+            .map(|x| buf[(x, 1)].fg)
+            .collect();
+        colours.dedup();
+        let number = (1..59)
+            .find(|x| buf[(*x, 1)].symbol() == "%")
+            .map(|x| buf[(x, 1)].fg);
+        (colours, number)
+    }
+
+    #[test]
+    fn a_small_chart_with_a_gradient_shows_three_colours_for_a_rise() {
+        let gradient = thunderbox_core::Gradient::default();
+        let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(100.0)));
+        let (colours, _) = chart_colours(rise_frame(4.0), &parts, Marker::Braille);
+        assert_eq!(colours, vec![Color::Green, Color::Yellow, Color::Red]);
+    }
+
+    #[test]
+    fn a_small_chart_with_a_blend_shows_a_mix_between_the_ends() {
+        let gradient = thunderbox_core::Gradient {
+            blend: true,
+            ..thunderbox_core::Gradient::default()
+        };
+        let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(100.0)));
+        let (colours, _) = chart_colours(rise_frame(4.0), &parts, Marker::Braille);
+        assert!(colours.len() > 3, "{colours:?}");
+        assert_eq!(colours.first(), Some(&Color::Rgb(0, 205, 0)));
+        assert_eq!(colours.last(), Some(&Color::Rgb(205, 0, 0)));
+    }
+
+    #[test]
+    fn a_small_chart_with_two_thresholds_shows_the_series_colour_and_then_each_threshold() {
+        let theme = Theme::default();
+        let thresholds = load_thresholds();
+        let parts = [
+            GridPart::Label {
+                pattern: "C{{core}}",
+                width: None,
+                flex: None,
+            },
+            GridPart::Chart {
+                target: "load",
+                min: Some(0.0),
+                max: Some(120.0),
+                thresholds: &thresholds,
+                gradient: None,
+                width: None,
+                flex: None,
+            },
+        ];
+        let (colours, _) = chart_colours(rise_frame(5.0), &parts, Marker::Braille);
+        assert_eq!(
+            colours,
+            vec![theme.series_color(0), theme.warning, theme.critical]
+        );
+    }
+
+    #[test]
+    fn a_small_chart_with_no_gradient_and_no_threshold_shows_one_colour() {
+        let theme = Theme::default();
+        let parts = gradient_parts(None, (Some(0.0), Some(100.0)));
+        let (colours, number) = chart_colours(rise_frame(4.0), &parts, Marker::Braille);
+        assert_eq!(colours, vec![theme.series_color(0)]);
+        assert_eq!(number, theme.text.fg);
+    }
+
+    #[test]
+    fn the_number_keeps_the_colour_of_the_newest_number_while_the_chart_shows_another_colour() {
+        let gradient = thunderbox_core::Gradient::default();
+        let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(100.0)));
+        let (colours, number) = chart_colours(rise_frame(4.0), &parts, Marker::Braille);
+        assert_eq!(colours.first(), Some(&Color::Green));
+        assert_eq!(number, Some(Color::Red));
+    }
+
+    #[test]
+    fn each_marker_colours_each_character_by_its_own_value() {
+        let gradient = thunderbox_core::Gradient::default();
+        let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(100.0)));
+        for marker in [
+            Marker::Braille,
+            Marker::Octant,
+            Marker::HalfBlock,
+            Marker::Block,
+        ] {
+            let (colours, _) = chart_colours(rise_frame(4.0), &parts, marker);
+            assert_eq!(
+                colours,
+                vec![Color::Green, Color::Yellow, Color::Red],
+                "The marker {marker:?}."
+            );
+        }
+    }
+
+    /// Returns the colour that the default gradient gives to a number on the
+    /// axis from 0 to 100.
+    fn default_colour(value: f64) -> Color {
+        match value {
+            v if v < 100.0 / 3.0 => Color::Green,
+            v if v < 200.0 / 3.0 => Color::Yellow,
+            _ => Color::Red,
+        }
+    }
+
+    #[test]
+    fn a_bar_takes_the_colour_of_its_own_value() {
+        let gradient = thunderbox_core::Gradient::default();
+        let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(100.0)));
+        let frames = vec![rise_frame(4.0)];
+        let theme = Theme::default();
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .targets(&[Some("load")])
+            .marker(Marker::Block);
+        let buf = draw(&panel, 60, 3);
+        let bars: Vec<Color> = (1..59)
+            .filter(|x| is_chart_char(buf[(*x, 1)].symbol()))
+            .map(|x| buf[(x, 1)].fg)
+            .collect();
+        // The chart shows the newest points, one bar for each point.
+        let first = 24 - bars.len();
+        assert!(bars.len() > 8, "{}", bars.len());
+        for (i, colour) in bars.iter().enumerate() {
+            let value = (first + i) as f64 * 4.0;
+            assert_eq!(
+                *colour,
+                default_colour(value),
+                "The bar {i}, value {value}."
+            );
+        }
+        assert_eq!(bars.first(), Some(&Color::Green));
+        assert_eq!(bars.last(), Some(&Color::Red));
+    }
+
+    #[test]
+    fn a_hole_keeps_its_own_colour_and_changes_the_colour_of_no_other_cell() {
+        let gradient = thunderbox_core::Gradient::default();
+        let parts = gradient_parts(Some(&gradient), (Some(0.0), Some(100.0)));
+        let theme = Theme::default();
+        let mut values: Vec<Option<f64>> = (0..24).map(|i| Some(f64::from(i) * 4.0)).collect();
+        for hole in &mut values[8..16] {
+            *hole = None;
+        }
+        let mut frame = rise_frame(4.0);
+        frame.fields[1].values = thunderbox_core::Values::F64(values);
+        let frames = vec![frame];
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .targets(&[Some("load")])
+            .marker(Marker::Block);
+        let buf = draw(&panel, 60, 3);
+        let bars: Vec<Color> = (1..59)
+            .filter(|x| is_chart_char(buf[(*x, 1)].symbol()))
+            .map(|x| buf[(x, 1)].fg)
+            .collect();
+        let first = 24 - bars.len();
+        assert!(bars.len() > 12, "{}", bars.len());
+        for (i, colour) in bars.iter().enumerate() {
+            let at = first + i;
+            if (8..16).contains(&at) {
+                assert_eq!(
+                    *colour,
+                    theme.muted.fg.unwrap_or(Color::Reset),
+                    "A hole draws the light shade in the muted colour. Bar {i}."
+                );
+            } else {
+                assert_eq!(*colour, default_colour(at as f64 * 4.0), "Bar {i}.");
+            }
+        }
     }
 }

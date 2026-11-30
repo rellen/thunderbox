@@ -391,7 +391,7 @@ impl AxisGradient {
     /// the gradient, because a high value is the value that a reader must
     /// see. The top row takes the last colour, the row below it takes the
     /// colour before that colour, and so on. The plot thus loses the colours
-    /// of the low values first. A plot of one row takes the last colour.
+    /// of the low values first.
     ///
     /// A blend follows the same rule, and it returns a 24-bit colour. Such a
     /// plot has no row between two anchors, so it shows no mix.
@@ -399,11 +399,12 @@ impl AxisGradient {
     /// The method returns `None` when the plot holds a row for each colour.
     /// [`AxisGradient::color_at`] then gives the colour of the value at the
     /// middle of the row. The method also returns `None` for a row that is
-    /// not a row of the plot. ADR 0109 in `docs/contributor/adr` records the
-    /// decision.
+    /// not a row of the plot. It returns `None` for a plot of one row too,
+    /// because that plot colours each cell by its own value. ADR 0109 and ADR
+    /// 0117 in `docs/contributor/adr` record the decisions.
     pub fn color_of_short_plot(&self, from_top: usize, rows: usize) -> Option<GradientColor> {
         let count = self.colors.len();
-        if rows >= count || from_top >= rows {
+        if rows < 2 || rows >= count || from_top >= rows {
             return None;
         }
         let color = self.colors[count - 1 - from_top];
@@ -520,7 +521,7 @@ mod tests {
                 .color_of_short_plot(from_top, rows)
                 .map(|color| color.name().expect("A step keeps its name."))
         };
-        assert_eq!(name(0, 1), Some("red"));
+        assert_eq!(name(0, 1), None, "A plot of one row has its own rule.");
         assert_eq!(name(0, 2), Some("red"));
         assert_eq!(name(1, 2), Some("yellow"));
         let five = gradient(&["blue", "cyan", "green", "yellow", "red"], &[])
@@ -551,6 +552,7 @@ mod tests {
         assert_eq!(on_axis.color_of_short_plot(0, 0), None);
         assert_eq!(on_axis.color_of_short_plot(2, 2), None);
         assert_eq!(on_axis.color_of_short_plot(7, 1), None);
+        assert_eq!(on_axis.color_of_short_plot(0, 1), None);
     }
 
     #[test]

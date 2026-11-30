@@ -1390,9 +1390,9 @@ pub struct Part {
     ///
     /// The field accepts the three forms of the field `gradient` of a panel:
     /// `true`, `false`, or a table that states the colours, the levels, and the
-    /// blend. The part takes the colour of the gradient at the last number of
-    /// its series. A chart of one row takes that one colour for the whole
-    /// chart. The range of the gradient is the `min` and the `max` of the part.
+    /// blend. A value part takes the colour of the gradient at the last number
+    /// of its series. A chart part takes the colour of the gradient at the
+    /// value of each character (ADR 0117 in `docs/contributor/adr`). The range of the gradient is the `min` and the `max` of the part.
     /// A part that states no limit takes the smallest and the largest last
     /// number of all the cells. A part that states a gradient must not state a
     /// threshold. A label part cannot state this field. ADR 0106 in
