@@ -5,9 +5,9 @@
 | Status | Accepted |
 | Recorded | 2026-12-01 |
 | Source | new |
-| Code | `TimeGrid` in `crates/thunderbox-core/src/timegrid.rs`. Stage 1 holds this type. Stage 2 adds the reductions of `History::range` in `crates/thunderbox-source-sysinfo/src/history.rs` and of `TestData::timestamps` in `crates/thunderbox-source-testdata/src/lib.rs`. Section "What each stage holds" lists the later stages. |
-| Tests | `the_cpu_plot_has_a_step_of_909_milliseconds`, `a_moment_keeps_its_step_when_the_window_moves`, `a_moment_on_the_border_of_two_steps_belongs_to_the_later_step`, `a_moment_before_the_epoch_has_a_negative_step`, `the_limits_of_the_number_give_a_step_and_never_panic`, `each_round_step_of_the_list_is_a_step`, `the_reduction_keeps_the_largest_sample_of_a_step`, `the_reduction_gives_the_same_point_for_100_windows_that_move_by_one_sample`, `a_hole_never_wins_over_a_number` in `crates/thunderbox-core/src/timegrid.rs`; `a_moment_that_two_successive_answers_share_holds_the_same_value`, `the_largest_sample_of_the_range_is_in_each_answer` in `crates/thunderbox-source-sysinfo/src/history.rs`; `a_time_that_two_answers_share_holds_the_same_value_in_both`, `each_time_of_an_answer_is_the_first_moment_of_a_step_of_the_grid` in `crates/thunderbox-source-testdata/src/lib.rs`; `a_panel_over_testdata_gets_the_same_value_for_the_same_moment` in `crates/thunderbox-dashboard/tests/runtime.rs`; `a_moment_that_two_successive_windows_share_gets_the_same_time_in_both` in `crates/thunderbox-source-prometheus/src/step.rs` |
-| Related | [ADR 0009](0009-the-data-source-reduces-the-points.md), [ADR 0023](0023-each-panel-asks-for-the-points-of-its-own-width.md), [ADR 0096](0096-a-filled-chart-of-several-series-chooses-one-series-for-each-cell.md), [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md) |
+| Code | `TimeGrid` in `crates/thunderbox-core/src/timegrid.rs`. Stage 1 holds this type. Stage 2 adds the reductions of `History::range` in `crates/thunderbox-source-sysinfo/src/history.rs` and of `TestData::timestamps` in `crates/thunderbox-source-testdata/src/lib.rs`. Stage 3 adds `TimeColumns` in `crates/thunderbox-widgets/src/timecolumns.rs`, `TimeSeriesPanel::settle`, `plot_cells`, and `on_columns` in `crates/thunderbox-widgets/src/timeseries.rs`, the field `step` and the type `StepWidth` in `crates/thunderbox-core/src/dashboard.rs`, and one line of `crates/thunderbox-dashboard/src/view.rs`. Section "What each stage holds" lists the later stages. |
+| Tests | `the_cpu_plot_has_a_step_of_909_milliseconds`, `a_moment_keeps_its_step_when_the_window_moves`, `a_moment_on_the_border_of_two_steps_belongs_to_the_later_step`, `a_moment_before_the_epoch_has_a_negative_step`, `the_limits_of_the_number_give_a_step_and_never_panic`, `each_round_step_of_the_list_is_a_step`, `the_reduction_keeps_the_largest_sample_of_a_step`, `the_reduction_gives_the_same_point_for_100_windows_that_move_by_one_sample`, `a_hole_never_wins_over_a_number` in `crates/thunderbox-core/src/timegrid.rs`; `a_moment_that_two_successive_answers_share_holds_the_same_value`, `the_largest_sample_of_the_range_is_in_each_answer` in `crates/thunderbox-source-sysinfo/src/history.rs`; `a_time_that_two_answers_share_holds_the_same_value_in_both`, `each_time_of_an_answer_is_the_first_moment_of_a_step_of_the_grid` in `crates/thunderbox-source-testdata/src/lib.rs`; `a_panel_over_testdata_gets_the_same_value_for_the_same_moment` in `crates/thunderbox-dashboard/tests/runtime.rs`; `a_moment_that_two_successive_windows_share_gets_the_same_time_in_both` in `crates/thunderbox-source-prometheus/src/step.rs`; `a_moment_keeps_its_column_of_dots_while_the_window_moves` and the other tests of `crates/thunderbox-widgets/src/timeseries_steady_tests.rs`; the tests of `crates/thunderbox-widgets/src/timecolumns.rs`; `two_sets_of_queries_give_two_screens_that_differ_by_a_whole_shift` in `crates/thunderbox-dashboard/tests/chart_shape.rs`; `a_time_series_panel_reads_the_field_step` in `crates/thunderbox-core/src/dashboard.rs` |
+| Related | [ADR 0009](0009-the-data-source-reduces-the-points.md), [ADR 0023](0023-each-panel-asks-for-the-points-of-its-own-width.md), [ADR 0096](0096-a-filled-chart-of-several-series-chooses-one-series-for-each-cell.md), [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md), [ADR 0111](0111-a-chart-can-draw-some-series-below-a-zero-line.md), [ADR 0114](0114-a-refresh-follows-a-fixed-clock.md) |
 
 ## Context
 
@@ -54,10 +54,19 @@ point on a grid of time that does not move with the window.
    columns of dots of the plot. The user decided this in answer 1. A panel field
    selects round steps instead (1 s, 2 s, 5 s, and so on). Then the chart moves
    by the same amount in each frame, and the plot shows a little more than the
-   window.
+   window. The field is `step`, with the values `"exact"` and `"round"`. Only a
+   time series panel reads it, and each other kind of panel returns an error at
+   load time. With a round step, the labels of the axis of time name the moments
+   that the plot shows: the end of the window, and the moment that lies the
+   width of the plot before it.
 3. A chart of one series moves by one column of dots. A filled chart of several
    series moves by one whole cell, because of the compositor of ADR 0096. This
-   is answer 2.
+   is answer 2. The code holds this rule in a wider form: a chart that holds
+   two series or more on one side of its plot moves by whole cells, with a fill
+   and with no fill. Two lines of two series can also draw in one cell, and the
+   later series then replaces the cell. A diverging chart (ADR 0111) with one
+   series on each side shares no cell, so it moves by one column of dots. A
+   diverging chart with two series on one side moves by whole cells.
 4. When one step holds several samples, a data source keeps the largest. The
    sysinfo data source and the testdata data source reduce on the grid, and the
    history of sysinfo never drops the largest sample. This is answer 3.
@@ -77,7 +86,44 @@ point on a grid of time that does not move with the window.
 10. A window that holds the points of the grid has this edge rule. The axis of the
     chart holds the window, and a point outside the window does not widen the
     axis. This changes the rule of `cover_window` and its test
-    `a_point_outside_the_window_still_widens_the_axis_of_time`.
+    `a_point_outside_the_window_still_widens_the_axis_of_time`. The new test is
+    `a_point_outside_the_window_does_not_widen_the_axis_of_time`. The function
+    `cover_window` stays for a chart that takes no grid, and its test now has
+    the name `a_point_outside_the_window_widens_the_axis_of_a_chart_with_no_grid`.
+11. One column of a chart can hold several samples. The line of the chart then
+    covers each of their values in that column. The fill of a filled chart
+    reaches the largest of them. A step with no sample between two samples is
+    not a hole, and the line joins the two samples (ADR 0069).
+
+### The chart on the grid
+
+`TimeSeriesPanel` takes the grid when its caller states a window. A panel with
+no window draws as it did before this record.
+
+- The panel needs the count of the columns of its plot, and ratatui tells no
+  caller where the plot lies. `plot_cells` draws a probe into a scratch buffer:
+  one line of blocks in a colour of its own, down the first column of the plot
+  and along its last row. The cells that hold such a block are the cells of the
+  plot. The same probe gives the rows that the gradient and the diverging chart
+  need.
+- `TimeColumns::of` builds the `TimeGrid` from the width of the window and the
+  count of the columns of dots. One step is always one column of dots. The step
+  that holds the end of the window is the last column of the plot.
+- A chart that moves by whole cells keeps the same grid. Its last column is the
+  last column of dots of a cell, so a moment keeps its place inside its cell.
+- `on_columns` replaces the time of each point with the number of its column.
+  The axis of time of the chart runs from column 0 to the last column. ratatui
+  then puts each point in its own column, and the line between two columns
+  depends on those two points alone. The panel keeps `Chart` of ratatui.
+- The labels of the axis of time name the two ends of the window. The chart
+  that finds the cells and the chart that draws hold the same labels, so both
+  give the plot the same cells.
+- A round step names another moment at the start of the axis, and a wider label
+  can take a column from the plot. The panel then reads the cells again, three
+  times at most. A round step whose labels do not settle takes the exact step.
+- The chart takes no grid in three conditions: the plot holds fewer than 2
+  columns of dots, the window has no width, or one exact step is shorter than 1
+  millisecond. The axis of time then covers the window and each point.
 
 ### The type of the grid
 
@@ -111,18 +157,32 @@ step. A panel and a data source both use it, so they cannot differ.
 |---|---|---|
 | 1 | The type `TimeGrid`, its tests, and this record (decisions 1, 2, and 4 in the form of the type) | in the code |
 | 2 | The sysinfo data source and the testdata data source reduce on the grid (decision 4). The Prometheus data source already puts both ends of its range on whole steps, and stage 2 adds one test of that rule. | in the code |
-| 3 | `TimeSeriesPanel` on the grid, the moves of decision 3, the edges, and the panel field of decision 2 (decisions 1, 2, 3, 7, and 10) | later |
+| 3 | `TimeSeriesPanel` on the grid, the moves of decision 3, the edges, and the panel field of decision 2 (decisions 1, 2, 3, 7, 10, and 11) | in the code |
 | 4 | The axis of values and the width of the labels (decisions 5 and 6) | later |
 | 5 | Tests that the stat tile chart and the small chart of the grid panel move as one shape | later |
 | 6 | The documents and the pictures of each chart that moves | later |
-| 7 | The refresh against a fixed clock (decision 8) | later |
+| 7 | The refresh against a fixed clock (decision 8) | in the code; ADR 0114 records it |
 
 A later stage changes this table when it merges.
 
 ## Consequences
 
 - No panel uses `TimeGrid` after stage 1. The data sources `sysinfo` and
-  `testdata` use it after stage 2.
+  `testdata` use it after stage 2. The time series panel uses it after stage 3.
+- A chart with a window draws one probe chart more than before. The section
+  "Measurements" gives the time.
+- A data source answers for the window. A plot with a round step is wider than
+  the window, so its oldest columns hold no point. The share of those columns
+  can reach one half, when the exact step is a little more than a round time.
+  A later change can let the runtime ask for the width of the plot.
+- A program that draws a stack of charts measures the label column with no
+  area. The measurement names the two ends of the window. The first label of
+  a chart with a round step can be one cell wider than that.
+- A chart of two series with no fill moves by whole cells, as a filled chart of
+  two series does.
+- Three charts take no grid of the chart: the stat tile, the small chart of a
+  grid panel, and a panel that a program draws with no window. Stage 5 holds
+  the first two with tests.
 - Stage 2 changes the values of testdata. The times of its points lie on the grid.
   The query `ramp` rises in each period of 60 seconds, and no longer across the
   window, because a value must depend on its moment alone. A chart over testdata
@@ -145,17 +205,134 @@ A later stage changes this table when it merges.
 
 ## Measurements
 
-The command that measures the shape:
+### The measure
+
+The measure takes two frames in a row. It decodes the dots of the plot, takes
+out the best whole shift, and counts the columns whose set of dots differs. A
+chart that moves as one rigid shape gives 0 percent.
+
+The investigation wrote a program for this measure on the branch
+`jitter-probe`, which no merge brought into `main`:
 
 ```
 nix develop -c cargo run -p thunderbox-dashboard --example jitter_probe -- sim
 ```
 
-It runs on the branch `jitter-probe`, which no merge brought into `main`. The
-measure takes two frames in a row. It decodes the dots of the plot, takes out
-the best whole shift of 0 to 6 columns, and counts the columns whose set of dots
-differs. A chart that moves as one rigid shape gives 0 percent. The results are
-in the section "Context".
+Stage 3 ran a copy of that program two times: against `main` at `88355ac`, and
+against the code of stage 3. Both runs used a release build on one machine
+(macOS, arm64). The copy
+draws each chart through the code of its checkout, and it holds no switch for
+the grid. No file of the repository holds the copy.
+
+### The model: 80 frames, the window moves by one sample for each frame
+
+Each row gives the mean share of the columns of dots that change between two
+frames.
+
+| chart | `main` | stage 3 |
+|---|---|---|
+| wide chart, 132 columns of dots, 120 seconds, 1 sample for each second | 9.8% | 0.1% |
+| the same, samples 1,000 to 1,100 ms apart | 14.9% | 0.1% |
+| the same, a line with no fill | 12.3% | 0.3% |
+| the same, octant | 9.8% | 0.1% |
+| the same, half block (66 columns) | 44.3% | 0.4% |
+| the same, block (66 columns) | 23.2% | 0.2% |
+| the same, two filled series | 20.0% | 0.5% |
+| wide chart, a window of 10 minutes, the data source reduces | 70.2% | 0.6% |
+| narrow chart, 60 columns of dots, the data source reduces | 61.5% | 1.1% |
+| narrow chart, bursts, an axis of values from the data | 68.8% | 1.7% |
+
+Each column that still changes in the rows of stage 3 is one of the oldest or
+the newest columns of the plot, with one exception. The last row scales its
+axis of values again in 1 pair of frames of 79, and the whole chart then
+changes one time. Stage 4 holds that axis.
+
+### The real runtime and the real data sources
+
+A dashboard of four charts ran for 170 seconds at 110 by 32 cells, with a
+window of 60 seconds and `refresh = "1s"`.
+
+| chart | `main` | stage 3 |
+|---|---|---|
+| sysinfo, `cpu`, 132 columns of dots | 20.7% | 0.7% |
+| sysinfo, `network.rx`, 50 columns of dots, an axis from the data | 28.3% | 5.3% |
+| sysinfo, `cpu`, 22 columns of dots | 74.2% | 3.2% |
+| sysinfo, `memory`, 170 columns of dots | 1.7% | 0.5% |
+| testdata, `random_walk`, 132 columns of dots | 23.8% | 0.4% |
+| testdata, `sine`, 56 columns of dots | 67.8% | 2.1% |
+| testdata, `random_walk`, 22 columns of dots | 71.2% | 2.6% |
+| testdata, `random_walk`, 170 columns of dots | 15.3% | 0.3% |
+
+The chart of `network.rx` takes its axis of values from the data. Its axis
+scaled again in 5 pairs of frames of 101, and each such pair changed most of
+the chart. Stage 4 holds that axis and the width of its labels.
+
+### The test of the goal
+
+`a_moment_keeps_its_column_of_dots_while_the_window_moves` draws 30 frames of
+a chart of 60 by 14 cells, while a window of 90 seconds moves by one sample
+for each frame. It leaves out the 2 oldest and the 2 newest columns of dots.
+On the code before stage 3 it counted 1,096 changed columns in 29 pairs of
+frames. With stage 3 it counts 0. The same test passes for each of these charts:
+
+- each marker;
+- a chart with no fill;
+- a chart of two series;
+- a diverging chart;
+- samples at an uneven distance;
+- a series with holes.
+
+### The time of one draw
+
+A release build, a chart of one series with a window, the mean of 400 draws,
+three runs:
+
+| chart | `main` | stage 3 |
+|---|---|---|
+| 73 by 9 cells | 21 microseconds | 36 microseconds |
+| 110 by 32 cells | 158 microseconds | 216 microseconds |
+
+The chart draws one probe chart more than before. The first form of stage 3
+drew two more (the chart with no dataset, and the probe), and it took 49 and
+273 microseconds. A probe in a colour of its own needs no chart to compare
+with.
+
+### The test of each rule of stage 3
+
+The author took each rule out of the code in turn and ran
+`nix develop -c cargo test --no-fail-fast --lib --tests --bins`. Each row names
+one rule and the count of the tests that failed.
+
+| rule taken out | tests that failed |
+|---|---|
+| the grid moves with the window again | 11 |
+| the column of a point holds no floor | 7 |
+| the last step counts from the start of the window | 5 |
+| a chart of several series moves by one column of dots | 2 |
+| a chart of one series moves by whole cells | 5 |
+| a point outside the window widens the axis | 12 |
+| a line crosses a hole | 2 |
+| a column keeps its largest point alone | 2 |
+| the round step names the two ends of the window | 2 |
+| the code reads the round step as the exact step | 4 |
+| the view passes no step to the panel | 1 |
+| no check of the kind of the panel for the field `step` | 1 |
+| the measurement of the label column reads the covered axis | 1 |
+| a chart with a window takes no grid | 16 |
+| the labels of a chart on the grid name other moments | 7 |
+| a diverging chart with two series on one side moves by dots | 1 |
+| a diverging chart with one series on each side moves by cells | 1 |
+| the end of the window lies before the last cell of a chart that moves by cells | 1 |
+
+Two rules had no test at first. The test of the screen moved its window by a
+whole count of steps, which hid the first rule from it. That test now moves
+its window by 1,130 ms. A diverging chart with one series on each side had no
+test of its move. Its test now asks for an odd shift.
+
+One more rule left the code. The first form of stage 3 kept the largest
+sample of each column of a filled chart before the draw. No test failed with
+that rule out, because the fill of ratatui already reaches the largest sample
+of a column. The code now gives each point to ratatui.
 
 ## Designs that the project rejected
 
@@ -177,3 +354,13 @@ in the section "Context".
 - **A fixed or stepped axis of values alone.** Fault: it does not touch the main
   cause, which is the phase of the column. It joins the chosen design as
   decision 5.
+- **One step for each cell of a chart that moves by cells.** The grid of such a
+  chart would hold one step for each cell. Fault: ratatui maps a point to a
+  column of dots in proportion to the axis. A point would then take the left
+  or the right column of its cell by a round of a number. That side would
+  change from one cell to the next. The chosen design keeps one step for each
+  column of dots, and it ends the plot at the end of a cell.
+- **The chart with no dataset as the reference of the probe.** The panel would
+  draw the chart with no dataset and the probe, and it would compare the two.
+  Fault: two charts for one answer. Measured: 273 microseconds for one draw of
+  110 by 32 cells, against 216 with a probe in a colour of its own.

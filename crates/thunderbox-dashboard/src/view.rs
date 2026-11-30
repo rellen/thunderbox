@@ -295,6 +295,7 @@ impl DashboardView {
         .marker(self.marker)
         .options(PanelOptions::from_panel(panel))
         .value_labels(panel.value_labels.unwrap_or_default())
+        .step(panel.step.unwrap_or_default())
         .gradient(panel.gradient.as_ref())
         // A panel diverges when one of its targets draws below the zero
         // line. The chart also reads that fact from each series. The panel

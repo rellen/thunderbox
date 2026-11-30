@@ -241,6 +241,7 @@ kind.
 | `widths` | table of whole numbers | empty | `table`, `top` | The number of cells of each named column. Each key is the text that the header of a column shows. Each value is 1 or more. The columns that state no width share the rest of the panel in equal parts. |
 | `value_labels` | `"left"` or `"right"` | `"right"` | `timeseries` | The side of the label column where the labels of the axis of values stand. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. |
 | `bar` | `"full"`, `"half"`, `"third"`, or `"line"` | `"full"` | `bargauge` | The height of each bar. The value `"full"` fills the whole height of the row, and a bar ends on one eighth of a cell. The other values draw a bar in the middle of the row, and a bar ends on one half of a cell. The value `"half"` is half the height of the row, the value `"third"` is one third, and the value `"line"` is a heavy line. The value `"half"` needs a font that knows Unicode 16, and the value `"third"` needs Unicode 13. |
+| `step` | `"exact"` or `"round"` | `"exact"` | `timeseries` | The width of one step of the grid of time of the chart. The value `"exact"` divides the window by the columns of dots of the plot, so the plot shows the window. The value `"round"` takes a round time, such as 1 second, so the chart moves by the same count of columns on each refresh, and the plot shows a little more than the window. The page [Time series panel](panels/timeseries.md#grid-of-time) states the rule. |
 | `gradient` | true or false, or a table | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The gradient that colours a chart of one series by the height of each cell, or a number by its value. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
 | `by` | text | required for `grid` | `grid` | The name of the label that makes the cells of a grid panel. The panel makes one cell for each value of that label. The name must not be empty. |
 | `order` | `"rows"` or `"columns"` | `"rows"` | `grid` | The order in which the cells fill the panel. The value `"rows"` fills a row before it starts the next row. The value `"columns"` uses every row of the panel before it starts the next column. |
@@ -272,8 +273,8 @@ These rules apply to the fields of a panel:
 - A panel ignores a field that its kind does not read, with these exceptions.
   The program rejects `sort` on a panel that is not a top panel. It rejects
   `left` and `widths` on a panel that is not a table panel or a top panel. It rejects
-  `value_labels` on a panel that is not a time series panel. It rejects `bar`
-  on a panel that is not a bar gauge panel. It rejects
+  `value_labels` and `step` on a panel that is not a time series panel. It
+  rejects `bar` on a panel that is not a bar gauge panel. It rejects
   `gradient` on a row panel and on a grid panel. It rejects `collapsed` on a
   panel that is not a row panel. It rejects `by`, `order`, `columns`, `rows`,
   and `[[panel.part]]` on a panel that is not a grid panel. It rejects a target
@@ -548,6 +549,7 @@ table `[time]`. Both texts name the same moment.
 | A panel states the width 0 for a column. | `panel "NAME" states the width 0 for the column "COLUMN". A width must be 1 or more` |
 | A panel that is not a time series panel states the field `value_labels`. | `panel "NAME" states the field value_labels. Only a panel of the kind timeseries reads that field` |
 | A panel that is not a bar gauge panel states the field `bar`. | `panel "NAME" states the field bar. Only a panel of the kind bargauge reads that field` |
+| A panel that is not a time series panel states the field `step`. | `panel "NAME" states the field step. Only a panel of the kind timeseries reads that field` |
 | A row panel states a gradient. | `row "NAME" states the field gradient. A row panel shows no data` |
 | A gradient holds fewer than 2 colours. | `panel "NAME" states a gradient with fewer than 2 colours. A gradient needs 2 colours or more` |
 | A colour of a gradient is not a known name, and it does not have the form `#rrggbb`. | `panel "NAME" states the gradient colour "TEXT". The known colours are black, red, green, yellow, blue, magenta, cyan, gray, darkgray, lightred, lightgreen, lightyellow, lightblue, lightmagenta, lightcyan, white, and a text of the form #rrggbb` |

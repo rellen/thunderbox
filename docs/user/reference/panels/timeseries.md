@@ -61,7 +61,8 @@ each column holds one value for each row.
 ## What the panel draws
 
 - The axis of time covers the whole window. A data source that covers part of
-  the window fills part of the panel.
+  the window fills part of the panel. A point outside the window does not
+  widen the axis. The section [Grid of time](#grid-of-time) states the rule.
 - The axis of time holds three labels. A live range and a following range give
   labels that state the distance from the present moment, as `-5m`, `-2m`, and
   `now` do. A held range gives labels that state the time of each place, as
@@ -86,6 +87,62 @@ each column holds one value for each row.
 - The glyph of the chart follows the key `m`. The guide
   [Change the glyph of a chart](../../how-to/change-the-glyph-of-a-chart.md)
   describes each glyph.
+
+## Grid of time
+
+A chart keeps the shape of its data while its window moves. The panel puts each
+point on a grid of time that does not move with the window. One step of the
+grid is one column of dots of the plot. A column of dots is the smallest column
+that the glyph draws. Braille and octant hold 2 columns of dots in one cell.
+Half block and block hold 1.
+
+- A moment keeps its step. On each refresh the chart moves to the left by a
+  whole count of columns. Each column that stays in the plot keeps its dots.
+- The scale of the grid is the width of the window, the width of the plot, and
+  the glyph. The shape can change one time when one of the three changes. Each
+  of these four things changes the scale:
+  - a new size of the terminal;
+  - a key that makes the window wider or narrower;
+  - the key `m`;
+  - a label of the axis of values with a new width.
+- A key that moves the window keeps the scale. A held window that a person
+  moves keeps each column.
+- A chart of one series moves by one column of dots. Two series on one side of
+  a plot can draw in one cell. A chart that holds two such series or more
+  therefore moves by whole cells. A diverging chart with one series on each
+  side moves by one column of dots.
+- The step that holds the end of the window is the last column of the plot.
+  The chart draws that step at once. The last column can therefore grow one
+  time while its step fills.
+- A point outside the window is outside the plot. The line to such a point
+  stops at the edge of the plot. The oldest column can therefore change one
+  time, when that point leaves the answer of the data source.
+- When one step holds several samples, a filled chart shows the largest of
+  them. A chart with no fill draws its line through each of them.
+- A step with no sample between two samples is not a hole. The line joins the
+  two samples.
+
+The field `step` chooses the width of one step:
+
+| value | the width of one step | what the plot shows |
+|---|---|---|
+| `"exact"` | The width of the window divided by the count of the columns of dots. A window of 2 minutes on 132 columns of dots gives 0.909 seconds. | The window. With a refresh of 1 second, such a chart moves 1 column on most refreshes and 2 columns on the others. |
+| `"round"` | The smallest round time that is not less than the exact step. The round times are 1, 2, 5, 10, 15, and 30 seconds, the same counts of minutes, 1, 2, 3, 6, and 12 hours, and whole days. The same window gives 1 second. | A little more than the window: 132 seconds here. The labels of the axis of time name the moments that the plot shows. The chart moves by the same count of columns on each refresh. |
+
+A panel that states no value uses `"exact"`.
+
+A data source answers for the window. With `step = "round"` the plot is wider
+than the window, so the oldest columns of the plot hold no point.
+
+A chart takes no grid in each of these three conditions. Its axis of time then
+covers the window and each point:
+
+- the plot holds fewer than 2 columns of dots;
+- the window has no width;
+- one exact step is shorter than 1 millisecond.
+
+A panel that a program draws with no window also takes no grid. The page
+[The crates](../crates.md) names the method that states the window.
 
 ## Gradient
 
@@ -278,6 +335,7 @@ explains the rule.
 | `min` | The panel puts this value at the bottom of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart cannot state this field. |
 | `max` | The panel puts this value at the top of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart puts this value at the end of each side. |
 | `value_labels` | The panel draws the labels of the axis of values at this side of their column. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. A panel that states no value uses `"right"`. |
+| `step` | The panel takes this width for one step of its grid of time. The value `"exact"` divides the window by the columns of dots of the plot. The value `"round"` takes a round time, such as 1 second. A panel that states no value uses `"exact"`. The section [Grid of time](#grid-of-time) states the rule. |
 | `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. A diverging chart cannot state this field. |
 | `[[panel.target]]` | The panel draws the answer of each target. A target that states `below = true` draws its series below the zero line of a diverging chart. The section [Diverging chart](#diverging-chart) states the rule. |
 
@@ -332,3 +390,5 @@ The legend names each series. The page
 - [Architecture decision record 0111](../../../contributor/adr/0111-a-chart-can-draw-some-series-below-a-zero-line.md)
   states why a diverging chart mirrors a series, and why each side has a scale
   of its own.
+- [Architecture decision record 0113](../../../contributor/adr/0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md)
+  states why a chart puts each point on a grid of time.

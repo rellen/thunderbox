@@ -131,6 +131,31 @@ points today.
 [ADR 0062](../../contributor/adr/0062-downsamples-promises-a-step-that-no-code-takes.md)
 records the open question.
 
+## Why a chart keeps its shape while the window moves
+
+A live window moves on each refresh. A chart can map time to a column in
+proportion to the window. Such a chart puts the same sample in another part of
+its column on each refresh. The dots of that sample change, although its value
+does not. A person sees a shape that changes while it moves to the left.
+
+thunderbox stops that fault with a grid of time that does not move with the
+window. Step `k` of the grid covers the time from `k` steps to `k + 1` steps
+after a fixed origin. A moment therefore keeps its step, wherever the window
+is.
+
+- A data source reduces its points on such a grid, so the same moment gives
+  the same value on each refresh.
+- The time series panel puts each point on such a grid. One step is one column
+  of dots of its plot, so the chart moves by whole columns.
+
+The width of a step comes from the width of the window and from the count of
+the columns. A new size of the terminal or a new width of the window therefore
+gives a new grid, and the shape can change one time. The page
+[Time series panel](../reference/panels/timeseries.md#grid-of-time) states each
+rule.
+[ADR 0113](../../contributor/adr/0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md)
+records the decision and its measurements.
+
 ## Why a new size of the terminal waits a moment
 
 A program reports the size of the area of the panels to the runtime on each

@@ -58,6 +58,7 @@ mod smallchart;
 mod stat;
 mod table;
 mod theme;
+mod timecolumns;
 mod timeseries;
 mod top;
 mod value;

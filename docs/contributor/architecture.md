@@ -58,9 +58,10 @@ does not move with a window. Step `k` covers the time from `k * step` to
 `(k + 1) * step`, counted from the Unix epoch. The type finds the step of a
 moment with whole numbers, and it reduces points to the largest sample of each
 step. The data sources `sysinfo` and `testdata` use the type to reduce their
-points. No panel uses the type yet. Later stages of
+points. The time series panel uses it to put each point on a column of its
+plot.
 [ADR 0113](adr/0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md)
-add those uses.
+records the decision.
 
 ## 3. The crates
 
@@ -475,6 +476,31 @@ largest sample of a window. The `testdata` data source puts each point on the
 first moment of a step. [ADR 0113](adr/0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md)
 records the decision.
 
+The time series panel follows the same rule on the way from a sample to a dot.
+`crates/thunderbox-widgets/src/timecolumns.rs` holds the map from a moment to a
+column of dots, and it draws nothing. `TimeSeriesPanel::settle` in
+`timeseries.rs` uses it in these steps:
+
+1. The panel draws a probe into a scratch buffer and reads the columns of the
+   plot there (`plot_cells`). ratatui tells no caller where the plot lies.
+2. `TimeColumns::of` builds a `TimeGrid` from the width of the window and the
+   count of the columns of dots. The step that holds the end of the window is
+   the last column of the plot.
+3. `on_columns` replaces the time of each point with the number of its column.
+   The axis of time of the chart then runs from column 0 to the last column,
+   so ratatui puts each point in its own column.
+4. The labels of the axis of time still name the two ends of the window.
+
+A chart that holds two series or more on one side of its plot moves by whole
+cells. The last column of its plot is then always the last column of dots of a
+cell. A panel that holds no window takes no grid, and it draws as it did before
+this rule. The field `step` of a panel selects the exact step or a round step.
+
+One draw of a chart of one series holds one more chart than before: the probe.
+Measured in a release build on one machine, a chart of 73 by 9 cells took 21
+microseconds before the grid and 36 with it. A chart of 110 by 32 cells took
+158 and 216.
+
 ## 9. The data sources
 
 | data source | crate that it reads | state |
@@ -604,6 +630,7 @@ documents of each feature that exists.
 | the field `gradient` of a panel of numbers | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [numbers and units](../user/reference/numbers-and-units.md#gradient-of-a-number), [how-to](../user/how-to/colour-a-number-by-its-value.md) | 0108 |
 | the field `below` of a target, and the diverging chart | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [time series panel](../user/reference/panels/timeseries.md#diverging-chart), [how-to](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) | 0096, 0111 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
+| the grid of time of a chart, and the field `step` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#grid-of-time), [explanation](../user/explanation/why-each-panel-asks-for-its-own-points.md) | 0113 |
 | the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065 |
 | the field `bar` of a bar gauge panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [bar gauge panel](../user/reference/panels/bargauge.md), [how-to](../user/how-to/draw-thin-bars-with-space-between-them.md) | 0115 |
 | the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087 |

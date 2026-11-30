@@ -10,13 +10,15 @@ use ratatui_core::widgets::Widget;
 use ratatui_widgets::block::Block;
 use ratatui_widgets::chart::{Axis, Chart, Dataset, GraphType};
 use thunderbox_core::{
-    AxisGradient, FieldConfig, Frame, Gradient, GradientColor, LabelAlign, TimeWindow, Timestamp,
+    AxisGradient, FieldConfig, Frame, Gradient, GradientColor, LabelAlign, StepWidth, TimeWindow,
+    Timestamp,
 };
 
 use crate::cellvalue::{carry_values, values_of_cells};
 use crate::diverging::{self, DotAxis, LOWER_BASE, UPPER_BASE};
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
 use crate::theme::terminal_color;
+use crate::timecolumns::{TimeColumns, run_on_columns};
 use crate::{
     Marker, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel, format_clock,
     format_from_now,
@@ -60,6 +62,7 @@ pub struct TimeSeriesPanel<'a> {
     time_labels: TimeLabels,
     gradient: Option<&'a Gradient>,
     diverging: bool,
+    step: StepWidth,
 }
 
 impl<'a> TimeSeriesPanel<'a> {
@@ -80,6 +83,7 @@ impl<'a> TimeSeriesPanel<'a> {
             time_labels: TimeLabels::default(),
             gradient: None,
             diverging: false,
+            step: StepWidth::default(),
         }
     }
 
@@ -171,10 +175,38 @@ impl<'a> TimeSeriesPanel<'a> {
     /// each label states the distance from the present moment to that place on
     /// the axis.
     ///
+    /// A panel that holds a window puts each point on a grid of time that does
+    /// not move with the window. One step of the grid is one column of dots of
+    /// the plot. A sample therefore keeps its shape while the window moves,
+    /// and the chart moves to the left by whole columns. The shape can change
+    /// when the width of the window, the width of the plot, or the marker
+    /// changes. ADR 0113 in docs/contributor/adr records the rule.
+    ///
+    /// A point outside the window does not widen the axis of time. Two
+    /// series on one side of a plot can draw in one cell. A chart that holds
+    /// two such series or more therefore moves by whole cells.
+    ///
     /// A caller that states no window keeps the rule that the panel followed
-    /// before: the newest point of the data is the present moment.
+    /// before: the newest point of the data is the present moment, the axis
+    /// of time covers each point, and the chart uses no grid.
     pub fn window(mut self, window: TimeWindow) -> Self {
         self.window = Some(window);
+        self
+    }
+
+    /// States the width of one step of the grid of time.
+    ///
+    /// The default is [`StepWidth::Exact`]. One step is then the width of the
+    /// window divided by the count of the columns of dots of the plot. The
+    /// plot then shows the window. [`StepWidth::Round`] gives a round step,
+    /// such as 1 second. The chart then moves by the same count of columns on each
+    /// refresh, and the plot shows a little more than the window. The labels
+    /// of the axis of time then name the moments that the plot shows.
+    ///
+    /// The panel reads this value only when it holds a window
+    /// ([`TimeSeriesPanel::window`]).
+    pub fn step(mut self, step: StepWidth) -> Self {
+        self.step = step;
         self
     }
 
@@ -287,9 +319,12 @@ impl<'a> TimeSeriesPanel<'a> {
     /// A caller passes the largest of these widths to
     /// [`TimeSeriesPanel::label_width`]. That method describes the whole rule.
     pub fn measure_label_width(&self) -> u16 {
-        let Some((plot, now)) = self.plot() else {
+        let Some((mut plot, now)) = self.plot() else {
             return 0;
         };
+        // A chart on the grid of time names the two ends of its window. The
+        // measurement reads the same labels as the draw.
+        plot.label_bounds = self.window.and_then(window_labels);
         let values = if self.diverges(&plot) {
             let (upper, zero, lower) = self.side_labels(&plot, &self.ends_of(&plot));
             [upper, Some(zero), lower]
@@ -339,16 +374,135 @@ impl<'a> TimeSeriesPanel<'a> {
         )
     }
 
-    /// Returns the block, the axes, and the labels that every chart of the
-    /// panel shares. The axis of values holds a label at its lower end, at its
-    /// middle, and at its upper end.
-    fn chart_parts(&self, plot: &Plot, now: f64, area: Rect, block: Block<'a>) -> ChartParts<'a> {
-        let labels = y_labels(
+    /// Returns the labels of the axis of values of a chart that does not
+    /// diverge. The axis holds a label at its lower end, at its middle, and
+    /// at its upper end.
+    fn value_axis_labels(&self, plot: &Plot) -> Vec<Line<'static>> {
+        y_labels(
             plot.y_bounds,
             self.options.format_for(&plot.config),
             self.theme.muted,
-        );
-        self.parts_with_labels(plot, now, area, block, labels)
+        )
+    }
+
+    /// Returns the plot on its last axis of time, with the parts of its
+    /// chart.
+    ///
+    /// A panel that holds a window puts each point on a grid of time that does
+    /// not move with the window. A sample then keeps its shape while the
+    /// window moves. The method needs the count of the columns of the plot for
+    /// that, and ratatui tells no caller where the plot lies. The method therefore
+    /// draws a probe into a scratch buffer and reads the cells there
+    /// ([`plot_cells`]). It then puts each point on its column
+    /// ([`on_columns`]). ADR 0113 in docs/contributor/adr states the rules.
+    ///
+    /// The `shares_cells` argument states whether two series of the chart can
+    /// draw in one cell. Such a chart moves by whole cells, and each other
+    /// chart moves by one column of dots.
+    ///
+    /// The `labels` argument returns the labels of the axis of values of a
+    /// plot.
+    ///
+    /// A round step changes the labels of the axis of time, and a wider label
+    /// can change the width of the plot. The method then reads the cells
+    /// again. A round step whose labels do not settle takes the exact step,
+    /// whose labels name the two ends of the window and change no width.
+    ///
+    /// The method returns the plot with no grid in each of these conditions:
+    ///
+    /// - the caller stated no window;
+    /// - the chart has no room for a plot;
+    /// - [`TimeColumns::of`] returns `None`.
+    ///
+    /// The axis of time then covers the window and each point, as it did
+    /// before the grid.
+    fn settle(
+        &self,
+        mut plot: Plot,
+        shares_cells: bool,
+        now: f64,
+        area: Rect,
+        block: &Block<'a>,
+        labels: &dyn Fn(&Plot) -> Vec<Line<'static>>,
+    ) -> Settled<'a> {
+        let build =
+            |plot: &Plot| self.parts_with_labels(plot, now, area, block.clone(), labels(plot));
+        let Some(window) = self.window else {
+            let parts = build(&plot);
+            return Settled {
+                plot,
+                parts,
+                probed: None,
+            };
+        };
+        let covered = plot.label_bounds;
+        for step in [self.step, StepWidth::Exact] {
+            // The first chart names the two ends of the window. The exact step
+            // names the same two moments after the placement, so both charts
+            // give the plot the same cells.
+            plot.label_bounds = window_labels(window);
+            if let Some(settled) = self.place(&plot, step, shares_cells, window, area, &build) {
+                return settled;
+            }
+            if step == StepWidth::Exact {
+                break;
+            }
+        }
+        plot.label_bounds = covered;
+        let parts = build(&plot);
+        Settled {
+            plot,
+            parts,
+            probed: None,
+        }
+    }
+
+    /// Puts the points of a plot on the columns of the grid of time.
+    ///
+    /// [`TimeSeriesPanel::settle`] states the rule. The method returns `None`
+    /// when the plot takes no grid, and when the labels of a round step do
+    /// not settle in three draws.
+    fn place(
+        &self,
+        plot: &Plot,
+        step: StepWidth,
+        shares_cells: bool,
+        window: TimeWindow,
+        area: Rect,
+        build: &dyn Fn(&Plot) -> ChartParts<'a>,
+    ) -> Option<Settled<'a>> {
+        let per_cell = u32::from(self.marker.horizontal_subcells());
+        let group = if shares_cells { per_cell } else { 1 };
+        let mut probed = plot_cells(&build(plot), plot, area);
+        for _ in 0..3 {
+            let (cells, _) = probed.as_ref()?;
+            let count = u32::from(cells.end - cells.start);
+            let columns = TimeColumns::of(window, count * per_cell, group, step)?;
+            let placed = on_columns(plot, &columns, window);
+            let parts = build(&placed);
+            if step == StepWidth::Exact {
+                return Some(Settled {
+                    plot: placed,
+                    parts,
+                    probed: Some(probed),
+                });
+            }
+            // A round step names another moment at the start of the axis, and
+            // a wider label can take a column from the plot.
+            let again = plot_cells(&parts, &placed, area);
+            let same = again
+                .as_ref()
+                .is_some_and(|(now, _)| now.end - now.start == cells.end - cells.start);
+            if same {
+                return Some(Settled {
+                    plot: placed,
+                    parts,
+                    probed: Some(again),
+                });
+            }
+            probed = again;
+        }
+        None
     }
 
     /// Returns the block, the axes, and the labels that every chart of the
@@ -385,7 +539,7 @@ impl<'a> TimeSeriesPanel<'a> {
                 .bounds(plot.x_bounds)
                 .labels(axis_labels(
                     self.time_labels,
-                    plot.x_bounds,
+                    plot.label_bounds.unwrap_or(plot.x_bounds),
                     now,
                     self.theme.muted,
                 )),
@@ -537,6 +691,10 @@ impl<'a> TimeSeriesPanel<'a> {
 
     /// Draws a chart of one series, and colours each data cell by its height.
     ///
+    /// The `settled` argument holds the plot and the parts of its chart. It
+    /// also holds the cells of the plot, when the panel already drew a probe
+    /// for them.
+    ///
     /// The method draws the chart into the real buffer as a chart with no
     /// gradient does, so each symbol stays the same. It then changes the
     /// colour of each data cell. A data cell is a cell that the chart with the
@@ -546,23 +704,29 @@ impl<'a> TimeSeriesPanel<'a> {
     /// and the labels hold no data cell, so they keep their colours. A chart
     /// of one series draws no legend, so no cell of a legend is in the way.
     ///
-    /// The draw holds 4 charts: the reference, the rows of the plot, the
-    /// scratch chart of the series, and the real chart. ADR 0102 in
-    /// docs/contributor/adr states the rule.
+    /// The draw holds 4 charts: the reference, the probe of the cells of the
+    /// plot, the scratch chart of the series, and the real chart. A chart on
+    /// the grid of time already holds that probe, so it draws no more. ADR
+    /// 0102 in docs/contributor/adr states the rule.
     fn render_gradient(
         &self,
-        parts: &ChartParts<'a>,
-        plot: &Plot,
+        settled: &Settled<'a>,
         layer: Layer,
         gradient: &AxisGradient,
         area: Rect,
         buf: &mut Buffer,
     ) {
+        let (parts, plot) = (&settled.parts, &settled.plot);
         let datasets = || self.datasets(plot, 0..plot.series.len(), layer, true);
+        // A chart on the grid of time already holds the cells of its plot.
+        let cells = settled
+            .probed
+            .clone()
+            .unwrap_or_else(|| plot_cells(parts, plot, area));
         let empty = parts.scratch(Vec::new(), area);
         let drawn = parts.scratch(datasets(), area);
         parts.chart(datasets()).render(area, buf);
-        let Some(rows) = plot_rows(parts, plot, &empty, area) else {
+        let Some((_, rows)) = cells else {
             return;
         };
         // A plot of one row colours each cell by the value of that cell. A
@@ -670,19 +834,24 @@ impl<'a> TimeSeriesPanel<'a> {
     /// line ([`diverge`]), and it draws the chart through the same code as
     /// each other chart. ADR 0111 in docs/contributor/adr states the rules.
     ///
-    /// The draw holds 2 charts more than the same chart with no zero line:
-    /// the reference and the probe of the rows.
+    /// The draw holds 1 chart more than the same chart with no zero line: the
+    /// probe of the cells of the plot. A chart on the grid of time already
+    /// holds that probe, so it draws no more.
+    ///
+    /// A diverging chart with one series on each side shares no cell, so it
+    /// moves by one column of dots. Two series on one side can draw in one
+    /// cell, and the chart then moves by whole cells (ADR 0113).
     fn render_diverging(
         &self,
-        plot: &Plot,
+        plot: Plot,
         now: f64,
         block: Block<'a>,
         area: Rect,
         buf: &mut Buffer,
     ) {
         let style = self.theme.muted;
-        let ends = self.ends_of(plot);
-        let (upper, zero, lower) = self.side_labels(plot, &ends);
+        let ends = self.ends_of(&plot);
+        let (upper, zero, lower) = self.side_labels(&plot, &ends);
         let lines = |texts: Vec<String>| -> Vec<Line<'static>> {
             texts
                 .into_iter()
@@ -698,16 +867,22 @@ impl<'a> TimeSeriesPanel<'a> {
             zero.clone(),
             lower.clone(),
         ));
-        let probe = self.parts_with_labels(plot, now, area, block.clone(), first);
-        let empty = probe.scratch(Vec::new(), area);
-        let Some(rows) = plot_rows(&probe, plot, &empty, area) else {
+        let below = plot.series.iter().filter(|series| series.below).count();
+        let shares_cells = below >= 2 || plot.series.len() - below >= 2;
+        let Settled {
+            plot,
+            parts: first_parts,
+            probed,
+        } = self.settle(plot, shares_cells, now, area, &block, &|_| first.clone());
+        let cells = probed.unwrap_or_else(|| plot_cells(&first_parts, &plot, area));
+        let Some((_, rows)) = cells else {
             // The area holds no row for a plot, so the chart draws its frame
             // alone.
-            return probe.chart(Vec::new()).render(area, buf);
+            return first_parts.chart(Vec::new()).render(area, buf);
         };
         let count = rows.end - rows.start;
         let axis = DotAxis::new(count, self.marker.vertical_subcells());
-        let diverged = diverge(plot, &ends, &axis);
+        let diverged = diverge(&plot, &ends, &axis);
         let labels = lines(diverging::label_rows(count, upper, zero, lower));
         let parts = self.parts_with_labels(&diverged, now, area, block, labels);
         if self.filled && diverged.series.len() >= 2 {
@@ -760,6 +935,11 @@ impl<'a> TimeSeriesPanel<'a> {
 struct Plot {
     series: Vec<Series>,
     x_bounds: [f64; 2],
+    /// The two moments that the labels of the axis of time name. A plot
+    /// states them when its points hold the number of a column in place of a
+    /// time. [`on_columns`] returns such a plot. A plot whose points hold a time
+    /// states `None`, and the labels then name the two ends of `x_bounds`.
+    label_bounds: Option<[f64; 2]>,
     y_bounds: [f64; 2],
     /// The configuration that the first series states. A label of the axis of
     /// values takes its unit, its decimal places, its scale, and its form from
@@ -915,6 +1095,7 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
     Some(Plot {
         series,
         x_bounds: [x0, x1],
+        label_bounds: None,
         y_bounds: [y0, y1],
         config,
         diverged: false,
@@ -999,6 +1180,7 @@ fn diverge(plot: &Plot, ends: &Ends, axis: &DotAxis) -> Plot {
     Plot {
         series,
         x_bounds: plot.x_bounds,
+        label_bounds: plot.label_bounds,
         y_bounds: axis.bounds(),
         config: plot.config.clone(),
         diverged: true,
@@ -1060,14 +1242,16 @@ fn clock_labels(bounds: [f64; 2], style: Style) -> Vec<Line<'static>> {
 
 /// Widens the axis of time so that it covers the window and every point.
 ///
-/// The panel draws the window that a person asked for, and not the window that
-/// the data happens to cover. A data source can also return a point just
-/// outside the window, because a data source aligns its points to a grid of its
-/// own. The chart must draw that point.
+/// This function gives the axis of a chart that takes no grid of time.
+/// [`TimeSeriesPanel::settle`] lists those charts. A chart on the grid of time
+/// holds the window alone: a point outside the window is outside its plot, and
+/// it does not widen the axis. ADR 0113 in docs/contributor/adr records that
+/// rule, and [`on_columns`] holds it.
 ///
-/// The axis of the values follows the same rule. The test
-/// `a_value_past_the_limit_still_widens_the_axis` records it, so a reader meets
-/// one behaviour on both axes.
+/// A chart with no grid draws the window that a person asked for, and not the
+/// window that the data happens to cover. A data source can also return a
+/// point just outside the window, because a data source aligns its points to a
+/// grid of its own. Such a chart draws that point.
 fn cover_window(plot: &mut Plot, window: TimeWindow) {
     plot.x_bounds[0] = plot.x_bounds[0].min(window.from as f64);
     plot.x_bounds[1] = plot.x_bounds[1].max(window.to as f64);
@@ -1094,7 +1278,8 @@ fn y_labels(bounds: [f64; 2], format: NumberFormat<'_>, style: Style) -> Vec<Lin
 /// The argument `values` holds the width of the widest label of the axis of
 /// values.
 fn needed_label_width(plot: &Plot, time_labels: TimeLabels, now: f64, values: u16) -> u16 {
-    let first_time = axis_labels(time_labels, plot.x_bounds, now, Style::default())
+    let bounds = plot.label_bounds.unwrap_or(plot.x_bounds);
+    let first_time = axis_labels(time_labels, bounds, now, Style::default())
         .first()
         .map_or(0, Line::width) as u16;
     values.max(first_time.saturating_sub(1))
@@ -1177,23 +1362,29 @@ impl Widget for &TimeSeriesPanel<'_> {
         };
 
         if self.diverges(&plot) {
-            return self.render_diverging(&plot, now, block, area, buf);
+            return self.render_diverging(plot, now, block, area, buf);
         }
 
-        let parts = self.chart_parts(&plot, now, area, block);
+        // Two series can draw in one cell, so a chart of two series or more
+        // moves by whole cells. A chart of one series moves by one column of
+        // dots.
         let several = plot.series.len() >= 2;
+        let settled = self.settle(plot, several, now, area, &block, &|plot| {
+            self.value_axis_labels(plot)
+        });
+        let (plot, parts) = (&settled.plot, &settled.parts);
         if self.filled && several {
-            self.render_composed(&parts, &plot, None, area, buf);
+            self.render_composed(parts, plot, None, area, buf);
         } else {
             let layer = if self.filled {
                 Layer::Area
             } else {
                 Layer::Line
             };
-            match self.gradient_of(&plot) {
-                Some(gradient) => self.render_gradient(&parts, &plot, layer, &gradient, area, buf),
+            match self.gradient_of(plot) {
+                Some(gradient) => self.render_gradient(&settled, layer, &gradient, area, buf),
                 None => {
-                    let datasets = self.datasets(&plot, 0..plot.series.len(), layer, true);
+                    let datasets = self.datasets(plot, 0..plot.series.len(), layer, true);
                     parts.chart(datasets).render(area, buf);
                 }
             }
@@ -1201,41 +1392,119 @@ impl Widget for &TimeSeriesPanel<'_> {
     }
 }
 
-/// Returns the rows of the buffer that hold the plot of a chart.
+/// A plot on its last axis of time, with the parts of its chart.
+///
+/// [`TimeSeriesPanel::settle`] returns this value.
+struct Settled<'a> {
+    /// The points to draw. A plot on the grid of time holds the number of a
+    /// column in place of each time.
+    plot: Plot,
+    /// The block, the axes, and the labels of the chart of `plot`.
+    parts: ChartParts<'a>,
+    /// The cells of the plot, when the panel drew a probe for them.
+    probed: Option<PlotCells>,
+}
+
+/// The columns and the rows of the buffer that hold the plot of a chart. The
+/// value is `None` for a chart that has no room for a plot.
+type PlotCells = Option<(Range<u16>, Range<u16>)>;
+
+/// The colour of the probe of [`plot_cells`]. No theme of the project holds
+/// this colour.
+const PROBE: Color = Color::Rgb(1, 254, 3);
+
+/// Returns the columns and the rows of the buffer that hold the plot of a
+/// chart.
 ///
 /// The plot is the part of a chart that holds the data. ratatui selects that
 /// part, and it tells no caller where the part lies. The function therefore
-/// draws a probe: a chart with one line of blocks from the lower end of the
-/// axis of values to the upper end. The rows where that chart differs from
-/// `empty` are the rows of the plot.
+/// draws a probe into a scratch buffer: a chart with one line of blocks down
+/// the first column of the plot and along its last row, in a colour of its
+/// own. The columns and the rows that hold a block of that colour are the
+/// columns and the rows of the plot.
 ///
 /// The function returns `None` for a chart that has no room for a plot.
-fn plot_rows(
-    parts: &ChartParts<'_>,
-    plot: &Plot,
-    empty: &Buffer,
-    area: Rect,
-) -> Option<Range<u16>> {
-    let x = plot.x_bounds[0];
-    let ends = [(x, plot.y_bounds[0]), (x, plot.y_bounds[1])];
+fn plot_cells(parts: &ChartParts<'_>, plot: &Plot, area: Rect) -> PlotCells {
+    let ([x0, x1], [y0, y1]) = (plot.x_bounds, plot.y_bounds);
+    let ends = [(x0, y1), (x0, y0), (x1, y0)];
     let probe = parts.scratch(
         vec![
             Dataset::default()
                 .data(&ends)
                 .marker(Marker::Block.into())
-                .graph_type(GraphType::Line),
+                .graph_type(GraphType::Line)
+                .style(Style::default().fg(PROBE)),
         ],
         area,
     );
-    let differs = |y: u16| {
-        (area.left()..area.right()).any(|x| {
-            let at = empty.index_of(x, y);
-            probe.content()[at] != empty.content()[at]
-        })
+    let marked = |x: u16, y: u16| {
+        let cell = &probe[(x, y)];
+        cell.fg == PROBE && cell.symbol() == "█"
     };
-    let top = (area.top()..area.bottom()).find(|&y| differs(y))?;
-    let bottom = (area.top()..area.bottom()).rev().find(|&y| differs(y))?;
-    Some(top..bottom + 1)
+    let in_row = |y: u16| (area.left()..area.right()).any(|x| marked(x, y));
+    let in_column = |x: u16| (area.top()..area.bottom()).any(|y| marked(x, y));
+    let top = (area.top()..area.bottom()).find(|&y| in_row(y))?;
+    let bottom = (area.top()..area.bottom()).rev().find(|&y| in_row(y))?;
+    let left = (area.left()..area.right()).find(|&x| in_column(x))?;
+    let right = (area.left()..area.right()).rev().find(|&x| in_column(x))?;
+    Some((left..right + 1, top..bottom + 1))
+}
+
+/// Returns the two moments that the labels of a window name, or `None` for a
+/// window that has no width.
+///
+/// A chart on the grid of time names the two ends of its window. A point
+/// outside the window does not change a label.
+fn window_labels(window: TimeWindow) -> Option<[f64; 2]> {
+    (window.to > window.from).then_some([window.from as f64, window.to as f64])
+}
+
+/// Returns the plot whose points hold the number of a column of dots in place
+/// of a time.
+///
+/// [`TimeColumns`] gives the column of each moment. The axis of time of the
+/// result runs from column 0 to the last column of the plot. ratatui then
+/// puts each point in its own column, and the line between two columns
+/// depends on those two points alone. A point of a column outside that axis is outside
+/// the plot. ratatui cuts the line to such a point at the edge of the plot.
+///
+/// Each run keeps its points, so no line crosses a hole (ADR 0069 in
+/// docs/contributor/adr). One column can hold several points. The line of the
+/// chart then covers each of their values, and the fill of a filled chart
+/// reaches the largest of them.
+///
+/// The labels of the axis of time name the two moments of
+/// [`TimeColumns::label_ends`].
+fn on_columns(plot: &Plot, columns: &TimeColumns, window: TimeWindow) -> Plot {
+    let series = plot
+        .series
+        .iter()
+        .map(|s| {
+            let mut points = Vec::with_capacity(s.points.len());
+            let mut runs = Vec::with_capacity(s.runs.len());
+            for run in &s.runs {
+                let start = points.len();
+                points.extend(run_on_columns(columns, &s.points[run.clone()]));
+                runs.push(start..points.len());
+            }
+            Series {
+                name: s.name.clone(),
+                points,
+                runs,
+                below: s.below,
+                declared_max: s.declared_max,
+            }
+        })
+        .collect();
+    let (from, to) = columns.label_ends(window);
+    Plot {
+        series,
+        x_bounds: [0.0, f64::from(columns.dots() - 1)],
+        label_bounds: Some([from as f64, to as f64]),
+        y_bounds: plot.y_bounds,
+        config: plot.config.clone(),
+        diverged: plot.diverged,
+    }
 }
 
 /// Returns the value of the axis of values at the middle of one row of cells.
@@ -3229,11 +3498,13 @@ ________________________________________________________________________________
         );
     }
 
-    /// A data source aligns its points to a grid of its own, so it can return
-    /// a point just outside the window. The axis of the values keeps such a
-    /// value, and the axis of time keeps such a point.
+    /// A chart that takes no grid of time keeps the rule that each chart had
+    /// before the grid: a point just outside the window widens the axis of
+    /// time. A chart on the grid holds the window alone, and the test
+    /// `a_point_outside_the_window_does_not_widen_the_axis_of_time` records
+    /// that rule.
     #[test]
-    fn a_point_outside_the_window_still_widens_the_axis_of_time() {
+    fn a_point_outside_the_window_widens_the_axis_of_a_chart_with_no_grid() {
         let f = frames(vec![Some(10.0), Some(20.0), Some(30.0)]);
         let mut plot = collect(&f).expect("The frames must hold data.");
         cover_window(
@@ -3374,7 +3645,7 @@ ________________________________________________________________________________
     }
 
     #[test]
-    fn the_rows_of_the_plot_lie_between_the_top_border_and_the_axis_of_time() {
+    fn the_cells_of_the_plot_lie_between_the_two_axes_and_the_border() {
         let f = a_rise_from_0_to_90();
         let theme = Theme::default();
         for (w, h) in [(60, 13), (40, 8), (110, 32), (30, 6)] {
@@ -3382,12 +3653,12 @@ ________________________________________________________________________________
             let area = Rect::new(0, 0, w, h);
             let (plot, now) = p.plot().expect("The panel holds data.");
             let block = panel_block("Load", &theme, false, w);
-            let parts = p.chart_parts(&plot, now, area, block);
-            let empty = parts.scratch(Vec::new(), area);
-            let (_, axis_y) = corner(&render(&p, w, h));
+            let labels = p.value_axis_labels(&plot);
+            let parts = p.parts_with_labels(&plot, now, area, block, labels);
+            let (axis_x, axis_y) = corner(&render(&p, w, h));
             assert_eq!(
-                plot_rows(&parts, &plot, &empty, area),
-                Some(1..axis_y),
+                plot_cells(&parts, &plot, area),
+                Some((axis_x + 1..w - 1, 1..axis_y)),
                 "A chart of {w} by {h} cells."
             );
         }
@@ -5417,3 +5688,7 @@ mod align_tests {
         assert_eq!(label_width_limit(Rect::new(0, 0, 0, 8)), 0);
     }
 }
+
+#[cfg(test)]
+#[path = "timeseries_steady_tests.rs"]
+mod steady_tests;

@@ -52,7 +52,7 @@ on `thunderbox-core`.
 
 | item | what it is |
 |---|---|
-| `TimeSeriesPanel` | The panel of the kind `timeseries`. Its method `diverging` states that the chart holds a zero line, and a column that states `FieldConfig::below` draws below that line. |
+| `TimeSeriesPanel` | The panel of the kind `timeseries`. Its method `diverging` states that the chart holds a zero line, and a column that states `FieldConfig::below` draws below that line. Its method `window` states the window of the chart. A chart that holds a window puts each point on a grid of time that does not move with the window, and its method `step` selects the width of one step. |
 | `TimeLabels` | The choice of the labels of the axis of time of a `TimeSeriesPanel`: the distance from the present moment, or the clock time of each place. |
 | `StatPanel` | The panel of the kind `stat`. |
 | `GaugePanel` | The panel of the kind `gauge`. |
@@ -155,7 +155,8 @@ cargo run -p thunderbox-dashboard --example full_embed
 | `Gradient`, `AxisGradient` | The gradient of a chart or of a number: the colours, the levels, and the blend. `AxisGradient` is a gradient that knows the two ends of its range, and it returns the colour of one value. |
 | `GradientColor`, `COLOR_NAMES` | One colour of a gradient, and the list of the 16 names that a gradient can state. |
 | `InputUnit`, `INPUT_UNITS` | The input unit of a target, with its factor, and the list of the twenty texts that a target can state. |
-| `TimeGrid` | A grid of time that does not move with a window. `TimeGrid::exact` and `TimeGrid::round` build it. `step_of` returns the step that holds a moment, and `reduce_to_largest` keeps the largest sample of each step. The data sources `sysinfo` and `testdata` use it. No panel uses it yet. |
+| `TimeGrid` | A grid of time that does not move with a window. `TimeGrid::exact` and `TimeGrid::round` build it. `step_of` returns the step that holds a moment, and `reduce_to_largest` keeps the largest sample of each step. The data sources `sysinfo` and `testdata` use it to reduce their points, and the time series panel uses it to put each point on a column. |
+| `StepWidth` | The width of one step of the grid of time of a chart: the exact step, or a round step. The field `step` of a `Panel` holds it. |
 | `TimeRange`, `RelativeTime`, `TimeWindow`, `Timestamp` | The time range, a moment, a window, and a count of milliseconds after the Unix epoch. |
 | `MIN_SPAN_MS`, `MAX_SPAN_MS` | The narrowest and the widest time range that the keys give, and that `TimeRange::validate` accepts. |
 | `now_ms`, `parse_duration_ms` | The functions that read the clock, and that read a duration. `parse_duration_ms` returns an error for a duration that does not fit. |

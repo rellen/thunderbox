@@ -133,6 +133,7 @@ impl Dashboard {
     /// - a panel that is not a time series panel states the field
     ///   `value_labels`;
     /// - a panel that is not a bar gauge panel states the field `bar`;
+    /// - a panel that is not a time series panel states the field `step`;
     /// - a row panel states the field `gradient`;
     /// - a panel states a gradient that [`Gradient::check`] rejects. That
     ///   method lists the five conditions;
@@ -365,6 +366,15 @@ impl Dashboard {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field bar. Only a panel of the kind bargauge \
                      reads that field",
+                    panel.title
+                )));
+            }
+            // A panel of another kind draws no axis of time. A step of a
+            // grid of time means nothing there.
+            if panel.step.is_some() && panel.kind != PanelKind::TimeSeries {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the field step. Only a panel of the kind \
+                     timeseries reads that field",
                     panel.title
                 )));
             }
@@ -1108,6 +1118,19 @@ pub struct Panel {
     /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bar: Option<BarHeight>,
+    /// States the width of one step of the grid of time of a chart.
+    ///
+    /// A chart puts each point on a grid of time that does not move with the
+    /// window. The value `exact` gives a step of the width of the window
+    /// divided by the columns of the plot. The value `round` gives a round
+    /// step, such as 1 second. A panel that states no value uses
+    /// [`StepWidth::Exact`]. ADR 0113 in `docs/contributor/adr` records the
+    /// rule.
+    ///
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<StepWidth>,
     /// The gradient that colours a chart by the height of each cell, or a
     /// number by its value.
     ///
@@ -1820,6 +1843,26 @@ pub enum BarHeight {
     /// its row. A line character of the Unicode block U+2500 to U+257F draws
     /// it. Every font that holds that block draws it.
     Line,
+}
+
+/// The width of one step of the grid of time of a chart.
+///
+/// A chart puts each point on a grid of time that does not move with the
+/// window. A shape then keeps its form while it moves to the left. ADR 0113
+/// in `docs/contributor/adr` records the rule. This value selects the width
+/// of one step of that grid.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StepWidth {
+    /// One step is the width of the window divided by the count of the
+    /// columns of the plot. The plot shows the window that the dashboard
+    /// states. This value is the default value.
+    #[default]
+    Exact,
+    /// One step is a round time, such as 1 second, 2 seconds, or 5 seconds.
+    /// The chart then moves by the same count of columns on each refresh, and
+    /// the plot shows a little more than the window.
+    Round,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -2539,6 +2582,56 @@ color = "critical"
                 "{lines:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_time_series_panel_reads_the_field_step() {
+        for (text, want) in [("exact", StepWidth::Exact), ("round", StepWidth::Round)] {
+            let dash =
+                Dashboard::from_toml(&one_panel("timeseries", &format!("step = \"{text}\"")))
+                    .expect("The reader must accept the field step.");
+            assert_eq!(dash.panels[0].step, Some(want));
+            let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
+            assert_eq!(round, dash, "The field must survive a round trip.");
+        }
+    }
+
+    #[test]
+    fn a_panel_that_states_no_step_writes_no_field_and_takes_the_exact_step() {
+        let dash = Dashboard::from_toml(&one_panel("timeseries", "")).unwrap();
+        assert_eq!(dash.panels[0].step, None);
+        assert_eq!(StepWidth::default(), StepWidth::Exact);
+        let written = dash.to_toml().unwrap();
+        assert!(
+            !written.contains("step"),
+            "The writer leaves out a field that the panel does not state. {written}"
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_step_on_a_panel_that_is_not_a_time_series() {
+        for kind in ["table", "top", "stat", "gauge", "bargauge"] {
+            let err = Dashboard::from_toml(&one_panel(kind, "step = \"round\""))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                err,
+                "The dashboard is not correct. panel \"processes\" states the field \
+                 step. Only a panel of the kind timeseries reads that field",
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_reader_rejects_a_value_of_step_that_is_not_exact_or_round() {
+        let err = Dashboard::from_toml(&one_panel("timeseries", "step = \"even\""))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("even") && err.contains("exact") && err.contains("round"),
+            "The message must name the value and the two choices. {err}"
+        );
     }
 
     #[test]
