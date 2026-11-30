@@ -125,6 +125,8 @@ The chart follows these rules:
 - The levels follow the axis. An axis that takes its ends from the data moves
   the bands when the data changes. State `min` and `max` to keep each band at
   one place.
+- A chart that shows bits reads each stated level as a count of bits. The chart
+  divides each level by 8 before it compares the level with the axis.
 
 The key `blend = true` of the table removes the steps between the colours:
 

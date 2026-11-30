@@ -67,9 +67,9 @@ the text `100M/s` counts bytes. The letter shows the difference.
 ## State a limit in bits
 
 A panel that writes bits states its limits in bits, as the screen shows them.
-The fields `min` and `max`, and each `[[panel.threshold]]`, count bits. This
-dashboard file holds a gauge of a link of 1 Gbit/s. The gauge turns yellow at
-800 Mbit/s, and it turns red at 950 Mbit/s:
+The fields `min` and `max`, each `[[panel.threshold]]`, and each level of a
+`[panel.gradient]` count bits. This dashboard file holds a gauge of a link of
+1 Gbit/s. The gauge turns yellow at 800 Mbit/s, and it turns red at 950 Mbit/s:
 
 ```toml
 title = "network"

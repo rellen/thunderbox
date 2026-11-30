@@ -7,7 +7,7 @@
 | Source | new |
 | Code | `crates/thunderbox-core/src/gradient.rs`, `crates/thunderbox-core/src/dashboard.rs`, `crates/thunderbox-widgets/src/timeseries.rs`, `crates/thunderbox-dashboard/src/view.rs`, `crates/thunderbox/src/default.toml` |
 | Tests | `three_colours_with_no_level_divide_the_axis_into_thirds`, `stated_levels_replace_the_equal_parts`, `a_value_on_a_level_takes_the_higher_colour`, `a_blend_shows_the_pure_colour_at_each_anchor`, `a_blend_mixes_the_two_colours_between_two_anchors`, `a_blend_returns_a_24_bit_colour_for_every_value`, `parse_reads_each_of_the_16_names`, `parse_returns_none_for_a_text_that_is_not_a_colour`, `validate_returns_an_error_for_a_gradient_on_a_panel_that_is_not_a_time_series`, `validate_returns_each_error_of_a_gradient_with_the_title_of_the_panel`, `the_value_false_and_no_field_both_give_no_gradient`, `a_chart_of_one_series_shows_each_colour_of_the_gradient_in_a_band`, `a_chart_with_stated_levels_starts_each_colour_at_its_level`, `a_gradient_changes_the_colour_of_a_cell_and_not_its_symbol`, `a_gradient_changes_no_cell_of_the_border_the_axes_and_the_labels`, `a_gradient_leaves_a_chart_of_two_series_as_it_is`, `a_blend_writes_a_different_colour_in_two_rows_of_one_band`, `a_gradient_that_is_not_correct_draws_the_chart_with_no_gradient`, `the_rows_of_the_plot_lie_between_the_top_border_and_the_axis_of_time`, `the_value_of_a_row_is_the_value_at_the_middle_of_that_row`, `a_name_of_a_gradient_stays_the_colour_of_that_name_in_the_terminal`, `a_panel_that_states_gradient_true_draws_green_yellow_and_red`, `only_the_panel_of_the_processor_states_a_gradient_and_its_axis_runs_from_0_to_100` |
-| Related | [ADR 0096](0096-a-filled-chart-of-several-series-chooses-one-series-for-each-cell.md) |
+| Related | [ADR 0096](0096-a-filled-chart-of-several-series-chooses-one-series-for-each-cell.md), [ADR 0100](0100-a-panel-can-show-a-count-of-bytes-in-bits.md) |
 
 ## Context
 
@@ -135,11 +135,13 @@ take a colour of its own, so one `Chart` cannot draw a gradient.
 - The scene `app` draws the built-in dashboard over the data source testdata,
   so its picture changed. The new scene `gradient` shows the steps and the
   blend side by side.
-- **The levels of a panel in bits are an open matter.** Another change adds
-  the rule that a limit of the dashboard file uses the unit that the screen
-  shows. The levels of a gradient use the unit of the axis of values, which
-  is the unit of the column. The change that joins the two branches must
-  decide which rule the levels follow for a panel that shows bits.
+- **The levels of a panel in bits count bits.** [ADR 0100](0100-a-panel-can-show-a-count-of-bytes-in-bits.md)
+  states that a limit of the dashboard file uses the unit that the screen
+  shows. The stated levels of a gradient follow that rule. A panel that shows
+  bits reads each stated level as a count of bits. The chart divides each
+  level by 8 before it compares the level with the axis, which holds bytes.
+  Levels that the file does not state are equal parts of the axis, and they
+  do not change. A panel that shows no bits reads its levels as before.
 
 ## Measurements
 

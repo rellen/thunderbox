@@ -241,6 +241,22 @@ impl<'a> PanelOptions<'a> {
         (self.min.map(|v| v / own), self.max.map(|v| v / own))
     }
 
+    /// Returns the stated levels of a gradient, in the unit of the column.
+    ///
+    /// A level of a gradient counts bits when the panel shows the column in
+    /// bits. The method then divides each level by [`BITS_IN_A_BYTE`], so that
+    /// the levels hold bytes, as the axis of the chart does. The method uses
+    /// the same rule as [`PanelOptions::limits_of_panel`]. A panel that does
+    /// not show bits keeps its levels as they are.
+    pub(crate) fn levels_of_panel(&self, config: &FieldConfig, levels: &[f64]) -> Vec<f64> {
+        let own = if self.shows_bits(config) {
+            BITS_IN_A_BYTE
+        } else {
+            1.0
+        };
+        levels.iter().map(|level| level / own).collect()
+    }
+
     /// Returns the smallest and the largest value that a meter shows.
     ///
     /// The method reads the panel first, then the column configuration, and

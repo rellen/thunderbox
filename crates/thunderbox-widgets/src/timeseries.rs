@@ -398,11 +398,16 @@ impl<'a> TimeSeriesPanel<'a> {
     /// - the caller stated no gradient;
     /// - the chart draws two series or more, so each series keeps its colour;
     /// - [`Gradient::check`] rejects the gradient.
+    ///
+    /// A panel that shows bits states its levels in bits. The method divides
+    /// them by 8 before it compares them with the axis, which holds bytes.
     fn gradient_of(&self, plot: &Plot) -> Option<AxisGradient> {
         if plot.series.len() != 1 {
             return None;
         }
-        self.gradient?.on_axis(plot.y_bounds)
+        let mut gradient = self.gradient.cloned()?;
+        gradient.levels = self.options.levels_of_panel(&plot.config, &gradient.levels);
+        gradient.on_axis(plot.y_bounds)
     }
 
     /// Draws a chart of one series, and colours each data cell by its height.
@@ -3113,6 +3118,69 @@ ________________________________________________________________________________
         want.extend(vec![vec![Color::Yellow]; 2]);
         want.extend(vec![vec![Color::Green]; 6]);
         assert_eq!(colours, want, "{}", text(&buf));
+    }
+
+    /// Returns the colour of each of the 10 rows of the plot of a chart of a
+    /// rate in `bytes/s`. The data rise from 0 to 100 bytes. The axis runs from
+    /// 0 to 100 bytes, and the panel states that axis as `max`.
+    fn rows_of_a_rate(max: f64, bits: bool, levels: Vec<f64>) -> Vec<Vec<Color>> {
+        let f = frame_of(&[(
+            "rate",
+            (0..60).map(|i| Some(f64::from(i) * 100.0 / 59.0)).collect(),
+        )]);
+        let theme = Theme::default();
+        let gradient = Gradient {
+            levels,
+            ..Gradient::default()
+        };
+        let p = TimeSeriesPanel::new("Rate", PanelData::Frames(&f), &theme)
+            .options(PanelOptions {
+                unit: Some("bytes/s"),
+                bits: Some(bits),
+                min: Some(0.0),
+                max: Some(max),
+                ..PanelOptions::default()
+            })
+            .gradient(Some(&gradient));
+        let buf = render(&p, 60, 14);
+        (1..11).map(|y| row_colours(&buf, y)).collect()
+    }
+
+    /// The colours of 10 rows when the first level lies at 50 bytes, which is
+    /// the middle of the axis. The second level lies at the top of the axis.
+    fn first_level_at_the_middle() -> Vec<Vec<Color>> {
+        let mut want = vec![vec![Color::Yellow]; 5];
+        want.extend(vec![vec![Color::Green]; 5]);
+        want
+    }
+
+    #[test]
+    fn a_level_of_a_panel_in_bits_starts_its_colour_at_that_count_of_bits_in_bytes() {
+        // The levels 400 and 800 count bits. They are 50 and 100 bytes.
+        assert_eq!(
+            rows_of_a_rate(800.0, true, vec![400.0, 800.0]),
+            first_level_at_the_middle()
+        );
+    }
+
+    #[test]
+    fn a_level_of_a_panel_in_bytes_starts_its_colour_at_that_count_of_bytes() {
+        // The levels 400 and 800 count bytes, and the axis ends at 100 bytes.
+        // No value reaches the first level, so every row holds the first colour.
+        assert_eq!(
+            rows_of_a_rate(100.0, false, vec![400.0, 800.0]),
+            vec![vec![Color::Green]; 10]
+        );
+    }
+
+    #[test]
+    fn levels_in_equal_parts_do_not_move_when_the_panel_shows_bits() {
+        // Equal parts of the axis hold bytes in both cases. The max differs
+        // only because the panel in bits states its max in bits.
+        assert_eq!(
+            rows_of_a_rate(800.0, true, Vec::new()),
+            rows_of_a_rate(100.0, false, Vec::new())
+        );
     }
 
     #[test]

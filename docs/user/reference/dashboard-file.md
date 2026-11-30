@@ -254,7 +254,7 @@ gives each line below the name of a table to that table.
 | key | type | default | what it states |
 |---|---|---|---|
 | `colors` | list of texts | `["green", "yellow", "red"]` | The colours, from the colour of a low value to the colour of a high value. The list holds 2 colours or more. |
-| `levels` | list of numbers | empty | The values where one colour ends and the next colour starts, in the unit of the axis of values. The list holds one level less than `colors`, and each level is larger than the level before it. An empty list divides the axis into equal parts. |
+| `levels` | list of numbers | empty | The values where one colour ends and the next colour starts, in the unit of the axis of values. A panel that shows bits states its levels in bits. The list holds one level less than `colors`, and each level is larger than the level before it. An empty list divides the axis into equal parts. |
 | `blend` | true or false | `false` | The value `true` mixes each colour into the next colour. The value `false` draws each band in one colour. |
 
 A colour is one of these texts:
