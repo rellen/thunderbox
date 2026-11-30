@@ -365,14 +365,15 @@ SCENES = {
             (1.5, ""),
             # Each pause is short, so the picture stays under its limit of size.
             # The charts move while the selection moves, so a reader still sees
-            # the live data.
-            (0.6, "\t"),  # Select the stat panel.
-            (0.6, "\t"),  # Select the gauge panel.
-            (0.6, "\t"),  # Select the bar gauge panel.
-            (0.6, "\t"),  # Select the second time series panel.
-            (0.6, "\t"),  # Select the table panel.
-            (0.6, "\t"),  # Select the top panel, which lists the processes.
-            (0.8, "\t"),  # Return to the first panel.
+            # the live data. A pause of 0.5 seconds puts each second key at the
+            # moment of a refresh, so the two changes share one frame.
+            (0.5, "\t"),  # Select the stat panel.
+            (0.5, "\t"),  # Select the gauge panel.
+            (0.5, "\t"),  # Select the bar gauge panel.
+            (0.5, "\t"),  # Select the second time series panel.
+            (0.5, "\t"),  # Select the table panel.
+            (0.5, "\t"),  # Select the top panel, which lists the processes.
+            (0.6, "\t"),  # Return to the first panel.
             (1.0, "-"),  # Make the time range twice as wide.
             # Move the range back by half of its width. The status row names the
             # window in the past.
