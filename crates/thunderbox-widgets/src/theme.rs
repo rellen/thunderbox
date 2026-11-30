@@ -1,6 +1,7 @@
 //! The colours that a panel uses.
 
 use ratatui_core::style::{Color, Style};
+use thunderbox_core::GradientColor;
 
 /// The colours that a panel uses.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +78,36 @@ impl Theme {
     }
 }
 
+/// Returns the colour that a terminal draws for one colour of a gradient.
+///
+/// A name stays the colour of that name, so the theme of the terminal decides
+/// its shade. Every other colour is a 24-bit colour. A chart and a number both
+/// read this function, so one gradient gives one colour in every panel.
+pub(crate) fn terminal_color(color: GradientColor) -> Color {
+    match color.name() {
+        Some("black") => Color::Black,
+        Some("red") => Color::Red,
+        Some("green") => Color::Green,
+        Some("yellow") => Color::Yellow,
+        Some("blue") => Color::Blue,
+        Some("magenta") => Color::Magenta,
+        Some("cyan") => Color::Cyan,
+        Some("gray") => Color::Gray,
+        Some("darkgray") => Color::DarkGray,
+        Some("lightred") => Color::LightRed,
+        Some("lightgreen") => Color::LightGreen,
+        Some("lightyellow") => Color::LightYellow,
+        Some("lightblue") => Color::LightBlue,
+        Some("lightmagenta") => Color::LightMagenta,
+        Some("lightcyan") => Color::LightCyan,
+        Some("white") => Color::White,
+        _ => {
+            let (red, green, blue) = color.rgb();
+            Color::Rgb(red, green, blue)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,5 +134,35 @@ mod tests {
         let t = Theme::default();
         assert_eq!(t.threshold_color("critical"), Some(Color::Red));
         assert_eq!(t.threshold_color("mauve"), None);
+    }
+
+    #[test]
+    fn a_name_of_a_gradient_stays_the_colour_of_that_name_in_the_terminal() {
+        let want = [
+            Color::Black,
+            Color::Red,
+            Color::Green,
+            Color::Yellow,
+            Color::Blue,
+            Color::Magenta,
+            Color::Cyan,
+            Color::Gray,
+            Color::DarkGray,
+            Color::LightRed,
+            Color::LightGreen,
+            Color::LightYellow,
+            Color::LightBlue,
+            Color::LightMagenta,
+            Color::LightCyan,
+            Color::White,
+        ];
+        for (name, colour) in thunderbox_core::COLOR_NAMES.iter().zip(want) {
+            let read = GradientColor::parse(name).expect("The text is a name.");
+            assert_eq!(terminal_color(read), colour, "{name}");
+        }
+        assert_eq!(
+            terminal_color(GradientColor::from_rgb(255, 136, 0)),
+            Color::Rgb(255, 136, 0)
+        );
     }
 }

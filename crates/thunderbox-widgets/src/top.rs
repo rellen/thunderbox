@@ -143,10 +143,11 @@ impl<'a> TopPanel<'a> {
         self
     }
 
-    /// Sets the unit, the number of decimal places, and the thresholds of the
-    /// column that gives the order.
+    /// Sets the unit, the number of decimal places, and the thresholds or the
+    /// gradient of the column that gives the order.
     ///
-    /// Every other column keeps the settings that its data source states. The
+    /// The `min` and the `max` give the range of that gradient. Every other
+    /// column keeps the settings that its data source states. The
     /// panel reads no step from these settings, and it turns no column into one
     /// number.
     pub fn options(mut self, options: PanelOptions<'a>) -> Self {
@@ -290,7 +291,8 @@ fn rank(
     let shown = total.min(limit);
     // The scale, the short form, and the form in bits describe a count of
     // bytes, and a column of another unit ignores all three. They therefore
-    // reach every column.
+    // reach every column. The gradient and its range describe one column, as
+    // the unit does, so they stay with the column that gives the order.
     let plain_options = PanelOptions {
         scale: options.scale,
         short: options.short,
@@ -395,7 +397,7 @@ impl Widget for &TopPanel<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ratatui_core::style::Modifier;
+    use ratatui_core::style::{Color, Modifier};
     use thunderbox_core::{FieldConfig, Threshold, Values};
 
     use crate::MISSING;
@@ -1319,6 +1321,106 @@ mod tests {
             header.chars().skip(4).take(3).collect::<String>(),
             "pid",
             "{header}"
+        );
+    }
+
+    /// Returns the list of four processes, with thresholds of the data
+    /// source. The column `cpu` carries two thresholds, and the column `memory`
+    /// carries one.
+    fn processes_with_thresholds() -> Vec<Frame> {
+        let mut f = processes();
+        let cpu = f[0].fields[2].clone();
+        f[0].fields[2] = cpu.with_config(FieldConfig {
+            unit: Some("percent".into()),
+            thresholds: vec![
+                Threshold {
+                    value: 1.0,
+                    color: "warning".into(),
+                },
+                Threshold {
+                    value: 90.0,
+                    color: "critical".into(),
+                },
+            ],
+            ..Default::default()
+        });
+        let memory = f[0].fields[3].clone();
+        f[0].fields[3] = memory.with_config(FieldConfig {
+            unit: Some("bytes".into()),
+            thresholds: vec![Threshold {
+                value: 8.0e8,
+                color: "critical".into(),
+            }],
+            ..Default::default()
+        });
+        f
+    }
+
+    #[test]
+    fn a_gradient_of_a_top_panel_wins_over_the_thresholds_of_the_column_that_gives_the_order() {
+        let theme = Theme::default();
+        let f = processes_with_thresholds();
+        let gradient = thunderbox_core::Gradient::default();
+        let draw = |options| {
+            let p = TopPanel::new("processes", PanelData::Frames(&f), &theme)
+                .sort_by("cpu")
+                .options(options);
+            render(&p, 44, 8)
+        };
+        // With no gradient, the thresholds of the data source give the colour.
+        let plain = draw(PanelOptions::default());
+        assert_eq!(crate::panel::colour_of(&plain, "97%"), Some(theme.critical));
+        assert_eq!(crate::panel::colour_of(&plain, "12%"), Some(theme.warning));
+        let coloured = draw(PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            gradient: Some(&gradient),
+            ..Default::default()
+        });
+        let out = text(&coloured);
+        for (cell, want) in [
+            ("97%", Color::Red),
+            // The value 12 reaches the threshold `warning` of the column. The
+            // gradient wins, and 12 is in the first third of 0 to 100.
+            ("12%", Color::Green),
+            ("2%", Color::Green),
+        ] {
+            assert_eq!(
+                crate::panel::colour_of(&coloured, cell),
+                Some(want),
+                "The cell {cell}. {out}"
+            );
+        }
+    }
+
+    /// The limits and the thresholds of a top panel describe the column that
+    /// gives the order. The gradient follows the same rule.
+    #[test]
+    fn a_gradient_of_a_top_panel_leaves_each_other_column_to_its_data_source() {
+        let theme = Theme::default();
+        let f = processes_with_thresholds();
+        let gradient = thunderbox_core::Gradient::default();
+        let p = TopPanel::new("processes", PanelData::Frames(&f), &theme)
+            .sort_by("cpu")
+            .options(PanelOptions {
+                min: Some(0.0),
+                max: Some(100.0),
+                gradient: Some(&gradient),
+                ..Default::default()
+            });
+        let buf = render(&p, 44, 8);
+        let out = text(&buf);
+        // The process `init` holds 900000000 bytes, which reaches the
+        // threshold of the column `memory`.
+        assert_eq!(
+            crate::panel::colour_of(&buf, "858MiB"),
+            Some(theme.critical),
+            "{out}"
+        );
+        assert_eq!(
+            crate::panel::colour_of(&buf, "143MiB"),
+            theme.text.fg,
+            "{out}"
         );
     }
 }

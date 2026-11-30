@@ -145,18 +145,33 @@ fn only_the_panel_of_the_network_states_the_short_form_of_a_count_of_bytes() {
     }
 }
 
-/// The panel `cpu` colours its chart by the height of each cell, with the
-/// default gradient. Its axis runs from 0 to 100, so the last colour means a
-/// load near 100 percent. No other panel states a gradient.
+/// Three panels state the default gradient. The panel `cpu` colours its chart
+/// by the height of each cell. The bar gauge `cores` and the table of the
+/// cores colour each number by its value. Each of the three states the range 0
+/// to 100, so the last colour means a load near 100 percent. No other panel
+/// states a gradient.
 #[test]
-fn only_the_panel_of_the_processor_states_a_gradient_and_its_axis_runs_from_0_to_100() {
+fn the_panels_of_the_processor_and_of_the_cores_state_a_gradient_over_0_to_100() {
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let with_a_gradient = ["cpu", "cores", "the most recent rows for each core"];
     for panel in &dashboard.panels {
-        let expected = (panel.title == "cpu").then(Gradient::default);
+        let stated = with_a_gradient.contains(&panel.title.as_str());
+        let expected = stated.then(Gradient::default);
         assert_eq!(panel.gradient, expected, "The panel {:?}.", panel.title);
+        if stated {
+            assert_eq!(
+                (panel.min, panel.max),
+                (Some(0.0), Some(100.0)),
+                "The panel {:?}.",
+                panel.title
+            );
+            assert!(
+                panel.thresholds.is_empty(),
+                "A gradient decides the colour, so the panel {:?} states no threshold.",
+                panel.title
+            );
+        }
     }
-    let cpu = &dashboard.panels[0];
-    assert_eq!(cpu.title, "cpu");
-    assert_eq!((cpu.min, cpu.max), (Some(0.0), Some(100.0)));
+    assert_eq!(dashboard.panels[0].title, "cpu");
 }

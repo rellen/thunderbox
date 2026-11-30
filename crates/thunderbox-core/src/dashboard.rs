@@ -123,9 +123,11 @@ impl Dashboard {
     /// - a panel states the width 0 for a column;
     /// - a panel that is not a time series panel states the field
     ///   `value_labels`;
-    /// - a panel that is not a time series panel states the field `gradient`;
+    /// - a row panel states the field `gradient`;
     /// - a panel states a gradient that [`Gradient::check`] rejects. That
     ///   method lists the five conditions;
+    /// - a panel that is not a time series panel states a gradient and a
+    ///   threshold. One of the two decides the colour of a number;
     /// - a row panel does not span the whole width of the grid with one row;
     /// - a row panel holds a target;
     /// - a panel that is not a row panel states the field `collapsed`;
@@ -301,18 +303,38 @@ impl Dashboard {
                     panel.title
                 )));
             }
-            // A panel of another kind draws no chart of a series against time.
+            // A gradient colours a chart or a number. A row panel shows
+            // neither. The list names each kind, so the compiler asks for a
+            // decision when a new kind arrives.
             if let Some(gradient) = &panel.gradient {
-                if panel.kind != PanelKind::TimeSeries {
-                    return Err(Error::Dashboard(format!(
-                        "panel {:?} states the field gradient. Only a panel of the kind \
-                         timeseries reads that field",
-                        panel.title
-                    )));
-                }
+                let colours_a_number = match panel.kind {
+                    PanelKind::TimeSeries => false,
+                    PanelKind::Stat
+                    | PanelKind::Gauge
+                    | PanelKind::BarGauge
+                    | PanelKind::Table
+                    | PanelKind::Top => true,
+                    PanelKind::Row => {
+                        return Err(Error::Dashboard(format!(
+                            "row {:?} states the field gradient. A row panel shows no data",
+                            panel.title
+                        )));
+                    }
+                };
                 if let Err(fault) = gradient.check() {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states {fault}",
+                        panel.title
+                    )));
+                }
+                // One rule decides the colour of a number. A panel that states
+                // both would hide one of them with no report. A time series
+                // panel reads no threshold, so no two rules meet there. ADR
+                // 0108 in docs/contributor/adr records the decision.
+                if colours_a_number && !panel.thresholds.is_empty() {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states a gradient and a threshold. One of the two \
+                         decides the colour of a number",
                         panel.title
                     )));
                 }
@@ -653,20 +675,29 @@ pub struct Panel {
     /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_labels: Option<LabelAlign>,
-    /// The gradient that colours a chart by the height of each cell.
+    /// The gradient that colours a chart by the height of each cell, or a
+    /// number by its value.
     ///
     /// The field accepts `true`, `false`, or a table. The value `true` gives
     /// the default gradient: `green`, `yellow`, and `red`, in equal parts of
-    /// the axis of values. A table states the colours, the levels, and the
+    /// a range of values. A table states the colours, the levels, and the
     /// blend, and [`Gradient`] describes each of them. The value `false` gives
     /// no gradient, as a panel that states no field does.
     ///
-    /// A chart that draws exactly one series uses the gradient. A chart that
-    /// draws two series or more keeps the colour of each series. ADR 0102 in
-    /// `docs/contributor/adr` states the rule.
+    /// A panel of the kind [`PanelKind::TimeSeries`] colours a chart. A chart
+    /// that draws exactly one series uses the gradient, and the range is the
+    /// axis of values. A chart that draws two series or more keeps the colour
+    /// of each series. ADR 0102 in `docs/contributor/adr` states the rule.
     ///
-    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// A panel of the kind [`PanelKind::Stat`], [`PanelKind::Gauge`],
+    /// [`PanelKind::BarGauge`], [`PanelKind::Table`], or [`PanelKind::Top`]
+    /// colours a number by its value. The range is the `min` and the `max` of
+    /// the panel, then of the column, then of the data. Such a panel cannot
+    /// state a threshold too, because one rule decides the colour. ADR 0108
+    /// states the rule.
+    ///
+    /// [`Dashboard::validate`] rejects the field on a panel of the kind
+    /// [`PanelKind::Row`], which shows no data.
     #[serde(
         default,
         deserialize_with = "crate::gradient::read_field",
@@ -1336,18 +1367,83 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
     }
 
     #[test]
-    fn validate_returns_an_error_for_a_gradient_on_a_panel_that_is_not_a_time_series() {
-        for kind in ["table", "top", "stat", "gauge", "bargauge"] {
-            let err = Dashboard::from_toml(&one_panel(kind, "gradient = true"))
+    fn validate_accepts_a_gradient_on_each_panel_that_shows_a_chart_or_a_number() {
+        for kind in ["timeseries", "stat", "gauge", "bargauge", "table", "top"] {
+            let dash = Dashboard::from_toml(&one_panel(kind, "gradient = true"))
+                .unwrap_or_else(|e| panic!("A {kind} panel can state a gradient. {e}"));
+            assert_eq!(dash.panels[0].gradient, Some(Gradient::default()), "{kind}");
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_gradient_on_a_row_panel() {
+        let text = r#"
+title = "x"
+[[panel]]
+title = "processor"
+kind = "row"
+gradient = true
+grid = { x = 0, y = 0, w = 24, h = 1 }
+"#;
+        let err = Dashboard::from_toml(text).unwrap_err().to_string();
+        assert_eq!(
+            err,
+            "The dashboard is not correct. row \"processor\" states the field gradient. A \
+             row panel shows no data"
+        );
+    }
+
+    /// Returns the lines of a panel that states a gradient and one threshold.
+    /// A table of the panel must come after each plain field, so the grid
+    /// comes first.
+    fn gradient_and_threshold(kind: &str, gradient: &str) -> String {
+        format!(
+            r#"
+title = "x"
+[[panel]]
+title = "processes"
+kind = "{kind}"
+{gradient}
+grid = {{ x = 0, y = 0, w = 12, h = 8 }}
+[[panel.threshold]]
+value = 80.0
+color = "critical"
+"#
+        )
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_gradient_and_a_threshold_on_a_panel_that_shows_a_number() {
+        for kind in ["stat", "gauge", "bargauge", "table", "top"] {
+            let err = Dashboard::from_toml(&gradient_and_threshold(kind, "gradient = true"))
                 .unwrap_err()
                 .to_string();
             assert_eq!(
                 err,
-                "The dashboard is not correct. panel \"processes\" states the field \
-                 gradient. Only a panel of the kind timeseries reads that field",
+                "The dashboard is not correct. panel \"processes\" states a gradient and a \
+                 threshold. One of the two decides the colour of a number",
                 "{kind}"
             );
         }
+    }
+
+    #[test]
+    fn a_panel_that_states_the_gradient_false_can_state_a_threshold() {
+        for kind in ["stat", "gauge", "bargauge", "table", "top"] {
+            for gradient in ["gradient = false", ""] {
+                let dash = Dashboard::from_toml(&gradient_and_threshold(kind, gradient))
+                    .unwrap_or_else(|e| panic!("No gradient decides the colour. {kind} {e}"));
+                assert_eq!(dash.panels[0].gradient, None, "{kind}");
+                assert_eq!(dash.panels[0].thresholds.len(), 1, "{kind}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_time_series_panel_can_state_a_gradient_and_a_threshold() {
+        let dash = Dashboard::from_toml(&gradient_and_threshold("timeseries", "gradient = true"))
+            .expect("A time series panel reads no threshold, so no two rules meet.");
+        assert_eq!(dash.panels[0].gradient, Some(Gradient::default()));
     }
 
     #[test]

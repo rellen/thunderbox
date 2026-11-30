@@ -61,7 +61,7 @@ on `thunderbox-core`.
 | `TopPanel` | The panel of the kind `top`. |
 | `RowPanel` | The line of a row panel. |
 | `PanelData` | The data that a panel shows: `Loading`, `Frames`, or `Error`. |
-| `PanelOptions` | The unit, the decimal places, the scale, the short form, the form in bits, the range, the step of `reduce`, and the thresholds of a panel. |
+| `PanelOptions` | The unit, the decimal places, the scale, the short form, the form in bits, the range, the step of `reduce`, the thresholds, and the gradient of a panel. |
 | `Theme` | The colours that a panel uses. |
 | `Marker` | The glyph that a chart draws a point with. |
 | `draws_a_panel` | The function that states whether a panel of one size holds a cell for its data. |
@@ -144,7 +144,7 @@ cargo run -p thunderbox-dashboard --example full_embed
 | `Reduce` | The step that reduces a column of numbers to one number. |
 | `Scale` | The scale that writes a count of bytes: `Iec` or `Si`. |
 | `BITS_IN_A_BYTE` | The number of bits in one byte: 8. The input unit and the form in bits use it. |
-| `Gradient`, `AxisGradient` | The gradient of a chart: the colours, the levels, and the blend. `AxisGradient` is a gradient that knows the two ends of its axis, and it returns the colour of one value. |
+| `Gradient`, `AxisGradient` | The gradient of a chart or of a number: the colours, the levels, and the blend. `AxisGradient` is a gradient that knows the two ends of its range, and it returns the colour of one value. |
 | `GradientColor`, `COLOR_NAMES` | One colour of a gradient, and the list of the 16 names that a gradient can state. |
 | `InputUnit`, `INPUT_UNITS` | The input unit of a target, with its factor, and the list of the twenty texts that a target can state. |
 | `TimeRange`, `RelativeTime`, `TimeWindow`, `Timestamp` | The time range, a moment, a window, and a count of milliseconds after the Unix epoch. |

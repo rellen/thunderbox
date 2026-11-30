@@ -26,6 +26,7 @@ use ratatui_widgets::table::{Cell, Row, Table};
 use thunderbox_core::{Field, Frame, Values};
 
 use crate::panel::{NO_DATA, clip, frames_or_message, panel_block, render_message};
+use crate::stat::bounds_of;
 use crate::{MISSING, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel, format_time};
 
 /// The smallest width that the panel gives to a column.
@@ -100,10 +101,12 @@ impl<'a> TablePanel<'a> {
         self
     }
 
-    /// Sets the unit, the number of decimal places, and the thresholds.
+    /// Sets the unit, the number of decimal places, and the thresholds or the
+    /// gradient.
     ///
     /// The panel reads no step from these settings. It shows every value, and
-    /// it turns no column into one number.
+    /// it turns no column into one number. It reads the `min` and the `max`
+    /// for the range of a gradient alone.
     pub fn options(mut self, options: PanelOptions<'a>) -> Self {
         self.options = options;
         self
@@ -307,6 +310,10 @@ fn shorter_texts(value: f64, format: NumberFormat<'_>, full: &str) -> Vec<String
 /// - the column holds a hole at this row;
 /// - the value is not finite;
 /// - the column is shorter, and it does not reach this row.
+///
+/// A number takes the colour that [`PanelOptions::color_for`] returns. A
+/// gradient needs the smallest and the largest number of the column, so the
+/// function finds that range for a panel that states a gradient.
 pub(crate) fn entry(field: &Field, row: usize, options: &PanelOptions<'_>, theme: &Theme) -> Entry {
     let missing = || missing_entry(theme);
     let plain_entry = |text: String| Entry {
@@ -322,7 +329,10 @@ pub(crate) fn entry(field: &Field, row: usize, options: &PanelOptions<'_>, theme
         Values::F64(values) => match values.get(row).copied().flatten().filter(|v| v.is_finite()) {
             Some(v) => {
                 let fallback = theme.text.fg.unwrap_or(Color::Reset);
-                let color = options.color_for(v, &field.config, theme, fallback);
+                // Only a gradient reads the range of the column, so a panel
+                // with no gradient does not pay for it.
+                let data = options.gradient.and_then(|_| bounds_of(values));
+                let color = options.color_for(v, &field.config, data, theme, fallback);
                 let text = options.text(v, &field.config);
                 let shorter = if field.config.identifier {
                     Vec::new()
@@ -2149,6 +2159,150 @@ mod tests {
         assert_eq!(
             one_number(999_900.0, options, FieldConfig::default(), 4),
             "1M"
+        );
+    }
+
+    /// Returns one frame that holds a time column and two columns of numbers.
+    fn two_columns() -> Vec<Frame> {
+        vec![Frame::named(
+            "load",
+            vec![
+                Field::time("time", vec![0, 1000, 2000]),
+                Field::f64("a", vec![Some(11.0), Some(55.0), Some(99.0)]),
+                Field::f64("b", vec![Some(111.0), Some(555.0), Some(999.0)]),
+            ],
+        )]
+    }
+
+    #[test]
+    fn a_gradient_colours_each_cell_of_a_table_by_its_own_value() {
+        let theme = Theme::default();
+        let f = two_columns();
+        let gradient = thunderbox_core::Gradient::default();
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        let p = TablePanel::new("load", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 40, 7);
+        let out = text(&buf);
+        for (cell, want) in [
+            ("11", Color::Green),
+            ("55", Color::Yellow),
+            ("99", Color::Red),
+            // The range is 0 to 100 for each column, so each number of the
+            // second column is above the last level.
+            ("111", Color::Red),
+            ("555", Color::Red),
+            ("999", Color::Red),
+        ] {
+            assert_eq!(
+                crate::panel::colour_of(&buf, cell),
+                Some(want),
+                "The cell {cell}. {out}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_gradient_with_no_stated_range_divides_the_range_of_each_column_of_a_table() {
+        let theme = Theme::default();
+        let f = two_columns();
+        let gradient = thunderbox_core::Gradient::default();
+        let options = PanelOptions {
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        let p = TablePanel::new("load", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 40, 7);
+        let out = text(&buf);
+        // The first column holds 0 to 99, and the second column holds 0 to
+        // 999. Each column therefore shows the three colours.
+        for (cell, want) in [
+            ("11", Color::Green),
+            ("55", Color::Yellow),
+            ("99", Color::Red),
+            ("111", Color::Green),
+            ("555", Color::Yellow),
+            ("999", Color::Red),
+        ] {
+            assert_eq!(
+                crate::panel::colour_of(&buf, cell),
+                Some(want),
+                "The cell {cell}. {out}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_gradient_leaves_the_time_column_the_header_and_a_missing_number_as_they_are() {
+        let theme = Theme::default();
+        let gradient = thunderbox_core::Gradient::default();
+        let f = vec![Frame::named(
+            "load",
+            vec![
+                Field::time("time", vec![0, 1000]),
+                Field::f64("a", vec![None, Some(99.0)]),
+            ],
+        )];
+        let draw = |options| {
+            let p = TablePanel::new("load", PanelData::Frames(&f), &theme).options(options);
+            render(&p, 40, 6)
+        };
+        let plain = draw(PanelOptions::default());
+        let coloured = draw(PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            gradient: Some(&gradient),
+            ..Default::default()
+        });
+        assert_eq!(
+            text(&plain),
+            text(&coloured),
+            "A gradient changes no symbol."
+        );
+        let mut changed = Vec::new();
+        for (index, (before, after)) in plain.content.iter().zip(&coloured.content).enumerate() {
+            if before.fg != after.fg {
+                changed.push((index, after.symbol().to_string(), after.fg));
+            }
+        }
+        assert!(!changed.is_empty(), "The gradient changed no cell.");
+        for (index, symbol, colour) in &changed {
+            assert!(
+                symbol == "9" && *colour == Color::Red,
+                "Only the digits of the number 99 change their colour. The cell {index} \
+                 holds {symbol:?} in {colour:?}."
+            );
+        }
+    }
+
+    #[test]
+    fn a_gradient_leaves_an_identifier_of_a_table_in_the_colour_of_the_text() {
+        let theme = Theme::default();
+        let gradient = thunderbox_core::Gradient::default();
+        let f = vec![Frame::new(vec![
+            Field::f64("pid", vec![Some(99.0)]).with_config(FieldConfig {
+                identifier: true,
+                ..Default::default()
+            }),
+            Field::f64("cpu", vec![Some(98.0)]),
+        ])];
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        let p = TablePanel::new("load", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 30, 5);
+        assert_eq!(crate::panel::colour_of(&buf, "98"), Some(Color::Red));
+        assert_eq!(
+            crate::panel::colour_of(&buf, "99"),
+            theme.text.fg,
+            "An identifier is a name, and a gradient colours a value."
         );
     }
 }

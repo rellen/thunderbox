@@ -86,6 +86,12 @@ A time series panel of one series can state a gradient. The chart then takes
 the colours of the gradient, and not a colour of this list. The page
 [Time series panel](timeseries.md#gradient) states that rule.
 
+A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` can state a
+gradient too. Each number then takes the colour of the gradient at its value,
+and the panel reads no threshold. The page
+[Numbers and units](../numbers-and-units.md#gradient-of-a-number) states that
+rule.
+
 ### Name of a series
 
 A panel names each series with the name that the `legend` field of its target

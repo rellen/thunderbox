@@ -64,6 +64,13 @@ each column holds one value for each row.
 - A number takes the colour of the threshold that it reaches. An identifier
   takes no threshold. Every other value
   is grey, and the symbol `—` is dark grey.
+- A panel that states the field `gradient` gives each number the colour of the
+  gradient at that number. Such a panel reads no threshold. An identifier, a
+  time, a text, and the symbol `—` keep their colour.
+- The gradient divides one range for each column. The fields `min` and `max`
+  of the panel give that range. A panel that states neither takes the range
+  that the data source attached to the column. A column with no range takes
+  the smallest and the largest number of the column, and it adds zero.
 
 ## Place of the numbers
 
@@ -163,9 +170,12 @@ The panel gives the width in these steps:
 | `left` | The panel keeps the columns of these headers at the left. |
 | `widths` | The panel gives the columns of these headers a fixed number of cells. |
 | `[[panel.threshold]]` | The panel colours each number with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
+| `gradient` | The panel colours each number with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
+| `min` | The lower end of the range of the gradient. A panel with no gradient ignores this field. |
+| `max` | The upper end of the range of the gradient. A panel with no gradient ignores this field. |
 | `[[panel.target]]` | The panel shows the columns of the answer of each target. |
 
-The panel ignores the fields `min`, `max`, and `reduce`.
+The panel ignores the field `reduce`.
 
 ## Texts that the panel can draw
 
@@ -186,6 +196,10 @@ The panel ignores the fields `min`, `max`, and `reduce`.
 
 ## Pages that give the reason
 
+- [Colour a number by its value](../../how-to/colour-a-number-by-its-value.md)
+  adds a gradient to a panel.
+- [Architecture decision record 0108](../../../contributor/adr/0108-a-gradient-can-colour-a-number-by-its-value.md)
+  states why a gradient and a threshold do not stand in one panel.
 - [The top panel](top.md) puts the rows in order by one column, and it shows
   the largest values first.
 - [Numbers and units](../numbers-and-units.md) lists the units.

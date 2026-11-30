@@ -150,6 +150,11 @@ its own theme. A blend always draws 24-bit colours, and it gives each name one
 fixed shade. A terminal that holds 16 colours alone can draw a 24-bit colour in
 another colour. This project did not measure such a terminal.
 
+A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` can state a
+gradient too. Such a panel colours a number by its value. The page
+[Numbers and units](../numbers-and-units.md#gradient-of-a-number) states that
+rule.
+
 ## Ends of the axis of values
 
 The panel finds each end of the axis with the first rule that applies:

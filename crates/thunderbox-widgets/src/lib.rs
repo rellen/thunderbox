@@ -19,8 +19,8 @@
 //!
 //! Each panel takes a title, the data, and a theme. Each panel also takes a
 //! [`PanelOptions`] value. That value states the unit, the number of decimal
-//! places, the scale, the short form, the range of a meter, and the
-//! thresholds.
+//! places, the scale, the short form, the range of a meter, the thresholds,
+//! and the gradient.
 //!
 //! - [`TimeSeriesPanel`] draws one or more values against time.
 //! - [`StatPanel`] draws one large number for each series.

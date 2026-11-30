@@ -277,6 +277,13 @@ form in bits. A column stays in bytes, and the panel multiplies each number by
 `BITS_IN_A_BYTE` when it writes the number. `PanelOptions::bounds_for` and
 `PanelOptions::color_for` read the limits of the panel in bits, and they leave
 the limits of the column in bytes.
+`PanelOptions::color_for` is the one place that gives a number its colour. A
+panel that states a gradient takes the colour of the gradient at the value, in
+the range that `PanelOptions::bounds_for` returns. Every other panel takes the
+colour of the threshold that the value reaches. Each panel that shows a number
+calls that method, so one rule holds for all five kinds.
+[ADR 0108](adr/0108-a-gradient-can-colour-a-number-by-its-value.md) records
+that rule.
 [ADR 0008](adr/0008-draw-each-chart-through-a-wrapper-of-the-project.md) states
 the wrapper that each chart must use, and that the code does not use yet.
 
@@ -448,6 +455,7 @@ documents of each feature that exists.
 | the program that runs alone | [tutorial](../user/tutorials/watch-this-machine.md), [reference](../user/reference/command-line.md) | 0010, 0071, 0072, 0094, 0101 |
 | the time series panel | [reference](../user/reference/panels/timeseries.md) | 0007, 0008, 0036, 0069, 0091, 0096 |
 | the field `gradient` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [time series panel](../user/reference/panels/timeseries.md#gradient), [how-to](../user/how-to/colour-a-chart-by-its-height.md) | 0102, 0109 |
+| the field `gradient` of a panel of numbers | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [numbers and units](../user/reference/numbers-and-units.md#gradient-of-a-number), [how-to](../user/how-to/colour-a-number-by-its-value.md) | 0108 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
 | the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065 |
 | the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087 |

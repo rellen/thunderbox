@@ -72,6 +72,9 @@ states the pattern.
 
 - The fields `unit` and `decimals` and the thresholds of the panel apply to the
   column that gives the order. They apply to no other column.
+- The field `gradient` of the panel, with the fields `min` and `max` that give
+  its range, applies to the column that gives the order alone. The gradient
+  wins over each threshold that the data source attached to that column.
 - The fields `scale`, `short`, and `bits` apply to every column. A column that holds
   bytes reads them, and a column of another unit ignores them.
 - Every other column keeps the configuration that its data source states. A
@@ -153,9 +156,12 @@ The panel shares the layout of the [table panel](table.md):
 | `short` | The panel writes each column of bytes with no letter `B` when the value is `true`. |
 | `bits` | The panel writes each column of bytes in bits when the value is `true`. |
 | `[[panel.threshold]]` | The panel colours each number of the column that gives the order with the colour of the threshold that it reaches. The bound counts bits when the panel states `bits = true`. |
+| `gradient` | The panel colours each number of the column that gives the order with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
+| `min` | The lower end of the range of the gradient. A panel with no gradient ignores this field. |
+| `max` | The upper end of the range of the gradient. A panel with no gradient ignores this field. |
 | `[[panel.target]]` | The panel puts the rows of the answer of each target into the list. |
 
-The panel ignores the fields `min`, `max`, and `reduce`. The program rejects
+The panel ignores the field `reduce`. The program rejects
 the field `sort` on a panel of every other kind. It rejects the fields `left`
 and `widths` on a panel of every kind except `table` and `top`.
 
@@ -186,6 +192,10 @@ red, as it writes every error.
 
 ## Pages that give the reason
 
+- [Colour a number by its value](../../how-to/colour-a-number-by-its-value.md)
+  adds a gradient to a panel.
+- [Architecture decision record 0108](../../../contributor/adr/0108-a-gradient-can-colour-a-number-by-its-value.md)
+  states why a gradient and a threshold do not stand in one panel.
 - [Architecture decision record 0046](../../../contributor/adr/0046-a-top-list-is-a-kind-of-panel-of-its-own.md)
   states why this list is a kind of panel of its own.
 - [The data source sysinfo](../data-sources/sysinfo.md#list-of-the-processes)

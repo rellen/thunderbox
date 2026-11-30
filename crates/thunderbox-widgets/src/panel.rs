@@ -12,8 +12,11 @@ use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
 use ratatui_widgets::block::Block;
 use ratatui_widgets::borders::BorderType;
-use thunderbox_core::{BITS_IN_A_BYTE, FieldConfig, Frame, Panel, Reduce, Scale, Threshold};
+use thunderbox_core::{
+    AxisGradient, BITS_IN_A_BYTE, FieldConfig, Frame, Gradient, Panel, Reduce, Scale, Threshold,
+};
 
+use crate::theme::terminal_color;
 use crate::{NumberFormat, PanelData, Theme};
 
 /// The text that a panel shows before the data source answers.
@@ -105,6 +108,13 @@ pub struct PanelOptions<'a> {
     /// The thresholds that change the colour of a value. A threshold counts
     /// bits when the panel shows a count of bytes in bits.
     pub thresholds: &'a [Threshold],
+    /// The gradient that colours a number by its value.
+    ///
+    /// A panel that states a gradient reads no threshold, of the panel or of
+    /// the column. [`PanelOptions::color_for`] holds the rule. A time series
+    /// panel colours its chart with this gradient, by the height of each cell.
+    /// The value `None` is the default, and it gives no gradient.
+    pub gradient: Option<&'a Gradient>,
 }
 
 impl<'a> PanelOptions<'a> {
@@ -140,6 +150,7 @@ impl<'a> PanelOptions<'a> {
             max: panel.max,
             reduce: panel.reduce,
             thresholds: &panel.thresholds,
+            gradient: panel.gradient.as_ref(),
         }
     }
 
@@ -257,6 +268,30 @@ impl<'a> PanelOptions<'a> {
         levels.iter().map(|level| level / own).collect()
     }
 
+    /// Returns a gradient on a range of values of one column.
+    ///
+    /// The `bounds` argument holds the two ends of the range, in the unit of
+    /// the column. A chart passes the ends of its axis of values. The method
+    /// reads the stated levels through [`PanelOptions::levels_of_panel`], so a
+    /// level counts bits where the panel shows bits. It returns `None` for a
+    /// gradient that [`Gradient::check`] rejects.
+    pub(crate) fn gradient_on(
+        &self,
+        gradient: &Gradient,
+        config: &FieldConfig,
+        bounds: [f64; 2],
+    ) -> Option<AxisGradient> {
+        if gradient.levels.is_empty() {
+            return gradient.on_axis(bounds);
+        }
+        Gradient {
+            colors: gradient.colors.clone(),
+            levels: self.levels_of_panel(config, &gradient.levels),
+            blend: gradient.blend,
+        }
+        .on_axis(bounds)
+    }
+
     /// Returns the smallest and the largest value that a meter shows.
     ///
     /// The method reads the panel first, then the column configuration, and
@@ -295,23 +330,49 @@ impl<'a> PanelOptions<'a> {
 
     /// Returns the colour of one value.
     ///
-    /// The method returns the colour of the threshold that the value reaches.
-    /// The `value` holds bytes when the column is a count of bytes. The
-    /// thresholds of the panel hold bits when the panel shows bits, so the
-    /// method compares them with the value times [`BITS_IN_A_BYTE`]. The
-    /// thresholds of the column stay in bytes. It returns `fallback` when the value reaches no threshold, and when the
-    /// theme does not define the colour of the threshold. It also returns
-    /// `fallback` for an identifier, because a threshold means nothing for a
-    /// name.
+    /// The `data` argument holds the smallest and the largest value of the
+    /// data of the column, as [`PanelOptions::bounds_for`] takes it. Only a
+    /// gradient reads it.
+    ///
+    /// **A panel that states a gradient.** The method returns the colour of
+    /// the gradient at the value. The gradient divides the range that
+    /// [`PanelOptions::bounds_for`] returns: the `min` and the `max` of the
+    /// panel, then of the column, then of `data`. The stated levels count
+    /// bits where the panel shows bits. The gradient wins over each
+    /// threshold, of the panel and of the column, because one rule decides
+    /// the colour. The method returns `fallback` for a value that is not
+    /// finite, which has no place in the range. ADR 0108 in
+    /// `docs/contributor/adr` records the decision.
+    ///
+    /// **A panel that states no gradient.** The method returns the colour of
+    /// the threshold that the value reaches. A gradient that
+    /// [`Gradient::check`] rejects also takes this path. The `value` holds
+    /// bytes when the column is a count of bytes. The thresholds of the panel
+    /// hold bits when the panel shows bits, so the method compares them with
+    /// the value times [`BITS_IN_A_BYTE`]. The thresholds of the column stay
+    /// in bytes. The method returns `fallback` when the value reaches no
+    /// threshold, and when the theme does not define the colour of the
+    /// threshold.
+    ///
+    /// The method returns `fallback` for an identifier in both conditions,
+    /// because a colour of a value means nothing for a name.
     pub fn color_for(
         &self,
         value: f64,
         config: &FieldConfig,
+        data: Option<(f64, f64)>,
         theme: &Theme,
         fallback: Color,
     ) -> Color {
         if config.identifier {
             return fallback;
+        }
+        if let Some(gradient) = self.gradient_for(config, data) {
+            return if value.is_finite() {
+                terminal_color(gradient.color_at(value))
+            } else {
+                fallback
+            };
         }
         let compared = if !self.thresholds.is_empty() && self.shows_bits(config) {
             value * BITS_IN_A_BYTE
@@ -321,6 +382,14 @@ impl<'a> PanelOptions<'a> {
         Threshold::at(self.thresholds_for(config), compared)
             .and_then(|t| theme.threshold_color(&t.color))
             .unwrap_or(fallback)
+    }
+
+    /// Returns the gradient of the panel on the range of one column, or
+    /// `None` when the panel states no gradient that it can use.
+    fn gradient_for(&self, config: &FieldConfig, data: Option<(f64, f64)>) -> Option<AxisGradient> {
+        let gradient = self.gradient?;
+        let (min, max) = self.bounds_for(config, data);
+        self.gradient_on(gradient, config, [min, max])
     }
 }
 
@@ -489,6 +558,36 @@ pub(crate) fn clip(text: &str, width: usize) -> String {
     }
     kept.push('.');
     kept
+}
+
+/// Returns the colour of the first cell of a text in a buffer of a test.
+///
+/// The function finds the text as a whole number: the cell before it and the
+/// cell after it hold no digit and no decimal point. A search for `11`
+/// therefore does not find `111`. It returns `None` when no row holds the
+/// text.
+#[cfg(test)]
+pub(crate) fn colour_of(buf: &Buffer, text: &str) -> Option<Color> {
+    let wanted: Vec<String> = text.chars().map(String::from).collect();
+    let part_of_a_number = |x: u16, y: u16| {
+        buf[(x, y)]
+            .symbol()
+            .chars()
+            .any(|c| c.is_ascii_digit() || c == '.')
+    };
+    let area = buf.area;
+    let count = u16::try_from(wanted.len()).ok()?;
+    for y in area.y..area.bottom() {
+        for x in area.x..area.right().saturating_sub(count.saturating_sub(1)) {
+            let found = (0..count).all(|k| buf[(x + k, y)].symbol() == wanted[usize::from(k)]);
+            let before = x > area.x && part_of_a_number(x - 1, y);
+            let after = x + count < area.right() && part_of_a_number(x + count, y);
+            if found && !before && !after {
+                return Some(buf[(x, y)].fg);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -738,11 +837,11 @@ mod tests {
         };
         // The value holds bytes. 10 bytes are 80 bits, and 9 bytes are 72 bits.
         assert_eq!(
-            options.color_for(10.0, &config(), &theme, Color::Cyan),
+            options.color_for(10.0, &config(), None, &theme, Color::Cyan),
             theme.warning
         );
         assert_eq!(
-            options.color_for(9.0, &config(), &theme, Color::Cyan),
+            options.color_for(9.0, &config(), None, &theme, Color::Cyan),
             Color::Cyan
         );
         let bytes = PanelOptions {
@@ -750,7 +849,7 @@ mod tests {
             ..options
         };
         assert_eq!(
-            bytes.color_for(10.0, &config(), &theme, Color::Cyan),
+            bytes.color_for(10.0, &config(), None, &theme, Color::Cyan),
             Color::Cyan
         );
     }
@@ -765,11 +864,11 @@ mod tests {
         // The threshold of the column is 5.0 bytes. The value 5.0 reaches it,
         // and the value 4.0 does not, although 4.0 bytes are 32 bits.
         assert_eq!(
-            options.color_for(5.0, &config(), &theme, Color::Cyan),
+            options.color_for(5.0, &config(), None, &theme, Color::Cyan),
             theme.critical
         );
         assert_eq!(
-            options.color_for(4.0, &config(), &theme, Color::Cyan),
+            options.color_for(4.0, &config(), None, &theme, Color::Cyan),
             Color::Cyan
         );
     }
@@ -788,11 +887,11 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            options.color_for(10.0, &FieldConfig::default(), &theme, Color::Cyan),
+            options.color_for(10.0, &FieldConfig::default(), None, &theme, Color::Cyan),
             Color::Cyan
         );
         assert_eq!(
-            options.color_for(80.0, &FieldConfig::default(), &theme, Color::Cyan),
+            options.color_for(80.0, &FieldConfig::default(), None, &theme, Color::Cyan),
             theme.warning
         );
     }
@@ -889,11 +988,11 @@ grid = { x = 0, y = 0, w = 6, h = 4 }
         // The column would call 6.0 critical. The panel wins, and 6.0 reaches
         // no threshold of the panel.
         assert_eq!(
-            options.color_for(6.0, &config, &theme, Color::Cyan),
+            options.color_for(6.0, &config, None, &theme, Color::Cyan),
             Color::Cyan
         );
         assert_eq!(
-            options.color_for(95.0, &config, &theme, Color::Cyan),
+            options.color_for(95.0, &config, None, &theme, Color::Cyan),
             theme.warning
         );
     }
@@ -903,7 +1002,7 @@ grid = { x = 0, y = 0, w = 6, h = 4 }
         let theme = Theme::default();
         let options = PanelOptions::default();
         assert_eq!(
-            options.color_for(6.0, &config(), &theme, Color::Cyan),
+            options.color_for(6.0, &config(), None, &theme, Color::Cyan),
             theme.critical
         );
     }
@@ -921,7 +1020,7 @@ grid = { x = 0, y = 0, w = 6, h = 4 }
         };
         let empty = FieldConfig::default();
         assert_eq!(
-            options.color_for(1.0, &empty, &theme, Color::Green),
+            options.color_for(1.0, &empty, None, &theme, Color::Green),
             Color::Green
         );
     }
@@ -1100,12 +1199,12 @@ grid = { x = 0, y = 0, w = 6, h = 4 }
             ..Default::default()
         };
         assert_eq!(
-            options.color_for(9.0, &config(), &theme, fallback),
+            options.color_for(9.0, &config(), None, &theme, fallback),
             theme.critical,
             "A measure that reaches the threshold takes its colour."
         );
         assert_eq!(
-            options.color_for(9.0, &identifier_config(), &theme, fallback),
+            options.color_for(9.0, &identifier_config(), None, &theme, fallback),
             fallback,
             "An identifier takes no threshold."
         );
@@ -1120,5 +1219,303 @@ grid = { x = 0, y = 0, w = 6, h = 4 }
         let out = reduce_frames(&frames, Reduce::default());
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].name, "cpu");
+    }
+
+    /// Returns the colour of `value` under a gradient, for a panel whose range
+    /// is 0 to 90 and a column that states nothing.
+    fn gradient_colour(gradient: &Gradient, value: f64) -> Color {
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(90.0),
+            gradient: Some(gradient),
+            ..Default::default()
+        };
+        options.color_for(
+            value,
+            &FieldConfig::default(),
+            None,
+            &Theme::default(),
+            Color::Cyan,
+        )
+    }
+
+    #[test]
+    fn color_for_divides_the_range_of_the_panel_into_equal_parts_for_a_gradient() {
+        let gradient = Gradient::default();
+        for (value, want) in [
+            (0.0, Color::Green),
+            (29.9, Color::Green),
+            (45.0, Color::Yellow),
+            (59.9, Color::Yellow),
+            (75.0, Color::Red),
+            (90.0, Color::Red),
+        ] {
+            assert_eq!(
+                gradient_colour(&gradient, value),
+                want,
+                "The value {value}."
+            );
+        }
+    }
+
+    #[test]
+    fn color_for_gives_a_value_on_a_level_the_colour_above_that_level() {
+        let gradient = Gradient::default();
+        assert_eq!(gradient_colour(&gradient, 30.0), Color::Yellow);
+        assert_eq!(gradient_colour(&gradient, 60.0), Color::Red);
+    }
+
+    #[test]
+    fn color_for_gives_a_value_outside_the_range_the_colour_of_the_nearest_end() {
+        let gradient = Gradient::default();
+        assert_eq!(gradient_colour(&gradient, -5.0), Color::Green);
+        assert_eq!(gradient_colour(&gradient, 500.0), Color::Red);
+    }
+
+    #[test]
+    fn color_for_reads_the_levels_that_a_gradient_states() {
+        let gradient = Gradient {
+            levels: vec![10.0, 80.0],
+            ..Gradient::default()
+        };
+        assert_eq!(gradient_colour(&gradient, 9.0), Color::Green);
+        assert_eq!(gradient_colour(&gradient, 10.0), Color::Yellow);
+        assert_eq!(gradient_colour(&gradient, 79.0), Color::Yellow);
+        assert_eq!(gradient_colour(&gradient, 80.0), Color::Red);
+    }
+
+    #[test]
+    fn color_for_reads_the_colours_that_a_gradient_states() {
+        let gradient = Gradient {
+            colors: vec!["blue".into(), "#ff8800".into()],
+            ..Gradient::default()
+        };
+        assert_eq!(gradient_colour(&gradient, 10.0), Color::Blue);
+        assert_eq!(gradient_colour(&gradient, 80.0), Color::Rgb(255, 136, 0));
+    }
+
+    #[test]
+    fn color_for_mixes_two_colours_of_a_blend_between_their_anchors() {
+        let gradient = Gradient {
+            blend: true,
+            ..Gradient::default()
+        };
+        // The anchors of the three colours are 15, 45, and 75.
+        assert_eq!(gradient_colour(&gradient, 15.0), Color::Rgb(0, 205, 0));
+        assert_eq!(gradient_colour(&gradient, 45.0), Color::Rgb(205, 205, 0));
+        assert_eq!(gradient_colour(&gradient, 75.0), Color::Rgb(205, 0, 0));
+        let between = gradient_colour(&gradient, 30.0);
+        assert_ne!(between, Color::Rgb(0, 205, 0));
+        assert_ne!(between, Color::Rgb(205, 205, 0));
+        assert!(matches!(between, Color::Rgb(_, 205, 0)), "{between:?}");
+    }
+
+    #[test]
+    fn color_for_reads_the_range_of_the_panel_then_of_the_column_then_of_the_data() {
+        let gradient = Gradient::default();
+        let theme = Theme::default();
+        let column = FieldConfig {
+            min: Some(0.0),
+            max: Some(9.0),
+            ..Default::default()
+        };
+        let panel = PanelOptions {
+            min: Some(0.0),
+            max: Some(900.0),
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        // The panel states 0 to 900, so 8 is low. The column states 0 to 9.
+        assert_eq!(
+            panel.color_for(8.0, &column, Some((0.0, 30.0)), &theme, Color::Cyan),
+            Color::Green
+        );
+        let plain = PanelOptions {
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        // The column states 0 to 9, so 8 is high.
+        assert_eq!(
+            plain.color_for(8.0, &column, Some((0.0, 30.0)), &theme, Color::Cyan),
+            Color::Red
+        );
+        // No limit is stated, so the data gives 0 to 30, and 8 is low.
+        let empty = FieldConfig::default();
+        assert_eq!(
+            plain.color_for(8.0, &empty, Some((2.0, 30.0)), &theme, Color::Cyan),
+            Color::Green
+        );
+        assert_eq!(
+            plain.color_for(25.0, &empty, Some((2.0, 30.0)), &theme, Color::Cyan),
+            Color::Red
+        );
+    }
+
+    #[test]
+    fn color_for_reads_the_levels_of_a_gradient_in_bits_on_a_panel_that_shows_bits() {
+        let gradient = Gradient {
+            levels: vec![400.0, 800.0],
+            ..Gradient::default()
+        };
+        let theme = Theme::default();
+        let options = |bits| PanelOptions {
+            unit: Some("bytes/s"),
+            bits: Some(bits),
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        let column = FieldConfig::default();
+        // The value holds bytes. 60 bytes are 480 bits, which is above the
+        // first level of 400 bits.
+        assert_eq!(
+            options(true).color_for(60.0, &column, None, &theme, Color::Cyan),
+            Color::Yellow
+        );
+        assert_eq!(
+            options(true).color_for(100.0, &column, None, &theme, Color::Cyan),
+            Color::Red
+        );
+        // The same levels count bytes on a panel that shows bytes.
+        assert_eq!(
+            options(false).color_for(60.0, &column, None, &theme, Color::Cyan),
+            Color::Green
+        );
+    }
+
+    #[test]
+    fn color_for_with_no_gradient_returns_the_colour_of_the_threshold() {
+        let theme = Theme::default();
+        let options = PanelOptions::default();
+        // The column of `config` states one threshold at 5.
+        assert_eq!(
+            options.color_for(6.0, &config(), Some((0.0, 9.0)), &theme, Color::Cyan),
+            theme.critical
+        );
+        assert_eq!(
+            options.color_for(4.0, &config(), Some((0.0, 9.0)), &theme, Color::Cyan),
+            Color::Cyan
+        );
+    }
+
+    #[test]
+    fn a_gradient_of_the_panel_wins_over_the_thresholds_of_the_column() {
+        let gradient = Gradient::default();
+        let theme = Theme::default();
+        let options = PanelOptions {
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        // The column states the range 1 to 9, and one threshold at 5. The
+        // value 2 reaches no threshold, and the value 6 reaches it.
+        assert_eq!(
+            options.color_for(2.0, &config(), None, &theme, Color::Cyan),
+            Color::Green
+        );
+        assert_eq!(
+            options.color_for(6.0, &config(), None, &theme, Color::Cyan),
+            Color::Yellow
+        );
+        assert_eq!(
+            options.color_for(8.5, &config(), None, &theme, Color::Cyan),
+            Color::Red
+        );
+    }
+
+    #[test]
+    fn a_gradient_wins_over_the_thresholds_of_the_panel_in_a_program_that_states_both() {
+        let gradient = Gradient::default();
+        let theme = Theme::default();
+        let list = [Threshold {
+            value: 1.0,
+            color: "warning".into(),
+        }];
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(90.0),
+            thresholds: &list,
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        assert_eq!(
+            options.color_for(80.0, &FieldConfig::default(), None, &theme, Color::Cyan),
+            Color::Red
+        );
+    }
+
+    #[test]
+    fn color_for_returns_the_fallback_for_an_identifier_under_a_gradient() {
+        let gradient = Gradient::default();
+        let options = PanelOptions {
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        let fallback = Color::Rgb(1, 2, 3);
+        assert_eq!(
+            options.color_for(8.0, &identifier_config(), None, &Theme::default(), fallback),
+            fallback
+        );
+    }
+
+    #[test]
+    fn color_for_returns_the_fallback_for_a_value_that_is_not_finite_under_a_gradient() {
+        let gradient = Gradient::default();
+        let fallback = Color::Rgb(1, 2, 3);
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(90.0),
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(
+                options.color_for(
+                    value,
+                    &FieldConfig::default(),
+                    None,
+                    &Theme::default(),
+                    fallback
+                ),
+                fallback,
+                "The value {value}."
+            );
+        }
+    }
+
+    #[test]
+    fn a_gradient_that_the_check_rejects_leaves_the_colour_of_the_threshold() {
+        let gradient = Gradient {
+            colors: vec!["green".into()],
+            ..Gradient::default()
+        };
+        let theme = Theme::default();
+        let options = PanelOptions {
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        assert_eq!(
+            options.color_for(6.0, &config(), None, &theme, Color::Cyan),
+            theme.critical
+        );
+    }
+
+    #[test]
+    fn from_panel_reads_the_gradient_field() {
+        let text = r#"
+title = "board"
+[[panel]]
+title = "load"
+kind = "bargauge"
+gradient = true
+grid = { x = 0, y = 0, w = 6, h = 4 }
+"#;
+        let dashboard = thunderbox_core::Dashboard::from_toml(text).unwrap();
+        let options = PanelOptions::from_panel(&dashboard.panels[0]);
+        assert_eq!(options.gradient, Some(&Gradient::default()));
+        let plain = text.replace("gradient = true\n", "");
+        let dashboard = thunderbox_core::Dashboard::from_toml(&plain).unwrap();
+        assert_eq!(
+            PanelOptions::from_panel(&dashboard.panels[0]).gradient,
+            None
+        );
     }
 }

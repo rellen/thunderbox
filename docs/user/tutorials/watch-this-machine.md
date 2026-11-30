@@ -69,7 +69,9 @@ The middle row holds three panels:
   that is in use. The meter is yellow at 70 or more, and it is red at 90 or
   more.
 - The panel `cores` holds one bar for each core, with the names `C0`, `C1`,
-  and one name for each other core. A bar is red at 80 or more.
+  and one name for each other core. The colour of a bar follows its share. A
+  bar is green in the lowest third of the range from 0 to 100, yellow in the
+  middle third, and red in the highest third.
 - The panel `network` draws two lines. One line shows the bytes that the network
   cards received in each second. The other line shows the bytes that they sent.
 
@@ -81,7 +83,8 @@ The bottom row holds two panels:
   sample, and the newest row is at the bottom. The first column holds the time
   of the sample, in Coordinated Universal Time. Each other column holds the
   share of one core, as a whole percent, under the name of that core, such as
-  `C0`.
+  `C0`. Each share takes the colour of its value, with the same three colours
+  as the bars of the panel `cores`.
 - The panel `processes` holds one row for each process of the machine. The
   busiest process comes first.
 

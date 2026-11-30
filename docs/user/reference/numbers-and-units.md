@@ -8,6 +8,7 @@ This page states how a panel writes a number. It lists these parts:
 - the decimal places;
 - the steps of the field `reduce`;
 - the thresholds;
+- the gradient of a number;
 - the symbol `—`.
 
 A terminal has few columns, so a panel keeps the text of a number short. It
@@ -369,6 +370,7 @@ on it:
 | `short` | none |
 | `bits` | none |
 | `[[panel.threshold]]` | none, so the identifier keeps its usual colour |
+| `gradient` | none, so the identifier keeps its usual colour |
 
 An identifier is not a series. The panels `stat`, `gauge`, `bargauge`, and
 `timeseries` skip it, and a `legend` pattern never renames it. A `top` panel
@@ -450,6 +452,35 @@ The panels `timeseries` and `row` read no threshold.
 The guide
 [Colour a value that reaches a bound](../how-to/colour-a-value-that-reaches-a-bound.md)
 adds thresholds to a panel.
+
+## Gradient of a number
+
+A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` can state
+the field `gradient`. The part of the panel that takes the colour of a
+threshold then takes the colour of the gradient at the value. The table above
+lists that part for each kind.
+
+- The gradient divides a range of values. The fields `min` and `max` of the
+  panel give the range. A panel that states neither takes the range that the
+  data source attached to the column. A column with no range takes the
+  smallest and the largest value of its data, with zero added.
+- The default gradient holds green, yellow, and red, in three equal parts of
+  the range. A value that is equal to a level takes the colour above that
+  level.
+- A value below the range takes the first colour, and a value above the range
+  takes the last colour.
+- A panel that states a gradient reads no threshold. The program rejects a
+  panel that states a gradient and a `[[panel.threshold]]` table. The gradient
+  wins over the thresholds that a data source attached to a column.
+- An identifier keeps its usual colour, as it does under a threshold. A value
+  that is not there keeps its colour too.
+- A panel that states `bits = true` states `min`, `max`, and the levels of the
+  gradient in bits.
+
+The page [Dashboard file](dashboard-file.md#field-gradient) lists the keys of
+a gradient. The guide
+[Colour a number by its value](../how-to/colour-a-number-by-its-value.md) adds
+a gradient to a panel.
 
 ## Symbol for a value that a panel cannot show
 

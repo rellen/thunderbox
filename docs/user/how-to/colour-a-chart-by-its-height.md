@@ -115,6 +115,9 @@ it shows no green. Give the panel more height to see each colour.
 - [The dashboard file](../reference/dashboard-file.md#field-gradient) lists
   the keys of the table, the colour names, and each fault that the program
   rejects.
+- [Colour a number by its value](colour-a-number-by-its-value.md) gives a
+  gradient to a panel of the kind `stat`, `gauge`, `bargauge`, `table`, or
+  `top`.
 - [Architecture decision record 0102](../../contributor/adr/0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md)
   states why the colour follows the height of a cell.
 - [Architecture decision record 0109](../../contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)

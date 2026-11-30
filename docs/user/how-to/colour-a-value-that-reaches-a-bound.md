@@ -53,6 +53,15 @@ A panel of the kind `timeseries` draws no colour of a threshold. The guide
 [Colour a chart by its height](colour-a-chart-by-its-height.md) gives such a
 panel a gradient.
 
+## Select a threshold or a gradient
+
+A threshold gives one colour to each value above a bound. A gradient gives a
+colour to every value of a range, from a low colour to a high colour. Each of
+the five kinds above can state a gradient in place of its thresholds. The
+program rejects a panel that states both, because one rule decides the colour.
+The guide [Colour a number by its value](colour-a-number-by-its-value.md) adds
+a gradient to a panel.
+
 ## Pages for the facts and the reasons
 
 - [Numbers and units](../reference/numbers-and-units.md) states the rule of the

@@ -169,16 +169,16 @@ kind.
 | `scale` | `"iec"` or `"si"` | `"iec"` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The scale that writes a count of bytes. The IEC scale counts in steps of 1024, with the letters `Ki`, `Mi`, and `Gi`. The SI scale counts in steps of 1000, with the letters `K`, `M`, and `G`. |
 | `short` | true or false | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The form of a count of bytes. The value `true` leaves out the letter `B`, so the text `1.5Ki` replaces `1.5KiB`. |
 | `bits` | true or false | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The unit of a count of bytes. The value `true` writes the count in bits. The column stays in bytes, and the panel multiplies each number by 8, so the text `95.4Mibit/s` replaces `11.9MiB/s`. The fields `min` and `max`, and the thresholds of the panel, then count bits. |
-| `min` | number | none | `timeseries`, `stat`, `gauge`, `bargauge` | The smallest value of the axis, of the small chart, or of the meter. The value counts bits when the panel states `bits = true`. |
-| `max` | number | none | `timeseries`, `stat`, `gauge`, `bargauge` | The largest value of the axis, of the small chart, or of the meter. The value counts bits when the panel states `bits = true`. |
+| `min` | number | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The smallest value of the axis, of the small chart, or of the meter. It is also the lower end of the range of a gradient, and a table panel and a top panel read it for that range alone. The value counts bits when the panel states `bits = true`. |
+| `max` | number | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The largest value of the axis, of the small chart, or of the meter. It is also the upper end of the range of a gradient, and a table panel and a top panel read it for that range alone. The value counts bits when the panel states `bits = true`. |
 | `reduce` | text | `"last"` | `stat`, `gauge`, `bargauge` | The step that reduces a column of numbers to one number. |
 | `sort` | text | none | `top` | The header of the column that puts the rows in order. |
 | `left` | array of text | empty | `table`, `top` | The headers of the columns that stand at the left. Each name is the text that the header of a column shows. |
 | `widths` | table of whole numbers | empty | `table`, `top` | The number of cells of each named column. Each key is the text that the header of a column shows. Each value is 1 or more. The columns that state no width share the rest of the panel in equal parts. |
 | `value_labels` | `"left"` or `"right"` | `"right"` | `timeseries` | The side of the label column where the labels of the axis of values stand. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. |
-| `gradient` | true or false, or a table | `false` | `timeseries` | The gradient that colours a chart of one series by the height of each cell. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
+| `gradient` | true or false, or a table | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The gradient that colours a chart of one series by the height of each cell, or a number by its value. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
 | `collapsed` | true or false | `false` | `row` | The state that a row panel starts in. |
-| `[[panel.threshold]]` | array of tables | none | `stat`, `gauge`, `bargauge`, `table`, `top` | One bound, and the colour of a value that reaches it. The bound counts bits when the panel states `bits = true`. |
+| `[[panel.threshold]]` | array of tables | none | `stat`, `gauge`, `bargauge`, `table`, `top` | One bound, and the colour of a value that reaches it. The bound counts bits when the panel states `bits = true`. Such a panel states a threshold or a gradient, and not both. |
 | `[[panel.target]]` | array of tables | none | every kind except `row` | One query of the panel. |
 
 These rules apply to the fields of a panel:
@@ -202,9 +202,12 @@ These rules apply to the fields of a panel:
 - A panel ignores a field that its kind does not read, with seven exceptions.
   The program rejects `sort` on a panel that is not a top panel. It rejects
   `left` and `widths` on a panel that is not a table panel or a top panel. It rejects
-  `value_labels` and `gradient` on a panel that is not a time series panel. It
-  rejects `collapsed` on a panel that is not a row panel. It rejects a target
-  on a row panel.
+  `value_labels` on a panel that is not a time series panel. It rejects
+  `gradient` on a row panel. It rejects `collapsed` on a panel that is not a
+  row panel. It rejects a target on a row panel.
+- A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a
+  gradient or a threshold, and not both. One of the two decides the colour of
+  a number.
 - The program rejects a `min` that is not smaller than the `max` of the same
   panel, on every kind of panel.
 
@@ -254,8 +257,8 @@ gives each line below the name of a table to that table.
 | key | type | default | what it states |
 |---|---|---|---|
 | `colors` | list of texts | `["green", "yellow", "red"]` | The colours, from the colour of a low value to the colour of a high value. The list holds 2 colours or more. |
-| `levels` | list of numbers | empty | The values where one colour ends and the next colour starts, in the unit of the axis of values. A panel that shows bits states its levels in bits. The list holds one level less than `colors`, and each level is larger than the level before it. An empty list divides the axis into equal parts. |
-| `blend` | true or false | `false` | The value `true` mixes each colour into the next colour. The value `false` draws each band in one colour. |
+| `levels` | list of numbers | empty | The values where one colour ends and the next colour starts, in the unit of the axis of values or of the number. A panel that shows bits states its levels in bits. The list holds one level less than `colors`, and each level is larger than the level before it. An empty list divides the range into equal parts. |
+| `blend` | true or false | `false` | The value `true` mixes each colour into the next colour. The value `false` draws each part of the range in one colour. |
 
 A colour is one of these texts:
 
@@ -268,8 +271,22 @@ A colour is one of these texts:
 The match of a name is exact, so `Green` is a fault. The program also rejects
 a key of the table that it does not know.
 
-The page [Time series panel](panels/timeseries.md#gradient) states how the
-chart uses each key.
+The gradient divides a range of values:
+
+- A time series panel colours its chart. The range is the axis of values. The
+  page [Time series panel](panels/timeseries.md#gradient) states how the chart
+  uses each key.
+- A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` colours
+  each number by its value. The range is the `min` and the `max` of the panel.
+  A panel that states no such field takes the range that the data source
+  attached to the column. A column with no range takes the smallest and the
+  largest value of its data, and the range then always holds zero. The page
+  for each kind states which parts of the panel take the colour.
+
+A gradient of the panel wins over each threshold that a data source attached
+to a column. The guide
+[Colour a number by its value](../how-to/colour-a-number-by-its-value.md)
+gives an example.
 
 #### Table `[[panel.threshold]]`
 
@@ -394,12 +411,13 @@ table `[time]`. Both texts name the same moment.
 | A panel states a width for a column that has an empty name. | `panel "NAME" states a width for a column with an empty name` |
 | A panel states the width 0 for a column. | `panel "NAME" states the width 0 for the column "COLUMN". A width must be 1 or more` |
 | A panel that is not a time series panel states the field `value_labels`. | `panel "NAME" states the field value_labels. Only a panel of the kind timeseries reads that field` |
-| A panel that is not a time series panel states a gradient. | `panel "NAME" states the field gradient. Only a panel of the kind timeseries reads that field` |
+| A row panel states a gradient. | `row "NAME" states the field gradient. A row panel shows no data` |
 | A gradient holds fewer than 2 colours. | `panel "NAME" states a gradient with fewer than 2 colours. A gradient needs 2 colours or more` |
 | A colour of a gradient is not a known name, and it does not have the form `#rrggbb`. | `panel "NAME" states the gradient colour "TEXT". The known colours are black, red, green, yellow, blue, magenta, cyan, gray, darkgray, lightred, lightgreen, lightyellow, lightblue, lightmagenta, lightcyan, white, and a text of the form #rrggbb` |
 | A gradient states levels, and their count is not the count of the colours minus 1. | `panel "NAME" states a gradient of N colours, and the count of its levels is M. The count must be K, or the list must be empty` |
 | A level of a gradient is not a finite number. | `panel "NAME" states a gradient level that is not a finite number` |
 | A level of a gradient is not larger than the level before it. | `panel "NAME" states the gradient levels A and B in that order. Each level must be larger than the level before it` |
+| A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a gradient and a threshold. | `panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
 | A row panel does not span the whole width of the grid with one row. | `row "NAME" must span the whole grid with one row, as in grid = { x = 0, y = Y, w = 24, h = 1 }` |
 | A row panel holds a target. | `row "NAME" holds a target. A row panel shows no data` |
 | A panel that is not a row panel states the field `collapsed`. | `panel "NAME" states the field collapsed. Only a panel of the kind row reads that field` |

@@ -55,16 +55,17 @@ color = "critical"
 source = "machine"
 expr = "memory"
 
+# The gradient colours each bar by its value: green, then yellow, then red. The
+# range runs from 0 to 100, so a red bar means a load near 100 percent. A panel
+# that states a gradient states no threshold.
 [[panel]]
 title = "cores"
 kind = "bargauge"
 unit = "percent"
 min = 0.0
 max = 100.0
+gradient = true
 grid = { x = 8, y = 7, w = 8, h = 6 }
-[[panel.threshold]]
-value = 80.0
-color = "critical"
 [[panel.target]]
 source = "machine"
 expr = "cpu.cores"
@@ -85,11 +86,16 @@ expr = "network.rx"
 source = "machine"
 expr = "network.tx"
 
+# The gradient colours each number of the table by its value. The fields min
+# and max give the range of the gradient, as they do for the bar gauge above.
 [[panel]]
 title = "the most recent rows for each core"
 kind = "table"
 unit = "percent"
 decimals = 0
+min = 0.0
+max = 100.0
+gradient = true
 grid = { x = 0, y = 13, w = 10, h = 6 }
 [[panel.target]]
 source = "machine"

@@ -51,6 +51,12 @@ The colour of the number and of the small chart is the colour of the threshold
 that the number reaches. A number that reaches no threshold takes the colour of
 its series.
 
+A panel that states the field `gradient` gives the number and the small chart
+the colour of the gradient at the number. The gradient divides the range of the
+small chart: the fields `min` and `max` of the panel, then the range of the
+column, then the smallest and the largest value of the series. Such a panel
+reads no threshold.
+
 ### Large number
 
 - Each large character takes 3 cells across and 3 rows. One empty column stands
@@ -102,6 +108,7 @@ its series.
 | `max` | The panel puts this value at the top of the small chart. The value counts bits when the panel states `bits = true`. |
 | `reduce` | The panel reduces each series to one number with this step. |
 | `[[panel.threshold]]` | The panel colours each number and its small chart with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
+| `gradient` | The panel colours each number and its small chart with the colour of the gradient at the number. The program rejects a panel that states a gradient and a threshold. |
 | `[[panel.target]]` | The panel shows one tile for each series of the answer of each target. |
 
 ## Texts that the panel can draw
@@ -131,6 +138,10 @@ its series.
 
 - [Colour a value that reaches a bound](../../how-to/colour-a-value-that-reaches-a-bound.md)
   adds thresholds to a panel.
+- [Colour a number by its value](../../how-to/colour-a-number-by-its-value.md)
+  adds a gradient to a panel.
+- [Architecture decision record 0108](../../../contributor/adr/0108-a-gradient-can-colour-a-number-by-its-value.md)
+  states why a gradient and a threshold do not stand in one panel.
 - [Numbers and units](../numbers-and-units.md) lists the units and the steps of
   `reduce`.
 - [Architecture decision record 0065](../../../contributor/adr/0065-no-panel-cuts-a-number.md)

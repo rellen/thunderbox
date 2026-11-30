@@ -1,4 +1,5 @@
-//! The gradient that colours a chart by the height of each cell.
+//! The gradient that colours a chart by the height of each cell, or a number
+//! by its value.
 
 use std::fmt;
 
@@ -149,13 +150,17 @@ impl GradientColor {
     }
 }
 
-/// The gradient of a chart.
+/// The gradient of a chart, or of a number.
 ///
 /// A gradient is a list of colours, from the colour of a low value to the
 /// colour of a high value. A chart that states a gradient colours each cell by
 /// the height of that cell on the axis of values. Each colour therefore makes
 /// a band across the chart. ADR 0102 in `docs/contributor/adr` states the
 /// rule.
+///
+/// A panel that shows a number colours that number by its value. The range of
+/// the gradient is then the range of the panel, of the column, or of the data.
+/// ADR 0108 states that rule.
 ///
 /// The dashboard file states the gradient in the `gradient` field of a panel.
 /// The value `true` gives the default gradient, and a table states each part:

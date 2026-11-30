@@ -116,7 +116,8 @@ impl<'a> StatPanel<'a> {
         }
     }
 
-    /// Sets the unit, the number of decimal places, and the thresholds.
+    /// Sets the unit, the number of decimal places, and the thresholds or the
+    /// gradient.
     pub fn options(mut self, options: PanelOptions<'a>) -> Self {
         self.options = options;
         self
@@ -344,7 +345,7 @@ fn plan_large(text: &str, width: u16, height: u16) -> Option<Large<'_>> {
 ///
 /// The function ignores a hole in the data, and it ignores a value that is not
 /// finite. It returns `None` for a column that holds no number.
-fn bounds_of(points: &[Option<f64>]) -> Option<(f64, f64)> {
+pub(crate) fn bounds_of(points: &[Option<f64>]) -> Option<(f64, f64)> {
     points
         .iter()
         .flatten()
@@ -488,9 +489,12 @@ impl StatPanel<'_> {
         if tile.width == 0 || tile.height == 0 {
             return;
         }
+        // A gradient divides the range of the small chart, so the number and
+        // the chart agree.
         let color = self.options.color_for(
             series.value,
             series.config,
+            bounds_of(points),
             self.theme,
             self.theme.series_color(index),
         );
@@ -1398,5 +1402,62 @@ mod tests {
             !out.contains(crate::MISSING),
             "The panel must draw the number, and not the symbol. {out}"
         );
+    }
+
+    /// Returns the colours of a stat tile that shows `value` as its last
+    /// number, under the default gradient and a range of 0 to 100. The first
+    /// colour is the colour of the number, and the second colour is the
+    /// colour of the small chart.
+    fn gradient_tile(value: f64) -> (Option<Color>, Option<Color>) {
+        let f = frames(vec![Some(5.0), Some(50.0), Some(value)]);
+        let theme = Theme::default();
+        let gradient = thunderbox_core::Gradient::default();
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        let p = StatPanel::new("n", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 20, 10);
+        let number = buf.content.iter().find(|c| c.symbol() == "█").map(|c| c.fg);
+        // The small chart holds the bottom rows of the tile. Its last bar is
+        // the bar of the value now.
+        let chart = (1..19)
+            .rev()
+            .map(|x| &buf[(x, 8)])
+            .find(|c| c.symbol() != " ")
+            .map(|c| c.fg);
+        (number, chart)
+    }
+
+    #[test]
+    fn a_gradient_colours_the_number_and_the_small_chart_of_a_tile_by_the_value() {
+        assert_eq!(
+            gradient_tile(20.0),
+            (Some(Color::Green), Some(Color::Green))
+        );
+        assert_eq!(
+            gradient_tile(50.0),
+            (Some(Color::Yellow), Some(Color::Yellow))
+        );
+        assert_eq!(gradient_tile(95.0), (Some(Color::Red), Some(Color::Red)));
+    }
+
+    #[test]
+    fn a_gradient_with_no_stated_range_divides_the_range_of_the_points_of_a_tile() {
+        // No limit is stated, so the range is 0 to 900, and the value 400 is
+        // in the middle part. Under a range of 0 to 100 it is red.
+        let f = frames(vec![Some(900.0), Some(100.0), Some(400.0)]);
+        let theme = Theme::default();
+        let gradient = thunderbox_core::Gradient::default();
+        let options = PanelOptions {
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        let p = StatPanel::new("n", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 20, 10);
+        let number = buf.content.iter().find(|c| c.symbol() == "█").map(|c| c.fg);
+        assert_eq!(number, Some(Color::Yellow));
     }
 }

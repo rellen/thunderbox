@@ -58,6 +58,9 @@ same parts.
   bar covers that shade.
 - The filled part takes the colour of the threshold that the number reaches. A
   number that reaches no threshold takes the colour of its series.
+- A panel that states the field `gradient` gives the filled part the colour of
+  the gradient at the number. The gradient divides the range of the meter.
+  Such a panel reads no threshold.
 - The text of the number stands in the middle of the bar. The bar shows no text
   when the whole text does not fit the width.
 - A number below the range gives an empty bar. A number above the range gives a
@@ -115,6 +118,7 @@ compare two refreshes.
 | `max` | The panel puts this value at the right end of each meter. The value counts bits when the panel states `bits = true`. |
 | `reduce` | The panel reduces each series to one number with this step. |
 | `[[panel.threshold]]` | The panel colours the bar with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
+| `gradient` | The panel colours the bar with the colour of the gradient at the number. The program rejects a panel that states a gradient and a threshold. |
 | `[[panel.target]]` | The panel shows one meter for each series of the answer of each target. |
 
 ## Texts that the panel can draw
@@ -139,5 +143,9 @@ compare two refreshes.
 
 - [Colour a value that reaches a bound](../../how-to/colour-a-value-that-reaches-a-bound.md)
   adds thresholds to a panel.
+- [Colour a number by its value](../../how-to/colour-a-number-by-its-value.md)
+  adds a gradient to a panel.
+- [Architecture decision record 0108](../../../contributor/adr/0108-a-gradient-can-colour-a-number-by-its-value.md)
+  states why a gradient and a threshold do not stand in one panel.
 - [Numbers and units](../numbers-and-units.md) lists the units and the steps of
   `reduce`.

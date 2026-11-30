@@ -71,7 +71,7 @@ impl<'a> GaugePanel<'a> {
     }
 
     /// Sets the unit, the number of decimal places, the range, and the
-    /// thresholds.
+    /// thresholds or the gradient.
     pub fn options(mut self, options: PanelOptions<'a>) -> Self {
         self.options = options;
         self
@@ -156,7 +156,7 @@ impl<'a> GaugePanel<'a> {
         let fallback = self.theme.series_color(index);
         let color = self
             .options
-            .color_for(item.value, item.config, self.theme, fallback);
+            .color_for(item.value, item.config, data, self.theme, fallback);
         let text = self.options.text(item.value, item.config);
         let label = label_text(&text, bar.width);
         let ratio = ratio_of(item.value, min, max);
@@ -1244,5 +1244,48 @@ mod tests {
         let out = plan(Rect::new(0, 0, 0, 0), 3);
         assert!(out.meters.is_empty());
         assert_eq!(out.dropped, 3);
+    }
+
+    /// Returns the colour of the bar of a gauge that shows this one value
+    /// under the default gradient, in the range 0 to 100.
+    fn gradient_bar(value: f64) -> Option<Color> {
+        let f = frames(&[("usage", value)]);
+        let theme = Theme::default();
+        let gradient = thunderbox_core::Gradient::default();
+        let options = PanelOptions {
+            gradient: Some(&gradient),
+            ..percent()
+        };
+        let p = GaugePanel::new("Load", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 40, 8);
+        buf.content
+            .iter()
+            .find(|cell| cell.symbol().starts_with(FULL))
+            .map(|cell| cell.fg)
+    }
+
+    #[test]
+    fn a_gradient_colours_the_bar_of_a_gauge_by_its_value() {
+        assert_eq!(gradient_bar(20.0), Some(Color::Green));
+        assert_eq!(gradient_bar(50.0), Some(Color::Yellow));
+        assert_eq!(gradient_bar(95.0), Some(Color::Red));
+    }
+
+    #[test]
+    fn a_gradient_with_no_stated_range_divides_the_range_of_the_meters_of_a_gauge() {
+        // No limit is stated, so the range is 0 to 900 for each meter.
+        let f = frames(&[("a", 100.0), ("b", 500.0), ("c", 900.0)]);
+        let theme = Theme::default();
+        let gradient = thunderbox_core::Gradient::default();
+        let options = PanelOptions {
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        let p = GaugePanel::new("Load", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 60, 8);
+        let colors: Vec<Color> = buf.content.iter().map(|cell| cell.fg).collect();
+        for want in [Color::Green, Color::Yellow, Color::Red] {
+            assert!(colors.contains(&want), "No meter is {want:?}.");
+        }
     }
 }

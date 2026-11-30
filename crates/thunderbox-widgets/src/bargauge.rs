@@ -82,7 +82,8 @@ impl<'a> BarGaugePanel<'a> {
         }
     }
 
-    /// Sets the unit, the number of decimal places, and the thresholds.
+    /// Sets the unit, the number of decimal places, and the thresholds or the
+    /// gradient.
     pub fn options(mut self, options: PanelOptions<'a>) -> Self {
         self.options = options;
         self
@@ -342,9 +343,13 @@ impl Widget for &BarGaugePanel<'_> {
             let track = TRACK
                 .to_string()
                 .repeat(parts.bar.saturating_sub(filled.chars().count()));
-            let color =
-                self.options
-                    .color_for(s.value, s.config, self.theme, self.theme.series_color(i));
+            let color = self.options.color_for(
+                s.value,
+                s.config,
+                range,
+                self.theme,
+                self.theme.series_color(i),
+            );
 
             let mut spans = Vec::with_capacity(5);
             if parts.name > 0 {
@@ -1190,5 +1195,51 @@ mod tests {
         assert_eq!(ratio_of(f64::MIN, f64::MIN, f64::MAX), 0.0);
         assert_eq!(ratio_of(0.0, -1e308, 1e308), 0.5);
         assert!(ratio_of(1e308, -1e308, 1e308) > 0.9);
+    }
+
+    #[test]
+    fn a_gradient_colours_each_bar_by_its_value_in_the_range_of_the_panel() {
+        let f = frames(&[("a", 10.0), ("b", 50.0), ("c", 90.0)]);
+        let theme = Theme::default();
+        let gradient = thunderbox_core::Gradient::default();
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        let p = BarGaugePanel::new("load", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 40, 5);
+        assert_eq!(bar_color(&buf, 1), Some(Color::Green), "The value 10.");
+        assert_eq!(bar_color(&buf, 2), Some(Color::Yellow), "The value 50.");
+        assert_eq!(bar_color(&buf, 3), Some(Color::Red), "The value 90.");
+    }
+
+    #[test]
+    fn a_gradient_with_no_stated_range_divides_the_range_of_the_bars() {
+        // No limit is stated, so the range is 0 to 900. The levels are 300 and
+        // 600. Under a range of 0 to 100, each of the last two bars is red.
+        let f = frames(&[("a", 100.0), ("b", 500.0), ("c", 900.0)]);
+        let theme = Theme::default();
+        let gradient = thunderbox_core::Gradient::default();
+        let options = PanelOptions {
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        let p = BarGaugePanel::new("load", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 40, 5);
+        assert_eq!(bar_color(&buf, 1), Some(Color::Green), "The value 100.");
+        assert_eq!(bar_color(&buf, 2), Some(Color::Yellow), "The value 500.");
+        assert_eq!(bar_color(&buf, 3), Some(Color::Red), "The value 900.");
+    }
+
+    #[test]
+    fn a_panel_with_no_gradient_keeps_the_colour_of_each_series() {
+        let f = frames(&[("a", 10.0), ("b", 90.0)]);
+        let theme = Theme::default();
+        let p = BarGaugePanel::new("load", PanelData::Frames(&f), &theme);
+        let buf = render(&p, 40, 5);
+        assert_eq!(bar_color(&buf, 1), Some(theme.series_color(0)));
+        assert_eq!(bar_color(&buf, 2), Some(theme.series_color(1)));
     }
 }

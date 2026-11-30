@@ -14,6 +14,7 @@ use thunderbox_core::{
 };
 
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
+use crate::theme::terminal_color;
 use crate::{
     Marker, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel, format_clock,
     format_from_now,
@@ -98,10 +99,12 @@ impl<'a> TimeSeriesPanel<'a> {
     /// the colour of a data cell alone. The border, the axes, and the labels
     /// keep their cells.
     ///
-    /// A panel that states `None` draws no gradient, and that is the default.
-    /// The panel also draws no gradient for a value that
-    /// [`thunderbox_core::Gradient::check`] rejects. ADR 0102 in
-    /// `docs/contributor/adr` states the rule.
+    /// The value `None` is the default. A panel that states `None` reads the
+    /// field `gradient` of its [`PanelOptions`], and it draws no gradient when
+    /// that field is `None` too. A gradient of this method wins over that
+    /// field. The panel also draws no gradient for a value that
+    /// [`thunderbox_core::Gradient::check`] rejects. ADR 0102 and ADR 0108 in
+    /// `docs/contributor/adr` state the rules.
     ///
     /// # Examples
     ///
@@ -400,7 +403,8 @@ impl<'a> TimeSeriesPanel<'a> {
     ///
     /// A chart draws no gradient in each of these three conditions:
     ///
-    /// - the caller stated no gradient;
+    /// - the caller stated no gradient, with [`TimeSeriesPanel::gradient`] or
+    ///   in the field `gradient` of [`PanelOptions`];
     /// - the chart draws two series or more, so each series keeps its colour;
     /// - [`Gradient::check`] rejects the gradient.
     ///
@@ -410,9 +414,9 @@ impl<'a> TimeSeriesPanel<'a> {
         if plot.series.len() != 1 {
             return None;
         }
-        let mut gradient = self.gradient.cloned()?;
-        gradient.levels = self.options.levels_of_panel(&plot.config, &gradient.levels);
-        gradient.on_axis(plot.y_bounds)
+        let gradient = self.gradient.or(self.options.gradient)?;
+        self.options
+            .gradient_on(gradient, &plot.config, plot.y_bounds)
     }
 
     /// Draws a chart of one series, and colours each data cell by its height.
@@ -895,35 +899,6 @@ fn row_colour(
     gradient
         .color_of_short_plot(from_top, count)
         .unwrap_or_else(|| gradient.color_at(row_value(y, rows, bounds)))
-}
-
-/// Returns the colour that a terminal draws for one colour of a gradient.
-///
-/// A name stays the colour of that name, so the theme of the terminal decides
-/// its shade. Every other colour is a 24-bit colour.
-fn terminal_color(color: GradientColor) -> Color {
-    match color.name() {
-        Some("black") => Color::Black,
-        Some("red") => Color::Red,
-        Some("green") => Color::Green,
-        Some("yellow") => Color::Yellow,
-        Some("blue") => Color::Blue,
-        Some("magenta") => Color::Magenta,
-        Some("cyan") => Color::Cyan,
-        Some("gray") => Color::Gray,
-        Some("darkgray") => Color::DarkGray,
-        Some("lightred") => Color::LightRed,
-        Some("lightgreen") => Color::LightGreen,
-        Some("lightyellow") => Color::LightYellow,
-        Some("lightblue") => Color::LightBlue,
-        Some("lightmagenta") => Color::LightMagenta,
-        Some("lightcyan") => Color::LightCyan,
-        Some("white") => Color::White,
-        _ => {
-            let (red, green, blue) = color.rgb();
-            Color::Rgb(red, green, blue)
-        }
-    }
 }
 
 /// The layer that a dataset draws.
@@ -2952,6 +2927,49 @@ ________________________________________________________________________________
         render(&p, 60, 13)
     }
 
+    #[test]
+    fn a_chart_reads_the_gradient_that_its_options_state() {
+        let f = a_rise_from_0_to_90();
+        let theme = Theme::default();
+        let gradient = Gradient::default();
+        let from_options =
+            TimeSeriesPanel::new("Load", PanelData::Frames(&f), &theme).options(PanelOptions {
+                gradient: Some(&gradient),
+                ..from_0_to_90()
+            });
+        assert_eq!(
+            render(&from_options, 60, 13),
+            rise(Some(&gradient), true, Marker::Braille),
+            "The gradient of the options draws the chart of the builder."
+        );
+        assert_ne!(
+            render(&from_options, 60, 13),
+            rise(None, true, Marker::Braille),
+            "The gradient of the options must change the chart."
+        );
+    }
+
+    #[test]
+    fn the_gradient_of_the_builder_wins_over_the_gradient_of_the_options() {
+        let f = a_rise_from_0_to_90();
+        let theme = Theme::default();
+        let of_options = Gradient::default();
+        let of_builder = Gradient {
+            colors: vec!["blue".into(), "white".into()],
+            ..Gradient::default()
+        };
+        let both = TimeSeriesPanel::new("Load", PanelData::Frames(&f), &theme)
+            .options(PanelOptions {
+                gradient: Some(&of_options),
+                ..from_0_to_90()
+            })
+            .gradient(Some(&of_builder));
+        assert_eq!(
+            render(&both, 60, 13),
+            rise(Some(&of_builder), true, Marker::Braille)
+        );
+    }
+
     /// Returns each colour that the data cells of one row of the plot hold.
     /// A marker of half blocks holds a colour in the background too.
     fn row_colours(buf: &Buffer, y: u16) -> Vec<Color> {
@@ -2997,36 +3015,6 @@ ________________________________________________________________________________
         assert_eq!(row_value(5, &rows, [0.0, 90.0]), 45.0);
         assert_eq!(row_value(9, &rows, [0.0, 90.0]), 5.0);
         assert_eq!(row_value(1, &(1..3), [-10.0, 10.0]), 5.0);
-    }
-
-    #[test]
-    fn a_name_of_a_gradient_stays_the_colour_of_that_name_in_the_terminal() {
-        let want = [
-            Color::Black,
-            Color::Red,
-            Color::Green,
-            Color::Yellow,
-            Color::Blue,
-            Color::Magenta,
-            Color::Cyan,
-            Color::Gray,
-            Color::DarkGray,
-            Color::LightRed,
-            Color::LightGreen,
-            Color::LightYellow,
-            Color::LightBlue,
-            Color::LightMagenta,
-            Color::LightCyan,
-            Color::White,
-        ];
-        for (name, colour) in thunderbox_core::COLOR_NAMES.iter().zip(want) {
-            let read = GradientColor::parse(name).expect("The text is a name.");
-            assert_eq!(terminal_color(read), colour, "{name}");
-        }
-        assert_eq!(
-            terminal_color(GradientColor::from_rgb(255, 136, 0)),
-            Color::Rgb(255, 136, 0)
-        );
     }
 
     #[test]
