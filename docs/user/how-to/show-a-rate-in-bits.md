@@ -44,6 +44,12 @@ input = "Mbit/s"
 The tool reports 100. The runtime converts that number to 12500000 bytes for
 each second. The panel multiplies it by 8 and writes `100Mbit/s`.
 
+This picture shows two panels that draw one rate. The first panel writes
+bytes, and its axis ends at `100B/s`. The second panel states `bits = true`,
+and its axis ends at `800bit/s`. Look at the labels of the two axes.
+
+![Two time series panels that draw one rate. The axis of the first panel reads 100B/s, and the axis of the second panel reads 800bit/s.](../../media/bits.gif)
+
 ## Choose the scale and the form
 
 These fields change the text of the same number:

@@ -23,6 +23,8 @@ own list of keys. The scenes are these:
     stack_column    The same two charts, under the rule `align = "column"`.
     too_small       A terminal that is too small for one panel of its dashboard.
     rows            The row panels, which collapse and expand.
+    bits            Two panels that draw one rate, the first in bytes and the
+                    second in bits.
     not_a_terminal  The program with its standard output sent to a file.
     unknown_option  The program with an option that it does not know.
     help            The program with the option `--help`.
@@ -177,6 +179,45 @@ STACK_STEPS = [
     (0.4, "q"),  # Stop the program.
 ]
 
+# The dashboard of the bits scene.
+#
+# The two panels draw the same query with the unit `bytes/s`. The first panel
+# writes bytes, and its axis ends at `100B/s`. The second panel states
+# `bits = true`, so it writes the same rate in bits, and its axis ends at
+# `800bit/s`. The data source testdata states its own unit, so a target cannot
+# state an input unit here, and the numbers stay below 1000. Both panels read
+# testdata, so the scene needs no server and no work on this machine.
+BITS_DASHBOARD = """
+title = "bits"
+refresh = "1s"
+
+[time]
+from = "now-30s"
+to = "now"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "link in bytes"
+kind = "timeseries"
+unit = "bytes/s"
+grid = { x = 0, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "link in bits"
+kind = "timeseries"
+unit = "bytes/s"
+bits = true
+grid = { x = 12, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+"""
+
 # The dashboard of the too_small scene.
 #
 # The three panels stand one above the other, and the first one holds 4 rows of
@@ -328,6 +369,18 @@ SCENES = {
             (6.0, "]"),
             (6.0, "]"),  # Take the choice that follows again.
             (6.0, ""),  # Let the last choice stand, and let the charts move.
+            (0.4, "q"),  # Stop the program.
+        ],
+    },
+    # This scene gives thunderbox a dashboard of two panels that draw one rate.
+    # The first panel writes bytes, and the second panel writes bits.
+    "bits": {
+        "program": "target/debug/thunderbox",
+        "dashboard": BITS_DASHBOARD,
+        "cols": 80,
+        "rows": 12,
+        "steps": [
+            (3.0, ""),  # The window holds the points after the first answer.
             (0.4, "q"),  # Stop the program.
         ],
     },
