@@ -45,6 +45,7 @@ picture of that scene in place of `docs/media/demo.gif`.
 | `stack_column` | The same two charts, under the rule `align = "column"`. | [Start each chart of a stack at the same cell](../user/how-to/start-each-chart-of-a-stack-at-the-same-cell.md) |
 | `variables` | The row of the variables, and the panels that a choice changes. | [Let a person select a value](../user/how-to/let-a-person-select-a-value.md) |
 | `too_small` | A terminal that is too small for one panel of its dashboard. | [Read a dashboard on a small terminal](../user/how-to/read-a-dashboard-on-a-small-terminal.md) |
+| `grid` | The grid panel alone, over the data source testdata. The panel draws 10 cells in 2 columns. Each cell holds the name of a core, two small charts, and two numbers, and each chart and each number has the colour of its gradient. | [Grid panel](../user/reference/panels/grid.md), [Show one row of small charts for each core](../user/how-to/show-one-row-of-small-charts-for-each-core.md) |
 | `rows` | The row panels, which collapse and expand. | [Group panels under row panels](../user/how-to/group-panels-under-row-panels.md) |
 | `bits` | Two panels that draw one rate, the first in bytes and the second in bits. | [Show a rate in bits](../user/how-to/show-a-rate-in-bits.md) |
 | `gradient` | Three charts of one series that colour each cell by its height. The first chart draws three bands, and the second chart draws a blend. The third chart holds 2 rows of cells, and it draws the two hot colours. | [Colour a chart by its height](../user/how-to/colour-a-chart-by-its-height.md) |

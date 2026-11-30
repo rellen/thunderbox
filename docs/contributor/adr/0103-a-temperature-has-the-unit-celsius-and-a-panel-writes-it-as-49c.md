@@ -41,8 +41,8 @@ write `49K` with the letter of the SI scale.
 - The unit does not convert a number. A data source that reports kelvin or
   degrees Fahrenheit must convert the number first.
 - The error that lists the known units now lists five names.
-- The picture `docs/media/wrong_unit.gif` shows the old list of four names. A
-  later change records that scene again.
+- The picture `docs/media/wrong_unit.gif` showed the old list of four names. A
+  later change recorded that scene again, and the picture now shows five names.
 
 ## Designs that the project rejected
 

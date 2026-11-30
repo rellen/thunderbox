@@ -24,6 +24,7 @@ own list of keys. The scenes are these:
     too_small       A terminal that is too small for one panel of its dashboard.
     gradient        Three charts of one series that colour each cell by its
                     height.
+    grid            The grid panel alone, with one cell for each core.
     rows            The row panels, which collapse and expand.
     bits            Two panels that draw one rate, the first in bytes and the
                     second in bits.
@@ -137,10 +138,13 @@ def stack_dashboard(align):
 
 # The dashboard of the app scene. It is the dashboard inside the program, with
 # the data source testdata in place of sysinfo. The source `cores` holds four
-# series, so the panels of the cores show four rows. testdata names each series
-# with the label `series`, and sysinfo names each core with the label `core`.
-# The query `processes` needs no change, because testdata answers it with a list
-# of invented processes in the shape of the list of sysinfo.
+# series, so the panels of the cores show four rows. The source `grid` holds
+# eight series, so the grid of the cores shows two columns. The grid takes the
+# fewest columns that show every cell, and four cells would stand in one column.
+# testdata answers the queries `cpu.cores` and `temperature.cores` with one
+# series for each core, and it names each series with the label `core`, as
+# sysinfo does. The query `processes` needs no change, because testdata answers
+# it with a list of invented processes in the shape of the list of sysinfo.
 # The function `main` checks that the result reads no data of this machine.
 DEFAULT_DASHBOARD = (
     pathlib.Path(__file__).resolve().parent.parent
@@ -150,14 +154,27 @@ APP_DASHBOARD = (
     DEFAULT_DASHBOARD.replace(
         '[source.machine]\nkind = "sysinfo"',
         '[source.machine]\nkind = "testdata"\n\n'
-        '[source.cores]\nkind = "testdata"\nseed = 7\nseries = 4',
+        '[source.cores]\nkind = "testdata"\nseed = 7\nseries = 4\n\n'
+        '[source.grid]\nkind = "testdata"\nseed = 7\nseries = 8',
     )
-    .replace('source = "machine"\nexpr = "cpu.cores"', 'source = "cores"\nexpr = "random_walk"')
+    .replace('name = "load"\nsource = "machine"', 'name = "load"\nsource = "grid"')
+    .replace('name = "heat"\nsource = "machine"', 'name = "heat"\nsource = "grid"')
+    .replace('source = "machine"\nexpr = "cpu.cores"', 'source = "cores"\nexpr = "cpu.cores"')
     .replace('expr = "cpu"', 'expr = "random_walk"')
     .replace('expr = "memory"', 'expr = "sine"')
     .replace('expr = "network.rx"', 'expr = "ramp"')
     .replace('expr = "network.tx"', 'expr = "sine"')
-    .replace("{{core}}", "{{series}}")
+)
+
+# The dashboard of the grid scene. It is the dashboard of the how-to guide
+# `Show one row of small charts for each core`, with the data source testdata in
+# place of sysinfo. The source holds 10 series, so the grid shows 10 cores. The
+# scene is 10 rows high, so the grid has 7 rows and takes 2 columns.
+GRID_DASHBOARD = (
+    pathlib.Path(__file__).resolve().parent.parent / "dashboards" / "grid.toml"
+).read_text(encoding="utf-8").replace(
+    '[source.machine]\nkind = "sysinfo"',
+    '[source.machine]\nkind = "testdata"\nseed = 7\nseries = 10',
 )
 
 # The dashboard of the variables scene. The repository ships this dashboard, so
@@ -373,6 +390,7 @@ SCENES = {
             (0.5, "\t"),  # Select the second time series panel.
             (0.5, "\t"),  # Select the table panel.
             (0.5, "\t"),  # Select the top panel, which lists the processes.
+            (0.5, "\t"),  # Select the grid panel.
             (0.6, "\t"),  # Return to the first panel.
             (1.0, "-"),  # Make the time range twice as wide.
             # Move the range back by half of its width. The status row names the
@@ -384,6 +402,22 @@ SCENES = {
             (1.5, "0"),  # Return to the range that the dashboard states.
             # Stop the program. The pause shows the range that the key returned.
             (1.0, "q"),
+        ],
+    },
+    # This scene draws the grid panel alone. The dashboard is the dashboard of
+    # the how-to guide, over the data source testdata. The scene sends no key,
+    # so a reader looks at one frame: the name of each core, two small charts,
+    # and two numbers, each with a colour from its gradient.
+    "grid": {
+        "program": "target/debug/thunderbox",
+        "dashboard": GRID_DASHBOARD,
+        "cols": 100,
+        "rows": 10,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so each chart is full from the first frame.
+            (2.0, ""),
+            (0.4, "q"),  # Stop the program.
         ],
     },
     "panel_embed": {
@@ -564,12 +598,13 @@ SCENES = {
     # "byte". No rule knows that unit, so the program writes one message to the
     # error output, and it stops with the code 1. The scene names the file, so
     # the message holds no temporary path. The longest line of the message holds
-    # 156 characters, and the message holds 4 lines.
+    # 165 characters, and the message holds 4 lines. The unit list holds five
+    # names, so the line is longer than it was with four names.
     "wrong_unit": {
         "program": "target/debug/thunderbox",
         "dashboard": stack_dashboard(None).replace('unit = "percent"', 'unit = "byte"'),
         "file_name": "wrong-unit.toml",
-        "cols": 158,
+        "cols": 168,
         "rows": 6,
         "steps": [
             (2.0, ""),  # The program stops by itself.

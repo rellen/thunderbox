@@ -57,6 +57,10 @@ target = "heat"
 unit = "celsius"
 ```
 
+![The panel core charts holds ten cells in two columns. Each cell shows the name of a core, a chart and the load in percent, and a chart and the temperature in degrees Celsius. Each chart and each number is green, yellow, or red.](../../../media/grid.gif)
+
+Look at the colours of one cell. Each chart and each number takes the colour of its gradient at its number now. The picture shows the test data of this project, so its numbers are not the numbers of your machine.
+
 The guide
 [Show one row of small charts for each core](../../how-to/show-one-row-of-small-charts-for-each-core.md)
 adds this panel to a dashboard.

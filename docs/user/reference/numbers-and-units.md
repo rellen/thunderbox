@@ -40,7 +40,7 @@ of no unit.
 A panel that states `unit = "byte"` therefore stops the program before it
 draws:
 
-![The terminal holds the error of the dashboard wrong-unit.toml. The panel cpu states the unit byte, and the message lists the four known units.](../../media/wrong_unit.gif)
+![The terminal holds the error of the dashboard wrong-unit.toml. The panel cpu states the unit byte, and the message lists the five known units.](../../media/wrong_unit.gif)
 
 Two rules of format need care:
 

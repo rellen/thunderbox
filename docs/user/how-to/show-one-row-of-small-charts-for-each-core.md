@@ -85,6 +85,10 @@ order:
    temperature.
 5. The temperature, as in `49°C`, in the same colour.
 
+![The panel core charts holds ten cells in two columns. Each cell shows the name of a core, a chart and the load in percent, and a chart and the temperature in degrees Celsius. Each chart and each number is green, yellow, or red.](../../media/grid.gif)
+
+Look at one cell of the picture. Each cell holds the five parts in the order of the list above. The picture shows the test data of this project, so its numbers are not the numbers of your machine. The grid takes two columns, because ten cells do not fit in the seven rows of the panel.
+
 ## How the panel joins the two queries
 
 The two targets of the panel carry the names `load` and `heat`. A part names
