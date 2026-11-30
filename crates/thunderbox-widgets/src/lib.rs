@@ -53,6 +53,7 @@ mod cellvalue;
 mod diverging;
 mod gauge;
 mod grid;
+mod linemarker;
 mod marker;
 mod panel;
 mod row;

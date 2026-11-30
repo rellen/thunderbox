@@ -1889,6 +1889,13 @@ mod tests {
     }
 
     #[test]
+    fn a_line_marker_draws_the_parts_of_a_grid_as_the_block_marker_does() {
+        let block = with_marker(Marker::Block);
+        assert_eq!(with_marker(Marker::Line), block);
+        assert_eq!(with_marker(Marker::HeavyLine), block);
+    }
+
+    #[test]
     fn the_braille_marker_draws_braille_characters() {
         let out = with_marker(Marker::Braille).join("");
         assert!(out.chars().any(|c| ('\u{2801}'..='\u{28ff}').contains(&c)));

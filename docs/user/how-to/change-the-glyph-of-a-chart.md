@@ -19,10 +19,13 @@ glyph:
 | `octant` | 2 across, 4 down | No gap separates one cell from the next. The font must hold the characters of Unicode 16. |
 | `halfblock` | 1 across, 2 down | Every font holds these characters. |
 | `block` | 1 across, 1 down | A plain terminal can show this character. |
+| `line` | 1 across, 1 down | The chart draws its line with the arc characters `─ │ ╭ ╮ ╯ ╰`, and it draws no fill. |
+| `heavy line` | 1 across, 1 down | The chart draws its line with the heavy characters `━ ┃ ┏ ┓ ┛ ┗`, and it draws no fill. |
 
 The key changes the glyph of each time series panel, and of the small chart of
 each stat panel. The panels then ask their data sources again, because the
-glyph changes the number of points that a panel can draw.
+glyph changes the number of points that a panel can draw. The small chart draws
+the glyphs `line` and `heavy line` as it draws the glyph `block`.
 
 ## Repair a chart that draws boxes
 
@@ -31,7 +34,18 @@ the characters of the glyph.
 
 1. Press `m` until the chart draws the glyph `halfblock` or the glyph `block`.
 
-Every font holds the characters of those two glyphs.
+Every font holds the characters of those two glyphs. Most fonts also hold the
+box drawing characters of the glyphs `line` and `heavy line`.
+
+## Draw a line and no fill
+
+1. Press `m` until the charts draw the glyph `line` or the glyph `heavy line`.
+
+Each time series panel then draws one line for each series, and it draws no
+fill. The glyph `heavy line` draws the thicker line. These glyphs suit series
+that lie far from each other, because a row holds one level. Where two series share a cell,
+the later series wins the cell. The section
+[Line glyphs](../reference/panels/timeseries.md#line-glyphs) states the rules.
 
 ## Set the glyph in your own program
 

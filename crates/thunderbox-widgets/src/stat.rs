@@ -930,6 +930,27 @@ mod tests {
     }
 
     #[test]
+    fn a_line_marker_draws_the_small_chart_as_the_block_marker_does() {
+        let f = frames(vec![Some(1.0), Some(5.0), Some(9.0)]);
+        let theme = Theme::default();
+        let draw = |marker| {
+            let p = StatPanel::new("n", PanelData::Frames(&f), &theme).marker(marker);
+            render(&p, 20, 10)
+        };
+        for height in [3, 10] {
+            let block = {
+                let p = StatPanel::new("n", PanelData::Frames(&f), &theme).marker(Marker::Block);
+                render(&p, 20, height)
+            };
+            for marker in [Marker::Line, Marker::HeavyLine] {
+                let p = StatPanel::new("n", PanelData::Frames(&f), &theme).marker(marker);
+                assert_eq!(render(&p, 20, height), block, "{marker:?}, height {height}");
+            }
+        }
+        assert_eq!(draw(Marker::Line), draw(Marker::Block));
+    }
+
+    #[test]
     fn the_small_chart_keeps_a_hole_as_a_hole() {
         let f = frames(vec![Some(1.0), None, Some(9.0)]);
         let theme = Theme::default();

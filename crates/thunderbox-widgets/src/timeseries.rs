@@ -17,6 +17,7 @@ use thunderbox_core::{
 use crate::axis::{axis_ends, round_up};
 use crate::cellvalue::{carry_values, values_of_cells};
 use crate::diverging::{self, DotAxis, LOWER_BASE, UPPER_BASE};
+use crate::linemarker::{Level, draw_line, levels, line_set};
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
 use crate::theme::terminal_color;
 use crate::timecolumns::{TimeColumns, run_on_columns};
@@ -734,6 +735,99 @@ impl<'a> TimeSeriesPanel<'a> {
         drawn.paint_owners(buf, area);
     }
 
+    /// Draws a chart as a line of box drawing characters.
+    ///
+    /// The markers [`Marker::Line`] and [`Marker::HeavyLine`] draw through
+    /// this method, and not through the canvas of ratatui, which draws dots.
+    /// The `Chart` of ratatui still draws the border, the axes, the labels, and
+    /// the legend (ADR 0008 in docs/contributor/adr). The method then writes the
+    /// characters of each series into the cells of the plot. ADR 0123 in
+    /// docs/contributor/adr states the rules:
+    ///
+    /// - A column of the plot holds one point of each series. The value of a
+    ///   column is the largest value of its step ([`levels`]).
+    /// - The panel draws no fill, whatever [`TimeSeriesPanel::filled`] holds.
+    /// - A later series replaces each cell that an earlier series drew.
+    /// - A cell of the legend keeps its text.
+    /// - A chart of one series with a gradient colours each cell by the height
+    ///   of its row. A plot of one row colours each cell by the value of its
+    ///   column.
+    ///
+    /// The `cells` argument holds the columns and the rows of the plot.
+    fn render_line(
+        &self,
+        plot: &Plot,
+        parts: &ChartParts<'a>,
+        cells: (&Range<u16>, &Range<u16>),
+        gradient: Option<&AxisGradient>,
+        area: Rect,
+        buf: &mut Buffer,
+    ) {
+        let legend = self.legend_datasets(plot);
+        parts.chart(legend).render(area, buf);
+        let (Some(set), (columns, rows)) = (line_set(self.marker), cells) else {
+            return;
+        };
+        let count = usize::from(columns.end.saturating_sub(columns.start));
+        let height = rows.end.saturating_sub(rows.start);
+        // A legend lies over the plot. A cell that differs from the same cell
+        // of the chart with no legend belongs to the legend.
+        let (with, without) = if parts.hide_legend {
+            (None, None)
+        } else {
+            (
+                Some(parts.scratch(self.legend_datasets(plot), area)),
+                Some(parts.scratch(Vec::new(), area)),
+            )
+        };
+        let writable = |x: u16, y: u16| match (&with, &without) {
+            (Some(with), Some(without)) => with[(x, y)] == without[(x, y)],
+            _ => true,
+        };
+        let [x0, x1] = plot.x_bounds;
+        let last = count.saturating_sub(1) as f64;
+        let column_of = |x: f64| {
+            if x1 > x0 {
+                ((x - x0) / (x1 - x0) * last).round() as i64
+            } else {
+                0
+            }
+        };
+        for (k, series) in plot.series.iter().enumerate() {
+            let runs: Vec<Vec<(i64, f64)>> = series
+                .runs
+                .iter()
+                .map(|run| {
+                    series.points[run.clone()]
+                        .iter()
+                        .map(|&(x, value)| (column_of(x), value))
+                        .collect()
+                })
+                .collect();
+            let found = levels(&runs, count, height, plot.y_bounds);
+            let colour = |y: u16, level: Level| match gradient {
+                Some(gradient) if height == 1 => terminal_color(gradient.color_at(level.value)),
+                Some(gradient) => terminal_color(row_colour(y, rows, plot.y_bounds, gradient)),
+                None => self.theme.series_color(k),
+            };
+            draw_line(buf, columns, rows, &found, set, &writable, &colour);
+        }
+    }
+
+    /// Returns the datasets that hold the name and the colour of each series
+    /// and no point. A chart that draws them shows the legend and no data.
+    fn legend_datasets(&self, plot: &Plot) -> Vec<Dataset<'static>> {
+        plot.series
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                Dataset::default()
+                    .style(Style::default().fg(self.theme.series_color(i)))
+                    .name(s.name.clone())
+            })
+            .collect()
+    }
+
     /// Returns the gradient of this chart on its axis of values, or `None`
     /// when the chart draws no gradient.
     ///
@@ -929,7 +1023,7 @@ impl<'a> TimeSeriesPanel<'a> {
             probed,
         } = self.settle(plot, shares_cells, now, area, &block, &|_| first.clone());
         let cells = probed.unwrap_or_else(|| plot_cells(&first_parts, &plot, area));
-        let Some((_, rows)) = cells else {
+        let Some((columns, rows)) = cells else {
             // The area holds no row for a plot, so the chart draws its frame
             // alone.
             return first_parts.chart(Vec::new()).render(area, buf);
@@ -939,6 +1033,11 @@ impl<'a> TimeSeriesPanel<'a> {
         let diverged = diverge(&plot, &ends, &axis);
         let labels = self.diverging_labels(count, upper, zero, lower);
         let parts = self.parts_with_labels(&diverged, now, area, block, labels);
+        // A line marker draws each side with the same rule, and it draws no
+        // fill (ADR 0123 in docs/contributor/adr).
+        if self.marker.is_line() {
+            return self.render_line(&diverged, &parts, (&columns, &rows), None, area, buf);
+        }
         if self.filled && diverged.series.len() >= 2 {
             let (above, _) = diverging::side_rows(count);
             self.render_composed(&parts, &diverged, Some(rows.start + above), area, buf);
@@ -1464,6 +1563,19 @@ impl Widget for &TimeSeriesPanel<'_> {
             self.value_axis_labels(plot)
         });
         let (plot, parts) = (&settled.plot, &settled.parts);
+        if self.marker.is_line() {
+            let gradient = self.gradient_of(plot);
+            let cells = settled
+                .probed
+                .clone()
+                .unwrap_or_else(|| plot_cells(parts, plot, area));
+            return match cells {
+                Some((columns, rows)) => {
+                    self.render_line(plot, parts, (&columns, &rows), gradient.as_ref(), area, buf)
+                }
+                None => parts.chart(Vec::new()).render(area, buf),
+            };
+        }
         if self.filled && several {
             self.render_composed(parts, plot, None, area, buf);
         } else {
@@ -3241,6 +3353,11 @@ ________________________________________________________________________________
                 Marker::Block => assert!(
                     symbols.iter().all(|s| s == "\u{2588}"),
                     "The marker Block must draw full blocks only.\n{}",
+                    text(&buf)
+                ),
+                Marker::Line | Marker::HeavyLine => assert!(
+                    symbols.iter().all(|s| "─│╭╮╯╰━┃┏┓┛┗".contains(s.as_str())),
+                    "A line marker must draw box drawing characters only.\n{}",
                     text(&buf)
                 ),
             }
@@ -5841,3 +5958,7 @@ mod steady_tests;
 #[cfg(test)]
 #[path = "timeseries_axis_tests.rs"]
 mod value_axis_tests;
+
+#[cfg(test)]
+#[path = "timeseries_line_tests.rs"]
+mod line_tests;

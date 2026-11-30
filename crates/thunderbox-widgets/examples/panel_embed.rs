@@ -122,12 +122,7 @@ fn main() -> io::Result<()> {
             match k.code {
                 KeyCode::Char('q') | KeyCode::Esc => break Ok(()),
                 KeyCode::Char('m') => {
-                    marker = match marker {
-                        Marker::Braille => Marker::Octant,
-                        Marker::Octant => Marker::HalfBlock,
-                        Marker::HalfBlock => Marker::Block,
-                        Marker::Block => Marker::Braille,
-                    }
+                    marker = marker.next();
                 }
                 _ => {}
             }

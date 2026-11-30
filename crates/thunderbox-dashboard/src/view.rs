@@ -157,12 +157,7 @@ impl DashboardView {
                 Consumed::Yes
             }
             Key::Char('m') => {
-                self.marker = match self.marker {
-                    Marker::Braille => Marker::Octant,
-                    Marker::Octant => Marker::HalfBlock,
-                    Marker::HalfBlock => Marker::Block,
-                    Marker::Block => Marker::Braille,
-                };
+                self.marker = self.marker.next();
                 Consumed::Yes
             }
             _ => Consumed::No,

@@ -1379,6 +1379,34 @@ fn the_view_leaves_a_key_that_it_does_not_use_to_the_program() {
     );
 }
 
+/// The key `m` visits the four markers of dots, and then the two markers that
+/// draw a line of box drawing characters (ADR 0123 in `docs/contributor/adr`).
+#[test]
+fn the_marker_key_reaches_both_line_markers_and_then_returns_to_braille() {
+    let dash = dashboard();
+    let mut view = DashboardView::new();
+    let mut seen = vec![view.marker()];
+    for _ in 0..6 {
+        assert_eq!(
+            view.handle_key(Key::Char('m'), &dash, &Snapshot::default()),
+            Consumed::Yes
+        );
+        seen.push(view.marker());
+    }
+    assert_eq!(
+        seen,
+        [
+            Marker::Braille,
+            Marker::Octant,
+            Marker::HalfBlock,
+            Marker::Block,
+            Marker::Line,
+            Marker::HeavyLine,
+            Marker::Braille,
+        ]
+    );
+}
+
 /// thunderbox binds no key of a variable. The view must report that it used none
 /// of them, so a program that wants those keys keeps them.
 #[test]

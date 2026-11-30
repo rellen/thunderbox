@@ -62,7 +62,7 @@ pub(crate) fn scale_point(value: Option<f64>, min: f64, max: f64) -> Option<u64>
 
 /// Returns the set of bar characters that the marker asks for.
 pub(crate) fn bar_set(marker: Marker) -> symbols::bar::Set<'static> {
-    match marker {
+    match marker.for_small_chart() {
         // A plain terminal holds the half block character and the full block
         // character only.
         Marker::Block => symbols::bar::THREE_LEVELS,
@@ -168,7 +168,8 @@ impl<'a> SmallChart<'a> {
 
     /// Sets the marker that draws each point.
     pub(crate) fn marker(mut self, marker: Marker) -> Self {
-        self.marker = marker;
+        // A line marker draws a small chart as the block marker does.
+        self.marker = marker.for_small_chart();
         self
     }
 

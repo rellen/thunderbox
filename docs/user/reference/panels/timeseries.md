@@ -1,7 +1,9 @@
 # Time series panel
 
 The kind `timeseries` draws one line for each series, against time. The panel
-fills the area below each line.
+fills the area below each line. The two glyphs `line` and `heavy line` are the
+exception: they draw the line alone. The section [Line glyphs](#line-glyphs)
+states their rules.
 
 A cell of the chart holds one colour. A chart of two series or more therefore
 chooses one series for each cell, and it follows these rules:
@@ -90,7 +92,8 @@ each column holds one value for each row.
     of the height of the chart or less.
 - The glyph of the chart follows the key `m`. The guide
   [Change the glyph of a chart](../../how-to/change-the-glyph-of-a-chart.md)
-  describes each glyph.
+  describes each glyph. The section [Line glyphs](#line-glyphs) states the
+  rules of the glyphs `line` and `heavy line`.
 
 ## Grid of time
 
@@ -98,7 +101,7 @@ A chart keeps the shape of its data while its window moves. The panel puts each
 point on a grid of time that does not move with the window. One step of the
 grid is one column of dots of the plot. A column of dots is the smallest column
 that the glyph draws. Braille and octant hold 2 columns of dots in one cell.
-Half block and block hold 1.
+Half block, block, line, and heavy line hold 1.
 
 - A moment keeps its step. On each refresh the chart moves to the left by a
   whole count of columns. Each column that stays in the plot keeps its dots.
@@ -156,6 +159,77 @@ covers the window and each point:
 
 A panel that a program draws with no window also takes no grid. The page
 [The crates](../crates.md) names the method that states the window.
+
+## Line glyphs
+
+The glyphs `line` and `heavy line` draw a series as one line of box drawing
+characters. A box drawing character is a character that holds a part of a line.
+The key `m` selects these glyphs after the glyph `block`. No field of the
+dashboard file selects a glyph.
+
+| glyph | horizontal | vertical | rise ends the old row | rise starts the new row | fall leaves the old row | fall starts the new row |
+|---|---|---|---|---|---|---|
+| `line` | `─` | `│` | `╯` | `╭` | `╮` | `╰` |
+| `heavy line` | `━` | `┃` | `┛` | `┏` | `┓` | `┗` |
+
+- A column of cells holds one point of each series, and a row of cells holds
+  one level. The chart rounds each value to a row of the plot.
+- A column keeps the row of its value, and it draws one character for each row
+  that its line crosses.
+  - The value stays in the row of the column before: the column holds the
+    horizontal character in that row.
+  - The value rises. The column holds the corner that ends the old row and the
+    corner that starts the new row. It holds the vertical character in each
+    row between them.
+  - The value falls. The column holds the corner that leaves the old row and
+    the corner that starts the new row. It holds the vertical character in each
+    row between them.
+- The first column of a series has no column before it, so it holds the
+  horizontal character.
+- A hole ends the line, and the columns of a hole stay empty. The column after a
+  hole starts with the horizontal character, as the first column does.
+- A step with no sample between two samples of one run is not a hole. Its column
+  holds the row of the sample before it, and the next sample draws the rise or
+  the fall. The line draws nothing after the newest sample.
+- A column that holds several samples takes the largest value. Each frame then
+  gives the same row to the same step.
+- The panel draws no fill with these glyphs. A panel that fills its area with
+  the other glyphs draws the line alone here.
+- Each series draws its line in its own colour. Where two series give a
+  character to the same cell, the later series wins the cell. The later series
+  is the series that the legend lists later. The earlier series stays visible
+  only in the cells that the later series leaves free.
+- These glyphs suit series that lie far from each other. A row holds one
+  level, so two series that lie near each other share many cells, and the
+  earlier series loses them. The glyph braille has a finer grid, and it shows
+  both series better.
+- The legend, the axes, and the labels stay on top of the chart. A cell of the
+  legend keeps its text.
+- A chart of one series with a gradient colours each cell of the line by the
+  height of its row. A plot of one row colours each cell by the value of its
+  column. The section [Gradient](#gradient) states the rest of the rules.
+- A diverging chart draws each side with the same rules. The lower side mirrors
+  the upper side below the zero line: a larger value is a fall on the screen,
+  so the corners face the other way.
+- The small charts of the panels `stat` and `grid` keep their forms. They draw
+  the glyphs `line` and `heavy line` as they draw the glyph `block`.
+- A chart with these glyphs asks the data source for one point for each cell of
+  its width.
+
+The grid of time gives one step to each column of cells. The character of a
+column depends on the value of its own step. It also depends on the value of the
+step before it, and on nothing else. A column therefore keeps its character
+while the window moves, until it leaves the plot. Two columns are the
+exception:
+
+- The newest column can change one time while its step fills.
+- The oldest column has no column before it in the plot. It takes the value of
+  the point that lies before the plot, when the data holds that point. It
+  otherwise starts with the horizontal character.
+
+The page
+[Architecture decision record 0123](../../../contributor/adr/0123-a-chart-can-draw-its-line-with-box-drawing-characters.md)
+records the rules.
 
 ## Gradient
 
@@ -392,8 +466,8 @@ that width. A chart gives no more than a third of its width to the labels.
 The point limit of the panel is its width in cells, times the sub-cells across
 one cell of the glyph. The width includes the border. A sub-cell is a part of a
 cell that the glyph can fill alone. Braille and octant hold 2 sub-cells across
-one cell. Half block and block hold 1. A panel of 80 cells that draws with
-braille therefore asks for 160 points.
+one cell. Half block, block, line, and heavy line hold 1. A panel of 80 cells
+that draws with braille therefore asks for 160 points.
 
 The page
 [Why each panel asks for its own points](../../explanation/why-each-panel-asks-for-its-own-points.md)
@@ -466,5 +540,8 @@ The legend names each series. The page
 - [Architecture decision record 0111](../../../contributor/adr/0111-a-chart-can-draw-some-series-below-a-zero-line.md)
   states why a diverging chart mirrors a series, and why each side has a scale
   of its own.
+- [Architecture decision record 0123](../../../contributor/adr/0123-a-chart-can-draw-its-line-with-box-drawing-characters.md)
+  states why the glyphs `line` and `heavy line` draw no fill, and why the later
+  series wins a shared cell.
 - [Architecture decision record 0113](../../../contributor/adr/0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md)
   states why a chart puts each point on a grid of time.

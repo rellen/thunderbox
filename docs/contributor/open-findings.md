@@ -483,13 +483,14 @@ a caller is safe. The doc comment of `set_time_range`, at
 
 Two more facts reach no file.
 
-- **The key `m` buys nothing on two steps of four.** The marker reaches a query
+- **The key `m` buys nothing on four steps of six.** The marker reaches a query
   through `Marker::horizontal_subcells()` alone
-  (`crates/thunderbox-widgets/src/marker.rs:39-44`). That method returns 2 for
-  Braille and for Octant, and 1 for HalfBlock and for Block. The cycle of
-  `view.rs:136-144` runs Braille, Octant, HalfBlock, Block. Two steps of the
-  four therefore ask every data source again, for the same budget of points.
-  `set_panel_area` guards against that, at `runtime.rs:328`.
+  (`crates/thunderbox-widgets/src/marker.rs`). That method returns 2 for
+  Braille and for Octant, and 1 for HalfBlock, Block, Line, and HeavyLine. The
+  cycle of `Marker::next` runs Braille, Octant, HalfBlock, Block, Line,
+  HeavyLine. Four steps of the six therefore ask every data source again, for
+  the same budget of points. `set_panel_area` guards against that, at
+  `runtime.rs:328`.
 - **A key `m` that repeats starts one set of queries for each repeat, and it
   finishes none.** The measurement: 50 repeats, 30 milliseconds apart, against a
   data source that answers in 60 milliseconds, started 51 queries and finished

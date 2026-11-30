@@ -419,6 +419,19 @@ such part a sub-cell.
 | `Octant` | 2 across, 4 down | No space separates two cells, but fewer fonts hold these characters. |
 | `HalfBlock` | 1 across, 2 down | Every font holds these characters. |
 | `Block` | 1 across, 1 down | For a plain terminal. |
+| `Line` | 1 across, 1 down | A line of the arc characters `─ │ ╭ ╮ ╯ ╰`, with no fill. |
+| `HeavyLine` | 1 across, 1 down | A line of the heavy characters `━ ┃ ┏ ┓ ┛ ┗`, with no fill. |
+
+The two line markers do not draw through ratatui. `TimeSeriesPanel::render_line`
+in `crates/thunderbox-widgets/src/timeseries.rs` lets `Chart` draw the border,
+the axes, the labels, and the legend, as ADR 0008 asks. It then writes the
+characters of each series into the cells of the plot. `levels`, `line_cell`,
+and `draw_line` in `crates/thunderbox-widgets/src/linemarker.rs` hold the rules.
+`line_cell` chooses the character of one cell from the rows of two columns that
+follow each other, and it draws nothing.
+[ADR 0123](adr/0123-a-chart-can-draw-its-line-with-box-drawing-characters.md)
+records the rules. A small chart of a stat panel or of a grid panel draws a line
+marker as the marker `Block`.
 
 A chart of one series can colour each cell by its height. The field `gradient`
 of a panel states the colours, the levels, and the blend. A `Dataset` of ratatui

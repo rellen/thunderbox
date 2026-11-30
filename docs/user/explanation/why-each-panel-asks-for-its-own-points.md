@@ -33,6 +33,8 @@ sub-cells across one cell:
 | `octant` | 2 | 74 |
 | `halfblock` | 1 | 37 |
 | `block` | 1 | 37 |
+| `line` | 1 | 37 |
+| `heavy line` | 1 | 37 |
 
 That number matches what the panel can show. A panel that asked for more points
 would receive points that it cannot draw. Two points would then fall into one

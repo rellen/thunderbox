@@ -54,11 +54,13 @@ impl Case {
 }
 
 /// Each marker of the project.
-const MARKERS: [Marker; 4] = [
+const MARKERS: [Marker; 6] = [
     Marker::Braille,
     Marker::Octant,
     Marker::HalfBlock,
     Marker::Block,
+    Marker::Line,
+    Marker::HeavyLine,
 ];
 
 /// Returns the moment of sample `k`.
@@ -153,7 +155,7 @@ fn halves(symbol: &str, marker: Marker) -> Option<[u8; 2]> {
             };
             Some([side(0), side(1)])
         }
-        Marker::HalfBlock | Marker::Block => None,
+        Marker::HalfBlock | Marker::Block | Marker::Line | Marker::HeavyLine => None,
     }
 }
 
@@ -807,4 +809,107 @@ fn the_measurement_reads_the_labels_that_the_chart_on_the_grid_draws() {
         3,
         "The label -50s needs 3 cells."
     );
+}
+
+/// The two markers that draw a line of box drawing characters.
+const LINE_MARKERS: [Marker; 2] = [Marker::Line, Marker::HeavyLine];
+
+/// Returns the count of the columns that differ between two frames, and the
+/// count of the columns that the function compared.
+///
+/// A column of a line marker can differ in two places only. The oldest column
+/// of the later frame has no column before it, and the newest column of the
+/// earlier frame can still fill. The function therefore leaves out only those
+/// two columns, and it takes the whole shift of the plot that gives the
+/// fewest differences.
+fn changed_but_the_two_edges(before: &[String], now: &[String], shifts: usize) -> (usize, usize) {
+    let n = before.len().min(now.len());
+    (0..=shifts)
+        .map(|shift| {
+            let range = shift + 1..n - 1;
+            let compared = range.len();
+            let count = range.filter(|&j| before[j] != now[j - shift]).count();
+            (count, compared)
+        })
+        .min()
+        .expect("The list of shifts holds one shift or more.")
+}
+
+/// Draws 30 frames of a case and returns the count of the columns that
+/// changed, and the count of the columns that the frames compared. The window
+/// moves by one sample for each frame.
+fn share_of_a_line_chart_that_changes(case: Case) -> (usize, usize) {
+    let theme = Theme::default();
+    let mut before: Option<Vec<String>> = None;
+    let (mut changed, mut compared) = (0, 0);
+    for frame in 0..30_i64 {
+        let newest = 120 + frame;
+        let to = moment(newest, case.loose);
+        let from = to - 90_000;
+        let frames = frames_of(case, from, newest);
+        let window = TimeWindow { from, to, now: to };
+        let buf = render(&panel_of(case, &frames, &theme, window), 60, 14);
+        let now = units(&buf, case.marker, false);
+        assert!(marks(&buf) > 30, "The chart must hold marks.");
+        if let Some(before) = &before {
+            let (count, all) = changed_but_the_two_edges(before, &now, 4);
+            changed += count;
+            compared += all;
+        }
+        before = Some(now);
+    }
+    (changed, compared)
+}
+
+#[test]
+fn a_line_marker_changes_no_column_but_the_oldest_and_the_newest() {
+    let cases = [
+        ("one series", Case::of(Marker::Line)),
+        (
+            "two series under rule 1",
+            Case {
+                series: 2,
+                ..Case::of(Marker::Line)
+            },
+        ),
+        (
+            "a diverging chart",
+            Case {
+                series: 2,
+                below: 1,
+                ..Case::of(Marker::Line)
+            },
+        ),
+        (
+            "a diverging chart with two series on one side",
+            Case {
+                series: 3,
+                below: 1,
+                ..Case::of(Marker::Line)
+            },
+        ),
+        (
+            "samples 1,000 to 1,100 milliseconds apart",
+            Case {
+                loose: true,
+                ..Case::of(Marker::Line)
+            },
+        ),
+        (
+            "a series with holes",
+            Case {
+                holes: true,
+                ..Case::of(Marker::Line)
+            },
+        ),
+    ];
+    for marker in LINE_MARKERS {
+        for (what, case) in cases {
+            let case = Case { marker, ..case };
+            let (changed, compared) = share_of_a_line_chart_that_changes(case);
+            println!("{marker:?}, {what}: {changed} of {compared} columns changed");
+            assert!(compared > 1_000, "{what}: {compared}");
+            assert_eq!(changed, 0, "{marker:?}, {what}: no column can change.");
+        }
+    }
 }

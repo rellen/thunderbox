@@ -78,10 +78,18 @@ FOLLOWING_NOUNS = {"range", "ranges", "window", "windows", "mode", "sentence"}
 # script reports it.
 DIVERGING_NOUNS = {"chart", "charts"}
 
+# The words "box drawing character" are the name of a block of Unicode, which
+# holds the characters that make a line. ADR 0123 in docs/contributor/adr uses
+# the name. Only the noun "character" can come after the word. The word in
+# another place, such as "a drawing by hand", is the -ing form of a verb, and
+# the script reports it.
+DRAWING_NOUNS = {"character", "characters"}
+
 # Each word of this table is a technical name only before one of its nouns.
 NAMES_BEFORE_A_NOUN = {
     "following": FOLLOWING_NOUNS,
     "diverging": DIVERGING_NOUNS,
+    "drawing": DRAWING_NOUNS,
 }
 
 # direnv is a program that loads the shell of the flake for a directory. It
@@ -287,6 +295,20 @@ def selftest():
             print("ok   the checker reports two diverging lines")
         else:
             print("FAIL the checker accepted two diverging lines")
+            failures += 1
+        # The words "box drawing characters" are a technical name, and the word
+        # "drawing" before another word is not.
+        path.write_text("//! A box drawing character holds a part of a line.\n")
+        if find_faults(path):
+            print("FAIL the checker read a box drawing character as a fault")
+            failures += 1
+        else:
+            print("ok   the checker accepts a box drawing character")
+        path.write_text("//! The test compares the chart with a drawing by hand.\n")
+        if find_faults(path):
+            print("ok   the checker reports a drawing by hand")
+        else:
+            print("FAIL the checker accepted a drawing by hand")
             failures += 1
         # A span between two back quotes must not raise a fault.
         path = Path(directory) / "case.rs"
