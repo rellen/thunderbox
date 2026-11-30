@@ -6,7 +6,7 @@
 //! the unit and on the form of the number, and not on the labels of one frame.
 
 use super::*;
-use thunderbox_core::{Field, Frame, Gradient, Scale};
+use thunderbox_core::{Field, Frame, Gradient, Scale, StepWidth, TimeWindow};
 
 const MI: f64 = 1024.0 * 1024.0;
 
@@ -354,4 +354,51 @@ fn a_panel_that_states_decimals_adds_their_cells() {
     // The text `100.0%` holds 6 cells.
     assert_eq!(measure(Some(1)), 6);
     assert_eq!(measure(Some(2)), 7);
+}
+
+/// Returns a panel over a window of 20 hours with the labels of a clock. The
+/// exact step names two times of one day, as `14:00:00`. The plot of a round
+/// step shows more than one day, so its first label also names the day.
+fn a_day_of_a_round_step(step: StepWidth) -> (Vec<Frame>, TimeWindow, StepWidth) {
+    const HOUR: i64 = 3_600_000;
+    let to = 1_700_000_000_000;
+    let from = to - 20 * HOUR;
+    let stamps: Vec<i64> = (0..=200).map(|i| from - 24 * HOUR + i * HOUR / 5).collect();
+    let values = stamps.iter().map(|_| Some(5.0)).collect();
+    let frames = vec![Frame::new(vec![
+        Field::time("time", stamps),
+        Field::f64("v", values),
+    ])];
+    (frames, TimeWindow { from, to, now: to }, step)
+}
+
+#[test]
+fn the_measurement_of_a_chart_in_its_area_reads_the_first_label_that_the_plot_shows() {
+    let theme = Theme::default();
+    let (frames, window, step) = a_day_of_a_round_step(StepWidth::Round);
+    let panel = TimeSeriesPanel::new("p", PanelData::Frames(&frames), &theme)
+        .window(window)
+        .step(step)
+        .time_labels(TimeLabels::Clock);
+    let area = Rect::new(0, 0, 66, 12);
+    // `14:00:00` holds 8 cells and needs 7. `01-02 14:00` holds 11 and needs 10.
+    assert_eq!(panel.measure_label_width(), 7);
+    assert_eq!(panel.measure_label_width_in(area), 10);
+    let buf = draw(&panel, 66, 12);
+    assert_eq!(axis_column(&buf) - 1, 10);
+}
+
+#[test]
+fn the_measurement_of_a_chart_with_the_exact_step_ignores_the_area() {
+    let theme = Theme::default();
+    let (frames, window, _) = a_day_of_a_round_step(StepWidth::Exact);
+    let panel = TimeSeriesPanel::new("p", PanelData::Frames(&frames), &theme)
+        .window(window)
+        .time_labels(TimeLabels::Clock);
+    let area = Rect::new(0, 0, 66, 12);
+    assert_eq!(
+        panel.measure_label_width_in(area),
+        panel.measure_label_width()
+    );
+    assert_eq!(panel.measure_label_width_in(area), 7);
 }

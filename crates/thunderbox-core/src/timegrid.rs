@@ -156,6 +156,44 @@ impl TimeGrid {
         })
     }
 
+    /// Returns the largest time that a plot with a round step can show.
+    ///
+    /// The window has the width `width_ms`. The plot holds a count of columns
+    /// that lies between `low` and `high`. A plot of
+    /// `n` columns shows `n` round steps, and [`TimeGrid::round`] gives that
+    /// step. The time is never less than the window, because a round step is
+    /// not less than the exact step. It is less than 2.5 times the window.
+    ///
+    /// The count of the columns is not known before a chart draws, because the
+    /// width of its label column depends on its unit. A caller can ask a data
+    /// source for the largest time of the range of counts. Each column then
+    /// holds a point.
+    ///
+    /// The method returns `width_ms` when the width is 0 or less, and when
+    /// `high` is 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use thunderbox_core::TimeGrid;
+    /// // 132 columns show 132 steps of 1 second.
+    /// assert_eq!(TimeGrid::round_reach(120_000, 132, 132), 132_000);
+    /// // 50 columns show 50 steps of 5 seconds.
+    /// assert_eq!(TimeGrid::round_reach(120_000, 50, 50), 250_000);
+    /// // 59 columns need 2.03 seconds, so they show 59 steps of 5 seconds.
+    /// assert_eq!(TimeGrid::round_reach(120_000, 50, 60), 295_000);
+    /// ```
+    pub fn round_reach(width_ms: i64, low: u32, high: u32) -> i64 {
+        let (low, high) = (low.min(high).max(1), low.max(high));
+        (low..=high)
+            .filter_map(|columns| {
+                let step = Self::round(width_ms, columns)?.width_ms;
+                Some(clamp_i64(i128::from(step) * i128::from(columns)))
+            })
+            .max()
+            .unwrap_or(width_ms)
+    }
+
     /// Returns the step as a pair of whole numbers.
     ///
     /// The first number is a width in milliseconds. The second number is a count
@@ -784,5 +822,50 @@ mod tests {
         assert_eq!(out[0].0, i64::MIN);
         assert_eq!(out[0].1, Some(1.0));
         assert_eq!(out[2].1, Some(2.0));
+    }
+
+    #[test]
+    fn the_reach_of_a_round_step_is_never_less_than_the_window() {
+        for width in [1_000, 59_999, 60_000, 120_000, 600_000, 86_400_000] {
+            for columns in 1..400 {
+                let reach = TimeGrid::round_reach(width, columns, columns);
+                assert!(reach >= width, "{width} ms and {columns} columns: {reach}");
+                assert!(
+                    reach * 2 < width * 5 + 1,
+                    "{width} ms and {columns}: {reach}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_reach_of_a_round_step_is_the_count_of_columns_times_the_step() {
+        assert_eq!(TimeGrid::round_reach(120_000, 132, 132), 132_000);
+        assert_eq!(TimeGrid::round_reach(120_000, 50, 50), 250_000);
+        assert_eq!(TimeGrid::round_reach(120_000, 60, 60), 120_000);
+    }
+
+    #[test]
+    fn the_reach_of_a_range_of_counts_is_the_largest_reach_of_the_range() {
+        let each: Vec<i64> = (50..=60)
+            .map(|columns| TimeGrid::round_reach(120_000, columns, columns))
+            .collect();
+        assert_eq!(
+            TimeGrid::round_reach(120_000, 50, 60),
+            *each.iter().max().unwrap()
+        );
+        // The count 59 gives a step of 5 seconds, and the count 60 gives 2.
+        assert!(each.iter().any(|reach| *reach > 250_000), "{each:?}");
+        assert_eq!(
+            TimeGrid::round_reach(120_000, 60, 50),
+            each.into_iter().max().unwrap()
+        );
+    }
+
+    #[test]
+    fn the_reach_of_a_window_with_no_width_or_no_column_is_the_width() {
+        assert_eq!(TimeGrid::round_reach(0, 10, 20), 0);
+        assert_eq!(TimeGrid::round_reach(-5, 10, 20), -5);
+        assert_eq!(TimeGrid::round_reach(60_000, 0, 0), 60_000);
     }
 }

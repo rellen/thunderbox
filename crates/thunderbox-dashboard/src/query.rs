@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use thunderbox_core::{
-    Frame, INPUT_UNITS, InputUnit, Query, QueryRequest, Target, TimeRange, Timestamp, Values,
-    legend, variable,
+    Frame, INPUT_UNITS, InputUnit, Query, QueryRequest, RelativeTime, Target, TimeGrid, TimeRange,
+    Timestamp, Values, legend, variable,
 };
 use thunderbox_source::{DataSource, Registry};
 use tokio::task::JoinSet;
@@ -73,6 +73,49 @@ pub(crate) struct PanelQueries {
     pub targets: Vec<Target>,
     /// The largest number of points that each query of this panel returns.
     pub budget: u32,
+    /// The least and the most columns of dots that the plot of this panel can
+    /// hold. The value is `Some` for a chart with a round step, and `None` for
+    /// each other panel.
+    ///
+    /// A chart with a round step shows more time than its window. The set of
+    /// queries then asks a data source for the time that the plot shows. Each
+    /// column of the plot then holds a point. ADR 0113 in
+    /// `docs/contributor/adr` records the decision. The runtime reads the width
+    /// of the panel for these two numbers. It cannot know the width of the label
+    /// column before the data source answers.
+    pub plot_dots: Option<(u32, u32)>,
+}
+
+/// Returns the range and the point limit that a panel asks about.
+///
+/// A panel with no `plot_dots` asks about the range of the dashboard, with its
+/// own point limit. A panel with a round step asks about a longer range. The
+/// range ends at the same moment, and it starts early enough for the plot
+/// ([`TimeGrid::round_reach`] gives that time). The point limit grows with the
+/// range. The distance between two points therefore stays as it is for a chart
+/// with the exact step.
+fn plot_range(
+    range: &TimeRange,
+    now: Timestamp,
+    budget: u32,
+    plot_dots: Option<(u32, u32)>,
+) -> (TimeRange, u32) {
+    let Some((low, high)) = plot_dots else {
+        return (range.clone(), budget);
+    };
+    let window = range.window(now);
+    let width = window.span_ms();
+    let reach = TimeGrid::round_reach(width, low, high);
+    if reach <= width {
+        return (range.clone(), budget);
+    }
+    let scaled =
+        (i128::from(budget) * i128::from(reach) + i128::from(width) - 1) / i128::from(width);
+    let longer = TimeRange {
+        from: RelativeTime::Absolute(window.to.saturating_sub(reach)),
+        to: RelativeTime::Absolute(window.to),
+    };
+    (longer, u32::try_from(scaled).unwrap_or(u32::MAX))
 }
 
 /// What one set of queries does about one panel of the dashboard.
@@ -178,8 +221,7 @@ pub async fn run_all(
         // holds each one behind an `Arc`.
         let sources = sources.clone();
         let targets = one_panel.targets.clone();
-        let budget = one_panel.budget;
-        let range = range.clone();
+        let (range, budget) = plot_range(range, now, one_panel.budget, one_panel.plot_dots);
         let values = values.clone();
         asked.push(index);
         jobs.push(async move { run_panel(&sources, &targets, &range, budget, now, &values).await });
@@ -644,7 +686,13 @@ mod tests {
     fn asks(panels: Vec<Vec<Target>>, budget: u32) -> Vec<PanelJob> {
         panels
             .into_iter()
-            .map(|targets| PanelJob::Ask(PanelQueries { targets, budget }))
+            .map(|targets| {
+                PanelJob::Ask(PanelQueries {
+                    targets,
+                    budget,
+                    plot_dots: None,
+                })
+            })
             .collect()
     }
 
@@ -658,10 +706,12 @@ mod tests {
             PanelJob::Ask(PanelQueries {
                 targets: vec![target("wide", None)],
                 budget: 146,
+                plot_dots: None,
             }),
             PanelJob::Ask(PanelQueries {
                 targets: vec![target("narrow", None)],
                 budget: 74,
+                plot_dots: None,
             }),
         ];
         let snapshot = run_all(&sources, &panels, &range(), 1_000_000, &no_values()).await;
@@ -689,11 +739,13 @@ mod tests {
             PanelJob::Ask(PanelQueries {
                 targets: vec![target("first", None)],
                 budget: 10,
+                plot_dots: None,
             }),
             PanelJob::Skip(PanelState::Loading),
             PanelJob::Ask(PanelQueries {
                 targets: vec![target("third", None)],
                 budget: 10,
+                plot_dots: None,
             }),
         ];
         let snapshot = run_all(&sources, &panels, &range(), 1_000_000, &no_values()).await;
@@ -1863,5 +1915,51 @@ mod tests {
             panic!("Each frame keeps the fifth duty, so the panel holds the answer.");
         };
         assert_eq!(frames.len(), 3, "The panel must keep every frame.");
+    }
+
+    #[test]
+    fn a_panel_with_no_plot_dots_asks_about_the_range_of_the_dashboard() {
+        let (asked, budget) = plot_range(&range(), 1_000_000, 146, None);
+        assert_eq!(asked, range());
+        assert_eq!(budget, 146);
+    }
+
+    #[test]
+    fn a_panel_with_a_round_step_asks_about_the_time_that_its_plot_shows() {
+        // The range holds 120 seconds, and the plot holds 132 columns of 1
+        // second each.
+        let live = TimeRange {
+            from: RelativeTime::Offset(-120_000),
+            to: RelativeTime::Now,
+        };
+        let (asked, budget) = plot_range(&live, 1_000_000, 100, Some((50, 50)));
+        // 50 columns of 5 seconds show 250 seconds.
+        assert_eq!(asked.window(1_000_000).from, 750_000);
+        assert_eq!(asked.window(1_000_000).to, 1_000_000);
+        assert!(!asked.moves_with_the_clock());
+        // The distance between two points stays as it is for the window.
+        assert_eq!(budget, 209);
+    }
+
+    #[test]
+    fn a_range_that_a_round_step_widens_ends_at_the_end_of_the_range() {
+        let held = TimeRange {
+            from: RelativeTime::Absolute(500_000),
+            to: RelativeTime::Absolute(620_000),
+        };
+        let (asked, _) = plot_range(&held, 9_999_999, 100, Some((132, 132)));
+        let window = asked.window(9_999_999);
+        assert_eq!((window.from, window.to), (488_000, 620_000));
+    }
+
+    #[test]
+    fn a_round_step_that_shows_the_window_alone_leaves_the_range_as_it_is() {
+        let live = TimeRange {
+            from: RelativeTime::Offset(-120_000),
+            to: RelativeTime::Now,
+        };
+        let (asked, budget) = plot_range(&live, 1_000_000, 100, Some((60, 60)));
+        assert_eq!(asked, live);
+        assert_eq!(budget, 100);
     }
 }

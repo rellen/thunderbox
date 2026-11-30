@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use ratatui_core::layout::{Rect, Size};
 use thunderbox_core::{
-    Dashboard, PanelKind, Query, Result, TimeRange, max_data_points, now_ms, parse_duration_ms,
+    Dashboard, Panel, PanelKind, Query, Result, StepWidth, TimeRange, max_data_points, now_ms,
+    parse_duration_ms,
 };
 use thunderbox_source::Registry;
 use thunderbox_widgets::{Marker, draws_a_panel};
@@ -900,6 +901,36 @@ impl DashboardRuntime {
             .collect()
     }
 
+    /// Returns the least and the most columns of dots that the plot of a panel
+    /// can hold. The method returns `None` for a panel that needs no count.
+    ///
+    /// Only a time series panel with `step = "round"` needs the count, because
+    /// its plot shows more time than its window. [`PanelQueries::plot_dots`]
+    /// holds the rule.
+    ///
+    /// The plot lies inside the border of the panel, to the right of the label
+    /// column and of the axis. The label column holds 4 cells at least (`100%`),
+    /// and 12 cells at most (`999.9Mibit/s`). A chart gives no more than a
+    /// third of its width to the labels. The runtime knows no unit before a data
+    /// source answers, so it reads both ends of that range. The argument
+    /// `budget` is the point limit of the panel, which holds the width of the
+    /// panel times the columns of dots of one cell.
+    fn plot_dots_of(&self, panel: &Panel, budget: u32) -> Option<(u32, u32)> {
+        if panel.kind != PanelKind::TimeSeries || panel.step != Some(StepWidth::Round) {
+            return None;
+        }
+        let subcells = u32::from(self.marker.horizontal_subcells().max(1));
+        let width = budget / subcells;
+        let inner = width.saturating_sub(2);
+        let widest_label = 12.min(inner / 3);
+        let narrowest_label = 4.min(widest_label);
+        let cells = |label: u32| inner.saturating_sub(label + 1);
+        Some((
+            cells(widest_label) * subcells,
+            cells(narrowest_label) * subcells,
+        ))
+    }
+
     /// Returns what the next set of queries does about each panel, in the order
     /// of the dashboard.
     ///
@@ -925,6 +956,7 @@ impl DashboardRuntime {
                 Some(budget) => PanelJob::Ask(PanelQueries {
                     targets: panel.targets.clone(),
                     budget,
+                    plot_dots: self.plot_dots_of(panel, budget),
                 }),
                 // The job carries the state that a panel which the renderer
                 // drops keeps. `kept_state` states that rule.
@@ -1724,5 +1756,53 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         assert_eq!(next_due(base, base + ms(999), second), base + second);
         assert_eq!(next_due(base, base + ms(1_000), second), base + 2 * second);
         assert_eq!(next_due(base, base + ms(3_500), second), base + 4 * second);
+    }
+
+    /// Returns the runtime of a dashboard with two charts, one with each form
+    /// of the step, and one gauge.
+    fn two_forms_of_the_step() -> Vec<PanelJob> {
+        let dashboard = Dashboard::from_toml(
+            "title = \"t\"\n[source.one]\nkind = \"testdata\"\n\
+             [[panel]]\ntitle = \"a\"\nkind = \"timeseries\"\nstep = \"round\"\n\
+             grid = { x = 0, y = 0, w = 24, h = 8 }\n\
+             [[panel.target]]\nsource = \"one\"\nexpr = \"sine\"\n\
+             [[panel]]\ntitle = \"b\"\nkind = \"timeseries\"\n\
+             grid = { x = 0, y = 8, w = 24, h = 8 }\n\
+             [[panel.target]]\nsource = \"one\"\nexpr = \"sine\"\n\
+             [[panel]]\ntitle = \"c\"\nkind = \"gauge\"\n\
+             grid = { x = 0, y = 16, w = 24, h = 8 }\n\
+             [[panel.target]]\nsource = \"one\"\nexpr = \"sine\"\n",
+        )
+        .expect("The dashboard must be correct.");
+        let runtime = tokio::runtime::Runtime::new().expect("The test needs a runtime.");
+        let mut runtime =
+            DashboardRuntime::new(dashboard, Registry::new(), runtime.handle().clone())
+                .expect("The runtime must start.");
+        runtime.set_panel_area(Size::new(100, 30));
+        runtime.panel_jobs(Kept::Answers)
+    }
+
+    /// The plot of a panel of 100 cells lies inside the border, to the right of
+    /// a label column of 4 to 12 cells and of the axis. It holds 85 to 93
+    /// cells, which are 170 to 186 columns of dots with the braille marker.
+    #[test]
+    fn a_chart_with_a_round_step_asks_for_the_columns_of_its_plot() {
+        let jobs = two_forms_of_the_step();
+        let plot_dots = |job: &PanelJob| match job {
+            PanelJob::Ask(queries) => queries.plot_dots,
+            PanelJob::Skip(_) => panic!("The runtime must ask about this panel."),
+        };
+        assert_eq!(plot_dots(&jobs[0]), Some((170, 186)));
+    }
+
+    #[test]
+    fn a_chart_with_the_exact_step_and_a_gauge_ask_for_no_plot() {
+        let jobs = two_forms_of_the_step();
+        for job in &jobs[1..] {
+            let PanelJob::Ask(queries) = job else {
+                panic!("The runtime must ask about this panel.");
+            };
+            assert_eq!(queries.plot_dots, None);
+        }
     }
 }

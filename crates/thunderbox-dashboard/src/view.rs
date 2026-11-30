@@ -267,7 +267,7 @@ impl DashboardView {
             }
             let need = self
                 .time_series(panel, index, snapshot, false, None)
-                .measure_label_width();
+                .measure_label_width_in(place);
             let width = widths.entry(column_of(panel.grid)).or_insert(0);
             *width = (*width).max(need);
         }

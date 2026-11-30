@@ -196,7 +196,7 @@ step. A panel and a data source both use it, so they cannot differ.
 | 1 | The type `TimeGrid`, its tests, and this record (decisions 1, 2, and 4 in the form of the type) | in the code |
 | 2 | The sysinfo data source and the testdata data source reduce on the grid (decision 4). The Prometheus data source already puts both ends of its range on whole steps, and stage 2 adds one test of that rule. | in the code |
 | 3 | `TimeSeriesPanel` on the grid, the moves of decision 3, the edges, and the panel field of decision 2 (decisions 1, 2, 3, 7, 10, and 11) | in the code |
-| 4 | The axis of values and the width of the labels (decisions 5 and 6) | parts A and B are in the code |
+| 4 | The axis of values and the width of the labels (decisions 5 and 6), and the request for the time that a round step shows | parts A, B, and C are in the code |
 | 5 | Tests that the stat tile chart and the small chart of the grid panel move as one shape | later |
 | 6 | The documents and the pictures of each chart that moves | later |
 | 7 | The refresh against a fixed clock (decision 8) | in the code; ADR 0114 records it |
@@ -209,13 +209,24 @@ A later stage changes this table when it merges.
   `testdata` use it after stage 2. The time series panel uses it after stage 3.
 - A chart with a window draws one probe chart more than before. The section
   "Measurements" gives the time.
-- A data source answers for the window. A plot with a round step is wider than
-  the window, so its oldest columns hold no point. The share of those columns
-  can reach one half, when the exact step is a little more than a round time.
-  A later change can let the runtime ask for the width of the plot.
-- A program that draws a stack of charts measures the label column with no
-  area. The measurement names the two ends of the window. The first label of
-  a chart with a round step can be one cell wider than that.
+- A plot with a round step is wider than the window. The runtime therefore
+  asks the data source for the time that the plot shows (part C of stage 4).
+  `PanelQueries::plot_dots` in `crates/thunderbox-dashboard/src/query.rs` holds
+  the least and the most columns of dots of the plot. `plot_range` makes a
+  longer range that ends at the same moment. The runtime
+  cannot know the width of the label column before the data source answers,
+  because that width depends on the unit. It therefore reads both ends of the
+  range of widths (4 to 12 cells), and `TimeGrid::round_reach` returns the
+  largest time that any count in that range shows. The point limit grows with
+  the range, so the distance between two points stays as it is for the exact
+  step. A panel with the exact step asks as it did before. The request can ask
+  for more time than the plot shows (up to 2.5 times the window). When the
+  label column is wider than that range, a column at the old edge can still
+  hold no point.
+- A program that draws a stack of charts measures the label column with the
+  area of each chart. `TimeSeriesPanel::measure_label_width_in` finds the first
+  label that the plot of a round step shows. `measure_label_width` reads no area,
+  and it names the two ends of the window.
 - A chart of two series with no fill moves by whole cells, as a filled chart of
   two series does.
 - Three charts take no grid of the chart: the stat tile, the small chart of a

@@ -145,9 +145,109 @@ async fn a_panel_that_states_a_round_step_moves_by_the_same_count_of_columns() {
     for pair in screens.windows(2) {
         let (count, shift) = changed(&pair[0], &pair[1], 8);
         assert_eq!(shift, 2, "{count} columns changed.");
-        // The plot shows more than the window, and the data source answers
-        // for the window. The oldest sample of each answer therefore lies
-        // inside the plot, and the columns at that edge can change.
-        assert!(count <= 4, "{count} columns changed.");
+        // The runtime asks the data source for the time that the plot shows.
+        // The plot then holds a point in each column up to its oldest column.
+        assert_eq!(count, 0, "{count} columns changed.");
     }
+}
+
+#[tokio::test]
+async fn a_chart_with_a_round_step_holds_a_point_in_each_column_of_its_plot() {
+    // The plot shows 500 milliseconds in each of its columns of dots, and that
+    // is more than the 60 seconds of the window. The data source must answer
+    // for the whole plot.
+    let screens = screens(&dashboard("step = \"round\""), &[START]).await;
+    let empty = screens[0].iter().filter(|c| !c.contains('1')).count();
+    assert!(screens[0].len() > 100, "{}", screens[0].len());
+    assert_eq!(empty, 0, "{empty} columns of the plot hold no point.");
+}
+
+/// Returns the row of the labels of the axis of time of a chart that runs over
+/// the window from `START`.
+async fn time_labels(lines: &str) -> String {
+    let registry =
+        Registry::new().with("one", Arc::new(thunderbox_source_testdata::TestData::new()));
+    let dashboard = dashboard(lines);
+    let mut runtime = DashboardRuntime::new(
+        dashboard.clone(),
+        registry,
+        tokio::runtime::Handle::current(),
+    )
+    .expect("The runtime must start.");
+    runtime.set_panel_area(Size::new(AREA.width, AREA.height));
+    runtime.set_time_range(TimeRange {
+        from: RelativeTime::Offset(-60_000),
+        to: RelativeTime::Now,
+    });
+    settle(&runtime).await;
+    let mut buf = Buffer::empty(AREA);
+    DashboardView::new().render(&dashboard, &runtime.snapshot(), AREA, &mut buf);
+    let (_, axis_y) = corner(&buf);
+    (1..buf.area.width - 1)
+        .map(|x| buf[(x, axis_y + 1)].symbol())
+        .collect::<String>()
+}
+
+#[tokio::test]
+async fn the_labels_of_a_round_step_name_the_ends_that_the_plot_shows() {
+    let exact = time_labels("").await;
+    let round = time_labels("step = \"round\"").await;
+    assert!(exact.contains("-60s") && exact.contains("now"), "{exact}");
+    // The plot of a round step shows more than 60 seconds, so its first label
+    // names a moment before `-60s`.
+    assert!(round.contains("now"), "{round}");
+    assert!(!round.contains("-60s"), "{round}");
+    // The plot of the panel holds 186 columns of dots of 500 milliseconds each.
+    assert!(round.contains("-93s"), "{round}");
+}
+
+/// Returns the column of the corner of each chart that the screen holds.
+fn corners(buf: &Buffer) -> Vec<u16> {
+    (0..buf.area.height)
+        .flat_map(|y| (0..buf.area.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| buf[(x, y)].symbol() == "└")
+        .map(|(x, _)| x)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_stack_measures_the_first_label_that_the_plot_of_a_round_step_shows() {
+    // A held range of 20 hours names the clock. The plot of a round step shows
+    // more than one day. Its first label therefore also holds the day, and it
+    // holds 3 more cells than the label of the exact step.
+    let dashboard = Dashboard::from_toml(
+        "title = \"test\"\nalign = \"column\"\n[source.one]\nkind = \"testdata\"\n\
+         [[panel]]\ntitle = \"round\"\nkind = \"timeseries\"\nstep = \"round\"\n\
+         grid = { x = 0, y = 0, w = 24, h = 8 }\n\
+         [[panel.target]]\nsource = \"one\"\nexpr = \"random_walk\"\n\
+         [[panel]]\ntitle = \"exact\"\nkind = \"timeseries\"\n\
+         grid = { x = 0, y = 8, w = 24, h = 8 }\n\
+         [[panel.target]]\nsource = \"one\"\nexpr = \"random_walk\"\n",
+    )
+    .expect("The dashboard must be correct.");
+    let registry =
+        Registry::new().with("one", Arc::new(thunderbox_source_testdata::TestData::new()));
+    let area = Rect::new(0, 0, 66, 24);
+    let mut runtime = DashboardRuntime::new(
+        dashboard.clone(),
+        registry,
+        tokio::runtime::Handle::current(),
+    )
+    .expect("The runtime must start.");
+    runtime.set_panel_area(Size::new(area.width, area.height));
+    runtime.set_time_range(TimeRange {
+        from: RelativeTime::Absolute(START - 20 * 3_600_000),
+        to: RelativeTime::Absolute(START),
+    });
+    settle(&runtime).await;
+    let mut buf = Buffer::empty(area);
+    DashboardView::new().render(&dashboard, &runtime.snapshot(), area, &mut buf);
+    let corners = corners(&buf);
+    assert_eq!(corners.len(), 2, "The screen must hold two charts.");
+    assert_eq!(
+        corners[0], corners[1],
+        "Both charts must start at the same cell."
+    );
+    // The label `01-02 14:00` holds 11 cells and needs 10.
+    assert_eq!(corners[0], 11);
 }

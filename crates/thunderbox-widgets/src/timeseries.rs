@@ -319,13 +319,56 @@ impl<'a> TimeSeriesPanel<'a> {
     ///
     /// A caller passes the largest of these widths to
     /// [`TimeSeriesPanel::label_width`]. That method describes the whole rule.
+    ///
+    /// The method reads no area, so it names the two ends of the window in the
+    /// first label of the axis of time. A chart with a round step names an
+    /// earlier moment there. [`TimeSeriesPanel::measure_label_width_in`] reads
+    /// the moment that the plot shows.
     pub fn measure_label_width(&self) -> u16 {
+        self.measure(self.window.and_then(window_labels))
+    }
+
+    /// Returns the width that the labels of this panel need at the left edge,
+    /// for a chart that fills `area`.
+    ///
+    /// The result equals [`TimeSeriesPanel::measure_label_width`], except for a
+    /// chart with a round step. Such a chart shows more time than its window,
+    /// and its first label of the axis of time names the oldest moment of the
+    /// plot. The method finds that moment from the plot that `area` holds, so
+    /// the measurement covers the label that the chart draws. A panel with the
+    /// exact step, a panel with no window, and an area that holds no chart give
+    /// the result of [`TimeSeriesPanel::measure_label_width`].
+    pub fn measure_label_width_in(&self, area: Rect) -> u16 {
+        if self.step != StepWidth::Round || self.window.is_none() || !draws_a_panel(area.as_size())
+        {
+            return self.measure_label_width();
+        }
+        let Some((plot, now)) = self.plot() else {
+            return 0;
+        };
+        let block = panel_block(self.title, self.theme, self.focused, area.width);
+        let settled = if self.diverges(&plot) {
+            let (upper, zero, lower) = self.side_labels(&plot, &self.ends_of(&plot));
+            let below = plot.series.iter().filter(|series| series.below).count();
+            let shares_cells = below >= 2 || plot.series.len() - below >= 2;
+            let first = self.diverging_labels(3, upper, zero, lower);
+            self.settle(plot, shares_cells, now, area, &block, &|_| first.clone())
+        } else {
+            let several = plot.series.len() >= 2;
+            self.settle(plot, several, now, area, &block, &|plot| {
+                self.value_axis_labels(plot)
+            })
+        };
+        self.measure(settled.plot.label_bounds)
+    }
+
+    /// Returns the width that the labels need, with `bounds` as the two moments
+    /// that the labels of the axis of time name.
+    fn measure(&self, bounds: Option<[f64; 2]>) -> u16 {
         let Some((mut plot, now)) = self.plot() else {
             return 0;
         };
-        // A chart on the grid of time names the two ends of its window. The
-        // measurement reads the same labels as the draw.
-        plot.label_bounds = self.window.and_then(window_labels);
+        plot.label_bounds = bounds;
         let format = self.options.format_for(&plot.config);
         let values = if self.diverges(&plot) {
             let (upper, zero, lower) = self.side_labels(&plot, &self.ends_of(&plot));
@@ -342,6 +385,21 @@ impl<'a> TimeSeriesPanel<'a> {
         // takes more.
         let values = values.max(format.widest_label());
         needed_label_width(&plot, self.time_labels, now, values)
+    }
+
+    /// Returns the labels of the axis of values of a diverging chart, for a plot
+    /// of `rows` rows. [`diverging::label_rows`] places the texts.
+    fn diverging_labels(
+        &self,
+        rows: u16,
+        upper: Option<String>,
+        zero: String,
+        lower: Option<String>,
+    ) -> Vec<Line<'static>> {
+        diverging::label_rows(rows, upper, zero, lower)
+            .into_iter()
+            .map(|text| Line::from(Span::styled(text, self.theme.muted)))
+            .collect()
     }
 
     /// Returns `true` when the chart of this plot is a diverging chart.
@@ -857,24 +915,12 @@ impl<'a> TimeSeriesPanel<'a> {
         area: Rect,
         buf: &mut Buffer,
     ) {
-        let style = self.theme.muted;
         let ends = self.ends_of(&plot);
         let (upper, zero, lower) = self.side_labels(&plot, &ends);
-        let lines = |texts: Vec<String>| -> Vec<Line<'static>> {
-            texts
-                .into_iter()
-                .map(|text| Line::from(Span::styled(text, style)))
-                .collect()
-        };
         // The chart takes the width of its label column from its widest
         // label. The first chart holds the same three texts as the last
         // chart, so both give the plot the same cells.
-        let first = lines(diverging::label_rows(
-            3,
-            upper.clone(),
-            zero.clone(),
-            lower.clone(),
-        ));
+        let first = self.diverging_labels(3, upper.clone(), zero.clone(), lower.clone());
         let below = plot.series.iter().filter(|series| series.below).count();
         let shares_cells = below >= 2 || plot.series.len() - below >= 2;
         let Settled {
@@ -891,7 +937,7 @@ impl<'a> TimeSeriesPanel<'a> {
         let count = rows.end - rows.start;
         let axis = DotAxis::new(count, self.marker.vertical_subcells());
         let diverged = diverge(&plot, &ends, &axis);
-        let labels = lines(diverging::label_rows(count, upper, zero, lower));
+        let labels = self.diverging_labels(count, upper, zero, lower);
         let parts = self.parts_with_labels(&diverged, now, area, block, labels);
         if self.filled && diverged.series.len() >= 2 {
             let (above, _) = diverging::side_rows(count);

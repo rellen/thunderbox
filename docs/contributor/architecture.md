@@ -517,6 +517,9 @@ A chart that holds two series or more on one side of its plot moves by whole
 cells. The last column of its plot is then always the last column of dots of a
 cell. A panel that holds no window takes no grid, and it draws as it did before
 this rule. The field `step` of a panel selects the exact step or a round step.
+A chart with a round step shows more time than its window. `plot_range` in
+`crates/thunderbox-dashboard/src/query.rs` then asks the data source for that
+time, and a panel with the exact step asks for the window alone.
 
 One draw of a chart of one series holds one more chart than before: the probe.
 Measured in a release build on one machine, a chart of 73 by 9 cells took 21

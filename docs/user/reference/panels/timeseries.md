@@ -135,8 +135,17 @@ The field `step` chooses the width of one step:
 
 A panel that states no value uses `"exact"`.
 
-A data source answers for the window. With `step = "round"` the plot is wider
-than the window, so the oldest columns of the plot hold no point.
+With `step = "round"` the plot is wider than the window. The program therefore
+asks the data source for the time that the plot shows. Each column of the plot
+then holds a point when the data source holds one. The program cannot know the
+width of the label column before the data source answers. It therefore asks
+for the largest time that a label column of 4 to 12 cells gives. A chart with
+the exact step asks for the window alone. The labels of the axis of time name the
+two moments that the plot shows.
+
+A dashboard with `align = "column"` measures the label column of such a chart
+with the area of the chart. The first label of the axis of time names an
+earlier moment than the start of the window, and that label can need more cells.
 
 A chart takes no grid in each of these three conditions. Its axis of time then
 covers the window and each point:
