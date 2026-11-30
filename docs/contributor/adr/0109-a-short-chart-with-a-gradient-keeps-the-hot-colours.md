@@ -128,6 +128,10 @@ count of the tests that failed.
 | the check `from_top >= rows` leaves the code | 1 |
 | `row_colour` does not call `color_of_short_plot` | 7 |
 
+The scene `gradient` of `scripts/record-demo.py` holds a third panel, whose
+chart holds 2 rows of cells. The picture `docs/media/gradient.gif` shows yellow
+below red there. The picture holds 22,546 bytes.
+
 ## Designs that the project rejected
 
 - **The colour at the middle of each row, for each height.** This is the rule

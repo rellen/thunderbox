@@ -22,7 +22,8 @@ own list of keys. The scenes are these:
     stack_none      Two charts in one column, under no rule.
     stack_column    The same two charts, under the rule `align = "column"`.
     too_small       A terminal that is too small for one panel of its dashboard.
-    gradient        Two charts of one series that colour each cell by its height.
+    gradient        Three charts of one series that colour each cell by its
+                    height.
     rows            The row panels, which collapse and expand.
     bits            Two panels that draw one rate, the first in bytes and the
                     second in bits.
@@ -275,10 +276,13 @@ legend = "series {{series}}"
 
 # The dashboard of the gradient scene.
 #
-# The two panels draw the same wave of one series, on an axis from 0 to 100.
+# The three panels draw the same wave of one series, on an axis from 0 to 100.
 # The first panel states the default gradient, which draws three bands. The
 # second panel states a blend, which changes the colour on each row of cells.
-# The fixed ends of the axis keep each band at one place.
+# The third panel states the default gradient too. It is low, so its chart
+# holds 2 rows of cells for 3 colours. It keeps the hot colours: it shows
+# yellow below red, and it shows no green. The fixed ends of the axis keep
+# each band at one place.
 GRADIENT_DASHBOARD = """
 title = "gradient"
 refresh = "1s"
@@ -311,6 +315,18 @@ max = 100
 grid = { x = 12, y = 0, w = 12, h = 8 }
 [panel.gradient]
 blend = true
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "steps on two rows"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+gradient = true
+grid = { x = 0, y = 8, w = 24, h = 4 }
 [[panel.target]]
 source = "test"
 expr = "sine"
@@ -483,17 +499,20 @@ SCENES = {
             (0.4, "q"),  # Stop the program.
         ],
     },
-    # This scene records two charts that colour each cell by its height. The
+    # This scene records three charts that colour each cell by its height. The
     # scene sends no key, so a reader compares the bands of the first chart
-    # with the blend of the second chart.
+    # with the blend of the second chart. The third chart holds 2 rows of
+    # cells, and it shows the two colours that such a chart keeps.
     "gradient": {
         "program": "target/debug/thunderbox",
         "dashboard": GRADIENT_DASHBOARD,
         "cols": 80,
-        "rows": 14,
+        # The grid holds 12 rows, and the terminal gives it 18 lines. The low
+        # panel then takes 6 lines, and its chart holds 2 rows of cells.
+        "rows": 19,
         "steps": [
             # The testdata data source builds the points of the whole window at
-            # once, so both charts are full from the first frame.
+            # once, so each chart is full from the first frame.
             (4.0, ""),
             (0.4, "q"),  # Stop the program.
         ],
