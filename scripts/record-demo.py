@@ -289,6 +289,77 @@ source = "test"
 expr = "ramp"
 """
 
+# The dashboard of the half_bars scene. The four panels read the same query, and
+# they differ in one line, which is the field `bar`. The first panel draws full
+# bars, so two bars in two rows touch. The other three panels state `half`,
+# `third`, and `line`. Each bar of those panels stands in the middle of its row,
+# and space separates two bars. All four panels read testdata, so the scene
+# needs no server and no work on this machine. The text is the dashboard of the
+# page `docs/user/how-to/draw-thin-bars-with-space-between-them.md`.
+HALF_BARS_DASHBOARD = """
+title = "bars"
+refresh = "1s"
+
+[source.test]
+kind = "testdata"
+series = 4
+
+[[panel]]
+title = "full"
+kind = "bargauge"
+unit = "percent"
+min = 0
+max = 100
+grid = { x = 0, y = 0, w = 12, h = 8 }
+
+[[panel.target]]
+source = "test"
+expr = "random_walk"
+legend = "{{series}}"
+
+[[panel]]
+title = "half"
+kind = "bargauge"
+unit = "percent"
+min = 0
+max = 100
+bar = "half"
+grid = { x = 12, y = 0, w = 12, h = 8 }
+
+[[panel.target]]
+source = "test"
+expr = "random_walk"
+legend = "{{series}}"
+
+[[panel]]
+title = "third"
+kind = "bargauge"
+unit = "percent"
+min = 0
+max = 100
+bar = "third"
+grid = { x = 0, y = 8, w = 12, h = 8 }
+
+[[panel.target]]
+source = "test"
+expr = "random_walk"
+legend = "{{series}}"
+
+[[panel]]
+title = "line"
+kind = "bargauge"
+unit = "percent"
+min = 0
+max = 100
+bar = "line"
+grid = { x = 12, y = 8, w = 12, h = 8 }
+
+[[panel.target]]
+source = "test"
+expr = "random_walk"
+legend = "{{series}}"
+"""
+
 # The dashboard of the too_small scene.
 #
 # The three panels stand one above the other, and the first one holds 4 rows of
@@ -551,6 +622,18 @@ SCENES = {
             (6.0, "]"),
             (6.0, "]"),  # Take the choice that follows again.
             (6.0, ""),  # Let the last choice stand, and let the charts move.
+            (0.4, "q"),  # Stop the program.
+        ],
+    },
+    # This scene gives thunderbox a dashboard of four bar gauge panels. The first
+    # panel draws full bars, and the other three draw thin bars.
+    "half_bars": {
+        "program": "target/debug/thunderbox",
+        "dashboard": HALF_BARS_DASHBOARD,
+        "cols": 80,
+        "rows": 18,
+        "steps": [
+            (3.0, ""),  # The bars hold their values after the first answer.
             (0.4, "q"),  # Stop the program.
         ],
     },

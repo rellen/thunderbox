@@ -86,6 +86,10 @@ expr = "random_walk"
 legend = "{{series}}"
 ```
 
+![Four bar gauge panels draw the same four series. The panel full fills the whole height of each row, and its bars touch. The panels half, third, and line draw thinner bars in the middle of each row, with space between two rows. The bar of the panel half has half the height of a row. The bar of the panel third has one third. The bar of the panel line is the thinnest.](../../media/half_bars.gif)
+
+Look at the panels half, third, and line. Each bar is a thin line in the middle of its row, and the rows do not touch. The panel half draws the thickest bar, and the panel line draws the thinnest.
+
 ## Know what a thin bar looks like
 
 - Each thin form ends a bar on one half of a cell. A full bar ends on one

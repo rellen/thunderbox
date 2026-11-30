@@ -96,6 +96,10 @@ that rounds to no half cell draws no bar, as it does in a full bar. The name,
 the number, the colour, the range, and the note for the series that do not fit
 follow the same rules in every form.
 
+![Four bar gauge panels draw the same four series. The panel full fills the whole height of each row, and its bars touch. The panels half, third, and line draw thinner bars in the middle of each row, with space between two rows. The bar of the panel half has half the height of a row. The bar of the panel third has one third. The bar of the panel line is the thinnest.](../../../media/half_bars.gif)
+
+Look at the panels half, third, and line. Each bar is a thin line in the middle of its row, and the rows do not touch. The panel half draws the thickest bar, and the panel line draws the thinnest.
+
 A sextant needs Unicode 13, and an octant needs Unicode 16. A font or a
 terminal that does not know a character draws a box in place of it. Select
 `"third"` or `"line"` there. The page
