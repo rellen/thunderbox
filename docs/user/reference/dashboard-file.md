@@ -73,6 +73,7 @@ the field.
 | `title` | text | required | The name of the dashboard. The name must hold a character that is not a space. |
 | `refresh` | duration | none | The time between two sets of queries. The value must be more than 0. The duration cannot be larger than 9223372036854775807 milliseconds. |
 | `align` | text | `"none"` | The rule that gives one width to the charts of a stack. |
+| `title_padding` | text or inline table | `"none"` | The padding on each side of the title of a panel. |
 | `[time]` | table | the last 5 minutes | The time range that every panel shares. |
 | `[source.NAME]` | table | none | One data source. The file holds one such table for each data source. |
 | `[[variable]]` | array of tables | none | One variable. The page [Variables](variables.md) states its fields. |
@@ -120,6 +121,54 @@ its width or less to its labels.
 The guide
 [Start each chart of a stack at the same cell](../how-to/start-each-chart-of-a-stack-at-the-same-cell.md)
 uses this rule.
+
+### Field `title_padding`
+
+A panel that has a border draws its title in the top line of the border. The
+field `title_padding` states what stands on each side of the title. The field
+takes a name, or an inline table with the keys `left` and `right`:
+
+| value | the top line of a panel with the title `cpu` |
+|---|---|
+| `"none"` | `╭cpu─────╮` |
+| `"space"` | `╭ cpu ────╮` |
+| `"corners"` | `╭─╮cpu╭───╮` |
+| `{ left = "┤ ", right = " ├" }` | `╭─┤ cpu ├──╮` |
+
+The value `"none"` is the default. A dashboard that states no field
+`title_padding` draws the top line of the first row.
+
+```toml
+title_padding = "corners"
+# or
+title_padding = { left = "┤ ", right = " ├" }
+```
+
+- The field belongs to the top level of the file, beside `title` and
+  `refresh`. It applies to every panel of the dashboard that has a border. No
+  panel states it for itself.
+- The value `"corners"` puts the top-right corner of the border before the
+  title, and the top-left corner after the title. The border then steps round
+  the title.
+- A table needs both keys. Each key holds 1 to 4 characters, and it holds no
+  control character. A control character is a character that draws no cell,
+  such as a tab.
+- A text that you state keeps one cell of the border line before it. The cell
+  stands between the corner of the panel and the text. A left text that starts
+  with a space keeps no such cell.
+- A space takes the style of the title. Each other padding character takes the
+  style of the border. The border of the selected panel is cyan, so the
+  padding of that panel is cyan.
+- The panel measures the width in cells. When the title with its padding does
+  not fit in the top line, the panel draws the title with no padding. A title
+  that still does not fit is cut at the right corner.
+- A title that is empty takes no padding.
+- A row panel has no border. The padding does not reach a row panel.
+- The default dashboard of the program states no padding.
+
+The guide
+[Put a space or a corner beside each panel title](../how-to/put-a-space-or-a-corner-beside-each-panel-title.md)
+uses this field.
 
 ### Table `[time]`
 
@@ -407,6 +456,11 @@ The program rejects each of these faults:
   list;
 - the field `order`, the field `align`, or the field `reduce` holds a value
   that is not in its list;
+- the field `title_padding` holds a name that is not in its list;
+- the field `title_padding` holds a table with a key other than `left` and
+  `right`;
+- the field `title_padding` holds a table that omits the key `left` or the key
+  `right`;
 - a moment of the table `[time]` has a form that the program cannot read;
 - an offset of a moment of the table `[time]` holds a duration that does not
   fit;
@@ -450,6 +504,8 @@ table `[time]`. Both texts name the same moment.
 
 | fault | the text of the error |
 |---|---|
+| The field `title_padding` states a text of no character, or of more than 4 characters. | `The field title_padding is wrong. The text of the key KEY holds N characters. It must hold 1 to 4 characters.` |
+| The field `title_padding` states a text that holds a control character. | `The field title_padding is wrong. The text of the key KEY holds a control character. A control character draws no cell.` |
 | The title is empty, or it holds spaces alone. | `title must not be empty` |
 | The field `refresh` has a form that the program cannot read, or it holds a duration that does not fit. | `The time value "TEXT" is not correct.` and the reason |
 | The sum of the present moment and an offset of the table `[time]` does not fit in a count of milliseconds. | `` The `[time]` table holds a `FIELD` field of VALUE. The sum of the present moment and that value does not fit in a count of milliseconds. `` |

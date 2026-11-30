@@ -57,6 +57,7 @@ ALLOWED_ING = {
     "warning",  # the name of a threshold in the theme
     "string",  # a Rust type
     "heading",  # a noun: the title of a section
+    "padding",  # a noun: the name of the field title_padding, and the space beside a title
     "during",
     "according",
     "nothing",

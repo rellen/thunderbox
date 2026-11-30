@@ -14,6 +14,7 @@ use ratatui_widgets::block::Block;
 use ratatui_widgets::borders::BorderType;
 use thunderbox_core::{
     AxisGradient, BITS_IN_A_BYTE, FieldConfig, Frame, Gradient, Panel, Reduce, Scale, Threshold,
+    TitlePadding,
 };
 
 use crate::theme::terminal_color;
@@ -454,17 +455,111 @@ pub(crate) fn spread(series: &[Reduced<'_>]) -> Option<(f64, f64)> {
         })
 }
 
+/// Returns the text that stands on each side of a title.
+///
+/// The function returns the text of the left side and the text of the right
+/// side. It returns two empty texts when the title is empty, and when the
+/// title with its padding does not fit in `inner` cells. `inner` is the width
+/// of the top border, without the two corners of the panel. The title then has
+/// no padding, and the panel cuts it as before.
+///
+/// The left text of a corner form, and the left text that a dashboard states,
+/// start with one cell of the border line. A left text that starts with a space
+/// has no such cell.
+pub(crate) fn title_padding_texts(
+    title: &str,
+    padding: &TitlePadding,
+    inner: usize,
+) -> (String, String) {
+    let (left, right) = match padding {
+        TitlePadding::None => return (String::new(), String::new()),
+        TitlePadding::Space => (" ".to_string(), " ".to_string()),
+        TitlePadding::Corners => (
+            format!("{}{}", BORDER.horizontal_top, BORDER.top_right),
+            BORDER.top_left.to_string(),
+        ),
+        TitlePadding::Text { left, right } => {
+            let left = if left.starts_with(' ') {
+                left.clone()
+            } else {
+                format!("{}{left}", BORDER.horizontal_top)
+            };
+            (left, right.clone())
+        }
+    };
+    if title.is_empty() || cells_of(&left) + cells_of(title) + cells_of(&right) > inner {
+        return (String::new(), String::new());
+    }
+    (left, right)
+}
+
+/// The characters of the border of a panel.
+const BORDER: ratatui_core::symbols::border::Set<'static> = ratatui_core::symbols::border::ROUNDED;
+
+/// Returns the text of the top border of a panel, as the panel draws it.
+///
+/// The function draws nothing. A test calls it with plain values, and a second
+/// test holds it equal to the cells that [`panel_block`] draws. `width` is the width of the panel in cells. A title
+/// that does not fit is cut at the right corner, with no mark.
+#[cfg(test)]
+fn top_border_text(title: &str, padding: &TitlePadding, width: usize) -> String {
+    let inner = width.saturating_sub(2);
+    let (left, right) = title_padding_texts(title, padding, inner);
+    let mut text = String::new();
+    let mut used = 0;
+    for part in [left.as_str(), title, right.as_str()] {
+        for c in part.chars() {
+            let cells = cells_of(c.encode_utf8(&mut [0; 4]));
+            if used + cells > inner {
+                break;
+            }
+            text.push(c);
+            used += cells;
+        }
+    }
+    let mut line = String::from(BORDER.top_left);
+    line.push_str(&text);
+    for _ in used..inner {
+        line.push_str(BORDER.horizontal_top);
+    }
+    line.push_str(BORDER.top_right);
+    line
+}
+
+/// Returns the spans of one side of the padding of a title.
+///
+/// A space takes the style of the title. Each other character takes the style of
+/// the border, so a corner stays part of the border.
+fn padding_spans(text: String, border: Style, title: Style) -> Vec<Span<'static>> {
+    text.chars()
+        .map(|c| Span::styled(c.to_string(), if c == ' ' { title } else { border }))
+        .collect()
+}
+
 /// Returns the border of a panel.
-pub(crate) fn panel_block<'a>(title: &'a str, theme: &Theme, focused: bool) -> Block<'a> {
+///
+/// `width` is the width of the area of the panel, in cells. The border draws the
+/// padding of the title that `theme` states, when the title and the padding fit.
+pub(crate) fn panel_block<'a>(
+    title: &'a str,
+    theme: &Theme,
+    focused: bool,
+    width: u16,
+) -> Block<'a> {
     let border = if focused {
         theme.border_focused
     } else {
         theme.border
     };
+    let inner = usize::from(width).saturating_sub(2);
+    let (left, right) = title_padding_texts(title, &theme.title_padding, inner);
+    let mut spans = padding_spans(left, border, theme.title);
+    spans.push(Span::styled(title, theme.title));
+    spans.extend(padding_spans(right, border, theme.title));
     Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(border)
-        .title(Line::from(Span::styled(title, theme.title)))
+        .title(Line::from(spans))
 }
 
 /// Returns the frames of the panel, or the text that stands in their place.
@@ -1553,5 +1648,155 @@ grid = { x = 0, y = 0, w = 6, h = 4 }
         assert!(!with.colours_by_gradient(f64::NAN, &plain, None));
         assert!(!with.colours_by_gradient(40.0, &identifier, None));
         assert!(!none.colours_by_gradient(40.0, &plain, None));
+    }
+
+    /// Returns the padding that a dashboard states with two texts.
+    fn text(left: &str, right: &str) -> TitlePadding {
+        TitlePadding::Text {
+            left: left.to_string(),
+            right: right.to_string(),
+        }
+    }
+
+    #[test]
+    fn the_text_of_the_top_border_is_the_text_that_panel_block_draws() {
+        let theme = Theme::default();
+        for padding in [
+            TitlePadding::None,
+            TitlePadding::Space,
+            TitlePadding::Corners,
+            text("┤ ", " ├"),
+            text(" ┤", "├ "),
+        ] {
+            for title in ["", "cpu", "cpuabcdefg", "a"] {
+                for width in 2..30_u16 {
+                    let theme = Theme {
+                        title_padding: padding.clone(),
+                        ..theme.clone()
+                    };
+                    let area = Rect::new(0, 0, width, 3);
+                    let mut buf = Buffer::empty(area);
+                    panel_block(title, &theme, false, width).render(area, &mut buf);
+                    let drawn: String = (0..width).map(|x| buf[(x, 0)].symbol()).collect();
+                    assert_eq!(
+                        drawn,
+                        top_border_text(title, &padding, usize::from(width)),
+                        "{title:?} {padding:?} {width}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_form_none_draws_the_title_next_to_the_corner() {
+        assert_eq!(
+            top_border_text("cpu", &TitlePadding::None, 12),
+            "╭cpu───────╮"
+        );
+    }
+
+    #[test]
+    fn the_form_space_puts_one_space_on_each_side_of_the_title() {
+        assert_eq!(
+            top_border_text("cpu", &TitlePadding::Space, 12),
+            "╭ cpu ─────╮"
+        );
+    }
+
+    #[test]
+    fn the_form_corners_steps_the_border_round_the_title() {
+        assert_eq!(
+            top_border_text("cpu", &TitlePadding::Corners, 12),
+            "╭─╮cpu╭────╮"
+        );
+    }
+
+    #[test]
+    fn a_stated_text_keeps_one_cell_of_the_border_before_it() {
+        assert_eq!(
+            top_border_text("cpu", &text("┤ ", " ├"), 12),
+            "╭─┤ cpu ├──╮"
+        );
+    }
+
+    #[test]
+    fn a_stated_text_that_starts_with_a_space_keeps_no_cell_of_the_border() {
+        assert_eq!(
+            top_border_text("cpu", &text(" ┤", "├ "), 12),
+            "╭ ┤cpu├ ───╮"
+        );
+    }
+
+    #[test]
+    fn a_title_that_fits_only_with_no_padding_draws_no_padding() {
+        // The corners need 9 cells, the spaces need 8, and the border holds 7.
+        assert_eq!(
+            top_border_text("cpuabc", &TitlePadding::Corners, 9),
+            "╭cpuabc─╮"
+        );
+        assert_eq!(
+            top_border_text("cpuabc", &TitlePadding::Space, 9),
+            "╭cpuabc─╮"
+        );
+    }
+
+    #[test]
+    fn a_title_that_fits_with_the_padding_exactly_keeps_the_padding() {
+        assert_eq!(
+            top_border_text("cpu", &TitlePadding::Corners, 8),
+            "╭─╮cpu╭╮"
+        );
+    }
+
+    #[test]
+    fn a_title_that_fits_in_no_form_is_cut_as_before() {
+        for padding in [
+            TitlePadding::None,
+            TitlePadding::Space,
+            TitlePadding::Corners,
+        ] {
+            assert_eq!(top_border_text("cpuabcdefg", &padding, 8), "╭cpuabc╮");
+        }
+    }
+
+    #[test]
+    fn an_empty_title_takes_no_padding() {
+        for padding in [TitlePadding::Space, TitlePadding::Corners, text("┤ ", " ├")] {
+            assert_eq!(top_border_text("", &padding, 6), "╭────╮");
+        }
+    }
+
+    #[test]
+    fn the_width_of_the_title_counts_cells_and_not_characters() {
+        // The title takes 4 cells and holds 2 characters.
+        assert_eq!(
+            top_border_text("中央", &TitlePadding::Corners, 11),
+            "╭─╮中央╭──╮"
+        );
+        // The corners need 9 cells, and the border holds 7.
+        assert_eq!(
+            top_border_text("中央処", &TitlePadding::Corners, 9),
+            "╭中央処─╮"
+        );
+    }
+
+    #[test]
+    fn the_text_of_the_top_border_is_as_wide_as_the_panel() {
+        for width in 2..30 {
+            for padding in [
+                TitlePadding::None,
+                TitlePadding::Space,
+                TitlePadding::Corners,
+            ] {
+                for title in ["", "cpu", "中央処理"] {
+                    assert_eq!(
+                        cells_of(&top_border_text(title, &padding, width)),
+                        width,
+                        "{title:?} {padding:?} {width}"
+                    );
+                }
+            }
+        }
     }
 }

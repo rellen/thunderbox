@@ -1,7 +1,7 @@
 //! The colours that a panel uses.
 
 use ratatui_core::style::{Color, Modifier, Style};
-use thunderbox_core::GradientColor;
+use thunderbox_core::{GradientColor, TitlePadding};
 
 /// The colours that a panel uses.
 #[derive(Debug, Clone, PartialEq)]
@@ -15,6 +15,13 @@ pub struct Theme {
     /// The default theme draws the title in bold, because the title is a
     /// heading.
     pub title: Style,
+    /// The padding on each side of the title of a panel.
+    ///
+    /// The default theme states no padding. A panel that has a border draws the
+    /// padding beside its title. A padding character that is not a space takes
+    /// the style of the border, and the title keeps the style `title`. ADR 0112
+    /// in `docs/contributor/adr` states the reason.
+    pub title_padding: TitlePadding,
     /// The header row of a table, which holds the names of the columns.
     ///
     /// The default theme draws the header in bold, because the header is a
@@ -45,6 +52,7 @@ impl Default for Theme {
             title: Style::default()
                 .fg(Color::Gray)
                 .add_modifier(Modifier::BOLD),
+            title_padding: TitlePadding::None,
             header: Style::default()
                 .fg(Color::Gray)
                 .add_modifier(Modifier::BOLD),

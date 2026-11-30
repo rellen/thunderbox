@@ -316,6 +316,11 @@ Each renderer that shows data takes a title, the data, a theme, and a
 `header` styles the header row of the table panel and of the top panel. The
 default theme makes both bold. A panel adds no modifier of its own
 ([ADR 0110](adr/0110-the-title-of-a-panel-and-the-header-of-a-table-are-bold.md)).
+The field `title_padding` of the theme states the padding on each side of the
+title of a panel. The function `panel_block` is the one place that draws it.
+The program and the example `full_embed` copy the field of the dashboard into
+the theme of the view
+([ADR 0112](adr/0112-the-title-of-a-panel-can-have-padding-on-each-side.md)).
 `crates/thunderbox-widgets/src/panel.rs` holds the parts
 that those renderers share: the border, the three states that a panel reports,
 the step that reduces a column, and the step that cuts a name to a width.
@@ -563,6 +568,7 @@ documents of each feature that exists.
 | the field `scale` and the field `short` of a panel and of a column, which write a count of bytes | [reference of the dashboard file](../user/reference/dashboard-file.md), [numbers and units](../user/reference/numbers-and-units.md) | 0097 |
 | the field `bits` of a panel and of a column, which writes a count of bytes in bits | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-a-rate-in-bits.md), [numbers and units](../user/reference/numbers-and-units.md) | 0100 |
 | the field `input` of a target, which converts the input unit into bytes | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/convert-an-input-unit-into-bytes.md), [numbers and units](../user/reference/numbers-and-units.md) | 0098, 0099 |
+| the field `title_padding`, which puts padding on each side of the title of a panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-title_padding), [how-to](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md) | 0112 |
 | one width for a stack of charts | [how-to](../user/how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | 0039, 0089 |
 | the marker | [how-to](../user/how-to/change-the-glyph-of-a-chart.md) | 0009 |
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |

@@ -34,6 +34,7 @@ use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdat
 use ratatui::layout::{Constraint, Layout, Size};
 use ratatui::widgets::{Block, Paragraph};
 use thunderbox_core::{Dashboard, now_ms};
+use thunderbox_dashboard::widgets::Theme;
 use thunderbox_dashboard::{
     Consumed, DashboardRuntime, DashboardView, Key, Variables, row_key, time_key, variable_key,
 };
@@ -259,7 +260,11 @@ async fn run() -> io::Result<()> {
 
     let mut dash = DashboardRuntime::new(dashboard, sources, tokio::runtime::Handle::current())
         .expect("The runtime must start.");
-    let mut view = DashboardView::new();
+    let theme = Theme {
+        title_padding: dash.dashboard().title_padding.clone(),
+        ..Theme::default()
+    };
+    let mut view = DashboardView::new().with_theme(theme);
     let mut terminal = ratatui::init();
     let mut own_message = "The program owns this line.";
     // The receiver reports each change of the snapshot. A comparison of the

@@ -26,7 +26,7 @@ use thunderbox_dashboard::{
     Consumed, DashboardRuntime, DashboardView, Key, Snapshot, Variables, row_key, time_key,
     variable_key,
 };
-use thunderbox_widgets::{format_held_window, format_held_window_short, format_window};
+use thunderbox_widgets::{Theme, format_held_window, format_held_window_short, format_window};
 
 /// The dashboard that the program shows when a person names no file.
 const DEFAULT_DASHBOARD: &str = include_str!("default.toml");
@@ -923,6 +923,18 @@ fn draw_frame(
     Ok(panel_area)
 }
 
+/// Returns the view that draws one dashboard.
+///
+/// The view takes the padding of the title from the dashboard file, so each
+/// panel that has a border draws it. ADR 0112 in `docs/contributor/adr` states
+/// the rule.
+fn view_of(dashboard: &Dashboard) -> DashboardView {
+    DashboardView::new().with_theme(Theme {
+        title_padding: dashboard.title_padding.clone(),
+        ..Theme::default()
+    })
+}
+
 /// Draws the dashboard until a person stops the program.
 ///
 /// The loop wakes at least ten times each second, so a key reaches the program
@@ -942,7 +954,7 @@ async fn draw_loop(
     terminal: &mut ratatui::DefaultTerminal,
     dash: &mut DashboardRuntime,
 ) -> Result<()> {
-    let mut view = DashboardView::new();
+    let mut view = view_of(dash.dashboard());
     // The receiver reports each change of the snapshot. A comparison of the
     // `Arc` would miss a change that edits the value in place.
     let mut snapshots = dash.subscribe();
@@ -2475,5 +2487,41 @@ mod tests {
             snapshots.has_changed().unwrap_or(false),
             "The receiver must report the collapse."
         );
+    }
+
+    /// Draws a dashboard that holds one panel into a buffer of 30 cells, and
+    /// returns the text of the top row.
+    fn top_row_of(text: &str) -> String {
+        let dashboard = Dashboard::from_toml(text).expect("The dashboard is correct.");
+        let view = view_of(&dashboard);
+        let area = ratatui::layout::Rect::new(0, 0, 30, 6);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        view.render(&dashboard, &Snapshot::default(), area, &mut buf);
+        (0..30).map(|x| buf[(x, 0)].symbol().to_string()).collect()
+    }
+
+    /// A dashboard with one panel, and a line before the panel.
+    fn one_panel(line: &str) -> String {
+        format!(
+            "title = \"t\"\n{line}\n[[panel]]\ntitle = \"cpu\"\nkind = \"stat\"\n\
+             grid = {{ x = 0, y = 0, w = 24, h = 4 }}\n"
+        )
+    }
+
+    #[test]
+    fn the_field_title_padding_of_the_file_reaches_the_border_of_a_panel_on_the_screen() {
+        let border = |inner: &str| format!("╭{inner}{}╮", "─".repeat(28 - inner.chars().count()));
+        for (line, want) in [
+            ("", border("cpu")),
+            ("title_padding = \"none\"", border("cpu")),
+            ("title_padding = \"space\"", border(" cpu ")),
+            ("title_padding = \"corners\"", border("─╮cpu╭")),
+            (
+                "title_padding = { left = \"┤ \", right = \" ├\" }",
+                border("─┤ cpu ├"),
+            ),
+        ] {
+            assert_eq!(top_row_of(&one_panel(line)), want, "{line}");
+        }
     }
 }

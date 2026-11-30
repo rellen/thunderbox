@@ -54,6 +54,12 @@ pub struct Dashboard {
     /// The rule that gives one width to the charts of a stack.
     #[serde(default, skip_serializing_if = "Align::is_default")]
     pub align: Align,
+    /// The padding on each side of the title of a panel that has a border.
+    ///
+    /// ADR 0112 in `docs/contributor/adr` states the reason. A row panel has no
+    /// border, so the padding does not reach it.
+    #[serde(default, skip_serializing_if = "TitlePadding::is_default")]
+    pub title_padding: TitlePadding,
     /// The time range that every panel shares.
     #[serde(default)]
     pub time: TimeRange,
@@ -98,6 +104,8 @@ impl Dashboard {
     ///
     /// This method returns an error in each of these conditions:
     ///
+    /// - the field `title_padding` states a text that holds no character, more
+    ///   than [`MAX_TITLE_PADDING_CHARS`] characters, or a control character;
     /// - the title is empty;
     /// - the refresh duration has a form that this crate cannot read;
     /// - the refresh duration does not fit in a count of milliseconds;
@@ -190,6 +198,9 @@ impl Dashboard {
     /// ADR 0016 in `docs/contributor/adr` states that rule, and it states how a wrong name
     /// then reaches the screen.
     pub fn validate(&self) -> Result<()> {
+        self.title_padding.check().map_err(|reason| {
+            Error::Dashboard(format!("The field title_padding is wrong. {reason}"))
+        })?;
         if self.title.trim().is_empty() {
             return Err(Error::Dashboard("title must not be empty".into()));
         }
@@ -1441,6 +1452,169 @@ impl Align {
     /// document when the answer is `true`.
     fn is_default(&self) -> bool {
         matches!(self, Self::None)
+    }
+}
+
+/// The longest text, in characters, that a dashboard can state for one side of
+/// a title.
+pub const MAX_TITLE_PADDING_CHARS: usize = 4;
+
+/// The padding on each side of the title of a panel.
+///
+/// A panel draws its title in the top line of its border, as in `╭cpu───╮`.
+/// This value states what stands on each side of the title.
+///
+/// The TOML file takes a name, or a table with the keys `left` and `right`:
+///
+/// ```toml
+/// title_padding = "corners"
+/// title_padding = { left = "┤ ", right = " ├" }
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum TitlePadding {
+    /// The title has no padding. This value is the default value. The top line
+    /// is `╭cpu─────╮`.
+    #[default]
+    None,
+    /// One space stands on each side of the title: `╭ cpu ────╮`.
+    Space,
+    /// A corner of the border stands on each side, so the border steps round
+    /// the title: `╭─╮cpu╭───╮`.
+    Corners,
+    /// The dashboard states the text of each side. The text for the left side
+    /// and the text for the right side each hold 1 to
+    /// [`MAX_TITLE_PADDING_CHARS`] characters, and no control character.
+    Text {
+        /// The text that stands before the title.
+        left: String,
+        /// The text that stands after the title.
+        right: String,
+    },
+}
+
+impl TitlePadding {
+    /// Returns `true` for the value that a dashboard uses while it states no
+    /// padding. The TOML writer asks this question.
+    fn is_default(&self) -> bool {
+        matches!(self, Self::None)
+    }
+
+    /// Checks the text of each side.
+    ///
+    /// # Errors
+    ///
+    /// This method returns the reason as text in each of these conditions:
+    ///
+    /// - a side holds no character;
+    /// - a side holds more than [`MAX_TITLE_PADDING_CHARS`] characters;
+    /// - a side holds a control character.
+    pub fn check(&self) -> std::result::Result<(), String> {
+        let Self::Text { left, right } = self else {
+            return Ok(());
+        };
+        for (key, text) in [("left", left), ("right", right)] {
+            let count = text.chars().count();
+            if count == 0 || count > MAX_TITLE_PADDING_CHARS {
+                return Err(format!(
+                    "The text of the key {key} holds {count} characters. It must hold 1 to \
+                     {MAX_TITLE_PADDING_CHARS} characters."
+                ));
+            }
+            if text.chars().any(char::is_control) {
+                return Err(format!(
+                    "The text of the key {key} holds a control character. A control \
+                     character draws no cell."
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Serialize for TitlePadding {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        match self {
+            Self::None => serializer.serialize_str("none"),
+            Self::Space => serializer.serialize_str("space"),
+            Self::Corners => serializer.serialize_str("corners"),
+            Self::Text { left, right } => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("left", left)?;
+                map.serialize_entry("right", right)?;
+                map.end()
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for TitlePadding {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        use serde::de::{self, MapAccess, Visitor};
+
+        struct PaddingVisitor;
+
+        impl<'de> Visitor<'de> for PaddingVisitor {
+            type Value = TitlePadding;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(
+                    "one of the names \"none\", \"space\", and \"corners\", or a table with \
+                     the keys left and right",
+                )
+            }
+
+            fn visit_str<E: de::Error>(self, name: &str) -> std::result::Result<Self::Value, E> {
+                match name {
+                    "none" => Ok(TitlePadding::None),
+                    "space" => Ok(TitlePadding::Space),
+                    "corners" => Ok(TitlePadding::Corners),
+                    other => Err(E::custom(format!(
+                        "The name {other:?} is not a title padding. Use \"none\", \"space\", \
+                         or \"corners\", or use a table with the keys left and right."
+                    ))),
+                }
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut left: Option<String> = None;
+                let mut right: Option<String> = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    let slot = match key.as_str() {
+                        "left" => &mut left,
+                        "right" => &mut right,
+                        other => {
+                            return Err(de::Error::custom(format!(
+                                "The key {other:?} is not a key of title_padding. Use the \
+                                 keys left and right."
+                            )));
+                        }
+                    };
+                    if slot.is_some() {
+                        return Err(de::Error::custom(format!(
+                            "The key {key} appears two times."
+                        )));
+                    }
+                    *slot = Some(map.next_value()?);
+                }
+                match (left, right) {
+                    (Some(left), Some(right)) => Ok(TitlePadding::Text { left, right }),
+                    _ => Err(de::Error::custom(
+                        "A table of title_padding needs both keys, left and right.",
+                    )),
+                }
+            }
+        }
+
+        deserializer.deserialize_any(PaddingVisitor)
     }
 }
 
@@ -3009,6 +3183,146 @@ options = ["sine"]
             .unwrap_err()
             .to_string();
         assert!(err.contains("nonsense"), "The message is wrong. {err}");
+    }
+
+    /// Returns the text of a dashboard with this line before the first panel.
+    fn with_padding(line: &str) -> String {
+        format!("title = \"x\"\n{line}\n")
+    }
+
+    /// Returns the text of the error that a dashboard with this line returns.
+    fn padding_error(line: &str) -> String {
+        Dashboard::from_toml(&with_padding(line))
+            .expect_err("The dashboard holds a fault.")
+            .to_string()
+    }
+
+    #[test]
+    fn a_dashboard_with_no_title_padding_states_none() {
+        let dash = Dashboard::from_toml("title = \"x\"").expect("The dashboard is correct.");
+        assert_eq!(dash.title_padding, TitlePadding::None);
+    }
+
+    #[test]
+    fn title_padding_takes_each_of_the_three_names() {
+        for (name, want) in [
+            ("none", TitlePadding::None),
+            ("space", TitlePadding::Space),
+            ("corners", TitlePadding::Corners),
+        ] {
+            let dash = Dashboard::from_toml(&with_padding(&format!("title_padding = \"{name}\"")))
+                .expect("The name is correct.");
+            assert_eq!(dash.title_padding, want, "{name}");
+        }
+    }
+
+    #[test]
+    fn title_padding_takes_a_table_with_a_left_text_and_a_right_text() {
+        let dash = Dashboard::from_toml(&with_padding(
+            "title_padding = { left = \"┤ \", right = \" ├\" }",
+        ))
+        .expect("The table is correct.");
+        assert_eq!(
+            dash.title_padding,
+            TitlePadding::Text {
+                left: "┤ ".to_string(),
+                right: " ├".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn title_padding_returns_an_error_for_an_unknown_name() {
+        let error = padding_error("title_padding = \"round\"");
+        assert!(
+            error.contains("round") && error.contains("corners"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn title_padding_returns_an_error_for_an_unknown_key_of_the_table() {
+        let error = padding_error("title_padding = { left = \"a\", right = \"b\", top = \"c\" }");
+        assert!(error.contains("top"), "{error}");
+    }
+
+    #[test]
+    fn title_padding_returns_an_error_when_the_table_lacks_a_key() {
+        for line in [
+            "title_padding = { left = \"a\" }",
+            "title_padding = { right = \"a\" }",
+            "title_padding = {}",
+        ] {
+            let error = padding_error(line);
+            assert!(error.contains("both keys"), "{line} {error}");
+        }
+    }
+
+    #[test]
+    fn title_padding_returns_an_error_for_a_value_that_is_not_a_name_or_a_table() {
+        assert!(Dashboard::from_toml(&with_padding("title_padding = 3")).is_err());
+        assert!(Dashboard::from_toml(&with_padding("title_padding = true")).is_err());
+        assert!(
+            Dashboard::from_toml(&with_padding("title_padding = { left = 1, right = 2 }")).is_err()
+        );
+    }
+
+    #[test]
+    fn title_padding_returns_an_error_for_a_text_of_a_wrong_length() {
+        for (left, right) in [("", "b"), ("a", ""), ("abcde", "b"), ("a", "abcde")] {
+            let line = format!("title_padding = {{ left = \"{left}\", right = \"{right}\" }}");
+            let error = padding_error(&line);
+            assert!(
+                error.contains("title_padding") && error.contains("1 to 4"),
+                "{line} {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn title_padding_takes_a_text_of_1_to_4_characters() {
+        for text in ["a", "abcd", "┤ ├─", "中央"] {
+            let line = format!("title_padding = {{ left = \"{text}\", right = \"{text}\" }}");
+            assert!(Dashboard::from_toml(&with_padding(&line)).is_ok(), "{text}");
+        }
+    }
+
+    #[test]
+    fn title_padding_returns_an_error_for_a_control_character() {
+        let error = padding_error("title_padding = { left = \"a\\tb\", right = \"c\" }");
+        assert!(error.contains("control character"), "{error}");
+    }
+
+    #[test]
+    fn title_padding_survives_a_write_and_a_read() {
+        for padding in [
+            TitlePadding::None,
+            TitlePadding::Space,
+            TitlePadding::Corners,
+            TitlePadding::Text {
+                left: "┤ ".to_string(),
+                right: " ├".to_string(),
+            },
+        ] {
+            let dash = Dashboard {
+                title: "x".to_string(),
+                title_padding: padding.clone(),
+                ..Dashboard::default()
+            };
+            let text = dash.to_toml().expect("The dashboard can be written.");
+            let back = Dashboard::from_toml(&text).expect("The text can be read.");
+            assert_eq!(back.title_padding, padding, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_writer_leaves_out_a_title_padding_that_is_none() {
+        let dash = Dashboard {
+            title: "x".to_string(),
+            ..Dashboard::default()
+        };
+        let text = dash.to_toml().expect("The dashboard can be written.");
+        assert!(!text.contains("title_padding"), "{text}");
     }
 }
 

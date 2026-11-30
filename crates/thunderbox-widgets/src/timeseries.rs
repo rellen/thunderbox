@@ -804,7 +804,7 @@ impl Widget for &TimeSeriesPanel<'_> {
             return;
         }
 
-        let block = panel_block(self.title, self.theme, self.focused);
+        let block = panel_block(self.title, self.theme, self.focused, area.width);
         if let Err((message, style)) = frames_or_message(self.data, self.theme) {
             return render_message(block, message, style, area, buf);
         }
@@ -1447,7 +1447,7 @@ mod tests {
             })
             .collect();
         let chart = Chart::new(datasets)
-            .block(panel_block(panel.title, panel.theme, panel.focused))
+            .block(panel_block(panel.title, panel.theme, panel.focused, w))
             .x_axis(
                 Axis::default()
                     .style(panel.theme.axis)
@@ -2138,7 +2138,7 @@ ________________________________________________________________________________
             })
             .collect();
         let chart = Chart::new(datasets)
-            .block(panel_block(panel.title, panel.theme, panel.focused))
+            .block(panel_block(panel.title, panel.theme, panel.focused, w))
             .x_axis(
                 Axis::default()
                     .style(panel.theme.axis)
@@ -2558,7 +2558,7 @@ ________________________________________________________________________________
             }
         }
         let chart = Chart::new(datasets)
-            .block(panel_block(panel.title, panel.theme, panel.focused))
+            .block(panel_block(panel.title, panel.theme, panel.focused, w))
             .x_axis(
                 Axis::default()
                     .style(panel.theme.axis)
@@ -2996,7 +2996,7 @@ ________________________________________________________________________________
             let p = TimeSeriesPanel::new("Load", PanelData::Frames(&f), &theme);
             let area = Rect::new(0, 0, w, h);
             let (plot, now) = p.plot().expect("The panel holds data.");
-            let block = panel_block("Load", &theme, false);
+            let block = panel_block("Load", &theme, false, w);
             let parts = p.chart_parts(&plot, now, area, block);
             let empty = parts.scratch(Vec::new(), area);
             let (_, axis_y) = corner(&render(&p, w, h));

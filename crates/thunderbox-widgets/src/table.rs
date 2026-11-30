@@ -671,7 +671,7 @@ impl Widget for &TablePanel<'_> {
             return;
         }
 
-        let block = panel_block(self.title, self.theme, self.focused);
+        let block = panel_block(self.title, self.theme, self.focused, area.width);
         let frames = match frames_or_message(self.data, self.theme) {
             Ok(frames) => frames,
             Err((message, style)) => return render_message(block, message, style, area, buf),

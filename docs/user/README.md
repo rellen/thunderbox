@@ -41,6 +41,7 @@ the need of the reader. A person who contributes to thunderbox reads
 | [Colour a number by its value](how-to/colour-a-number-by-its-value.md) | Add a gradient to a panel of numbers. |
 | [Show an earlier window](how-to/show-an-earlier-window.md) | Move and scale the time range with the keys. |
 | [Start each chart of a stack at the same cell](how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | Use the rule `align = "column"`. |
+| [Put a space or a corner beside each panel title](how-to/put-a-space-or-a-corner-beside-each-panel-title.md) | Add the field `title_padding` to the dashboard. |
 | [Show two data sources on one dashboard](how-to/show-two-data-sources-on-one-dashboard.md) | Declare two data sources, and read both. |
 | [Give the Prometheus source a CA file](how-to/give-the-prometheus-source-a-ca-file.md) | Repair the error `No CA certificates were loaded from the system`. |
 | [Change the glyph of a chart](how-to/change-the-glyph-of-a-chart.md) | Select the marker that draws a point. |

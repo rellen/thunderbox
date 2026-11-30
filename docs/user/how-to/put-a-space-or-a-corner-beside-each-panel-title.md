@@ -1,0 +1,98 @@
+# Put a space or a corner beside each panel title
+
+This guide puts padding on each side of the title of every panel. By default,
+the title starts in the cell after the top-left corner of the border, as in
+`╭cpu─────╮`. The field `title_padding` changes that.
+
+## Choose a form
+
+1. Open your dashboard file.
+2. Add the field `title_padding` at the top of the file, above the first table.
+3. Give the field one of these values:
+
+   | value | the top line of a panel with the title `cpu` |
+   |---|---|
+   | `"none"` | `╭cpu─────╮` |
+   | `"space"` | `╭ cpu ────╮` |
+   | `"corners"` | `╭─╮cpu╭───╮` |
+   | `{ left = "┤ ", right = " ├" }` | `╭─┤ cpu ├──╮` |
+
+4. Run the program with your dashboard file.
+
+This dashboard file uses the value `"corners"`:
+
+```toml
+title = "titles"
+refresh = "1s"
+title_padding = "corners"
+
+[source.machine]
+kind = "sysinfo"
+
+[[panel]]
+title = "cpu"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+grid = { x = 0, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "machine"
+expr = "cpu"
+
+[[panel]]
+title = "cpu now"
+kind = "stat"
+unit = "percent"
+decimals = 0
+grid = { x = 12, y = 0, w = 6, h = 8 }
+[[panel.target]]
+source = "machine"
+expr = "cpu"
+
+[[panel]]
+title = "memory"
+kind = "gauge"
+unit = "percent"
+min = 0.0
+max = 100.0
+grid = { x = 18, y = 0, w = 6, h = 8 }
+[[panel.target]]
+source = "machine"
+expr = "memory"
+```
+
+## Choose your own characters
+
+Use a table with the keys `left` and `right` to choose the characters. Both
+keys are necessary. Each key holds 1 to 4 characters, and no control
+character.
+
+```toml
+title_padding = { left = "┤ ", right = " ├" }
+```
+
+The program keeps one cell of the border line before your left text. A left
+text that starts with a space keeps no such cell.
+
+## Know the limits of the field
+
+- The field applies to every panel that has a border. No panel states it for
+  itself.
+- A space takes the style of the title. Each other padding character takes the
+  style of the border, also for the panel that has the selection.
+- A title that does not fit with its padding draws with no padding. A title that
+  still does not fit is cut at the right corner.
+- A title that is empty takes no padding.
+- A row panel has no border, so the field does not reach it.
+- The program rejects a name that is not `"none"`, `"space"`, or `"corners"`. It
+  also rejects a table with another key, a table that omits a key, and a text
+  of no character or of more than 4 characters.
+
+## Pages for the facts and the reasons
+
+- [The dashboard file](../reference/dashboard-file.md#field-title_padding) states
+  the field and its errors.
+- [The panels](../reference/panels/README.md) state the border of a panel.
+- [The crates](../reference/crates.md) state the field `title_padding` of
+  `Theme`, for a program that holds a panel of its own.
