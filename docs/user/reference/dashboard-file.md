@@ -475,7 +475,7 @@ table `[time]`. Both texts name the same moment.
 | A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a gradient and a threshold. | `panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
 | A panel that is not a grid panel states the field `order`, `by`, `columns`, `rows`, or `part`. | `panel "NAME" states the field FIELD. Only a panel of the kind grid reads that field` |
 | A grid panel states the field `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `reduce`, or `threshold`. | `panel "NAME" is a grid and states the field FIELD. A grid reads that field in a part, and not on the panel` |
-| A grid panel states the field `gradient` on the panel itself. | `panel "NAME" is a grid and states the field gradient. A grid panel draws no gradient` |
+| A grid panel states the field `gradient` on the panel itself. | `panel "NAME" is a grid and states the field gradient. A part of a grid states the gradient` |
 | A grid panel states no `by`. | `panel "NAME" is a grid and states no field by. A grid needs the name of the label that makes its cells` |
 | A grid panel states a `by` with an empty name. | `panel "NAME" states a field by with an empty name` |
 | A grid panel states `columns = 0` or `rows = 0`. | `panel "NAME" states columns = 0. A grid needs 1 column or more`, and the same sentence with `rows` and `row` |

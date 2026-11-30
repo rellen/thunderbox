@@ -124,9 +124,25 @@ The renderer drops these panels on a smaller terminal:
 The panels of one row of the dashboard hold the same rows of the grid, so the
 renderer drops them together. A terminal of 9 rows drops the two panels of the
 first row, which are `cpu` and `cpu now`. A terminal of 8 rows also drops the
-three panels of the second row. The test
-`the_default_dashboard_drops_a_panel_only_under_a_terminal_of_ten_rows` holds
-the counts of the panels. It counts no query.
+three panels of the second row. A test of that time held the counts of the
+panels. It counted no query.
+
+A later change added the panel `core charts` to the default dashboard. That
+panel holds 24 columns and 6 rows of the grid, and it reads 2 targets. The
+default dashboard then holds eight panels and ten queries. The test
+`the_default_dashboard_drops_a_panel_only_under_a_terminal_of_13_rows` holds
+the new counts:
+
+| rows of the terminal | panels dropped | queries saved |
+|---|---|---|
+| 13 and above | 0 of 8 | 0 of 10 |
+| 12 | 3 of 8 | 4 of 10 |
+| 11 | 4 of 8 | 4 of 10 |
+| 10 | 7 of 8 | 8 of 10 |
+| 9 and below | 8 of 8 | 10 of 10 |
+
+The two tables above keep the dashboard of the time of this decision, because
+they record its measurement.
 
 The `too_small` scene of `scripts/record-demo.py` records a terminal that hides
 part of the dashboard. That scene runs a dashboard of three panels on a

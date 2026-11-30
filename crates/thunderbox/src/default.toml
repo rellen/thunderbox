@@ -120,3 +120,55 @@ color = "critical"
 [[panel.target]]
 source = "machine"
 expr = "processes"
+
+# The grid panel draws one cell for each core. A cell holds the name of the
+# core, a small chart of its load and its load, and a small chart of its
+# temperature and its temperature. The two targets carry a name, and each part
+# reads the target that it names. The panel joins the two targets by the label
+# `core`. A part colours its chart and its number with a gradient. The load has
+# the range 0 to 100 percent, and the temperature has the range 40 to 100
+# degrees, so a red part means a core that is near its limit. A machine that
+# reports no temperature shows the symbol of a missing number.
+[[panel]]
+title = "core charts"
+kind = "grid"
+by = "core"
+grid = { x = 0, y = 19, w = 24, h = 6 }
+[[panel.target]]
+name = "load"
+source = "machine"
+expr = "cpu.cores"
+[[panel.target]]
+name = "heat"
+source = "machine"
+expr = "temperature.cores"
+[[panel.part]]
+kind = "label"
+text = "C{{core}}"
+[[panel.part]]
+kind = "chart"
+target = "load"
+min = 0.0
+max = 100.0
+gradient = true
+[[panel.part]]
+kind = "value"
+target = "load"
+unit = "percent"
+decimals = 0
+min = 0.0
+max = 100.0
+gradient = true
+[[panel.part]]
+kind = "chart"
+target = "heat"
+min = 40.0
+max = 100.0
+gradient = true
+[[panel.part]]
+kind = "value"
+target = "heat"
+unit = "celsius"
+min = 40.0
+max = 100.0
+gradient = true

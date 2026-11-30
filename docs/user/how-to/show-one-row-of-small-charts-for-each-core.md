@@ -3,6 +3,8 @@
 This guide adds a grid panel to a dashboard file. The panel draws one cell for
 each core of this machine. A cell holds the name of the core, a small chart of
 its load, the load, a small chart of its temperature, and the temperature.
+The built-in dashboard of the program holds the same panel, so the command
+`cargo run -p thunderbox` shows it with no file.
 
 ## Add the panel
 

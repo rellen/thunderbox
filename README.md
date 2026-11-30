@@ -16,7 +16,8 @@ cargo run -p thunderbox
 ```
 
 The program reads this machine. It draws the processor, each core, the memory,
-the network, and the processes. The picture above draws the same panels over
+the network, and the processes. A grid shows the load and the temperature of
+each core. The picture above draws the same panels over
 the data source testdata. No picture of this project shows data of the machine
 that records it.
 

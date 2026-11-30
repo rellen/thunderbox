@@ -129,7 +129,7 @@ impl Dashboard {
     ///   method lists the five conditions;
     /// - a panel that is not a time series panel states a gradient and a
     ///   threshold. One of the two decides the colour of a number;
-    /// - a grid panel states the field `gradient`. A grid panel draws no
+    /// - a grid panel states the field `gradient`. A part of a grid states the
     ///   gradient;
     /// - a panel that is not a grid panel states one of the fields `order`,
     ///   `by`, `columns`, `rows`, and `part`;
@@ -354,12 +354,12 @@ impl Dashboard {
                             panel.title
                         )));
                     }
-                    // A grid panel reads no gradient. A part of a grid panel
-                    // states no such field either.
+                    // A grid panel reads no gradient on the panel itself. A
+                    // part of the grid states the gradient.
                     PanelKind::Grid => {
                         return Err(Error::Dashboard(format!(
-                            "panel {:?} is a grid and states the field gradient. A grid panel \
-                             draws no gradient",
+                            "panel {:?} is a grid and states the field gradient. A part of a \
+                             grid states the gradient",
                             panel.title
                         )));
                     }
@@ -3581,8 +3581,8 @@ expr = "temperature.cores"
             assert_eq!(
                 error_of(line, PARTS),
                 is(
-                    "panel \"cores\" is a grid and states the field gradient. A grid panel \
-                    draws no gradient"
+                    "panel \"cores\" is a grid and states the field gradient. A part of a \
+                    grid states the gradient"
                 ),
                 "{line}"
             );

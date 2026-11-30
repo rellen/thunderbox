@@ -288,6 +288,23 @@ The reader ran 2,000 draws and divided the total by 2,000.
 | columns | 65 microseconds |
 | rows | 51 microseconds |
 
+The first measurement ran before the limits of the grid, the flexible parts,
+and the gradient existed. A later measurement drew the grid panel of the
+default dashboard in a release build, on an M1 Max. It drew the panel through
+`DashboardView`, in an area of 110 by 8 cells, with the data source testdata
+and the five parts of the default dashboard. Each part of a number or a chart
+states a gradient. The time covers the allocation of the buffer. The reader ran
+2,000 draws for each count of cores and divided the total by 2,000.
+
+| cores | cells in the grid | time of one draw |
+|---|---|---|
+| 8 | 8 cells in 2 columns | 52 microseconds |
+| 10 | 10 cells in 2 columns | 61 microseconds |
+| 16 | 16 cells in 3 columns | 75 microseconds |
+
+The default dashboard draws once for each refresh and once for each key, so
+this time is far below the budget of a frame.
+
 ## Designs that the project rejected
 
 The rejected designs for the dashboard file are in ADR 0107. These designs

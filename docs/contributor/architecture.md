@@ -406,7 +406,9 @@ records govern the data sources that exist:
 The program that runs alone is a dashboard over the data source `sysinfo`.
 [ADR 0010](adr/0010-the-program-that-runs-alone-is-a-dashboard-over-sysinfo.md)
 records that decision. `crates/thunderbox/src/default.toml` holds its
-dashboard, and `crates/thunderbox/src/main.rs` holds the loop.
+dashboard, and `crates/thunderbox/src/main.rs` holds the loop. That dashboard
+holds eight panels. The last panel is a grid panel that draws one cell for each
+core, and it joins the load and the temperature of each core.
 
 thunderbox consumes few keys. The program binds every key that changes what the
 runtime asks, and a function of `thunderbox-dashboard` holds the default map of

@@ -35,7 +35,7 @@ this copy too.
    ```
 
 Cargo builds the program first, and the first build takes a few minutes. The
-program then fills the terminal with seven panels.
+program then fills the terminal with eight panels.
 
 The file `rust-toolchain.toml` of the copy names one release of Rust. The
 command can report that your machine does not hold that release. When it does,
@@ -75,9 +75,9 @@ The middle row holds three panels:
 - The panel `network` draws two lines. One line shows the bytes that the network
   cards received in each second. The other line shows the bytes that they sent.
 
-## Step 5: Read the bottom row
+## Step 5: Read the row of the table
 
-The bottom row holds two panels:
+The third row holds two panels:
 
 - The panel `the most recent rows for each core` is a table. Each row holds one
   sample, and the newest row is at the bottom. The first column holds the time
@@ -100,7 +100,33 @@ The panel `processes` holds four columns:
 A line under the header `cpu` marks the column that gives the order. The bottom
 border counts the rows that do not fit, for example `74 rows do not fit.`
 
-## Step 6: Make one process busy
+## Step 6: Read the grid of the cores
+
+The panel `core charts` is the fourth row. It stands under the other panels, and
+it holds the whole width of the screen. It draws one cell for each core. Each cell holds five
+parts, from the left to the right:
+
+1. the name of the core, such as `C0`;
+2. a small chart of the load of the core, which is one row high;
+3. the load, as a whole percent;
+4. a small chart of the temperature of the core;
+5. the temperature, as a whole number of degrees Celsius, such as `49°C`.
+
+Each chart and each number takes a colour from a gradient. The load runs from
+0 to 100 percent. The temperature runs from 40 to 100 degrees. A part is green
+at the low end of its range, yellow in the middle, and red at the high end.
+
+The panel takes the fewest columns that show every core. It adds a column only
+when the rows of the panel run out. A machine that has many cores can therefore
+show more columns of cells.
+
+A core that has no temperature sensor takes the average of the processor
+sensors. A machine that reports no such sensor shows the symbol that stands for an absent
+number in place of the temperature.
+[Show one row of small charts for each core](../how-to/show-one-row-of-small-charts-for-each-core.md)
+shows how to write such a panel.
+
+## Step 7: Make one process busy
 
 1. Open a second terminal.
 2. Run this command in the second terminal:
@@ -119,13 +145,13 @@ After a few seconds, the row of `yes` stands at the top of the panel
 that share in red, because the share is 85 or more. In the panel `cores`, one
 bar also rises.
 
-## Step 7: Stop the busy process
+## Step 8: Stop the busy process
 
 1. Press `Ctrl+C` in the second terminal.
 
 After the next refresh, the row of `yes` is not in the list.
 
-## Step 8: Select a panel
+## Step 9: Select a panel
 
 The panel that holds the selection has a cyan border. When the program starts,
 the panel `cpu` holds the selection.
@@ -133,7 +159,7 @@ the panel `cpu` holds the selection.
 1. Press `Tab`. The cyan border moves to the next panel.
 2. Press `Shift+Tab`. The cyan border moves to the panel before.
 
-## Step 9: Stop thunderbox
+## Step 10: Stop thunderbox
 
 1. Press `q`.
 

@@ -1108,7 +1108,7 @@ mod tests {
     fn the_dashboard_inside_the_program_is_correct() {
         let dash = load_dashboard(None).expect("The default dashboard must be correct.");
         assert_eq!(dash.title, "thunderbox");
-        assert_eq!(dash.panels.len(), 7);
+        assert_eq!(dash.panels.len(), 8);
     }
 
     #[test]
@@ -1147,6 +1147,7 @@ mod tests {
             PanelKind::BarGauge,
             PanelKind::Table,
             PanelKind::Top,
+            PanelKind::Grid,
         ] {
             assert!(
                 dash.panels.iter().any(|p| p.kind == kind),

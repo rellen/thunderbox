@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use thunderbox_core::{Dashboard, Field, Gradient, Values};
+use thunderbox_core::{Dashboard, Field, Gradient, PartKind, Values};
 use thunderbox_dashboard::{DashboardRuntime, PanelState, Snapshot};
 use thunderbox_source::Registry;
 use thunderbox_source_sysinfo::SysinfoSource;
@@ -174,4 +174,146 @@ fn the_panels_of_the_processor_and_of_the_cores_state_a_gradient_over_0_to_100()
         }
     }
     assert_eq!(dashboard.panels[0].title, "cpu");
+}
+
+/// Draws the default dashboard over the data source testdata, with a number of
+/// cores. The terminal is 110 cells wide and 31 rows high. That is the area of
+/// the `app` scene, which holds 32 rows and gives one row to the status row.
+/// The function returns the text of each row.
+async fn draw_with_cores(cores: usize) -> Vec<String> {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use thunderbox_dashboard::DashboardView;
+    use thunderbox_source_testdata::TestData;
+
+    // The data source testdata answers the queries of the grid with the same
+    // names as sysinfo. It knows no other query of the dashboard, so the text
+    // gives each of them a signal of testdata.
+    let text = DEFAULT_DASHBOARD
+        .replace(
+            "[source.machine]\nkind = \"sysinfo\"",
+            "[source.machine]\nkind = \"testdata\"",
+        )
+        .replace("expr = \"cpu\"", "expr = \"random_walk\"")
+        .replace("expr = \"memory\"", "expr = \"sine\"")
+        .replace("expr = \"network.rx\"", "expr = \"ramp\"")
+        .replace("expr = \"network.tx\"", "expr = \"sine\"");
+    let dashboard = Dashboard::from_toml(&text).expect("The dashboard must be correct.");
+    let sources = Registry::new().with("machine", Arc::new(TestData::new().with_series(cores)));
+    let mut runtime = DashboardRuntime::new(
+        dashboard.clone(),
+        sources,
+        tokio::runtime::Handle::current(),
+    )
+    .expect("The runtime must start.");
+    runtime.set_panel_area(ratatui::layout::Size::new(110, 31));
+    settle(&runtime).await;
+    let snapshot = runtime.snapshot();
+    let area = Rect::new(0, 0, 110, 31);
+    let mut buf = Buffer::empty(area);
+    DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
+    (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// The grid of the default dashboard shows each core of a machine that has 8 to
+/// 16 cores. The grid takes the fewest columns that show every cell, so it
+/// holds no note. Each cell holds its two numbers, so a reader sees both a
+/// percent and a degree.
+#[tokio::test]
+async fn the_grid_of_the_default_dashboard_shows_every_core_of_a_machine_of_8_to_16_cores() {
+    for cores in 8..=16 {
+        let all = draw_with_cores(cores).await;
+        let top = all
+            .iter()
+            .position(|l| l.contains("core charts"))
+            .expect("The panel must keep its title.");
+        // Only the grid panel holds the rows from its title down. Another panel
+        // of the dashboard can hold a note about a series that does not fit.
+        let lines = &all[top..];
+        let dump = lines.join("\n");
+        for core in 0..cores {
+            let label = format!("C{core} ");
+            assert!(
+                lines.iter().any(|l| l.contains(&label)),
+                "The grid must show the core {core} of {cores}. {dump}"
+            );
+        }
+        assert!(
+            !dump.contains("do not fit") && !dump.contains(" +"),
+            "The grid must hold every cell of {cores} cores. {dump}"
+        );
+        assert!(
+            lines.iter().any(|l| l.contains('%')) && lines.iter().any(|l| l.contains("°C")),
+            "A cell must show a load and a temperature. {dump}"
+        );
+    }
+}
+
+/// Each panel of the default dashboard stays on the screen of the `app` scene.
+/// A panel that the renderer dropped would leave its title out.
+#[tokio::test]
+async fn each_panel_of_the_default_dashboard_stays_on_a_terminal_of_110_by_32_cells() {
+    let lines = draw_with_cores(8).await;
+    let dump = lines.join("\n");
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    assert_eq!(dashboard.panels.len(), 8, "The dashboard holds 8 panels.");
+    for panel in &dashboard.panels {
+        assert!(
+            dump.contains(&panel.title),
+            "The panel {:?} must stay on the screen. {dump}",
+            panel.title
+        );
+    }
+}
+
+/// The grid `core charts` joins the load and the temperature of each core. It
+/// holds five parts: a label, and a chart and a number for each of the two
+/// targets. Each chart and each number states the default gradient. The range of
+/// the load is 0 to 100 percent. The range of the temperature is 40 to 100
+/// degrees. A red part therefore means a core that is near its limit.
+#[test]
+fn the_grid_of_the_cores_colours_each_part_with_a_gradient_over_its_own_range() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let grid = dashboard
+        .panels
+        .iter()
+        .find(|p| p.title == "core charts")
+        .expect("The default dashboard must hold the grid of the cores.");
+    assert_eq!(grid.by.as_deref(), Some("core"));
+    let kinds: Vec<PartKind> = grid.parts.iter().map(|p| p.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            PartKind::Label,
+            PartKind::Chart,
+            PartKind::Value,
+            PartKind::Chart,
+            PartKind::Value
+        ]
+    );
+    for (index, load) in [(1, true), (2, true), (3, false), (4, false)] {
+        let part = &grid.parts[index];
+        let range = if load { (0.0, 100.0) } else { (40.0, 100.0) };
+        assert_eq!(part.gradient, Some(Gradient::default()), "Part {index}.");
+        assert_eq!(
+            (part.min, part.max),
+            (Some(range.0), Some(range.1)),
+            "Part {index}."
+        );
+        assert!(
+            part.thresholds.is_empty(),
+            "Part {index} states no threshold."
+        );
+    }
+    assert_eq!(grid.parts[2].unit.as_deref(), Some("percent"));
+    assert_eq!(grid.parts[2].decimals, Some(0));
+    assert_eq!(grid.parts[4].unit.as_deref(), Some("celsius"));
 }
