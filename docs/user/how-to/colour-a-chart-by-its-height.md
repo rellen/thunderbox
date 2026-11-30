@@ -94,6 +94,17 @@ places, each row of cells shows a mix of the two colours.
   series alone.
 - The values stay inside one band. A wave between 5 and 20 on an axis from 0
   to 100 stays in the first third, so the chart shows the first colour alone.
+- The chart holds one row of cells between its axes. Such a chart shows the
+  last colour alone.
+
+## When the chart shows fewer colours than the gradient holds
+
+A chart with fewer rows of cells than colours cannot show each colour. It
+keeps the hot colours, which are the colours of the high values. A high value
+is the value that you must see.
+The top row takes the last colour, and each row below it takes the colour
+before. A chart of 2 rows with the default gradient shows yellow below red, and
+it shows no green. Give the panel more height to see each colour.
 
 ## Pages for the facts and the reasons
 
@@ -104,3 +115,5 @@ places, each row of cells shows a mix of the two colours.
   rejects.
 - [Architecture decision record 0102](../../contributor/adr/0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md)
   states why the colour follows the height of a cell.
+- [Architecture decision record 0109](../../contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
+  states why a chart with few rows keeps the hot colours.

@@ -302,6 +302,12 @@ terminal.
 [ADR 0102](adr/0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md)
 states the rule.
 
+A chart with fewer rows of cells than the gradient holds colours keeps the hot
+colours. `AxisGradient::color_of_short_plot` holds that rule, and `row_colour`
+of `timeseries.rs` selects between the two rules.
+[ADR 0109](adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
+states the rule.
+
 ## 7. The layout of the grid
 
 A dashboard places each panel on a grid of 24 columns. The rows of the grid
@@ -441,7 +447,7 @@ documents of each feature that exists.
 | the dashboard file | [reference](../user/reference/dashboard-file.md), [tutorial](../user/tutorials/write-your-first-dashboard.md) | 0014, 0041, 0073, 0074, 0080 |
 | the program that runs alone | [tutorial](../user/tutorials/watch-this-machine.md), [reference](../user/reference/command-line.md) | 0010, 0071, 0072, 0094, 0101 |
 | the time series panel | [reference](../user/reference/panels/timeseries.md) | 0007, 0008, 0036, 0069, 0091, 0096 |
-| the field `gradient` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [time series panel](../user/reference/panels/timeseries.md#gradient), [how-to](../user/how-to/colour-a-chart-by-its-height.md) | 0102 |
+| the field `gradient` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [time series panel](../user/reference/panels/timeseries.md#gradient), [how-to](../user/how-to/colour-a-chart-by-its-height.md) | 0102, 0109 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
 | the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065 |
 | the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087 |

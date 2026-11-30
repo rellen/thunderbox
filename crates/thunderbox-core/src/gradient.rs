@@ -376,6 +376,39 @@ impl AxisGradient {
         }
     }
 
+    /// Returns the colour of one row of a plot that holds fewer rows than the
+    /// gradient holds colours.
+    ///
+    /// The `from_top` argument counts the rows from the top row, which is row
+    /// 0. The `rows` argument is the count of the rows of the plot.
+    ///
+    /// A plot with few rows cannot show each colour. It keeps the hot end of
+    /// the gradient, because a high value is the value that a reader must
+    /// see. The top row takes the last colour, the row below it takes the
+    /// colour before that colour, and so on. The plot thus loses the colours
+    /// of the low values first. A plot of one row takes the last colour.
+    ///
+    /// A blend follows the same rule, and it returns a 24-bit colour. Such a
+    /// plot has no row between two anchors, so it shows no mix.
+    ///
+    /// The method returns `None` when the plot holds a row for each colour.
+    /// [`AxisGradient::color_at`] then gives the colour of the value at the
+    /// middle of the row. The method also returns `None` for a row that is
+    /// not a row of the plot. ADR 0109 in `docs/contributor/adr` records the
+    /// decision.
+    pub fn color_of_short_plot(&self, from_top: usize, rows: usize) -> Option<GradientColor> {
+        let count = self.colors.len();
+        if rows >= count || from_top >= rows {
+            return None;
+        }
+        let color = self.colors[count - 1 - from_top];
+        Some(if self.blend {
+            color.without_name()
+        } else {
+            color
+        })
+    }
+
     /// Returns the place of the colour of a value in a gradient of steps.
     fn step_of(&self, value: f64) -> usize {
         self.levels.iter().filter(|level| value >= **level).count()
@@ -470,6 +503,63 @@ mod tests {
             .iter()
             .map(|v| on_axis.color_at(*v).name().expect("A step keeps its name."))
             .collect()
+    }
+
+    // The four tests below hold the rule of ADR 0109 in docs/contributor/adr.
+
+    #[test]
+    fn a_plot_with_fewer_rows_than_colours_takes_the_last_colours_from_the_top_down() {
+        let on_axis = Gradient::default().on_axis([0.0, 90.0]).unwrap();
+        let name = |from_top, rows| {
+            on_axis
+                .color_of_short_plot(from_top, rows)
+                .map(|color| color.name().expect("A step keeps its name."))
+        };
+        assert_eq!(name(0, 1), Some("red"));
+        assert_eq!(name(0, 2), Some("red"));
+        assert_eq!(name(1, 2), Some("yellow"));
+        let five = gradient(&["blue", "cyan", "green", "yellow", "red"], &[])
+            .on_axis([0.0, 90.0])
+            .unwrap();
+        let names: Vec<_> = (0..4)
+            .map(|from_top| five.color_of_short_plot(from_top, 4).unwrap().name())
+            .collect();
+        assert_eq!(
+            names,
+            [Some("red"), Some("yellow"), Some("green"), Some("cyan")]
+        );
+    }
+
+    #[test]
+    fn a_plot_with_a_row_for_each_colour_has_no_rule_of_a_short_plot() {
+        let on_axis = Gradient::default().on_axis([0.0, 90.0]).unwrap();
+        for rows in 3..10 {
+            for from_top in 0..rows {
+                assert_eq!(on_axis.color_of_short_plot(from_top, rows), None, "{rows}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_outside_a_short_plot_has_no_colour() {
+        let on_axis = Gradient::default().on_axis([0.0, 90.0]).unwrap();
+        assert_eq!(on_axis.color_of_short_plot(0, 0), None);
+        assert_eq!(on_axis.color_of_short_plot(2, 2), None);
+        assert_eq!(on_axis.color_of_short_plot(7, 1), None);
+    }
+
+    #[test]
+    fn a_blend_on_a_short_plot_gives_the_same_colours_with_no_name() {
+        let blend = Gradient {
+            blend: true,
+            ..Gradient::default()
+        }
+        .on_axis([0.0, 90.0])
+        .unwrap();
+        let top = blend.color_of_short_plot(0, 2).unwrap();
+        let bottom = blend.color_of_short_plot(1, 2).unwrap();
+        assert_eq!((top.name(), top.rgb()), (None, (205, 0, 0)));
+        assert_eq!((bottom.name(), bottom.rgb()), (None, (205, 205, 0)));
     }
 
     #[test]

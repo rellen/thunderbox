@@ -116,6 +116,11 @@ The chart follows these rules:
 - Each row of cells of the chart has one colour. The chart takes the value of
   the axis at the middle of the row, and it finds the colour of that value. A
   value that is at a level takes the colour above that level.
+- A chart with fewer rows of cells than the gradient has colours cannot show
+  each colour. It keeps the hot colours, which are the colours of the high
+  values. The top row takes the last colour, and each row below it takes the
+  colour before. The chart thus loses the colours of the low values first. A chart of 2 rows with the default gradient
+  shows yellow below red, and a chart of 1 row shows red.
 - The gradient colours each cell that holds a point, a line, or a fill. It
   changes no symbol of a cell. The border, the axes, and the labels keep their
   colours.
@@ -135,6 +140,9 @@ The key `blend = true` of the table removes the steps between the colours:
 - Between two anchors, each row shows a mix of the two colours.
 - Below the first anchor the chart shows the first colour, and above the last
   anchor it shows the last colour.
+- A chart with fewer rows of cells than colours keeps the hot colours, as a
+  chart with steps does. It shows no mix, because no row lies between two
+  anchors.
 
 A colour of a gradient is one of the 16 colour names of a terminal, or a
 24-bit colour in the form `#rrggbb`. A terminal draws a name in the shade of
@@ -230,3 +238,5 @@ The legend names each series. The page
 - [Architecture decision record 0102](../../../contributor/adr/0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md)
   states why a gradient follows the height of a cell, and why it colours one
   series alone.
+- [Architecture decision record 0109](../../../contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
+  states why a chart with few rows keeps the hot colours.

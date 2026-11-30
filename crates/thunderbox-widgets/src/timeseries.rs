@@ -87,6 +87,11 @@ impl<'a> TimeSeriesPanel<'a> {
     /// [`thunderbox_core::AxisGradient::color_at`] holds the rule that selects
     /// the colour.
     ///
+    /// A chart with fewer rows of cells than the gradient holds colours keeps
+    /// the hot colours. The top row takes the last colour, and each row below
+    /// it takes the colour before. ADR 0109 in `docs/contributor/adr` states
+    /// that rule.
+    ///
     /// The gradient colours a chart that draws exactly one series. A chart
     /// that draws two series or more keeps the colour of each series, because
     /// a reader tells the series apart by those colours. The gradient changes
@@ -441,7 +446,7 @@ impl<'a> TimeSeriesPanel<'a> {
             return;
         };
         for y in rows.clone() {
-            let colour = terminal_color(gradient.color_at(row_value(y, &rows, plot.y_bounds)));
+            let colour = terminal_color(row_colour(y, &rows, plot.y_bounds, gradient));
             for x in area.left()..area.right() {
                 let at = empty.index_of(x, y);
                 let (data, plain) = (&drawn.content()[at], &empty.content()[at]);
@@ -870,6 +875,26 @@ fn row_value(y: u16, rows: &Range<u16>, bounds: [f64; 2]) -> f64 {
     let count = f64::from(rows.end.saturating_sub(rows.start).max(1));
     let from_top = f64::from(y.saturating_sub(rows.start)) + 0.5;
     bounds[1] - from_top * (bounds[1] - bounds[0]) / count
+}
+
+/// Returns the colour of one row of cells of the plot.
+///
+/// A plot can hold a row for each colour of the gradient. Each row then takes
+/// the colour of the value at its middle. A plot that holds fewer rows keeps
+/// the hot end of the gradient, and
+/// [`AxisGradient::color_of_short_plot`] holds that rule. ADR 0102 and ADR
+/// 0109 in docs/contributor/adr record the two rules.
+fn row_colour(
+    y: u16,
+    rows: &Range<u16>,
+    bounds: [f64; 2],
+    gradient: &AxisGradient,
+) -> GradientColor {
+    let count = usize::from(rows.end.saturating_sub(rows.start));
+    let from_top = usize::from(y.saturating_sub(rows.start));
+    gradient
+        .color_of_short_plot(from_top, count)
+        .unwrap_or_else(|| gradient.color_at(row_value(y, rows, bounds)))
 }
 
 /// Returns the colour that a terminal draws for one colour of a gradient.
@@ -3268,6 +3293,249 @@ ________________________________________________________________________________
             all.iter().all(|c| *c == Color::Green),
             "A low value shows the first colour alone. {all:?}"
         );
+    }
+
+    // The tests below hold the rule of ADR 0109 in docs/contributor/adr. A
+    // chart with a gradient and with few rows keeps the hot colours.
+
+    /// Returns a gradient of steps that holds the stated colours.
+    fn gradient_of(colors: &[&str]) -> Gradient {
+        Gradient {
+            colors: colors.iter().map(|name| (*name).to_string()).collect(),
+            ..Gradient::default()
+        }
+    }
+
+    /// Draws the rise from 0 to 90 on a chart whose plot holds `rows` rows.
+    /// Returns the colours of the data cells of each row, from the top row
+    /// down.
+    fn colours_of_each_row(
+        rows: u16,
+        gradient: &Gradient,
+        filled: bool,
+        marker: Marker,
+    ) -> Vec<Vec<Color>> {
+        let f = a_rise_from_0_to_90();
+        let theme = Theme::default();
+        let p = TimeSeriesPanel::new("Load", PanelData::Frames(&f), &theme)
+            .options(from_0_to_90())
+            .filled(filled)
+            .marker(marker)
+            .gradient(Some(gradient));
+        let buf = render(&p, 60, rows + 4);
+        let (_, axis_y) = corner(&buf);
+        assert_eq!(axis_y - 1, rows, "The plot must hold {rows} rows.");
+        (1..axis_y).map(|y| row_colours(&buf, y)).collect()
+    }
+
+    /// The five colours of a long gradient, from the cool end to the hot end.
+    const FIVE: [&str; 5] = ["blue", "cyan", "green", "yellow", "red"];
+
+    #[test]
+    fn a_plot_of_two_rows_loses_the_first_colour_and_keeps_the_last_two() {
+        let gradient = Gradient::default();
+        for filled in [true, false] {
+            assert_eq!(
+                colours_of_each_row(2, &gradient, filled, Marker::Braille),
+                vec![vec![Color::Red], vec![Color::Yellow]],
+                "The top row is red, and the bottom row is yellow. Filled {filled}."
+            );
+        }
+    }
+
+    #[test]
+    fn a_plot_of_one_row_takes_the_last_colour() {
+        for filled in [true, false] {
+            assert_eq!(
+                colours_of_each_row(1, &Gradient::default(), filled, Marker::Braille),
+                vec![vec![Color::Red]],
+                "Filled {filled}."
+            );
+            assert_eq!(
+                colours_of_each_row(1, &gradient_of(&FIVE), filled, Marker::Braille),
+                vec![vec![Color::Red]],
+                "Filled {filled}."
+            );
+        }
+    }
+
+    #[test]
+    fn each_marker_keeps_the_last_two_colours_on_a_plot_of_two_rows() {
+        for marker in MARKERS {
+            assert_eq!(
+                colours_of_each_row(2, &Gradient::default(), true, marker),
+                vec![vec![Color::Red], vec![Color::Yellow]],
+                "The marker {marker:?}."
+            );
+        }
+    }
+
+    #[test]
+    fn a_plot_with_a_row_for_each_colour_takes_the_colour_at_the_middle_of_each_row() {
+        let gradient = Gradient::default();
+        let (red, yellow, green) = (vec![Color::Red], vec![Color::Yellow], vec![Color::Green]);
+        assert_eq!(
+            colours_of_each_row(3, &gradient, true, Marker::Braille),
+            vec![red.clone(), yellow.clone(), green.clone()]
+        );
+        assert_eq!(
+            colours_of_each_row(4, &gradient, true, Marker::Braille),
+            vec![red, yellow.clone(), yellow, green]
+        );
+    }
+
+    #[test]
+    fn a_gradient_of_two_colours_loses_its_first_colour_on_a_plot_of_one_row() {
+        let gradient = gradient_of(&["blue", "magenta"]);
+        // The level 80 lies above the middle of the one row, which is 45. The
+        // rule of the middle of a row gives blue there.
+        let high_level = Gradient {
+            levels: vec![80.0],
+            ..gradient.clone()
+        };
+        for one_row in [&gradient, &high_level] {
+            assert_eq!(
+                colours_of_each_row(1, one_row, true, Marker::Braille),
+                vec![vec![Color::Magenta]]
+            );
+        }
+        assert_eq!(
+            colours_of_each_row(2, &gradient, true, Marker::Braille),
+            vec![vec![Color::Magenta], vec![Color::Blue]],
+            "Two rows hold both colours, so the rule of the middle of a row applies."
+        );
+    }
+
+    #[test]
+    fn a_gradient_of_five_colours_keeps_one_hot_colour_for_each_row() {
+        let gradient = gradient_of(&FIVE);
+        let one = |c: Color| vec![c];
+        assert_eq!(
+            colours_of_each_row(2, &gradient, true, Marker::Braille),
+            vec![one(Color::Red), one(Color::Yellow)]
+        );
+        assert_eq!(
+            colours_of_each_row(3, &gradient, true, Marker::Braille),
+            vec![one(Color::Red), one(Color::Yellow), one(Color::Green)]
+        );
+        assert_eq!(
+            colours_of_each_row(4, &gradient, true, Marker::Braille),
+            vec![
+                one(Color::Red),
+                one(Color::Yellow),
+                one(Color::Green),
+                one(Color::Cyan)
+            ]
+        );
+        assert_eq!(
+            colours_of_each_row(5, &gradient, true, Marker::Braille),
+            vec![
+                one(Color::Red),
+                one(Color::Yellow),
+                one(Color::Green),
+                one(Color::Cyan),
+                one(Color::Blue)
+            ],
+            "Five rows hold the five colours."
+        );
+    }
+
+    #[test]
+    fn a_blend_on_a_plot_with_few_rows_takes_the_last_colours_with_no_mix() {
+        let blend = Gradient {
+            blend: true,
+            ..Gradient::default()
+        };
+        let (red, yellow, green) = (
+            vec![Color::Rgb(205, 0, 0)],
+            vec![Color::Rgb(205, 205, 0)],
+            vec![Color::Rgb(0, 205, 0)],
+        );
+        assert_eq!(
+            colours_of_each_row(1, &blend, true, Marker::Braille),
+            vec![red.clone()]
+        );
+        assert_eq!(
+            colours_of_each_row(2, &blend, true, Marker::Braille),
+            vec![red.clone(), yellow.clone()]
+        );
+        assert_eq!(
+            colours_of_each_row(3, &blend, true, Marker::Braille),
+            vec![red, yellow, green],
+            "Three rows hold the anchor of each colour, as before."
+        );
+    }
+
+    #[test]
+    fn stated_levels_do_not_change_the_rule_of_a_plot_with_few_rows() {
+        let gradient = Gradient {
+            levels: vec![70.0, 85.0],
+            ..Gradient::default()
+        };
+        // The middles of the two rows are 67.5 and 22.5. Both lie below the
+        // first level, so the rule of the middle gives green two times.
+        assert_eq!(
+            colours_of_each_row(2, &gradient, true, Marker::Braille),
+            vec![vec![Color::Red], vec![Color::Yellow]]
+        );
+    }
+
+    #[test]
+    fn a_narrow_band_of_stated_levels_can_hold_no_row_on_a_plot_with_enough_rows() {
+        let gradient = Gradient {
+            levels: vec![40.0, 44.0],
+            ..Gradient::default()
+        };
+        // The middles of the three rows are 75, 45, and 15. No middle lies in
+        // the band from 40 to 44, so no row is yellow. ADR 0109 keeps this
+        // rule, because the file states those levels.
+        assert_eq!(
+            colours_of_each_row(3, &gradient, true, Marker::Braille),
+            vec![vec![Color::Red], vec![Color::Red], vec![Color::Green]]
+        );
+    }
+
+    #[test]
+    fn equal_parts_lose_no_colour_on_a_plot_with_a_row_for_each_colour() {
+        for count in 2..=6_usize {
+            let names: Vec<&str> = FIVE
+                .iter()
+                .copied()
+                .chain(["magenta"])
+                .take(count)
+                .collect();
+            let gradient = gradient_of(&names)
+                .on_axis([0.0, 90.0])
+                .expect("The gradient is correct.");
+            for rows in count..=40 {
+                let rows_of_plot = 1..1 + u16::try_from(rows).expect("The count is small.");
+                let mut seen: Vec<Option<&str>> = rows_of_plot
+                    .clone()
+                    .map(|y| row_colour(y, &rows_of_plot, [0.0, 90.0], &gradient).name())
+                    .collect();
+                seen.dedup();
+                assert_eq!(
+                    seen.len(),
+                    count,
+                    "{count} colours on {rows} rows must show each colour. {seen:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_colour_of_a_row_is_the_colour_at_its_middle_when_the_rows_are_enough() {
+        let gradient = Gradient::default()
+            .on_axis([0.0, 90.0])
+            .expect("The gradient is correct.");
+        let rows = 1..10;
+        for y in rows.clone() {
+            assert_eq!(
+                row_colour(y, &rows, [0.0, 90.0], &gradient),
+                gradient.color_at(row_value(y, &rows, [0.0, 90.0])),
+                "Row {y}."
+            );
+        }
     }
 }
 

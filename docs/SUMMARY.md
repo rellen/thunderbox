@@ -172,6 +172,7 @@
   - [ADR 0100: A panel can show a count of bytes in bits](contributor/adr/0100-a-panel-can-show-a-count-of-bytes-in-bits.md)
   - [ADR 0101: The program shows each frame at once with a synchronized update](contributor/adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md)
   - [ADR 0102: A chart of one series can colour its cells by their height](contributor/adr/0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md)
+  - [ADR 0109: A short chart with a gradient keeps the hot colours](contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)
