@@ -119,6 +119,11 @@ These rules bind a program that uses this crate:
   `Builder::new_multi_thread` builds such a runtime.
 - The program drives the refresh. It calls `DashboardRuntime::tick` from its own
   event loop, because thunderbox starts no timer of its own.
+- The program calls `tick` at least ten times each second. It can also wait
+  for no longer than the time that `DashboardRuntime::time_until_refresh`
+  returns. Each refresh then starts when it is due. A program that ignores that
+  time starts each refresh late by a part of its own wait. That error does not
+  add up, because the refreshes follow a fixed clock.
 - The program reports the area of the panels with
   `DashboardRuntime::set_panel_area`.
 - thunderbox consumes no key of the time range, no key of a variable, and no

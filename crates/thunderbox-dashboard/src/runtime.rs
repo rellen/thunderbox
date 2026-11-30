@@ -178,6 +178,14 @@ pub struct DashboardRuntime {
     interval: Option<Duration>,
     /// The time when the runtime last started a set of queries.
     last_refresh: Instant,
+    /// The moment when the interval starts the next refresh.
+    ///
+    /// The moments of the interval lie one interval apart, on a fixed clock. A
+    /// refresh that the interval started moves this moment by whole intervals,
+    /// and a late wake therefore moves no later moment. A refresh that another
+    /// event started sets this moment to one interval after its own start.
+    /// A runtime with no interval ignores this field.
+    due: Instant,
 }
 
 impl DashboardRuntime {
@@ -247,6 +255,7 @@ impl DashboardRuntime {
             generation: Arc::new(AtomicU64::new(0)),
             interval,
             last_refresh: Instant::now(),
+            due: Instant::now(),
         };
         // The channel already holds a snapshot in which every panel waits for
         // an answer. The first set of queries therefore keeps that snapshot,
@@ -563,12 +572,30 @@ impl DashboardRuntime {
         self.start(kept);
     }
 
-    /// Starts the queries again when the refresh interval has passed.
+    /// Starts the queries again when the next refresh is due.
     ///
     /// The caller drives this method from its own event loop. thunderbox starts
     /// no timer of its own, because it owns no event loop. A caller can call
     /// this method as often as it wants, and the method does nothing until the
-    /// interval has passed.
+    /// refresh is due.
+    ///
+    /// The refreshes follow a fixed clock. The first refresh is due one
+    /// interval after the runtime starts. A refresh that the interval started
+    /// sets the next due moment to one interval after the last due moment. It
+    /// does not set that moment to one interval after the wake. A late wake therefore
+    /// delays one refresh and no later refresh. A wake that comes more than one
+    /// interval late starts one refresh. The next one is due at the first
+    /// moment of the clock that lies after that wake.
+    ///
+    /// A refresh that something else started sets the clock again. The key
+    /// for a refresh, a new variable, a new time range, a new area, and a
+    /// collapsed row each start one. The next refresh is then due one interval
+    /// after that start.
+    ///
+    /// A caller that wakes only at its own period starts each refresh up to one
+    /// period late, and the error does not add up. A caller can wake at the
+    /// due moment when it waits for the time that
+    /// [`DashboardRuntime::time_until_refresh`] gives.
     ///
     /// The method starts nothing while a set of queries still waits for an
     /// answer. A data source that answers slower than the interval therefore
@@ -603,6 +630,15 @@ impl DashboardRuntime {
     /// started one for the interval or for a variable returns `true` as well.
     /// A tick that took an area and started no set returns `false`.
     pub fn tick(&mut self) -> bool {
+        self.tick_at(Instant::now())
+    }
+
+    /// Does the work of [`DashboardRuntime::tick`] for a wake at the moment
+    /// `now`.
+    ///
+    /// A test passes a moment of its own, so a test drives the clock of the
+    /// refreshes without a wait.
+    fn tick_at(&mut self, now: Instant) -> bool {
         if self.take_choices() {
             return true;
         }
@@ -622,14 +658,44 @@ impl DashboardRuntime {
         let Some(interval) = self.interval else {
             return false;
         };
-        if self.last_refresh.elapsed() < interval {
+        if now < self.due {
             return false;
         }
         if self.is_refreshing() {
             return false;
         }
+        let due = self.due;
         self.refresh();
+        // The call of `refresh` set the clock again from its own start. A
+        // refresh of the interval keeps the fixed clock instead.
+        self.due = next_due(due, now, interval);
         true
+    }
+
+    /// Returns the time until the interval starts the next refresh.
+    ///
+    /// The method returns `None` when the interval can start no refresh. This
+    /// happens for a dashboard that states no field `refresh`. It also happens
+    /// while a set of queries runs, because [`DashboardRuntime::tick`]
+    /// starts nothing then. The method returns zero when the refresh is due
+    /// now or late.
+    ///
+    /// A program that waits for an event can wait no longer than this time. It
+    /// then wakes at the due moment, and each refresh starts when it is due.
+    /// A program must not wait for zero time for ever. A refresh that is
+    /// due starts at the next call of `tick`, and the time then grows again.
+    pub fn time_until_refresh(&self) -> Option<Duration> {
+        self.time_until_refresh_at(Instant::now())
+    }
+
+    /// Does the work of [`DashboardRuntime::time_until_refresh`] for the moment
+    /// `now`.
+    fn time_until_refresh_at(&self, now: Instant) -> Option<Duration> {
+        self.interval?;
+        if self.is_refreshing() {
+            return None;
+        }
+        Some(self.due.saturating_duration_since(now))
     }
 
     /// Returns the time between two refreshes.
@@ -923,6 +989,9 @@ impl DashboardRuntime {
             task.abort();
         }
         self.last_refresh = Instant::now();
+        if let Some(interval) = self.interval {
+            self.due = self.last_refresh + interval;
+        }
         let now = now_ms();
 
         let panels = self.panel_jobs(kept);
@@ -975,6 +1044,21 @@ impl DashboardRuntime {
             publish(&end.tx, &end.generation, end.mine, snapshot);
         }));
     }
+}
+
+/// Returns the moment of the next refresh after a refresh of the interval.
+///
+/// The function adds one interval to `due`. When that moment is not later than
+/// `now`, the wake was one interval late or more. The function then returns the
+/// first moment of the same clock that lies after `now`.
+fn next_due(due: Instant, now: Instant, interval: Duration) -> Instant {
+    let next = due + interval;
+    if next > now {
+        return next;
+    }
+    let late = now.duration_since(due).as_nanos() / interval.as_nanos().max(1);
+    let steps = u32::try_from(late + 1).unwrap_or(u32::MAX);
+    due + interval.saturating_mul(steps)
 }
 
 /// Returns the state that a panel which the renderer drops keeps.
@@ -1428,5 +1512,217 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
             1,
             "The status row must report one error, and not two."
         );
+    }
+
+    /// Returns a runtime with the interval of one second, whose set of queries
+    /// has ended, and whose next refresh is due one second after `base`.
+    async fn runtime_of_one_second(base: Instant) -> DashboardRuntime {
+        let mut dashboard =
+            Dashboard::from_toml(ONE_PANEL).expect("The dashboard must be correct.");
+        dashboard.refresh = Some("1s".into());
+        let mut runtime = DashboardRuntime::new(dashboard, Registry::new(), Handle::current())
+            .expect("The runtime must start.");
+        runtime.due = base + Duration::from_secs(1);
+        settle(&runtime).await;
+        runtime
+    }
+
+    /// Waits until the set of queries of `runtime` ends.
+    async fn settle(runtime: &DashboardRuntime) {
+        for _ in 0..2_000 {
+            if !runtime.is_refreshing() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        panic!("The set of queries must end.");
+    }
+
+    /// The runtime holds the refreshes to a fixed clock.
+    ///
+    /// The first wake here comes 45 milliseconds after the start. The wakes
+    /// then come each 105 milliseconds. A loop that waits 100 milliseconds and
+    /// draws comes a little late in the same way. A clock that restarts at
+    /// each wake takes 1.05 seconds for each refresh, so the wakes of 60.5
+    /// seconds start 57 refreshes. The fixed clock starts 60.
+    #[tokio::test]
+    async fn sixty_refreshes_of_one_second_take_sixty_seconds_when_each_wake_is_late() {
+        let base = Instant::now();
+        let mut runtime = runtime_of_one_second(base).await;
+        let mut refreshes = 0;
+        let mut last_refresh_at = Duration::ZERO;
+        for wake in 0..=576_u64 {
+            let at = Duration::from_millis(45 + wake * 105);
+            if runtime.tick_at(base + at) {
+                refreshes += 1;
+                last_refresh_at = at;
+                settle(&runtime).await;
+            }
+        }
+        assert_eq!(
+            refreshes, 60,
+            "The wakes of 60.5 seconds must start 60 refreshes."
+        );
+        assert!(
+            last_refresh_at < Duration::from_millis(60_105),
+            "The sixtieth refresh must start less than one wake after 60 seconds."
+        );
+    }
+
+    /// A wake that comes 80 milliseconds late moves no later due moment.
+    #[tokio::test]
+    async fn the_due_moments_do_not_move_when_one_wake_is_late() {
+        let base = Instant::now();
+        let mut runtime = runtime_of_one_second(base).await;
+        assert!(
+            runtime.tick_at(base + Duration::from_millis(1_080)),
+            "The refresh is due at 1 second."
+        );
+        assert_eq!(
+            runtime.due,
+            base + Duration::from_secs(2),
+            "The next refresh must stay due at 2 seconds."
+        );
+        settle(&runtime).await;
+        assert!(
+            !runtime.tick_at(base + Duration::from_millis(1_999)),
+            "A wake before the due moment must start nothing."
+        );
+        assert!(
+            runtime.tick_at(base + Duration::from_millis(2_000)),
+            "A wake at the due moment must start the refresh."
+        );
+    }
+
+    /// A wake that comes 3.5 intervals late starts one refresh.
+    #[tokio::test]
+    async fn a_wake_that_comes_three_and_a_half_intervals_late_starts_one_refresh() {
+        let base = Instant::now();
+        let mut runtime = runtime_of_one_second(base).await;
+        let before = runtime.generation.load(Ordering::Relaxed);
+        assert!(
+            runtime.tick_at(base + Duration::from_millis(4_500)),
+            "The refresh is late, and it must start."
+        );
+        assert_eq!(
+            runtime.generation.load(Ordering::Relaxed),
+            before + 1,
+            "The wake must start one set of queries, and not one for each missed interval."
+        );
+        assert_eq!(
+            runtime.due,
+            base + Duration::from_secs(5),
+            "The next refresh must come at the next moment of the fixed clock."
+        );
+        settle(&runtime).await;
+        assert!(
+            !runtime.tick_at(base + Duration::from_millis(4_999)),
+            "No second refresh is due before 5 seconds."
+        );
+        assert!(
+            runtime.tick_at(base + Duration::from_millis(5_000)),
+            "The refresh at 5 seconds must start."
+        );
+    }
+
+    /// A wake exactly one interval late still keeps the fixed clock.
+    #[tokio::test]
+    async fn a_wake_exactly_one_interval_late_gives_the_next_moment_of_the_clock() {
+        let base = Instant::now();
+        let mut runtime = runtime_of_one_second(base).await;
+        assert!(runtime.tick_at(base + Duration::from_millis(2_000)));
+        assert_eq!(
+            runtime.due,
+            base + Duration::from_secs(3),
+            "The next moment must lie after the wake."
+        );
+    }
+
+    /// The time until the next refresh falls from the interval to zero.
+    #[tokio::test]
+    async fn the_time_until_the_next_refresh_falls_from_the_interval_to_zero() {
+        let base = Instant::now();
+        let runtime = runtime_of_one_second(base).await;
+        let until =
+            |millis: u64| runtime.time_until_refresh_at(base + Duration::from_millis(millis));
+        assert_eq!(until(0), Some(Duration::from_secs(1)));
+        assert_eq!(until(400), Some(Duration::from_millis(600)));
+        assert_eq!(until(999), Some(Duration::from_millis(1)));
+        assert_eq!(until(1_000), Some(Duration::ZERO));
+        assert_eq!(
+            until(2_500),
+            Some(Duration::ZERO),
+            "A late refresh gives zero, and never a time that wraps."
+        );
+    }
+
+    /// A dashboard with no interval gives no time.
+    #[tokio::test]
+    async fn a_dashboard_with_no_interval_gives_no_time_until_a_refresh() {
+        let dashboard = Dashboard::from_toml(ONE_PANEL).expect("The dashboard must be correct.");
+        let mut runtime = DashboardRuntime::new(dashboard, Registry::new(), Handle::current())
+            .expect("The runtime must start.");
+        settle(&runtime).await;
+        assert_eq!(runtime.time_until_refresh(), None);
+        assert!(
+            !runtime.tick_at(Instant::now() + Duration::from_secs(3_600)),
+            "A dashboard with no interval starts no refresh by itself."
+        );
+    }
+
+    /// A set of queries that still runs blocks the refresh, so the time is
+    /// `None`. A zero there would make a loop that waits for this time spin.
+    #[tokio::test]
+    async fn the_time_until_a_refresh_is_none_while_a_set_of_queries_runs() {
+        let base = Instant::now();
+        let mut runtime = runtime_of_one_second(base).await;
+        runtime
+            .tx
+            .send_modify(|held| Arc::make_mut(held).refreshing = true);
+        assert_eq!(
+            runtime.time_until_refresh_at(base + Duration::from_secs(5)),
+            None
+        );
+        assert!(
+            !runtime.tick_at(base + Duration::from_secs(5)),
+            "A tick starts nothing while a set runs."
+        );
+    }
+
+    /// A refresh that the interval did not start sets the clock again from its
+    /// own start. This is the rule that the runtime held before the fixed
+    /// clock, and it must hold for each such refresh.
+    #[tokio::test]
+    async fn a_refresh_that_the_interval_did_not_start_sets_the_clock_from_its_own_start() {
+        let base = Instant::now();
+        let mut runtime = runtime_of_one_second(base).await;
+        let far = base + Duration::from_secs(500);
+        runtime.due = far;
+        runtime.refresh();
+        assert_eq!(
+            runtime.due,
+            runtime.last_refresh + Duration::from_secs(1),
+            "The key for a refresh must set the next moment one interval after its start."
+        );
+        settle(&runtime).await;
+        runtime.due = far;
+        runtime.set_time_range(TimeRange::default());
+        assert_eq!(
+            runtime.due,
+            runtime.last_refresh + Duration::from_secs(1),
+            "A new time range must set the next moment one interval after its start."
+        );
+    }
+
+    /// The function `next_due` keeps the clock for each lateness.
+    #[test]
+    fn next_due_keeps_the_fixed_clock() {
+        let base = Instant::now();
+        let second = Duration::from_secs(1);
+        let ms = Duration::from_millis;
+        assert_eq!(next_due(base, base + ms(45), second), base + second);
+        assert_eq!(next_due(base, base + ms(999), second), base + second);
+        assert_eq!(next_due(base, base + ms(1_000), second), base + 2 * second);
+        assert_eq!(next_due(base, base + ms(3_500), second), base + 4 * second);
     }
 }

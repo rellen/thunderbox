@@ -531,11 +531,31 @@ fn translate(code: KeyCode) -> Key {
     }
 }
 
-/// The time that the loop waits for an event.
+/// The longest time that the loop waits for an event.
 ///
 /// The loop wakes at least once in this time, so a key reaches the program at
-/// once. A wake that finds no change draws no frame.
+/// once. A wake that finds no change draws no frame. The loop waits for a
+/// shorter time when a refresh is due sooner. [`wait_of`] states that rule.
 const WAKE: Duration = Duration::from_millis(100);
+
+/// The shortest time that the loop waits for an event.
+///
+/// A wait of zero for ever would make the loop spin and use a whole processor.
+/// This floor keeps each wait above zero.
+const SHORTEST_WAIT: Duration = Duration::from_millis(1);
+
+/// Returns the time that the loop waits for its first event.
+///
+/// `until_refresh` is the time until the next refresh, which
+/// [`DashboardRuntime::time_until_refresh`] gives. The function returns the
+/// smaller of [`WAKE`] and that time, so the loop wakes at the due moment of a
+/// refresh. A dashboard with no interval gives `None`, and the loop then waits
+/// for [`WAKE`]. The function never returns less than [`SHORTEST_WAIT`].
+fn wait_of(until_refresh: Option<Duration>) -> Duration {
+    until_refresh
+        .map_or(WAKE, |until| until.min(WAKE))
+        .max(SHORTEST_WAIT)
+}
 
 /// Returns the whole seconds that the status row states as the age of the
 /// numbers.
@@ -670,18 +690,19 @@ enum Outcome {
 /// Reads the events that wait, and returns them.
 ///
 /// The function asks `next` for an event, and it passes the time that `next`
-/// may wait. The first call waits for [`WAKE`]. Each later call waits for no
-/// time, so the function returns when the queue holds no more events. A burst
-/// of keys therefore reaches the loop in one wake.
+/// may wait. The first call waits for `first_wait`. Each later call waits for
+/// no time, so the function returns when the queue holds no more events. A
+/// burst of keys therefore reaches the loop in one wake.
 ///
 /// # Errors
 ///
 /// Returns an error when `next` returns an error.
 fn read_burst(
+    first_wait: Duration,
     mut next: impl FnMut(Duration) -> io::Result<Option<Event>>,
 ) -> io::Result<Vec<Event>> {
     let mut events = Vec::new();
-    let mut wait = WAKE;
+    let mut wait = first_wait;
     while let Some(event) = next(wait)? {
         events.push(event);
         wait = Duration::ZERO;
@@ -693,17 +714,19 @@ fn read_burst(
 ///
 /// The function asks `poll` whether an event waits, and it passes the time that
 /// `poll` may wait. It calls `read` only when `poll` answers `true`. The
-/// function [`read_burst`] decides how long each call waits. The loop passes
+/// function [`read_burst`] decides how long each call waits, and `first_wait`
+/// is the time of the first call. The loop passes
 /// the functions of the terminal, and a test passes a queue that it builds.
 ///
 /// # Errors
 ///
 /// Returns an error when `poll` or `read` returns an error.
 fn read_wake(
+    first_wait: Duration,
     mut poll: impl FnMut(Duration) -> io::Result<bool>,
     mut read: impl FnMut() -> io::Result<Event>,
 ) -> io::Result<Vec<Event>> {
-    read_burst(|wait| {
+    read_burst(first_wait, |wait| {
         if poll(wait)? {
             read().map(Some)
         } else {
@@ -969,7 +992,10 @@ async fn draw_loop(
         // The program drives the refresh. thunderbox starts no timer of its own.
         dash.tick();
 
-        let events = read_wake(event::poll, event::read)?;
+        // The loop wakes at the due moment of the next refresh, and no later
+        // than one wake. The refreshes then follow the clock of the runtime.
+        let wait = wait_of(dash.time_until_refresh());
+        let events = read_wake(wait, event::poll, event::read)?;
         match apply_events(events, dash, &mut view) {
             Outcome::Stop => return Ok(()),
             Outcome::Applied(count) => event_count += count,
@@ -2235,8 +2261,8 @@ mod tests {
     fn a_burst_of_three_tab_keys_moves_the_selection_three_panels_and_draws_one_frame() {
         let (_async_runtime, mut dash) = runtime_of(&four_panels());
         let mut view = DashboardView::new();
-        let events =
-            read_burst(queue_of(vec![press(KeyCode::Tab); 3])).expect("The queue must not fail.");
+        let events = read_burst(WAKE, queue_of(vec![press(KeyCode::Tab); 3]))
+            .expect("The queue must not fail.");
         assert_eq!(
             events.len(),
             3,
@@ -2266,10 +2292,52 @@ mod tests {
         );
     }
 
+    /// The loop asks the runtime for its wait. The wait is the smaller of one
+    /// wake and the time until the next refresh.
+    #[test]
+    fn the_wait_of_the_loop_is_the_smaller_of_one_wake_and_the_time_until_a_refresh() {
+        let ms = Duration::from_millis;
+        assert_eq!(wait_of(None), WAKE, "No interval gives one wake.");
+        assert_eq!(wait_of(Some(ms(1_000))), WAKE);
+        assert_eq!(wait_of(Some(ms(100))), ms(100));
+        assert_eq!(
+            wait_of(Some(ms(37))),
+            ms(37),
+            "A refresh that is due sooner than a wake must end the wait."
+        );
+    }
+
+    /// A wait of zero for ever makes the loop spin.
+    #[test]
+    fn the_wait_of_the_loop_is_never_zero() {
+        for millis in 0..=150 {
+            let wait = wait_of(Some(Duration::from_millis(millis)));
+            assert!(
+                wait > Duration::ZERO,
+                "The wait must stay above zero for a time of {millis} milliseconds."
+            );
+        }
+        assert!(wait_of(Some(Duration::ZERO)) > Duration::ZERO);
+        assert!(wait_of(None) > Duration::ZERO);
+    }
+
+    /// The loop passes the wait that it chose to the first call of the
+    /// terminal.
+    #[test]
+    fn the_first_call_of_the_terminal_waits_for_the_time_that_the_loop_chose() {
+        let mut waits = Vec::new();
+        read_burst(Duration::from_millis(37), |wait| {
+            waits.push(wait);
+            Ok(None)
+        })
+        .expect("The queue must not fail.");
+        assert_eq!(waits, vec![Duration::from_millis(37)]);
+    }
+
     #[test]
     fn the_loop_reads_an_empty_queue_after_one_wait_of_the_wake() {
         let mut waits = Vec::new();
-        let events = read_burst(|wait| {
+        let events = read_burst(WAKE, |wait| {
             waits.push(wait);
             Ok(None)
         })
@@ -2282,7 +2350,7 @@ mod tests {
     fn the_loop_waits_for_the_first_event_and_reads_the_rest_with_no_wait() {
         let mut queue = std::collections::VecDeque::from(vec![press(KeyCode::Tab); 3]);
         let mut waits = Vec::new();
-        let events = read_burst(|wait| {
+        let events = read_burst(WAKE, |wait| {
             waits.push(wait);
             Ok(queue.pop_front())
         })
@@ -2303,6 +2371,7 @@ mod tests {
         let queued = std::cell::Cell::new(3_u32);
         let mut waits = Vec::new();
         let events = read_wake(
+            WAKE,
             |wait| {
                 waits.push(wait);
                 Ok(queued.get() > 0)

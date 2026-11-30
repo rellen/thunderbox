@@ -83,6 +83,11 @@ the field.
 - thunderbox starts a new set of queries each time the duration passes.
 - thunderbox starts no new set of queries while a set of queries still waits
   for an answer.
+- A set of queries comes each interval on average. A set that starts late does
+  not delay the next set.
+- A set of queries that an event starts restarts the clock. The key `r` and a
+  new time range are such events. The next set then comes one interval after
+  that set.
 - The program returns an error for a duration that is larger than
   9223372036854775807 milliseconds. It writes the error before it opens the
   terminal.

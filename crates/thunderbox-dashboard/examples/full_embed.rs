@@ -110,11 +110,24 @@ expr = "gappy"
 legend = "disk {{series}}"
 "#;
 
-/// The time that the loop waits for an event.
+/// The longest time that the loop waits for an event.
 ///
 /// The loop wakes at least once in this time, so a key reaches the program at
-/// once. A wake that finds no change draws no frame.
+/// once. A wake that finds no change draws no frame. The loop waits for a
+/// shorter time when a refresh is due sooner.
 const WAKE: Duration = Duration::from_millis(100);
+
+/// Returns the time that the loop waits for its first event.
+///
+/// The function returns the smaller of [`WAKE`] and `until_refresh`, which
+/// [`DashboardRuntime::time_until_refresh`] gives. The loop then wakes at the
+/// due moment of a refresh. The function never returns zero, so the loop never
+/// spins.
+fn wait_of(until_refresh: Option<Duration>) -> Duration {
+    until_refresh
+        .map_or(WAKE, |until| until.min(WAKE))
+        .max(Duration::from_millis(1))
+}
 
 /// The facts that decide whether a wake draws a frame.
 ///
@@ -213,15 +226,16 @@ fn must_draw(last: Option<&Facts<'_>>, now: &Facts<'_>) -> bool {
 /// Reads the events that wait, and returns them.
 ///
 /// The function asks `poll` whether an event waits, and it passes the time
-/// that `poll` may wait. The first call waits for [`WAKE`]. Each later call
+/// that `poll` may wait. The first call waits for `first_wait`. Each later call
 /// waits for no time, so the function returns when the queue holds no more
 /// events. A burst of keys therefore reaches the loop in one wake.
 fn read_burst(
+    first_wait: Duration,
     mut poll: impl FnMut(Duration) -> io::Result<bool>,
     mut read: impl FnMut() -> io::Result<Event>,
 ) -> io::Result<Vec<Event>> {
     let mut events = Vec::new();
-    let mut wait = WAKE;
+    let mut wait = first_wait;
     while poll(wait)? {
         events.push(read()?);
         wait = Duration::ZERO;
@@ -343,7 +357,8 @@ async fn run() -> io::Result<()> {
 
         // The loop waits for the first event, and then it applies each event
         // that waits. A burst of keys therefore costs one frame.
-        for event in read_burst(event::poll, event::read)? {
+        let wait = wait_of(dash.time_until_refresh());
+        for event in read_burst(wait, event::poll, event::read)? {
             let Event::Key(key) = event else {
                 event_count += 1;
                 continue;
@@ -595,11 +610,27 @@ mod tests {
         );
     }
 
+    /// The loop asks the runtime for its wait, and it never waits for zero.
+    #[test]
+    fn the_wait_of_the_loop_is_the_smaller_of_one_wake_and_the_time_until_a_refresh() {
+        let ms = Duration::from_millis;
+        assert_eq!(wait_of(None), WAKE);
+        assert_eq!(wait_of(Some(ms(1_000))), WAKE);
+        assert_eq!(wait_of(Some(ms(37))), ms(37));
+        for millis in 0..=150 {
+            assert!(
+                wait_of(Some(ms(millis))) > Duration::ZERO,
+                "The wait must stay above zero."
+            );
+        }
+    }
+
     #[test]
     fn the_loop_waits_for_the_first_event_and_reads_the_rest_with_no_wait() {
         let mut waits = Vec::new();
         let queued = std::cell::Cell::new(3_u32);
         let events = read_burst(
+            WAKE,
             |wait| {
                 waits.push(wait);
                 Ok(queued.get() > 0)

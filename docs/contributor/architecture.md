@@ -102,8 +102,9 @@ These records govern a data source:
 
 The program drives the runtime. The runtime owns no timer and no event loop.
 The loop of the program waits at most 100 milliseconds for an event, so it
-wakes at least ten times each second. A wake is one pass of that loop. These
-steps run on each wake:
+wakes at least ten times each second. It waits for a shorter time when a
+refresh is due sooner. A wake is one pass of that loop. These steps run on each
+wake:
 
 1. The program reads the size of the terminal, and it reads the newest
    snapshot from the receiver of `DashboardRuntime::subscribe`. The snapshot
@@ -118,9 +119,12 @@ steps run on each wake:
    `DashboardRuntime::set_marker`. It reports the area of the last frame, also
    on a wake that drew no frame.
 4. The program calls `DashboardRuntime::tick`. That method starts a set of
-   queries in three conditions. The refresh interval passed, an area waited
-   long enough, or the choices of a variable arrived.
+   queries in three conditions. A refresh is due, an area waited long enough,
+   or the choices of a variable arrived. Section 5.2 states when a refresh is
+   due.
 5. The program waits for an event, and then it applies each event that waits.
+   The wait is the smaller of 100 milliseconds and the value of
+   `DashboardRuntime::time_until_refresh`. It is never less than 1 millisecond.
    A burst of keys therefore costs one frame. A key that stops the program
    stops it at once.
 6. A set of queries runs on the async runtime of the program. `run_all` in
@@ -140,6 +144,7 @@ records govern that way:
 | the tests of that way | [0032](adr/0032-each-rule-of-the-path-of-an-area-holds-a-test.md) |
 | the input unit of a target | [0098](adr/0098-a-target-can-state-an-input-unit.md), [0099](adr/0099-a-target-can-state-an-input-unit-of-bits.md) |
 | the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md) |
+| the clock of the refreshes | [0114](adr/0114-a-refresh-follows-a-fixed-clock.md) |
 
 ### 5.1 Facts of a frame
 
@@ -181,7 +186,8 @@ Five rules follow:
   the age of its own numbers.
 - A wake that draws no frame still calls `set_panel_area`, `set_marker`, and
   `tick`. The program must wake at least ten times each second, so that the
-  runtime starts a refresh and takes an area that waited.
+  runtime starts a refresh and takes an area that waited. The wait of the loop
+  is never zero, so the loop does not spin.
 - A new input of a frame needs a fact of its own when it reads the clock. It
   also needs one when it changes with no event and no new snapshot. The doc
   comment of `Facts` lists the inputs that need none, and it gives the reason
@@ -249,6 +255,45 @@ and 0 ends. After the change it wrote 36,228 bytes in 10 frames, with 10 starts
 and 10 ends. Each frame holds 16 more bytes, and the data of a run changes the
 total by more than that. Nobody measured a half frame on a screen, so the
 fault is inferred.
+
+### 5.2 The clock of the refreshes
+
+The runtime holds the moment when the interval starts the next refresh. It
+starts the first refresh one interval after it starts. After a refresh that the
+interval started, the next moment is one interval after the last due moment. It
+is not one interval after the wake. A late wake therefore delays one refresh
+and no later refresh. A wake that comes more than one interval late starts one
+refresh. The next moment is then the first moment of the same clock that lies
+after the wake.
+
+A refresh that another event started sets the clock again. These events start
+such a refresh when they cost a set of queries: the key `r`, a new variable, a
+new time range, a new marker, a new area, and a collapsed row. The next refresh
+is then due one interval after that start. The
+runtime held this rule before the fixed clock, and the fixed clock keeps it.
+
+`DashboardRuntime::time_until_refresh` returns the time until the next due
+moment. It returns `None` for a dashboard with no interval, and while a set of
+queries runs, because `tick` starts nothing then. The function `wait_of` in
+`crates/thunderbox/src/main.rs` chooses the wait of the loop from that value.
+`full_embed` holds a copy of that function.
+
+The measurement ran `dashboards/variables.toml` for 60 seconds in a
+pseudo-terminal of 110 by 32 cells. It recorded the time of each frame, and it
+ignored the first gap, which holds the start of the program.
+
+| build | loop | smallest gap | largest gap | mean gap | processor time |
+|---|---|---|---|---|---|
+| debug | before | 1,016 ms | 1,061 ms | 1,026.7 ms | 0.544 s |
+| debug | after | 959 ms | 1,041 ms | 1,000.1 ms | 0.518 s |
+| release | before | 1,008 ms | 1,063 ms | 1,022.6 ms | 0.122 s |
+| release | after | 954 ms | 1,043 ms | 1,000.1 ms | 0.111 s |
+
+The mean gap fell to the interval. The smallest and largest gaps of the after
+runs come from the time at which the script reads the pseudo-terminal. One late
+read makes one short gap and one long gap, and the two gaps sum to about
+2,000 milliseconds. [ADR 0114](adr/0114-a-refresh-follows-a-fixed-clock.md) states
+the decision.
 
 ## 6. How a panel draws
 

@@ -118,8 +118,9 @@ runtime sends a set of queries in these conditions:
 
 The program that holds the dashboard calls the runtime on each wake. A wake is
 one pass of the loop of the program, and a wake comes at least ten times each
-second. The runtime then starts a refresh when the refresh interval passes.
-thunderbox starts no timer of its own.
+second. The program also wakes at the moment when a refresh is due. The runtime
+then starts a refresh. The refreshes follow a fixed clock, so a late wake does
+not delay the refreshes that follow. thunderbox starts no timer of its own.
 [Two ways into another program](two-ways-into-another-program.md) explains why.
 
 The program draws each frame between two sequences that start and end a
