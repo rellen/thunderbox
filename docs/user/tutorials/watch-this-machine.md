@@ -48,6 +48,11 @@ Compare the place of each panel in the picture with the place of the same panel
 on your screen. The picture shows the test data of this project, so its numbers
 are not the numbers of your machine.
 
+The first line of the screen is the title bar. It holds four values. These are
+the title of the dashboard, the time range that the panels show, and the
+refresh rate in milliseconds. The fourth value is the time now in Coordinated
+Universal Time. The panels start in the second line.
+
 ## Step 3: Read the top row
 
 The top row holds two panels:

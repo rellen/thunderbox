@@ -200,6 +200,14 @@ The labels do not change on a refresh, because the window does not change.
 - The column of labels at the left edge of a held chart is wider. The label
   `14:00:00` holds more characters than the label `-2m` does.
 
+## The text of the title bar
+
+The title bar names the range in its first row. A live range and a range that
+follows the clock behind write the two ends as a dashboard file writes them, for
+example `now-2m to now`. A held range writes the two moments, for example
+`14:00:00 to 14:02:00 UTC`. Each key of the range changes this text at once.
+The section "Title bar" of [The command line](command-line.md) states the rules.
+
 ## The sentence of the status row
 
 The status row names a window that ends before the present moment. A held range

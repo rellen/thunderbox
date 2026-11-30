@@ -143,7 +143,7 @@ records govern that way:
 | the jobs of one set | [0030](adr/0030-a-set-of-queries-holds-one-job-for-each-panel.md), [0045](adr/0045-the-panels-of-one-set-of-queries-run-at-the-same-time.md) |
 | the tests of that way | [0032](adr/0032-each-rule-of-the-path-of-an-area-holds-a-test.md) |
 | the input unit of a target | [0098](adr/0098-a-target-can-state-an-input-unit.md), [0099](adr/0099-a-target-can-state-an-input-unit-of-bits.md) |
-| the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md) |
+| the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md), [0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md) |
 | the clock of the refreshes | [0114](adr/0114-a-refresh-follows-a-fixed-clock.md) |
 
 ### 5.1 Facts of a frame
@@ -167,9 +167,13 @@ facts differs from the frame before it:
   The age takes the form that the status row shows, which is whole seconds
   after the numbers reach the age of 5 seconds. A raw duration differs on each
   wake, and the loop would then draw on each wake.
+- The facts of the title bar: the text of the time range, and the text of the
+  time now. The time now changes once each second, so the program draws at
+  least one frame each second, also for a dashboard that never refreshes. The
+  title and the refresh rate come from the dashboard, and they never change.
 
-`Facts` and `RowFacts` in `crates/thunderbox/src/main.rs` hold these facts in
-values that implement `PartialEq`, and `must_draw` compares them. The facts
+`Facts`, `RowFacts`, and `BarFacts` in `crates/thunderbox/src/main.rs` hold
+these facts in values that implement `PartialEq`, and `must_draw` compares them. The facts
 borrow the variables, so a wake that draws no frame copies nothing. The loop
 copies the variables only for a frame that it draws. The example
 `crates/thunderbox-dashboard/examples/full_embed.rs` holds the same decision
@@ -480,6 +484,13 @@ core, and it joins the load and the temperature of each core. That dashboard
 states `title_padding = "corners"`, so each title stands between two round
 corners.
 
+The program divides the screen into four rows. The title bar takes the first
+row, and the row of the variables takes the next row when the dashboard
+declares a variable. The panels take the rows after that, and the status row
+takes the last row. The title bar has the lowest rank. It leaves a short screen
+before the renderer drops a panel. [ADR 0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md)
+records the rule.
+
 thunderbox consumes few keys. The program binds every key that changes what the
 runtime asks, and a function of `thunderbox-dashboard` holds the default map of
 each group:
@@ -582,6 +593,7 @@ documents of each feature that exists.
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |
 | the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |
+| the title bar, which shows the title, the time range, the refresh rate, and the time now | [reference](../user/reference/command-line.md#title-bar), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0119 |
 | the time range | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/time-ranges.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0035, 0036, 0037, 0038, 0073, 0074, 0075, 0076, 0077, 0091, 0092 |
 | the key `f`, which makes a held window follow the clock behind the present moment | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/command-line.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0093 |
 | the variables | [how-to](../user/how-to/let-a-person-select-a-value.md), [reference](../user/reference/variables.md) | 0040, 0041, 0042, 0043, 0044 |

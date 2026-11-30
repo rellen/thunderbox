@@ -161,6 +161,11 @@ a fact differs. A fact is one of these:
 - a fact that the program shows outside the dashboard, such as its own line of
   text or the row of the variables.
 
+The program `thunderbox` shows the time now in its title bar. That text
+changes once each second, so the program draws at least one frame each second,
+also for a dashboard that never refreshes. A program that embeds a dashboard
+draws such a text only when its author adds it.
+
 The program still wakes at least ten times each second. A key and a new size
 therefore reach the screen at once. The program applies each event that waits
 before it draws, so a burst of keys costs one frame.

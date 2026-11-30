@@ -199,13 +199,68 @@ The page [The row panel](panels/row.md) states the rules of a row panel.
 
 ## Parts of the screen
 
-The program divides the terminal into three parts, from the top to the bottom:
+The program divides the terminal into four parts, from the top to the bottom:
 
-1. The row of the variables takes one line. The program draws this row only
+1. The title bar takes the first line. The program draws it for each
+   dashboard, except on a short terminal. The section "Title bar" states when
+   the bar leaves.
+2. The row of the variables takes one line. The program draws this row only
    for a dashboard that declares a variable.
-2. The panels take every other line. The program asks for 3 lines or more for
+3. The panels take every other line. The program asks for 3 lines or more for
    this part.
-3. The status row takes the last line.
+4. The status row takes the last line.
+
+## Title bar
+
+The title bar holds four texts. Three texts stand at the left, in the order of
+the table below, and two spaces separate them. The time now stands at the right
+end of the row.
+
+| order | text | example |
+|---|---|---|
+| 1 | The `title` of the dashboard. The text is bold, as the title of a panel is. | `thunderbox` |
+| 2 | The time range that the panels show. | `now-2m to now` |
+| 3 | The refresh rate in milliseconds. A dashboard that states no `refresh` gets the text `no refresh`. | `refresh 1000 ms` |
+| right end | The time now, on the clock of Coordinated Universal Time. The text changes once each second. | `14:03:22 UTC` |
+
+This row is an example at a width of 110 cells:
+
+```
+thunderbox  now-2m to now  refresh 1000 ms                                                        14:03:22 UTC
+```
+
+The text of the time range follows the mode of the range:
+
+- A live range, and a range that follows the clock behind, write the two ends
+  as a dashboard file writes them. The earlier end comes first. The texts
+  `now-2m to now` and `now-5m to now-3m` are examples.
+- A held range writes the two moments on the clock, and it ends with the
+  letters `UTC`. The text `14:00:00 to 14:02:00 UTC` is an example. A window of
+  one day or more writes each moment as `MM-DD HH:MM`.
+
+Each key that moves or scales the range changes this text at once.
+[Time ranges](time-ranges.md) states the modes.
+
+### Rules of the width of the title bar
+
+- The texts leave while the row is wider than the terminal. The title leaves
+  first. The refresh rate leaves second. The time range leaves third.
+- The time now leaves last. The row is empty on a terminal that is less than
+  12 cells wide.
+- The program never cuts a text in the middle.
+
+### Rules of the height of the title bar
+
+- The title bar has the lowest rank of the rows. It takes the first line only
+  when the terminal is tall enough. The terminal needs one line for the bar,
+  one line for each other row, and 3 lines for the panels.
+- The bar also leaves when its line would make the renderer drop a panel that
+  it draws without the bar. The panels then keep that line.
+- A terminal that is too small for the bar therefore draws the screen that the
+  program drew before the bar existed.
+
+[ADR 0119](../../contributor/adr/0119-the-program-draws-a-title-bar-in-the-first-row.md)
+records the decision.
 
 ## Row of the variables
 

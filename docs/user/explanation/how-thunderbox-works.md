@@ -157,6 +157,11 @@ named them. The range "the last five minutes" names a new window on each
 refresh. The runtime still keeps the answers of such a range. It compares the
 range itself, and not the window that the range names.
 
+The title bar in the first row shows the facts that a person needs at each
+moment: the title of the dashboard, the time range that the panels show, the
+refresh rate, and the time now. The time now changes once each second, so the
+program draws at least one frame each second.
+
 The status row tells a person what the runtime does. It writes
 `The dashboard waits for an answer.` when a set of queries waits for longer than
 one second. It also states the age of the numbers when that age reaches five

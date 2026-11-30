@@ -15,8 +15,12 @@ at its place.
 
 ![A terminal of 19 rows holds a dashboard of three panels. thunderbox drops the first panel, and it leaves those two rows empty. The status row reads `The terminal is too small for 1 panel.`](../../media/too_small.gif)
 
-In the picture, the two empty rows at the top are the place of the first panel,
-and the status row counts that panel.
+In the picture, the two empty rows below the title bar are the place of the
+first panel, and the status row counts that panel.
+
+The title bar is the first row of the terminal. It has the lowest rank, so it
+leaves before a panel does. The bar takes its row only when the panels keep
+each panel that they hold without it.
 
 ## Return a dropped panel
 
@@ -42,6 +46,9 @@ This calculation is correct for a dashboard file that holds no row panel.
    number of rows of the terminal.
 4. Add 1 for the status row. Add 1 more when the dashboard file declares a
    variable, because the row of the variables takes one row.
+
+The title bar adds nothing to this number. It takes its row only when the panel
+keeps its place.
 
 The dashboard of the picture holds panels of 4, 12, and 12 rows of the grid, so
 the height of the grid is 28. The first panel needs 3 × 28 ÷ 4 = 21 rows, and

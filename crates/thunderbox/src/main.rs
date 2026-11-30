@@ -19,14 +19,17 @@ use anyhow::{Context, Result, bail};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::crossterm::queue;
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
-use ratatui::layout::{Constraint, Layout, Size};
+use ratatui::layout::{Constraint, Layout, Rect, Size};
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use thunderbox_core::{Dashboard, PanelKind, TimeRange, TimeWindow, now_ms};
+use thunderbox_core::{Dashboard, PanelKind, TimeRange, TimeWindow, Timestamp, now_ms};
 use thunderbox_dashboard::{
     Consumed, DashboardRuntime, DashboardView, Key, Snapshot, Variables, row_key, time_key,
     variable_key,
 };
-use thunderbox_widgets::{Theme, format_held_window, format_held_window_short, format_window};
+use thunderbox_widgets::{
+    Theme, format_clock, format_held_window, format_held_window_short, format_window,
+};
 
 /// The dashboard that the program shows when a person names no file.
 const DEFAULT_DASHBOARD: &str = include_str!("default.toml");
@@ -487,6 +490,229 @@ fn with_row_key(text: String, rows: bool, width: u16) -> String {
     }
 }
 
+/// The gap between two parts of the title bar.
+const BAR_GAP: &str = "  ";
+
+/// Returns the label of the refresh rate, in milliseconds.
+///
+/// A dashboard with no refresh gets the label `no refresh`. `CLAUDE.md` lists
+/// the labels of the title bar in section 1.5.
+fn refresh_text(interval: Option<Duration>) -> String {
+    match interval {
+        Some(interval) => format!("refresh {} ms", interval.as_millis()),
+        None => "no refresh".to_string(),
+    }
+}
+
+/// Returns the label of the time now, in the clock of the program.
+///
+/// The program reads the clock of Coordinated Universal Time, so the label
+/// names it. The text changes once each second.
+fn clock_text(now: Timestamp) -> String {
+    format!("{} UTC", format_clock(now, 0))
+}
+
+/// Returns the label of the time range that the panels show.
+///
+/// A range that holds a fixed moment at each end is held. The label then names
+/// the two moments on the clock, with the letters `UTC`. Every other range
+/// names its two ends as a dashboard file writes them, for example
+/// `now-2m to now`. The earlier end comes first. A key that moves or scales
+/// the range changes the range of the runtime at once. The label therefore
+/// names the range that the next set of queries reads.
+fn range_text(range: &TimeRange, now: Timestamp) -> String {
+    if !range.moves_with_the_clock() {
+        let window = range.window(now);
+        let span = window.span_ms();
+        return format!(
+            "{} to {} UTC",
+            format_clock(window.from, span),
+            format_clock(window.to, span)
+        );
+    }
+    let (first, last) = if range.from.resolve(now) <= range.to.resolve(now) {
+        (range.from, range.to)
+    } else {
+        (range.to, range.from)
+    };
+    format!("{first} to {last}")
+}
+
+/// The facts of the title bar that change while the dashboard stands still.
+///
+/// The title and the refresh rate come from the dashboard, and they never
+/// change. The range and the time now do change, so a frame must compare them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct BarFacts {
+    /// The label of the time range. See [`range_text`].
+    range: String,
+    /// The label of the time now. See [`clock_text`].
+    clock: String,
+}
+
+impl BarFacts {
+    /// Reads the facts of the title bar for the moment `now`.
+    fn new(range: &TimeRange, now: Timestamp) -> Self {
+        Self {
+            range: range_text(range, now),
+            clock: clock_text(now),
+        }
+    }
+}
+
+/// The text of the title bar, and the length of the title inside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TitleBar {
+    /// The whole text. It is as wide as the row, or it is empty.
+    text: String,
+    /// The number of characters at the start of `text` that hold the title.
+    /// The value is 0 when the row has no room for the title.
+    title_chars: usize,
+}
+
+impl TitleBar {
+    /// Returns the row as a line. The title takes the style of a panel title.
+    fn line(&self, title_style: ratatui::style::Style) -> Line<'static> {
+        let split = self
+            .text
+            .char_indices()
+            .nth(self.title_chars)
+            .map_or(self.text.len(), |(at, _)| at);
+        let (title, rest) = self.text.split_at(split);
+        Line::from(vec![
+            Span::styled(title.to_string(), title_style),
+            Span::raw(rest.to_string()),
+        ])
+    }
+}
+
+/// Chooses the parts of the title bar that fit `width` cells, and writes them.
+///
+/// The row holds four parts. The title, the range, and the refresh rate stand
+/// at the left, in that order, and two spaces separate them. The time now
+/// stands at the right end. When the row is too narrow, the parts leave in this
+/// order:
+///
+/// 1. the title of the dashboard;
+/// 2. the refresh rate;
+/// 3. the time range.
+///
+/// The time now leaves last. The function cuts no part in the middle. It
+/// returns an empty row when not even the time now fits. A title that is empty
+/// takes no room.
+///
+/// The function draws nothing. The caller draws the text.
+fn title_bar(title: &str, range: &str, refresh: &str, clock: &str, width: u16) -> TitleBar {
+    let width = usize::from(width);
+    let cells = |text: &str| text.chars().count();
+    let clock_cells = cells(clock);
+    let empty = TitleBar {
+        text: String::new(),
+        title_chars: 0,
+    };
+    if clock_cells > width {
+        return empty;
+    }
+    let candidates: [(bool, Vec<&str>); 4] = [
+        (true, vec![title, range, refresh]),
+        (false, vec![range, refresh]),
+        (false, vec![range]),
+        (false, vec![]),
+    ];
+    for (with_title, parts) in candidates {
+        let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+        let left = parts.join(BAR_GAP);
+        let left_cells = cells(&left);
+        let needs = if parts.is_empty() {
+            clock_cells
+        } else {
+            left_cells + cells(BAR_GAP) + clock_cells
+        };
+        if needs > width {
+            continue;
+        }
+        let title_chars = if with_title && !title.is_empty() {
+            cells(title)
+        } else {
+            0
+        };
+        let fill = " ".repeat(width - left_cells - clock_cells);
+        return TitleBar {
+            text: format!("{left}{fill}{clock}"),
+            title_chars,
+        };
+    }
+    empty
+}
+
+/// The areas of the rows of the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ScreenAreas {
+    /// The title bar. It holds no row when the screen is short.
+    title: Rect,
+    /// The row of the variables. It holds no row for a dashboard that declares
+    /// no variable.
+    variables: Rect,
+    /// The area of the panels.
+    body: Rect,
+    /// The status row.
+    status: Rect,
+}
+
+/// Divides the screen into its rows.
+///
+/// The title bar has the lowest rank. It takes the first row only when two
+/// conditions hold:
+///
+/// - the screen is tall enough for the title bar, the row of the variables,
+///   three rows of panels, and the status row;
+/// - the row costs no panel. `dropped` returns the number of panels that the
+///   renderer drops in an area. The panels must lose none that they hold
+///   without the title bar.
+///
+/// ADR 0119 in `docs/contributor/adr` records the rule, and ADR 0024 records
+/// the panels that the renderer drops.
+fn split_screen(area: Rect, variable_height: u16, dropped: impl Fn(Rect) -> usize) -> ScreenAreas {
+    // The layout without the bar keeps the three constraints of the screen
+    // before the bar. A fourth constraint of zero rows would change how the
+    // solver shares a screen that is too short.
+    let plain = {
+        let [variables, body, status] = Layout::vertical([
+            Constraint::Length(variable_height),
+            Constraint::Min(3),
+            Constraint::Length(1),
+        ])
+        .areas(area);
+        ScreenAreas {
+            title: Rect::new(area.x, area.y, area.width, 0),
+            variables,
+            body,
+            status,
+        }
+    };
+    let with_title = {
+        let [title, variables, body, status] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(variable_height),
+            Constraint::Min(3),
+            Constraint::Length(1),
+        ])
+        .areas(area);
+        ScreenAreas {
+            title,
+            variables,
+            body,
+            status,
+        }
+    };
+    let tall_enough = area.height >= variable_height.saturating_add(5);
+    if tall_enough && dropped(with_title.body) <= dropped(plain.body) {
+        with_title
+    } else {
+        plain
+    }
+}
+
 /// Returns the text of the row that names each variable.
 ///
 /// The row writes the label of each variable and the value that it holds.
@@ -633,14 +859,18 @@ impl<'a> RowFacts<'a> {
 /// - The row panels that a person collapsed belong to the snapshot.
 /// - The window that the status row names comes from the time range and from
 ///   the snapshot. The time range changes only when the loop applies an
-///   event.
+///   event. The title bar names the same range, and the bar facts hold it.
 /// - The count of the panels that hold an error depends on the snapshot. The
 ///   count of the panels that the renderer drops depends on the snapshot and
 ///   on the size.
 ///
-/// Two inputs read the clock. These are the age of the numbers and the time
-/// that a set of queries has waited. The row facts hold both of them, in the
-/// form that the status row shows.
+/// Three inputs read the clock. These are the age of the numbers, the time
+/// that a set of queries has waited, and the time now of the title bar. The
+/// row facts hold the first two, in the form that the status row shows. The
+/// bar facts hold the third, as the text that the title bar shows. That text
+/// changes once each second, so every dashboard draws at least one frame each
+/// second. The range of the title bar also lives in the bar facts, because the
+/// range changes with a key.
 ///
 /// Add a fact here for a new input of a frame that reads the clock. Add a
 /// fact also for an input that changes with no event and no new snapshot. ADR
@@ -656,6 +886,8 @@ struct Facts<'a> {
     events: u64,
     /// The facts of the two rows.
     rows: RowFacts<'a>,
+    /// The facts of the title bar.
+    bar: BarFacts,
 }
 
 impl Facts<'_> {
@@ -666,6 +898,7 @@ impl Facts<'_> {
             size: self.size,
             events: self.events,
             rows: self.rows.into_owned(),
+            bar: self.bar,
         }
     }
 }
@@ -862,7 +1095,7 @@ impl<W: Write> Drop for SynchronizedUpdate<W> {
 /// bytes holds.
 ///
 /// The frame shows the facts that the caller compared. It reads no fact of its
-/// own for the two rows.
+/// own for the two rows and the title bar.
 ///
 /// # Errors
 ///
@@ -873,6 +1106,7 @@ fn draw_frame(
     dash: &DashboardRuntime,
     snapshot: &Snapshot,
     rows: &RowFacts<'_>,
+    bar: &BarFacts,
     age: Option<Duration>,
 ) -> io::Result<Size> {
     // The guard exists only on the path that draws a frame. A wake that draws no
@@ -893,15 +1127,30 @@ fn draw_frame(
         .iter()
         .any(|panel| panel.kind == PanelKind::Row);
 
+    let refresh = refresh_text(dash.refresh_interval());
     terminal.draw(|frame| {
-        let [top, body, status] = Layout::vertical([
-            Constraint::Length(variable_height),
-            Constraint::Min(3),
-            Constraint::Length(1),
-        ])
-        .areas(frame.area());
+        let ScreenAreas {
+            title,
+            variables: top,
+            body,
+            status,
+        } = split_screen(frame.area(), variable_height, |area| {
+            view.dropped_panels(dashboard, snapshot, area)
+        });
         panel_area = body.as_size();
         view.render(dashboard, snapshot, body, frame.buffer_mut());
+
+        if title.height > 0 {
+            let row = title_bar(
+                &dashboard.title,
+                &bar.range,
+                &refresh,
+                &bar.clock,
+                title.width,
+            );
+            let line = row.line(Theme::default().title);
+            frame.render_widget(Paragraph::new(line), title);
+        }
 
         if variable_height > 0 {
             let row = variable_row_text(&rows.variables, top.width);
@@ -939,7 +1188,9 @@ fn view_of(dashboard: &Dashboard) -> DashboardView {
 ///
 /// The loop wakes at least ten times each second, so a key reaches the program
 /// at once. A wake draws a frame only when a fact differs from the fact of the
-/// last frame. [`Facts`] lists those facts, and [`must_draw`] decides.
+/// last frame. [`Facts`] lists those facts, and [`must_draw`] decides. The time
+/// now of the title bar is one of them, so the loop draws at least one frame
+/// each second.
 ///
 /// Each wake follows these steps:
 ///
@@ -987,9 +1238,18 @@ async fn draw_loop(
                 size,
                 events: event_count,
                 rows: RowFacts::new(dash.variables(), waits, age),
+                bar: BarFacts::new(dash.time_range(), now_ms()),
             };
             if must_draw(last.as_ref(), &facts) {
-                panel_area = draw_frame(terminal, &view, dash, &snapshot, &facts.rows, age)?;
+                panel_area = draw_frame(
+                    terminal,
+                    &view,
+                    dash,
+                    &snapshot,
+                    &facts.rows,
+                    &facts.bar,
+                    age,
+                )?;
                 last = Some(facts.into_owned());
             }
         }
@@ -2049,6 +2309,7 @@ mod tests {
             size: Size::new(110, 32),
             events: 0,
             rows: RowFacts::new(variables, false, None),
+            bar: BarFacts::new(&TimeRange::default(), BAR_NOW),
         }
     }
 
@@ -2537,5 +2798,464 @@ mod tests {
             .map(|x| buf[(x, 0)].symbol().to_string())
             .collect();
         assert!(row.starts_with("╭─╮cpu╭"), "{row}");
+    }
+
+    /// The moment that the tests of the title bar use as the time now: 14:03:22
+    /// on the clock of Coordinated Universal Time. No test of the title bar
+    /// reads the clock of the machine.
+    const BAR_NOW: Timestamp = 50_602_000;
+
+    /// The labels of the title bar in the live mode, at the moment `BAR_NOW`.
+    const LIVE_RANGE: &str = "now-2m to now";
+    const REFRESH: &str = "refresh 1000 ms";
+    const CLOCK: &str = "14:03:22 UTC";
+
+    fn live_range() -> TimeRange {
+        TimeRange {
+            from: thunderbox_core::RelativeTime::Offset(-120_000),
+            to: thunderbox_core::RelativeTime::Now,
+        }
+    }
+
+    fn held_range() -> TimeRange {
+        TimeRange {
+            from: thunderbox_core::RelativeTime::Absolute(50_400_000),
+            to: thunderbox_core::RelativeTime::Absolute(50_520_000),
+        }
+    }
+
+    fn following_range() -> TimeRange {
+        TimeRange {
+            from: thunderbox_core::RelativeTime::Offset(-300_000),
+            to: thunderbox_core::RelativeTime::Offset(-180_000),
+        }
+    }
+
+    /// Returns the text of the title bar of a dashboard that is called
+    /// `thunderbox`, at the width.
+    fn bar_at(range: &str, width: u16) -> TitleBar {
+        title_bar("thunderbox", range, REFRESH, CLOCK, width)
+    }
+
+    #[test]
+    fn the_refresh_rate_of_the_title_bar_is_written_in_milliseconds() {
+        let label = |line: &str| {
+            let (_async_runtime, dash) = runtime_of(&one_panel(line));
+            refresh_text(dash.refresh_interval())
+        };
+        assert_eq!(label("refresh = \"1s\""), "refresh 1000 ms");
+        assert_eq!(label("refresh = \"500ms\""), "refresh 500 ms");
+        assert_eq!(label("refresh = \"2m\""), "refresh 120000 ms");
+        assert_eq!(label(""), "no refresh");
+    }
+
+    #[test]
+    fn the_time_now_names_the_clock_in_utc() {
+        assert_eq!(clock_text(BAR_NOW), "14:03:22 UTC");
+        assert_eq!(clock_text(0), "00:00:00 UTC");
+        assert_eq!(clock_text(86_399_000), "23:59:59 UTC");
+    }
+
+    #[test]
+    fn the_time_now_of_a_later_day_still_names_the_hour_of_that_day() {
+        let next_day = BAR_NOW + 3 * 86_400_000;
+        assert_eq!(clock_text(next_day), "14:03:22 UTC");
+    }
+
+    #[test]
+    fn a_live_range_names_its_two_ends_as_the_file_writes_them() {
+        assert_eq!(range_text(&live_range(), BAR_NOW), "now-2m to now");
+        assert_eq!(range_text(&TimeRange::default(), BAR_NOW), "now-5m to now");
+    }
+
+    #[test]
+    fn a_range_that_follows_the_clock_behind_names_its_two_ends() {
+        assert_eq!(range_text(&following_range(), BAR_NOW), "now-5m to now-3m");
+    }
+
+    #[test]
+    fn a_held_range_names_its_two_moments_on_the_clock() {
+        assert_eq!(
+            range_text(&held_range(), BAR_NOW),
+            "14:00:00 to 14:02:00 UTC"
+        );
+    }
+
+    #[test]
+    fn a_held_range_names_the_same_moments_at_every_time_now() {
+        assert_eq!(
+            range_text(&held_range(), BAR_NOW),
+            range_text(&held_range(), BAR_NOW + 9_000_000)
+        );
+    }
+
+    #[test]
+    fn a_range_that_lists_its_later_end_first_names_the_earlier_end_first() {
+        let reversed = TimeRange {
+            from: thunderbox_core::RelativeTime::Now,
+            to: thunderbox_core::RelativeTime::Offset(-120_000),
+        };
+        assert_eq!(range_text(&reversed, BAR_NOW), "now-2m to now");
+    }
+
+    /// Each key that moves or scales the range changes the label to the range
+    /// that the key asks for.
+    #[test]
+    fn the_label_names_the_range_after_each_key_that_moves_or_scales_it() {
+        let declared = TimeRange::default();
+        let label_after = |code, range: &TimeRange| {
+            let asked = time_key(translate(code), range, &declared, BAR_NOW)
+                .expect("The key must change the range.");
+            range_text(&asked, BAR_NOW)
+        };
+        assert_eq!(label_after(KeyCode::Char('-'), &declared), "now-10m to now");
+        assert_eq!(
+            label_after(KeyCode::Char('+'), &declared),
+            "now-150s to now"
+        );
+        let back = time_key(translate(KeyCode::Left), &declared, &declared, BAR_NOW)
+            .expect("The key must move the range.");
+        assert_eq!(
+            range_text(&back, BAR_NOW),
+            "13:55:52 to 14:00:52 UTC",
+            "A range that a key moved stands still, so the label names the clock."
+        );
+        assert_eq!(
+            label_after(KeyCode::Char('f'), &back),
+            "now-450s to now-150s"
+        );
+        assert_eq!(label_after(KeyCode::Char('0'), &back), "now-5m to now");
+    }
+
+    #[test]
+    fn the_title_bar_at_110_cells_holds_four_parts_in_the_live_mode() {
+        let text = bar_at(LIVE_RANGE, 110).text;
+        let left = "thunderbox  now-2m to now  refresh 1000 ms";
+        assert_eq!(text.chars().count(), 110);
+        assert!(text.starts_with(left), "{text}");
+        assert!(text.ends_with("14:03:22 UTC"), "{text}");
+        assert_eq!(
+            text.trim_start_matches(left)
+                .trim_end_matches("14:03:22 UTC")
+                .trim(),
+            ""
+        );
+    }
+
+    #[test]
+    fn the_title_bar_at_110_cells_holds_four_parts_in_the_held_mode() {
+        let text = bar_at("14:00:00 to 14:02:00 UTC", 110).text;
+        assert!(
+            text.starts_with("thunderbox  14:00:00 to 14:02:00 UTC  refresh 1000 ms"),
+            "{text}"
+        );
+        assert!(text.ends_with("14:03:22 UTC"), "{text}");
+        assert_eq!(text.chars().count(), 110);
+    }
+
+    #[test]
+    fn the_title_bar_at_110_cells_holds_four_parts_in_the_following_mode() {
+        let text = bar_at("now-5m to now-3m", 110).text;
+        assert!(
+            text.starts_with("thunderbox  now-5m to now-3m  refresh 1000 ms"),
+            "{text}"
+        );
+        assert!(text.ends_with("14:03:22 UTC"), "{text}");
+    }
+
+    /// The four parts need 56 cells. The title leaves below that width. The
+    /// refresh rate leaves next, and the range leaves after it. The time now
+    /// leaves last.
+    #[test]
+    fn the_parts_of_the_title_bar_leave_in_order_as_the_row_narrows() {
+        let at = |width| bar_at(LIVE_RANGE, width).text;
+        let all = at(56);
+        assert!(
+            all.starts_with("thunderbox  now-2m to now  refresh 1000 ms  14:03:22 UTC"),
+            "{all}"
+        );
+
+        let no_title = at(55);
+        assert!(
+            !no_title.contains("thunderbox"),
+            "The title leaves first. {no_title}"
+        );
+        assert!(no_title.contains("refresh 1000 ms"), "{no_title}");
+        assert!(no_title.contains("now-2m to now"), "{no_title}");
+        assert!(
+            at(44).starts_with("now-2m to now  refresh 1000 ms"),
+            "{}",
+            at(44)
+        );
+
+        let no_refresh = at(43);
+        assert!(
+            !no_refresh.contains("refresh"),
+            "The refresh rate leaves second. {no_refresh}"
+        );
+        assert!(no_refresh.contains("now-2m to now"), "{no_refresh}");
+        assert!(at(27).starts_with("now-2m to now"), "{}", at(27));
+
+        let only_clock = at(26);
+        assert!(
+            !only_clock.contains("now-2m"),
+            "The range leaves third. {only_clock}"
+        );
+        assert_eq!(only_clock, format!("{}14:03:22 UTC", " ".repeat(14)));
+        assert_eq!(
+            at(12),
+            "14:03:22 UTC",
+            "The time now fits at its own width."
+        );
+
+        assert_eq!(
+            at(11),
+            "",
+            "The time now leaves last, when it does not fit."
+        );
+        assert_eq!(at(0), "");
+    }
+
+    #[test]
+    fn the_title_bar_fills_its_width_and_cuts_no_part() {
+        for width in 0..=80 {
+            let bar = bar_at(LIVE_RANGE, width);
+            if bar.text.is_empty() {
+                assert!(width < 12, "Width {width} holds the time now.");
+                continue;
+            }
+            assert_eq!(bar.text.chars().count(), usize::from(width));
+            assert!(bar.text.ends_with(CLOCK), "{}", bar.text);
+            for (part, word) in [
+                ("thunderbox", "thunder"),
+                (REFRESH, "refresh"),
+                (LIVE_RANGE, "now-2m"),
+            ] {
+                assert_eq!(
+                    bar.text.contains(part),
+                    bar.text.contains(word),
+                    "Width {width} cut the part `{part}`: {}",
+                    bar.text
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_dashboard_with_no_title_takes_no_room_for_one() {
+        let bar = title_bar("", LIVE_RANGE, REFRESH, CLOCK, 60);
+        assert!(
+            bar.text.starts_with("now-2m to now  refresh 1000 ms"),
+            "{}",
+            bar.text
+        );
+        assert_eq!(bar.title_chars, 0);
+    }
+
+    #[test]
+    fn the_title_of_the_dashboard_is_bold_and_the_other_parts_are_not() {
+        use ratatui::style::Modifier;
+        use ratatui::widgets::Widget;
+        let bar = bar_at(LIVE_RANGE, 110);
+        let line = bar.line(Theme::default().title);
+        let area = Rect::new(0, 0, 110, 1);
+        let mut buffer = ratatui::buffer::Buffer::empty(area);
+        Paragraph::new(line).render(area, &mut buffer);
+        for x in 0..10 {
+            assert!(
+                buffer[(x, 0)].modifier.contains(Modifier::BOLD),
+                "The cell {x} of the title must be bold."
+            );
+        }
+        for x in 10..110 {
+            assert!(
+                !buffer[(x, 0)].modifier.contains(Modifier::BOLD),
+                "The cell {x} is not part of the title."
+            );
+        }
+        let narrow = bar_at(LIVE_RANGE, 44).line(Theme::default().title);
+        let mut buffer = ratatui::buffer::Buffer::empty(Rect::new(0, 0, 44, 1));
+        Paragraph::new(narrow).render(Rect::new(0, 0, 44, 1), &mut buffer);
+        assert!(
+            !buffer[(0, 0)].modifier.contains(Modifier::BOLD),
+            "A row with no title holds no bold cell at its start."
+        );
+    }
+
+    #[test]
+    fn the_title_bar_takes_the_first_row_and_the_panels_start_one_row_lower() {
+        let area = Rect::new(0, 0, 80, 24);
+        let rows = split_screen(area, 0, |_| 0);
+        assert_eq!(rows.title, Rect::new(0, 0, 80, 1));
+        assert_eq!(rows.variables.height, 0);
+        assert_eq!(rows.body, Rect::new(0, 1, 80, 22));
+        assert_eq!(rows.status, Rect::new(0, 23, 80, 1));
+        let rows = split_screen(area, 1, |_| 0);
+        assert_eq!(rows.title.y, 0);
+        assert_eq!(rows.variables, Rect::new(0, 1, 80, 1));
+        assert_eq!(
+            rows.body.y, 2,
+            "The row of the variables stands below the bar."
+        );
+        assert_eq!(rows.body.height, 21);
+    }
+
+    /// The title bar needs the row of its own, three rows of panels, and the
+    /// status row. It leaves below that height, and the other rows stay as
+    /// they were before the bar.
+    #[test]
+    fn the_title_bar_leaves_a_screen_that_is_shorter_than_five_rows() {
+        for variable_height in [0_u16, 1] {
+            for height in 1..=30_u16 {
+                let area = Rect::new(0, 0, 80, height);
+                let rows = split_screen(area, variable_height, |_| 0);
+                let before = Layout::vertical([
+                    Constraint::Length(variable_height),
+                    Constraint::Min(3),
+                    Constraint::Length(1),
+                ])
+                .split(area);
+                let shown = rows.title.height == 1;
+                assert_eq!(
+                    shown,
+                    height >= variable_height + 5,
+                    "The bar at {height} rows with {variable_height} rows of variables."
+                );
+                if !shown {
+                    assert_eq!(rows.body, before[1], "Height {height}.");
+                    assert_eq!(rows.status, before[2], "Height {height}.");
+                }
+            }
+        }
+    }
+
+    /// A panel that the renderer drops costs the person a panel. The bar costs
+    /// only a row of text. The bar therefore leaves before the renderer drops
+    /// a panel.
+    #[test]
+    fn the_title_bar_leaves_before_it_makes_the_renderer_drop_a_panel() {
+        // A fake renderer that drops one panel while the area holds fewer than
+        // 23 rows.
+        let drops = |area: Rect| usize::from(area.height < 23);
+        let tall = split_screen(Rect::new(0, 0, 80, 25), 0, drops);
+        assert_eq!(
+            tall.title.height, 1,
+            "The panels keep 23 rows with the bar."
+        );
+        let short = split_screen(Rect::new(0, 0, 80, 24), 0, drops);
+        assert_eq!(short.title.height, 0, "The panels would drop a panel.");
+        assert_eq!(short.body.height, 23);
+        // A panel that the renderer drops already does not hold the bar back.
+        let always = split_screen(Rect::new(0, 0, 80, 24), 0, |_| 1);
+        assert_eq!(always.title.height, 1);
+    }
+
+    /// The test draws a dashboard of eight panels in a column, at each height.
+    /// It reads the real count of the panels that the renderer drops.
+    #[test]
+    fn the_title_bar_never_costs_a_panel_on_any_height_of_the_terminal() {
+        let mut text = "title = \"column\"\n[source.test]\nkind = \"testdata\"\n".to_string();
+        for index in 0..8 {
+            text.push_str(&format!(
+                "[[panel]]\ntitle = \"p{index}\"\nkind = \"stat\"\n\
+                 grid = {{ x = 0, y = {}, w = 24, h = 4 }}\n\
+                 [[panel.target]]\nsource = \"test\"\nexpr = \"ramp\"\n",
+                index * 4
+            ));
+        }
+        let (_async_runtime, dash) = runtime_of(&text);
+        let view = DashboardView::new();
+        let snapshot = dash.snapshot();
+        let dropped = |area: Rect| view.dropped_panels(dash.dashboard(), &snapshot, area);
+        let (mut shown_count, mut hidden_by_panels) = (0, 0);
+        for height in 1..=60_u16 {
+            let area = Rect::new(0, 0, 100, height);
+            let rows = split_screen(area, 0, dropped);
+            let plain = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).split(area);
+            let before = dropped(plain[0]);
+            assert!(
+                dropped(rows.body) <= before,
+                "At {height} rows the bar made the renderer drop a panel."
+            );
+            if rows.title.height == 1 {
+                shown_count += 1;
+            } else if height >= 5 {
+                hidden_by_panels += 1;
+                assert!(
+                    dropped(
+                        Layout::vertical([
+                            Constraint::Length(1),
+                            Constraint::Min(3),
+                            Constraint::Length(1)
+                        ])
+                        .split(area)[1]
+                    ) > before,
+                    "At {height} rows the bar left with no reason."
+                );
+            }
+        }
+        assert!(shown_count > 0, "The bar must show on a tall terminal.");
+        assert!(
+            hidden_by_panels > 0,
+            "This dashboard must hold a height where the bar costs a panel."
+        );
+    }
+
+    #[test]
+    fn a_wake_in_the_same_second_with_the_same_range_draws_no_frame() {
+        let variables = Variables::default();
+        let last = facts(&variables).into_owned();
+        let mut now = facts(&variables);
+        now.bar = BarFacts::new(&TimeRange::default(), BAR_NOW + 900);
+        assert!(!draws(&last, &now), "The bar shows the same text.");
+    }
+
+    #[test]
+    fn a_new_second_draws_a_frame() {
+        let variables = Variables::default();
+        let last = facts(&variables);
+        let mut now = last.clone();
+        now.bar = BarFacts::new(&TimeRange::default(), BAR_NOW + 1_000);
+        assert!(draws(&last, &now), "A new second must draw a frame.");
+    }
+
+    #[test]
+    fn a_key_that_moves_the_range_draws_a_frame_with_the_new_range() {
+        let variables = Variables::default();
+        let declared = TimeRange::default();
+        let last = facts(&variables);
+        let moved = time_key(translate(KeyCode::Left), &declared, &declared, BAR_NOW)
+            .expect("The key must move the range.");
+        let mut now = last.clone();
+        now.bar = BarFacts::new(&moved, BAR_NOW);
+        assert!(draws(&last, &now), "A new range must draw a frame.");
+        assert_eq!(now.bar.range, "13:55:52 to 14:00:52 UTC");
+        assert_eq!(now.bar.clock, last.bar.clock, "The second stays the same.");
+    }
+
+    #[test]
+    fn the_range_of_a_burst_of_three_keys_draws_one_frame() {
+        let (_async_runtime, mut dash) = runtime_of(&four_panels());
+        let mut view = DashboardView::new();
+        let variables = Variables::default();
+        let last = BarFacts::new(dash.time_range(), BAR_NOW);
+        let events = vec![press(KeyCode::Left); 3];
+        assert_eq!(
+            apply_events(events, &mut dash, &mut view),
+            Outcome::Applied(3)
+        );
+        let after = Facts {
+            bar: BarFacts::new(dash.time_range(), BAR_NOW),
+            ..facts(&variables)
+        };
+        let before = Facts {
+            bar: last,
+            ..facts(&variables)
+        };
+        assert!(draws(&before, &after), "Three keys change the range.");
+        assert!(
+            !draws(&after, &after.clone()),
+            "The wake after the burst draws no second frame."
+        );
     }
 }

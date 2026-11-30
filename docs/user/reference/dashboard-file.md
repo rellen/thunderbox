@@ -70,8 +70,8 @@ the field.
 
 | field | type | default | what it states |
 |---|---|---|---|
-| `title` | text | required | The name of the dashboard. The name must hold a character that is not a space. |
-| `refresh` | duration | none | The time between two sets of queries. The value must be more than 0. The duration cannot be larger than 9223372036854775807 milliseconds. |
+| `title` | text | required | The name of the dashboard. The name must hold a character that is not a space. The title bar shows it in bold. |
+| `refresh` | duration | none | The time between two sets of queries. The value must be more than 0. The duration cannot be larger than 9223372036854775807 milliseconds. The title bar shows the value in milliseconds, for example `refresh 1000 ms`. |
 | `align` | text | `"none"` | The rule that gives one width to the charts of a stack. |
 | `title_padding` | text or inline table | `"none"` | The padding on each side of the title of a panel. |
 | `[time]` | table | the last 5 minutes | The time range that every panel shares. |

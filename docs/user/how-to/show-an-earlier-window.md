@@ -15,6 +15,9 @@ read the clock.
 6. Press `f` to make a held window follow the clock behind the present moment.
    Press `f` again to hold the window.
 
+The title bar in the first row names the range after each key. A live range
+reads `now-5m to now`, and a held range reads `14:00:00 to 14:02:00 UTC`.
+
 After a move back from a live range, the window stands still. The status row
 names the two moments of the window in Coordinated Universal Time. This text is an example:
 

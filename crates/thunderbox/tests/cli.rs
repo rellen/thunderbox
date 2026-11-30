@@ -782,6 +782,74 @@ impl Screen {
         self.frames() > before
     }
 
+    /// Waits until the clock of the title bar draws a frame, and returns the
+    /// number of frames at that moment.
+    ///
+    /// The title bar shows the time now, so every dashboard draws one frame
+    /// each second. The next frame of the clock then comes about one second
+    /// later. A test that sends a key right after this call can therefore read
+    /// each frame that follows within 700 milliseconds as the frame of the
+    /// key.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the program draws no frame for the clock.
+    fn after_a_tick(&self) -> usize {
+        let settled = self.frames_after_start(Duration::from_millis(500));
+        assert!(
+            self.draws_more_than(settled, Duration::from_millis(2500)),
+            "The clock must draw a frame each second."
+        );
+        self.frames()
+    }
+
+    /// Returns the text of the screen, one string for each row.
+    ///
+    /// The function reads the bytes that the program wrote, and it follows
+    /// the cursor moves of the draw. It holds no emulator. It ignores every
+    /// other control sequence, and it counts each character as one cell.
+    fn rows(&self, columns: usize, rows: usize) -> Vec<String> {
+        let bytes = self.bytes();
+        let text = String::from_utf8_lossy(&bytes);
+        let mut grid = vec![vec![' '; columns]; rows];
+        let (mut row, mut column) = (0_usize, 0_usize);
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c != '\x1b' {
+                if row < rows && column < columns {
+                    grid[row][column] = c;
+                }
+                column += 1;
+                continue;
+            }
+            if chars.next_if_eq(&'[').is_none() {
+                chars.next();
+                continue;
+            }
+            let mut parameters = String::new();
+            let mut last = ' ';
+            for next in chars.by_ref() {
+                if ('@'..='~').contains(&next) {
+                    last = next;
+                    break;
+                }
+                parameters.push(next);
+            }
+            match last {
+                'H' => {
+                    let mut numbers = parameters
+                        .split(';')
+                        .map(|part| part.parse::<usize>().unwrap_or(1).max(1));
+                    row = numbers.next().unwrap_or(1) - 1;
+                    column = numbers.next().unwrap_or(1) - 1;
+                }
+                'J' if parameters == "2" => grid.iter_mut().for_each(|r| r.fill(' ')),
+                _ => {}
+            }
+        }
+        grid.into_iter().map(|r| r.into_iter().collect()).collect()
+    }
+
     /// Waits until the program has drawn its first frames and then drawn
     /// nothing for `quiet`, and returns the number of frames.
     ///
@@ -844,10 +912,13 @@ fn write_dashboard(name: &str, text: &str) -> std::path::PathBuf {
 /// can change.
 ///
 /// Each refresh can change the screen twice. The snapshot shows that a set of
-/// queries runs, and the next snapshot holds the answer. The limit below is
-/// therefore two frames each second, and a margin of two.
+/// queries runs, and the next snapshot holds the answer. The clock of the
+/// title bar adds one frame each second, and its second does not start at the
+/// moment of the refresh. The limit below is therefore three frames each
+/// second, and a margin of two. The count changed from two to three with the
+/// title bar. ADR 0119 in `docs/contributor/adr` records the change.
 #[test]
-fn an_idle_dashboard_that_refreshes_each_second_draws_about_two_frames_each_second() {
+fn an_idle_dashboard_that_refreshes_each_second_draws_about_three_frames_each_second() {
     let mut screen = Screen::start(std::path::Path::new(dashboard_variables()), 110, 32);
     thread::sleep(Duration::from_secs(1));
     let before = screen.frames();
@@ -855,7 +926,7 @@ fn an_idle_dashboard_that_refreshes_each_second_draws_about_two_frames_each_seco
     thread::sleep(Duration::from_secs(seconds));
     let frames = screen.frames() - before;
     screen.type_bytes(b"q");
-    let limit = usize::try_from(2 * seconds + 2).expect("The limit must fit the number type.");
+    let limit = usize::try_from(3 * seconds + 2).expect("The limit must fit the number type.");
     assert!(
         frames >= 3,
         "The dashboard refreshes each second, so the screen must change. The \
@@ -876,17 +947,27 @@ fn dashboard_variables() -> &'static str {
     )
 }
 
+/// A dashboard that never refreshes still draws the clock of the title bar. It
+/// draws one frame each second, and a wake between two seconds draws nothing.
 #[test]
-fn a_dashboard_that_never_refreshes_draws_no_frame_while_nobody_acts() {
+fn a_dashboard_that_never_refreshes_draws_one_frame_each_second_while_nobody_acts() {
     let path = write_dashboard("quiet-idle.toml", QUIET_DASHBOARD);
     let screen = Screen::start(&path, 80, 24);
-    let started = screen.frames_after_start(Duration::from_millis(500));
-    thread::sleep(Duration::from_secs(1));
-    let _ = std::fs::remove_file(&path);
+    let ticked = screen.after_a_tick();
+    thread::sleep(Duration::from_millis(500));
     assert_eq!(
         screen.frames(),
-        started,
-        "An idle dashboard that never refreshes must draw no frame."
+        ticked,
+        "A wake inside the second of the last frame must draw no frame."
+    );
+    let seconds = 3;
+    thread::sleep(Duration::from_secs(seconds));
+    let _ = std::fs::remove_file(&path);
+    let frames = screen.frames() - ticked;
+    assert!(
+        (2..=4).contains(&frames),
+        "The clock must draw one frame each second. The program drew {frames} frames in \
+         {seconds} seconds."
     );
 }
 
@@ -894,13 +975,14 @@ fn a_dashboard_that_never_refreshes_draws_no_frame_while_nobody_acts() {
 fn a_key_reaches_the_screen_at_once() {
     let path = write_dashboard("quiet-key.toml", QUIET_DASHBOARD);
     let mut screen = Screen::start(&path, 80, 24);
-    let started = screen.frames_after_start(Duration::from_millis(500));
+    let started = screen.after_a_tick();
     // The key Tab moves the selection. It starts no set of queries, so it
-    // changes no snapshot, and only the event can draw the frame.
+    // changes no snapshot, and only the event can draw the frame. The next
+    // frame of the clock comes about one second after the last one.
     screen.type_bytes(b"\t");
     let _ = std::fs::remove_file(&path);
     assert!(
-        screen.draws_more_than(started, Duration::from_millis(1500)),
+        screen.draws_more_than(started, Duration::from_millis(700)),
         "The key Tab moves the selection, so the program must draw a frame."
     );
 }
@@ -909,11 +991,11 @@ fn a_key_reaches_the_screen_at_once() {
 fn a_new_size_of_the_terminal_reaches_the_screen_at_once() {
     let path = write_dashboard("quiet-size.toml", QUIET_DASHBOARD);
     let screen = Screen::start(&path, 80, 24);
-    let started = screen.frames_after_start(Duration::from_millis(500));
+    let started = screen.after_a_tick();
     set_size(&screen.master, 100, 30);
     let _ = std::fs::remove_file(&path);
     assert!(
-        screen.draws_more_than(started, Duration::from_millis(1500)),
+        screen.draws_more_than(started, Duration::from_millis(700)),
         "A new size of the terminal must draw a frame."
     );
 }
@@ -922,17 +1004,17 @@ fn a_new_size_of_the_terminal_reaches_the_screen_at_once() {
 fn a_burst_of_three_keys_costs_one_frame() {
     let path = write_dashboard("quiet-burst.toml", QUIET_DASHBOARD);
     let mut screen = Screen::start(&path, 80, 24);
-    let started = screen.frames_after_start(Duration::from_millis(500));
+    let started = screen.after_a_tick();
     // One write puts the three keys into the queue of the terminal together.
     // The loop must read all three in one wake, and it must draw one frame for
     // them. A loop that reads one key on each wake draws three frames.
     screen.type_bytes(b"\t\t\t");
     let _ = std::fs::remove_file(&path);
     assert!(
-        screen.draws_more_than(started, Duration::from_millis(1500)),
+        screen.draws_more_than(started, Duration::from_millis(700)),
         "The keys Tab move the selection, so the program must draw a frame."
     );
-    thread::sleep(Duration::from_millis(500));
+    thread::sleep(Duration::from_millis(200));
     assert_eq!(
         screen.frames() - started,
         1,
@@ -960,11 +1042,11 @@ fn each_frame_of_an_idle_dashboard_lies_inside_a_synchronized_update() {
 fn the_frame_of_a_burst_of_three_keys_lies_inside_a_synchronized_update() {
     let path = write_dashboard("quiet-burst-sync.toml", QUIET_DASHBOARD);
     let mut screen = Screen::start(&path, 80, 24);
-    let started = screen.frames_after_start(Duration::from_millis(500));
+    let started = screen.after_a_tick();
     screen.type_bytes(b"\t\t\t");
     let _ = std::fs::remove_file(&path);
     assert!(
-        screen.draws_more_than(started, Duration::from_millis(1500)),
+        screen.draws_more_than(started, Duration::from_millis(700)),
         "The keys Tab move the selection, so the program must draw a frame."
     );
     let bytes = screen.stop();
@@ -974,13 +1056,12 @@ fn the_frame_of_a_burst_of_three_keys_lies_inside_a_synchronized_update() {
 }
 
 #[test]
-fn a_dashboard_that_never_refreshes_writes_no_start_of_an_update_while_nobody_acts() {
+fn a_dashboard_that_never_refreshes_writes_a_start_of_an_update_only_for_a_frame() {
     let path = write_dashboard("quiet-sync.toml", QUIET_DASHBOARD);
     let screen = Screen::start(&path, 80, 24);
-    screen.frames_after_start(Duration::from_millis(500));
+    screen.after_a_tick();
     let before = positions(&screen.bytes(), START_OF_UPDATE).len();
-    thread::sleep(Duration::from_secs(1));
-    let _ = std::fs::remove_file(&path);
+    thread::sleep(Duration::from_millis(500));
     assert!(
         before > 0,
         "The first frames must hold a start of an update."
@@ -990,4 +1071,67 @@ fn a_dashboard_that_never_refreshes_writes_no_start_of_an_update_while_nobody_ac
         before,
         "A wake that draws no frame must write no start of an update."
     );
+    let drawn = screen.frames();
+    assert!(
+        screen.draws_more_than(drawn, Duration::from_millis(2500)),
+        "The clock must draw a frame each second."
+    );
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        positions(&screen.bytes(), START_OF_UPDATE).len(),
+        before + 1,
+        "The frame of the clock must write one start of an update."
+    );
+}
+
+/// The title bar stands in the first row of the screen. The first panel starts
+/// one row lower, and the status row stays in the last row.
+#[test]
+fn the_title_bar_is_the_first_row_and_the_first_panel_starts_one_row_lower() {
+    let path = write_dashboard("quiet-bar.toml", QUIET_DASHBOARD);
+    let screen = Screen::start(&path, 80, 24);
+    screen.after_a_tick();
+    let _ = std::fs::remove_file(&path);
+    let rows = screen.rows(80, 24);
+    assert!(
+        rows[0].starts_with("quiet  now-5m to now  no refresh"),
+        "The first row must hold the title bar. Row: {:?}",
+        rows[0]
+    );
+    assert!(
+        rows[0].trim_end().ends_with(" UTC"),
+        "The time now must stand at the right end. Row: {:?}",
+        rows[0]
+    );
+    assert!(
+        !rows[0].contains('╭'),
+        "The first row must hold no panel. Row: {:?}",
+        rows[0]
+    );
+    assert!(
+        rows[1].starts_with('╭'),
+        "The first panel must start in the second row. Row: {:?}",
+        rows[1]
+    );
+    assert!(
+        rows[23].starts_with("q quit"),
+        "The status row must stay in the last row. Row: {:?}",
+        rows[23]
+    );
+}
+
+/// A screen of four rows holds no title bar. Three rows hold the panels, and
+/// one row holds the status row.
+#[test]
+fn a_screen_of_four_rows_holds_no_title_bar() {
+    let path = write_dashboard("quiet-short.toml", QUIET_DASHBOARD);
+    let screen = Screen::start(&path, 80, 4);
+    screen.after_a_tick();
+    let _ = std::fs::remove_file(&path);
+    let rows = screen.rows(80, 4);
+    assert!(
+        rows[0].starts_with('╭'),
+        "The panels start in the first row. {rows:?}"
+    );
+    assert!(!rows.iter().any(|row| row.contains("UTC")), "{rows:?}");
 }
