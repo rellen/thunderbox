@@ -177,8 +177,11 @@ facts differs from the frame before it:
   The age takes the form that the status row shows, which is whole seconds
   after the numbers reach the age of 5 seconds. A raw duration differs on each
   wake, and the loop would then draw on each wake.
-- The facts of the title bar: the text of the time range, and the text of the
-  time now. The time now changes once each second, so the program draws at
+- The facts of the title bar: the text of the time range, the text of the time
+  now, and the three texts of the usage of the program. `OwnUsage` reads the
+  usage at most one time each second. It reads through `UsageReader` of the
+  crate `thunderbox-source-sysinfo`, and only for a dashboard with a data source
+  of the kind `sysinfo`. The time now changes once each second, so the program draws at
   least one frame each second, also for a dashboard that never refreshes. The
   title and the refresh rate come from the dashboard, and they never change.
 
@@ -533,7 +536,8 @@ The program divides the screen into four rows. The title bar takes the first
 row, and the row of the variables takes the next row when the dashboard
 declares a variable. The panels take the rows after that, and the status row
 takes the last row. The title bar has the lowest rank. It leaves a short screen
-before the renderer drops a panel. [ADR 0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md)
+before the renderer drops a panel. [ADR 0122](adr/0122-the-title-bar-shows-the-load-average-and-the-usage-of-the-program-for-a-dashboard-that-reads-this-machine.md)
+adds the load average and the usage of the program to the bar. [ADR 0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md)
 records the rule.
 
 thunderbox consumes few keys. The program binds every key that changes what the
@@ -639,7 +643,7 @@ documents of each feature that exists.
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |
 | the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |
-| the title bar, which shows the title, the time range, the refresh rate, and the time now | [reference](../user/reference/command-line.md#title-bar), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0119 |
+| the title bar, which shows the title, the time range, the refresh rate, the load average and the usage of the program, and the time now | [reference](../user/reference/command-line.md#title-bar), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0119 |
 | the time range | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/time-ranges.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0035, 0036, 0037, 0038, 0073, 0074, 0075, 0076, 0077, 0091, 0092 |
 | the key `f`, which makes a held window follow the clock behind the present moment | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/command-line.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0093 |
 | the variables | [how-to](../user/how-to/let-a-person-select-a-value.md), [reference](../user/reference/variables.md) | 0040, 0041, 0042, 0043, 0044 |

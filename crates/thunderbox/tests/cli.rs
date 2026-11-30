@@ -1120,6 +1120,75 @@ fn the_title_bar_is_the_first_row_and_the_first_panel_starts_one_row_lower() {
     );
 }
 
+/// A dashboard that reads this machine, so its title bar shows the load average
+/// and the usage of the program.
+const MACHINE_DASHBOARD: &str = r#"
+title = "machine"
+
+[source.machine]
+kind = "sysinfo"
+
+[[panel]]
+title = "cpu"
+kind = "stat"
+grid = { x = 0, y = 0, w = 24, h = 4 }
+[[panel.target]]
+source = "machine"
+expr = "cpu"
+"#;
+
+/// A dashboard with a data source of the kind `sysinfo` gets three more parts in
+/// its title bar. They are the load average, the share of the processor, and
+/// the memory of the program. The test checks the form of each part and not its value.
+#[test]
+fn the_title_bar_of_a_dashboard_that_reads_this_machine_holds_the_usage_of_the_program() {
+    let path = write_dashboard("machine-bar.toml", MACHINE_DASHBOARD);
+    let screen = Screen::start(&path, 140, 24);
+    screen.after_a_tick();
+    let _ = std::fs::remove_file(&path);
+    let rows = screen.rows(140, 24);
+    let words: Vec<&str> = rows[0].split_whitespace().collect();
+    let at = |label: &str| {
+        words
+            .iter()
+            .position(|word| *word == label)
+            .unwrap_or_else(|| panic!("The row must hold `{label}`. Row: {:?}", rows[0]))
+    };
+    let (load, cpu, mem) = (at("load"), at("cpu"), at("mem"));
+    assert!(
+        load < cpu && cpu < mem,
+        "The parts must stand in this order. Row: {:?}",
+        rows[0]
+    );
+    assert!(
+        words[cpu + 1].ends_with('%'),
+        "The share must end with a percent sign. Row: {:?}",
+        rows[0]
+    );
+    assert!(
+        rows[0].trim_end().ends_with(" UTC"),
+        "The time now must stay at the right end. Row: {:?}",
+        rows[0]
+    );
+}
+
+/// A dashboard that reads no data source of the kind `sysinfo` shows no usage.
+#[test]
+fn the_title_bar_of_a_dashboard_that_reads_test_data_alone_holds_no_usage() {
+    let path = write_dashboard("quiet-no-usage.toml", QUIET_DASHBOARD);
+    let screen = Screen::start(&path, 140, 24);
+    screen.after_a_tick();
+    let _ = std::fs::remove_file(&path);
+    let rows = screen.rows(140, 24);
+    for word in ["load", "cpu", "mem"] {
+        assert!(
+            !rows[0].split_whitespace().any(|w| w == word),
+            "The first row must not hold `{word}`. Row: {:?}",
+            rows[0]
+        );
+    }
+}
+
 /// A screen of four rows holds no title bar. Three rows hold the panels, and
 /// one row holds the status row.
 #[test]

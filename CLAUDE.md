@@ -121,7 +121,7 @@ therefore left them as they are.
 | `+3` | `thunderbox-widgets`, the note that counts the series, the columns, or the rows that a panel dropped, and the note that counts the panels that a collapsed row panel hides | Rule 4 asks for a complete sentence. The panel writes one, and it takes this form only where the sentence does not fit. No file holds this text. Each `dropped_text` function and the function `hidden_text` build the form with `format!("+{dropped}")` or `format!("+{hidden}")`. The tests compare against `+2`, `+3`, `+4`, and `+12`. |
 | `Held 14:00:00 to 14:02:00. f follows, 0 returns.` | `thunderbox-widgets`, the function `format_held_window_short`, which the status row of the program draws | Rule 4 asks for a complete sentence, and this form has no subject. The complete sentence of `format_held_window` is 93 characters wide, and the status row of a narrow terminal does not hold it. The row draws this short form only when the complete sentence does not fit. A test of the program compares against the form. ADR 0092 and ADR 0093 in `docs/contributor/adr` record the decision. |
 | `f holds, 0 returns.` | `crates/thunderbox/src/main.rs`, the constant `FOLLOWING_HINT_SHORT`, which the status row of the program draws | Rule 4 asks for a complete sentence, and this form is not one. The complete sentence of a following window is 82 characters wide, and the status row of a narrow terminal does not hold it. The row draws this short form only when the complete sentence does not fit. A test of the program compares against the form. ADR 0093 in `docs/contributor/adr` records the decision. |
-| `thunderbox  now-2m to now  refresh 1000 ms` and `14:03:22 UTC` | `crates/thunderbox/src/main.rs`, the function `title_bar`, which the title bar of the program draws | Rule 4 asks for a complete sentence for each of the four values. The title bar holds four values in one row, and a sentence for each does not fit. The parts are labels, as a panel title is. A test of the program compares against the form. ADR 0119 in `docs/contributor/adr` records the decision. |
+| `thunderbox  now-2m to now  refresh 1000 ms`, `load 1.52 1.34 1.20`, `cpu 0.8%`, `mem 24Mi`, and `14:03:22 UTC` | `crates/thunderbox/src/main.rs`, the function `title_bar`, which the title bar of the program draws | Rule 4 asks for a complete sentence for each value. The title bar holds up to seven values in one row, and a sentence for each does not fit. The parts are labels, as a panel title is. A test of the program compares against the form. ADR 0119 and ADR 0122 in `docs/contributor/adr` record the decision. |
 
 ### The rule for a short label inside a panel
 
@@ -426,7 +426,7 @@ The measurement: one link to an item that does not exist gives
 `cargo doc --no-deps` one warning and the code 0. The same link gives
 `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` the code 101.
 
-The count of the doctests must not fall. That count is 48 today:
+The count of the doctests must not fall. That count is 49 today:
 
 | crate | doctests |
 |---|---|
@@ -434,6 +434,7 @@ The count of the doctests must not fall. That count is 48 today:
 | `thunderbox-widgets` | 19 |
 | `thunderbox-dashboard` | 1 |
 | `thunderbox-source-prometheus` | 1 |
+| `thunderbox-source-sysinfo` | 1 |
 | each other crate | 0 |
 
 No command compares the count against that number, and `cargo test --doc`
@@ -719,7 +720,7 @@ text of the second kind:
 | the status row, which ends with the list of the keys | `status_text`, `KEYS` and `ROW_KEY` in `crates/thunderbox/src/main.rs` | `app`, `stack_none`, `stack_column`, `variables`, `too_small`, `rows`, `bits`, `gradient`, `grid`, `title_padding`, `diverging_chart`, `half_bars`. The hint `ROW_KEY` appears in `rows` alone, because no other scene draws a dashboard that holds a row panel. |
 | the row of the variables | `Variables::row_text` in `crates/thunderbox-dashboard/src/variable.rs`, and `VARIABLE_KEYS` in `crates/thunderbox/src/main.rs` | `variables` alone. The dashboard of every other scene declares no variable, and the program then draws no such row. |
 | the row of the keys of an example | the text inside that example | the scene of that example alone |
-| the title bar, which is the first row | `title_bar`, `range_text`, `refresh_text`, `clock_text`, and `split_screen` in `crates/thunderbox/src/main.rs` | `app`, `grid`, `variables`, `half_bars`, `bits`, `title_padding`, `stack_none`, `stack_column`, `rows`, `too_small`, `diverging_chart`, `gradient`. Each scene that runs `thunderbox` with a dashboard draws the bar, and the panels of each such scene start one row lower. The bar leaves a terminal of fewer than 5 rows, or of fewer than 6 rows when the dashboard declares a variable, and it leaves a terminal where its row would make the renderer drop a panel. |
+| the title bar, which is the first row | `title_bar`, `range_text`, `refresh_text`, `clock_text`, and `split_screen` in `crates/thunderbox/src/main.rs` | `app`, `grid`, `variables`, `half_bars`, `bits`, `title_padding`, `stack_none`, `stack_column`, `rows`, `too_small`, `diverging_chart`, `gradient`. Each scene that runs `thunderbox` with a dashboard draws the bar. No scene declares a data source of the kind `sysinfo`, so no scene draws the load average or the usage of the program. Each such scene draws the bar, and the panels of each such scene start one row lower. The bar leaves a terminal of fewer than 5 rows, or of fewer than 6 rows when the dashboard declares a variable, and it leaves a terminal where its row would make the renderer drop a panel. |
 
 `status_text` builds seven texts, and the table above names the scenes of the
 last one alone. These are the other six:

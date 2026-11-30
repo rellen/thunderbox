@@ -212,22 +212,41 @@ The program divides the terminal into four parts, from the top to the bottom:
 
 ## Title bar
 
-The title bar holds four texts. Three texts stand at the left, in the order of
-the table below, and two spaces separate them. The time now stands at the right
-end of the row.
+The title bar holds up to seven texts. Six texts stand at the left, in the order
+of the table below, and two spaces separate them. The time now stands at the
+right end of the row. The texts 4, 5, and 6 show only for a dashboard that
+declares a data source of the kind `sysinfo`.
 
 | order | text | example |
 |---|---|---|
 | 1 | The `title` of the dashboard. The text is bold, as the title of a panel is. | `thunderbox` |
 | 2 | The time range that the panels show. | `now-2m to now` |
 | 3 | The refresh rate in milliseconds. A dashboard that states no `refresh` gets the text `no refresh`. | `refresh 1000 ms` |
+| 4 | The load average of the machine for 1, 5, and 15 minutes, with two decimal places. | `load 1.52 1.34 1.20` |
+| 5 | The share of the processor that the program itself uses, with one decimal place. A value of 100 is one whole core, so the value can pass 100. | `cpu 0.8%` |
+| 6 | The memory that the program itself holds, in bytes on the IEC scale in the short form. | `mem 24Mi` |
 | right end | The time now, on the clock of Coordinated Universal Time. The text changes once each second. | `14:03:22 UTC` |
 
-This row is an example at a width of 110 cells:
+This row is an example at a width of 110 cells, for a dashboard that reads test
+data alone:
 
 ```
 thunderbox  now-2m to now  refresh 1000 ms                                                        14:03:22 UTC
 ```
+
+This row is an example at a width of 140 cells, for a dashboard that declares a
+data source of the kind `sysinfo`. The numbers are invented:
+
+```
+thunderbox  now-2m to now  refresh 1000 ms  load 1.52 1.34 1.20  cpu 0.8%  mem 24Mi                    14:03:22 UTC
+```
+
+The three texts describe the machine that the program runs on. A dashboard that
+reads test data alone or Prometheus alone shows none of them. The program reads
+the numbers at most one time each second. A number that the machine does not
+give shows the symbol `—`. The program reads no list of the processes of the
+machine for these numbers. [ADR 0122](../../contributor/adr/0122-the-title-bar-shows-the-load-average-and-the-usage-of-the-program-for-a-dashboard-that-reads-this-machine.md)
+records the rule.
 
 The text of the time range follows the mode of the range:
 
@@ -237,14 +256,21 @@ The text of the time range follows the mode of the range:
 - A held range writes the two moments on the clock, and it ends with the
   letters `UTC`. The text `14:00:00 to 14:02:00 UTC` is an example. A window of
   one day or more writes each moment as `MM-DD HH:MM`.
+- A range with one fixed end and one live end writes the fixed end on the clock,
+  with the letters `UTC`. It writes the live end as a dashboard file writes it.
+  The text `14:00:00 UTC to now` is an example.
 
 Each key that moves or scales the range changes this text at once.
 [Time ranges](time-ranges.md) states the modes.
 
 ### Rules of the width of the title bar
 
-- The texts leave while the row is wider than the terminal. The title leaves
-  first. The refresh rate leaves second. The time range leaves third.
+- The texts leave while the row is wider than the terminal. The memory leaves
+  first. The share of the processor leaves second. The load average leaves
+  third. The title leaves fourth. The refresh rate leaves fifth. The time range
+  leaves sixth.
+- The program measures the width in cells. A title of wide characters takes two
+  cells for each character.
 - The time now leaves last. The row is empty on a terminal that is less than
   12 cells wide.
 - The program never cuts a text in the middle.

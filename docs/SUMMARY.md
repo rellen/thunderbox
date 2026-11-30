@@ -196,6 +196,7 @@
   - [ADR 0118: A part of a grid can state its smallest width](contributor/adr/0118-a-part-of-a-grid-can-state-its-smallest-width.md)
   - [ADR 0119: The program draws a title bar in the first row](contributor/adr/0119-the-program-draws-a-title-bar-in-the-first-row.md)
   - [ADR 0120: The process list shows the user of each process](contributor/adr/0120-the-process-list-shows-the-user-of-each-process.md)
+  - [ADR 0122: The title bar shows the load average and the usage of the program for a dashboard that reads this machine](contributor/adr/0122-the-title-bar-shows-the-load-average-and-the-usage-of-the-program-for-a-dashboard-that-reads-this-machine.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

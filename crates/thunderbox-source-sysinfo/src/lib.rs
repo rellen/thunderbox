@@ -82,11 +82,20 @@
 //! of a label. [`DataSource::label_values`] returns the names of the signals for
 //! every query. ADR 0042 in `docs/contributor/adr` states when the runtime asks for those
 //! names.
+//!
+//! # The load average and the usage of the program
+//!
+//! The type [`UsageReader`] is not a data source. A program that embeds this
+//! crate uses it to read the load average of the machine and the usage of its
+//! own process. [`Usage`] holds the numbers of one read. Each read refreshes the
+//! process of the caller alone, and it never lists the processes of the machine.
+//! ADR 0122 in `docs/contributor/adr` records the rule.
 
 mod history;
 mod process;
 mod sample;
 mod temperature;
+mod usage;
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -103,6 +112,7 @@ pub const KIND: &str = "sysinfo";
 use crate::history::History;
 use crate::process::{PROCESSES, ProcessSampler};
 use crate::sample::{Sampler, Signal, query_names};
+pub use crate::usage::{Usage, UsageReader};
 
 /// The shortest time between two samples.
 ///

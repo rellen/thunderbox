@@ -225,6 +225,24 @@ name = "signal"
 query = { source = "machine", expr = "any text" }
 ```
 
+## The load average and the usage of the program
+
+A program that embeds this crate can read the load average of the machine and
+the usage of its own process. The type `UsageReader` reads them, and the type
+`Usage` holds the numbers of one read:
+
+- `load` holds the load average for 1, 5, and 15 minutes;
+- `cpu` holds the share of the processor that the process used since the read
+  before. A value of 100 is one whole core, as in the column `cpu` of the query
+  `processes`;
+- `memory` holds the memory of the process in physical memory, in bytes.
+
+A number that the machine does not give is `NaN`. `UsageReader::new` refreshes
+the process one time, so the first read reports the share since that call. Each
+read refreshes the process of the caller alone. It never lists the processes of
+the machine. The program `thunderbox` uses this type for its title bar, as
+[the title bar](../command-line.md#title-bar) states.
+
 ## The longest wait
 
 The data source states no longest wait. thunderbox therefore waits 60 seconds.

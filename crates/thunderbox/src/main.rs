@@ -22,13 +22,17 @@ use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdat
 use ratatui::layout::{Constraint, Layout, Rect, Size};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use thunderbox_core::{Dashboard, PanelKind, TimeRange, TimeWindow, Timestamp, now_ms};
+use thunderbox_core::{
+    Dashboard, PanelKind, RelativeTime, TimeRange, TimeWindow, Timestamp, now_ms,
+};
 use thunderbox_dashboard::{
     Consumed, DashboardRuntime, DashboardView, Key, Snapshot, Variables, row_key, time_key,
     variable_key,
 };
+use thunderbox_source_sysinfo::{KIND as SYSINFO_KIND, Usage, UsageReader};
 use thunderbox_widgets::{
-    Theme, format_clock, format_held_window, format_held_window_short, format_window,
+    NumberFormat, Theme, format_clock, format_held_window, format_held_window_short, format_value,
+    format_window,
 };
 
 /// The dashboard that the program shows when a person names no file.
@@ -512,14 +516,29 @@ fn clock_text(now: Timestamp) -> String {
     format!("{} UTC", format_clock(now, 0))
 }
 
+/// Returns the label of one end of a time range.
+///
+/// A fixed end names its moment on the clock, with the letters `UTC`. Every
+/// other end names itself as a dashboard file writes it, for example `now-2m`.
+/// The `span_ms` argument is the width of the window, which `format_clock`
+/// needs.
+fn end_text(end: RelativeTime, span_ms: i64) -> String {
+    match end {
+        RelativeTime::Absolute(moment) => format!("{} UTC", format_clock(moment, span_ms)),
+        other => other.to_string(),
+    }
+}
+
 /// Returns the label of the time range that the panels show.
 ///
 /// A range that holds a fixed moment at each end is held. The label then names
-/// the two moments on the clock, with the letters `UTC`. Every other range
-/// names its two ends as a dashboard file writes them, for example
-/// `now-2m to now`. The earlier end comes first. A key that moves or scales
-/// the range changes the range of the runtime at once. The label therefore
-/// names the range that the next set of queries reads.
+/// the two moments on the clock, with the letters `UTC` after the second
+/// moment. A range with one fixed end and one live end names the fixed end on
+/// the clock, with the letters `UTC`. It names the live end as a dashboard file
+/// writes it. Every other range names its two ends as a dashboard file
+/// writes them, for example `now-2m to now`. The earlier end comes first. A key
+/// that moves or scales the range changes the range of the runtime at once. The
+/// label therefore names the range that the next set of queries reads.
 fn range_text(range: &TimeRange, now: Timestamp) -> String {
     if !range.moves_with_the_clock() {
         let window = range.window(now);
@@ -535,35 +554,157 @@ fn range_text(range: &TimeRange, now: Timestamp) -> String {
     } else {
         (range.to, range.from)
     };
-    format!("{first} to {last}")
+    let span = range.window(now).span_ms();
+    format!("{} to {}", end_text(first, span), end_text(last, span))
+}
+
+/// The texts of the load average and of the usage of this program.
+///
+/// Each text is empty when the title bar shows no such part.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct UsageTexts {
+    /// The load average of the machine, for example `load 1.52 1.34 1.20`.
+    load: String,
+    /// The share of the processor of this process, for example `cpu 0.8%`.
+    cpu: String,
+    /// The memory of this process, for example `mem 24Mi`.
+    memory: String,
+}
+
+impl UsageTexts {
+    /// Writes the numbers of one read.
+    ///
+    /// A number that is not finite becomes the symbol `—`.
+    /// `CLAUDE.md` lists the labels in section 1.5.
+    fn new(usage: &Usage) -> Self {
+        let load = |value: f64| format_value(value, None, Some(2));
+        let memory = NumberFormat {
+            unit: Some("bytes"),
+            short: true,
+            ..NumberFormat::default()
+        };
+        Self {
+            load: format!(
+                "load {} {} {}",
+                load(usage.load[0]),
+                load(usage.load[1]),
+                load(usage.load[2])
+            ),
+            cpu: format!("cpu {}", format_value(usage.cpu, Some("percent"), Some(1))),
+            memory: format!("mem {}", memory.text(usage.memory)),
+        }
+    }
+}
+
+/// The shortest time between two reads of the usage, in milliseconds.
+const USAGE_GAP_MS: i64 = 1_000;
+
+/// The reader of the usage of this program, which reads at most one time each
+/// second.
+///
+/// The title bar reads the facts of each wake, and a wake comes ten times each
+/// second. The reader keeps the texts of the last read between two reads, so a
+/// wake inside the gap reads nothing.
+struct OwnUsage {
+    /// The function that reads the numbers. A dashboard that does not read this
+    /// machine holds none.
+    read: Option<Box<dyn FnMut() -> Usage>>,
+    /// The moment of the last read.
+    last: Option<Timestamp>,
+    /// The texts of the last read.
+    texts: UsageTexts,
+}
+
+impl OwnUsage {
+    /// Returns a reader that shows no usage.
+    fn off() -> Self {
+        Self {
+            read: None,
+            last: None,
+            texts: UsageTexts::default(),
+        }
+    }
+
+    /// Returns a reader that calls `read` for the numbers.
+    fn new(read: impl FnMut() -> Usage + 'static) -> Self {
+        Self {
+            read: Some(Box::new(read)),
+            ..Self::off()
+        }
+    }
+
+    /// Returns the reader for a dashboard.
+    ///
+    /// A dashboard that declares a data source of the kind `sysinfo` reads this
+    /// machine, so the numbers describe the machine that the dashboard shows.
+    /// Every other dashboard gets no usage.
+    fn for_dashboard(dashboard: &Dashboard) -> Self {
+        if dashboard
+            .sources
+            .values()
+            .any(|source| source.kind == SYSINFO_KIND)
+        {
+            let mut reader = UsageReader::new();
+            Self::new(move || reader.read())
+        } else {
+            Self::off()
+        }
+    }
+
+    /// Returns the texts for the moment `now`.
+    ///
+    /// The function reads the numbers when no read happened, or when a second
+    /// has passed since the last read. A clock that moved back also starts a
+    /// read.
+    fn texts(&mut self, now: Timestamp) -> &UsageTexts {
+        if let Some(read) = self.read.as_mut() {
+            let fresh = self
+                .last
+                .is_some_and(|at| (at..at.saturating_add(USAGE_GAP_MS)).contains(&now));
+            if !fresh {
+                self.texts = UsageTexts::new(&read());
+                self.last = Some(now);
+            }
+        }
+        &self.texts
+    }
 }
 
 /// The facts of the title bar that change while the dashboard stands still.
 ///
 /// The title and the refresh rate come from the dashboard, and they never
-/// change. The range and the time now do change, so a frame must compare them.
+/// change. The range, the time now, and the usage do change, so a frame must
+/// compare them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct BarFacts {
     /// The label of the time range. See [`range_text`].
     range: String,
     /// The label of the time now. See [`clock_text`].
     clock: String,
+    /// The texts of the load average and of the usage of this program.
+    usage: UsageTexts,
 }
 
 impl BarFacts {
-    /// Reads the facts of the title bar for the moment `now`.
+    /// Reads the facts of the title bar for the moment `now`, with no usage.
     fn new(range: &TimeRange, now: Timestamp) -> Self {
         Self {
             range: range_text(range, now),
             clock: clock_text(now),
+            usage: UsageTexts::default(),
         }
+    }
+
+    /// Returns the same facts with the texts of the usage.
+    fn with_usage(self, usage: UsageTexts) -> Self {
+        Self { usage, ..self }
     }
 }
 
 /// The text of the title bar, and the length of the title inside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TitleBar {
-    /// The whole text. It is as wide as the row, or it is empty.
+    /// The whole text. It is as wide as the row in cells, or it is empty.
     text: String,
     /// The number of characters at the start of `text` that hold the title.
     /// The value is 0 when the row has no room for the title.
@@ -586,25 +727,45 @@ impl TitleBar {
     }
 }
 
+/// Returns the number of cells that a text takes on a terminal.
+///
+/// One character can take two cells, and a mark that a writer adds to a letter
+/// takes none. A count of characters is therefore not a count of cells. The
+/// function measures a text as ratatui draws it.
+fn cells(text: &str) -> usize {
+    Span::raw(text).width()
+}
+
 /// Chooses the parts of the title bar that fit `width` cells, and writes them.
 ///
-/// The row holds four parts. The title, the range, and the refresh rate stand
-/// at the left, in that order, and two spaces separate them. The time now
-/// stands at the right end. When the row is too narrow, the parts leave in this
-/// order:
+/// The row holds up to seven parts. The title, the range, the refresh rate, and
+/// the three texts of `usage` stand at the left, in that order, and two spaces
+/// separate them. The `usage` argument holds the load average, the share of the
+/// processor, and the memory. The time now stands at the right end. When the
+/// row is too narrow, the parts leave in this order:
 ///
-/// 1. the title of the dashboard;
-/// 2. the refresh rate;
-/// 3. the time range.
+/// 1. the memory;
+/// 2. the share of the processor;
+/// 3. the load average;
+/// 4. the title of the dashboard;
+/// 5. the refresh rate;
+/// 6. the time range.
 ///
 /// The time now leaves last. The function cuts no part in the middle. It
-/// returns an empty row when not even the time now fits. A title that is empty
-/// takes no room.
+/// returns an empty row when not even the time now fits. A part that is empty
+/// takes no room. The function counts cells, and it does not count characters.
 ///
 /// The function draws nothing. The caller draws the text.
-fn title_bar(title: &str, range: &str, refresh: &str, clock: &str, width: u16) -> TitleBar {
+fn title_bar(
+    title: &str,
+    range: &str,
+    refresh: &str,
+    usage: [&str; 3],
+    clock: &str,
+    width: u16,
+) -> TitleBar {
     let width = usize::from(width);
-    let cells = |text: &str| text.chars().count();
+    let [load, cpu, memory] = usage;
     let clock_cells = cells(clock);
     let empty = TitleBar {
         text: String::new(),
@@ -613,7 +774,10 @@ fn title_bar(title: &str, range: &str, refresh: &str, clock: &str, width: u16) -
     if clock_cells > width {
         return empty;
     }
-    let candidates: [(bool, Vec<&str>); 4] = [
+    let candidates: [(bool, Vec<&str>); 7] = [
+        (true, vec![title, range, refresh, load, cpu, memory]),
+        (true, vec![title, range, refresh, load, cpu]),
+        (true, vec![title, range, refresh, load]),
         (true, vec![title, range, refresh]),
         (false, vec![range, refresh]),
         (false, vec![range]),
@@ -632,7 +796,7 @@ fn title_bar(title: &str, range: &str, refresh: &str, clock: &str, width: u16) -
             continue;
         }
         let title_chars = if with_title && !title.is_empty() {
-            cells(title)
+            title.chars().count()
         } else {
             0
         };
@@ -1141,10 +1305,16 @@ fn draw_frame(
         view.render(dashboard, snapshot, body, frame.buffer_mut());
 
         if title.height > 0 {
+            let usage = [
+                bar.usage.load.as_str(),
+                bar.usage.cpu.as_str(),
+                bar.usage.memory.as_str(),
+            ];
             let row = title_bar(
                 &dashboard.title,
                 &bar.range,
                 &refresh,
+                usage,
                 &bar.clock,
                 title.width,
             );
@@ -1210,6 +1380,8 @@ async fn draw_loop(
     // `Arc` would miss a change that edits the value in place.
     let mut snapshots = dash.subscribe();
     let mut last: Option<Facts<'static>> = None;
+    // The program reads its own usage for a dashboard that reads this machine.
+    let mut own_usage = OwnUsage::for_dashboard(dash.dashboard());
     let mut panel_area = Size::new(0, 0);
     let mut snapshot_count = 0_u64;
     let mut event_count = 0_u64;
@@ -1238,7 +1410,10 @@ async fn draw_loop(
                 size,
                 events: event_count,
                 rows: RowFacts::new(dash.variables(), waits, age),
-                bar: BarFacts::new(dash.time_range(), now_ms()),
+                bar: {
+                    let now = now_ms();
+                    BarFacts::new(dash.time_range(), now).with_usage(own_usage.texts(now).clone())
+                },
             };
             if must_draw(last.as_ref(), &facts) {
                 panel_area = draw_frame(
@@ -2809,6 +2984,13 @@ mod tests {
     const LIVE_RANGE: &str = "now-2m to now";
     const REFRESH: &str = "refresh 1000 ms";
     const CLOCK: &str = "14:03:22 UTC";
+    /// The texts of the usage that the tests of the narrow row use. They are
+    /// invented values.
+    const LOAD: &str = "load 1.52 1.34 1.20";
+    const CPU: &str = "cpu 0.8%";
+    const MEM: &str = "mem 24Mi";
+    const USAGE: [&str; 3] = [LOAD, CPU, MEM];
+    const NO_USAGE: [&str; 3] = ["", "", ""];
 
     fn live_range() -> TimeRange {
         TimeRange {
@@ -2834,7 +3016,7 @@ mod tests {
     /// Returns the text of the title bar of a dashboard that is called
     /// `thunderbox`, at the width.
     fn bar_at(range: &str, width: u16) -> TitleBar {
-        title_bar("thunderbox", range, REFRESH, CLOCK, width)
+        title_bar("thunderbox", range, REFRESH, NO_USAGE, CLOCK, width)
     }
 
     #[test]
@@ -3043,7 +3225,7 @@ mod tests {
 
     #[test]
     fn a_dashboard_with_no_title_takes_no_room_for_one() {
-        let bar = title_bar("", LIVE_RANGE, REFRESH, CLOCK, 60);
+        let bar = title_bar("", LIVE_RANGE, REFRESH, NO_USAGE, CLOCK, 60);
         assert!(
             bar.text.starts_with("now-2m to now  refresh 1000 ms"),
             "{}",
@@ -3257,5 +3439,299 @@ mod tests {
             !draws(&after, &after.clone()),
             "The wake after the burst draws no second frame."
         );
+    }
+
+    /// Returns the usage with invented numbers.
+    fn invented_usage() -> Usage {
+        Usage {
+            load: [1.52, 1.34, 1.2],
+            cpu: 0.84,
+            memory: 25_165_824.0,
+        }
+    }
+
+    #[test]
+    fn the_three_parts_of_the_usage_follow_the_form_of_the_title_bar() {
+        let texts = UsageTexts::new(&invented_usage());
+        assert_eq!(texts.load, "load 1.52 1.34 1.20");
+        assert_eq!(texts.cpu, "cpu 0.8%");
+        assert_eq!(texts.memory, "mem 24Mi");
+    }
+
+    #[test]
+    fn a_share_of_the_processor_above_one_core_keeps_its_value() {
+        let texts = UsageTexts::new(&Usage {
+            cpu: 150.0,
+            ..invented_usage()
+        });
+        assert_eq!(texts.cpu, "cpu 150.0%");
+    }
+
+    #[test]
+    fn a_number_that_the_machine_does_not_give_shows_the_symbol_of_a_missing_number() {
+        let texts = UsageTexts::new(&Usage {
+            load: [f64::NAN, 1.34, f64::INFINITY],
+            cpu: f64::NAN,
+            memory: f64::NAN,
+        });
+        assert_eq!(texts.load, "load — 1.34 —");
+        assert_eq!(texts.cpu, "cpu —");
+        assert_eq!(texts.memory, "mem —");
+    }
+
+    #[test]
+    fn a_dashboard_with_a_data_source_of_the_kind_sysinfo_shows_the_usage() {
+        let source = Dashboard::from_toml(&one_panel("[source.m]\nkind = \"sysinfo\""))
+            .expect("The dashboard is correct.");
+        let mut usage = OwnUsage::for_dashboard(&source);
+        let texts = usage.texts(BAR_NOW).clone();
+        assert!(texts.load.starts_with("load "), "{}", texts.load);
+        assert!(texts.cpu.starts_with("cpu "), "{}", texts.cpu);
+        assert!(texts.memory.starts_with("mem "), "{}", texts.memory);
+    }
+
+    #[test]
+    fn a_dashboard_with_no_data_source_of_the_kind_sysinfo_shows_no_usage() {
+        for kinds in [
+            "[source.t]\nkind = \"testdata\"",
+            "[source.p]\nkind = \"prometheus\"\nurl = \"http://localhost:9090\"",
+            "[source.t]\nkind = \"testdata\"\n[source.p]\nkind = \"prometheus\"\nurl = \"http://localhost:9090\"",
+            "",
+        ] {
+            let dashboard =
+                Dashboard::from_toml(&one_panel(kinds)).expect("The dashboard is correct.");
+            let mut usage = OwnUsage::for_dashboard(&dashboard);
+            assert_eq!(usage.texts(BAR_NOW), &UsageTexts::default(), "{kinds}");
+        }
+    }
+
+    #[test]
+    fn a_dashboard_with_one_data_source_of_the_kind_sysinfo_among_others_shows_the_usage() {
+        let text = "[source.t]\nkind = \"testdata\"\n[source.m]\nkind = \"sysinfo\"";
+        let dashboard = Dashboard::from_toml(&one_panel(text)).expect("The dashboard is correct.");
+        let mut usage = OwnUsage::for_dashboard(&dashboard);
+        assert!(usage.texts(BAR_NOW).load.starts_with("load "));
+    }
+
+    /// Returns a reader that counts its reads in `reads`.
+    fn counting_reader(reads: &std::rc::Rc<std::cell::Cell<u32>>) -> OwnUsage {
+        let reads = std::rc::Rc::clone(reads);
+        OwnUsage::new(move || {
+            reads.set(reads.get() + 1);
+            Usage {
+                cpu: f64::from(reads.get()),
+                ..invented_usage()
+            }
+        })
+    }
+
+    #[test]
+    fn the_usage_is_read_at_most_one_time_each_second() {
+        let reads = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut usage = counting_reader(&reads);
+        let first = usage.texts(BAR_NOW).clone();
+        assert_eq!(reads.get(), 1, "The first wake reads.");
+        for step in [100, 500, 999] {
+            assert_eq!(usage.texts(BAR_NOW + step), &first, "{step}");
+        }
+        assert_eq!(reads.get(), 1, "A wake inside the second reads nothing.");
+        let second = usage.texts(BAR_NOW + 1_000).clone();
+        assert_eq!(reads.get(), 2, "A wake one second later reads.");
+        assert_ne!(second, first, "The new read gives new texts.");
+        usage.texts(BAR_NOW + 1_900);
+        assert_eq!(reads.get(), 2);
+    }
+
+    #[test]
+    fn the_usage_is_read_again_when_the_clock_moves_back() {
+        let reads = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut usage = counting_reader(&reads);
+        usage.texts(BAR_NOW);
+        usage.texts(BAR_NOW - 5_000);
+        assert_eq!(reads.get(), 2);
+    }
+
+    #[test]
+    fn a_reader_that_is_off_reads_nothing_and_shows_nothing() {
+        let mut usage = OwnUsage::off();
+        assert_eq!(usage.texts(BAR_NOW), &UsageTexts::default());
+        assert_eq!(usage.texts(BAR_NOW + 5_000), &UsageTexts::default());
+    }
+
+    #[test]
+    fn the_usage_leaves_the_title_bar_before_every_other_part_in_the_order_memory_cpu_load() {
+        let at = |width| title_bar("thunderbox", LIVE_RANGE, REFRESH, USAGE, CLOCK, width).text;
+        // The widths: 10 + 2 + 13 + 2 + 15 + 2 + 19 + 2 + 8 + 2 + 8 + 2 + 12.
+        let all = at(97);
+        assert!(
+            all.contains(&format!("{REFRESH}  {LOAD}  {CPU}  {MEM}  ")),
+            "{all}"
+        );
+        assert!(all.starts_with("thunderbox  now-2m to now"), "{all}");
+        assert!(all.ends_with(CLOCK), "{all}");
+        assert_eq!(cells(&all), 97);
+
+        let no_memory = at(96);
+        assert!(
+            !no_memory.contains("mem"),
+            "The memory leaves first. {no_memory}"
+        );
+        assert!(
+            no_memory.contains(CPU) && no_memory.contains(LOAD),
+            "{no_memory}"
+        );
+        assert!(no_memory.contains("thunderbox"), "{no_memory}");
+        assert_eq!(cells(&no_memory), 96);
+
+        let no_cpu = at(86 - 1);
+        assert!(!no_cpu.contains("cpu"), "The share leaves second. {no_cpu}");
+        assert!(no_cpu.contains(LOAD), "{no_cpu}");
+        assert!(no_cpu.contains("thunderbox"), "{no_cpu}");
+
+        let no_load = at(75 - 1);
+        assert!(
+            !no_load.contains("load"),
+            "The load leaves third. {no_load}"
+        );
+        assert!(no_load.contains("thunderbox"), "{no_load}");
+        assert!(no_load.contains(REFRESH), "{no_load}");
+        assert!(no_load.contains(CLOCK), "{no_load}");
+
+        let before = at(55);
+        assert!(
+            !before.contains("thunderbox"),
+            "The title leaves after the usage. {before}"
+        );
+        assert!(before.contains(REFRESH), "{before}");
+    }
+
+    #[test]
+    fn the_title_bar_with_the_usage_holds_each_part_at_140_110_80_and_50_cells() {
+        let at = |width| title_bar("thunderbox", LIVE_RANGE, REFRESH, USAGE, CLOCK, width).text;
+        let wide = at(140);
+        assert!(
+            wide.starts_with(&format!(
+                "thunderbox  {LIVE_RANGE}  {REFRESH}  {LOAD}  {CPU}  {MEM}"
+            )),
+            "{wide}"
+        );
+        assert!(wide.ends_with(CLOCK), "{wide}");
+        let mid = at(110);
+        assert!(
+            mid.contains(MEM) && mid.contains(CPU) && mid.contains(LOAD),
+            "{mid}"
+        );
+        let narrow = at(80);
+        assert!(narrow.contains(LOAD), "{narrow}");
+        assert!(!narrow.contains(CPU) && !narrow.contains(MEM), "{narrow}");
+        let small = at(50);
+        for part in [LOAD, CPU, MEM, "thunderbox"] {
+            assert!(!small.contains(part), "{part}: {small}");
+        }
+        assert!(
+            small.contains(REFRESH) && small.contains(LIVE_RANGE),
+            "{small}"
+        );
+    }
+
+    #[test]
+    fn the_title_bar_with_no_usage_is_the_title_bar_of_adr_0119() {
+        for width in 0..=120 {
+            assert_eq!(
+                title_bar("thunderbox", LIVE_RANGE, REFRESH, NO_USAGE, CLOCK, width),
+                title_bar(
+                    "thunderbox",
+                    LIVE_RANGE,
+                    REFRESH,
+                    ["", "", ""],
+                    CLOCK,
+                    width
+                ),
+            );
+        }
+        let text = bar_at(LIVE_RANGE, 110).text;
+        assert!(!text.contains("load") && !text.contains("cpu") && !text.contains("mem"));
+    }
+
+    #[test]
+    fn the_title_bar_counts_cells_and_a_wide_title_never_passes_the_row() {
+        // Each of these characters takes two cells.
+        let title = "中央処理装置";
+        for width in 0..=80 {
+            let bar = title_bar(title, LIVE_RANGE, REFRESH, USAGE, CLOCK, width);
+            if !bar.text.is_empty() {
+                assert_eq!(cells(&bar.text), usize::from(width), "{}", bar.text);
+            }
+        }
+        // The title takes 12 cells, so the four parts need 58 cells and not 52.
+        let at = |width| title_bar(title, LIVE_RANGE, REFRESH, NO_USAGE, CLOCK, width).text;
+        assert!(at(58).starts_with(title), "{}", at(58));
+        assert!(!at(57).contains(title), "{}", at(57));
+    }
+
+    #[test]
+    fn the_line_of_a_wide_title_splits_after_the_title() {
+        let title = "中央処理装置";
+        let bar = title_bar(title, LIVE_RANGE, REFRESH, NO_USAGE, CLOCK, 80);
+        assert_eq!(bar.title_chars, 6);
+        let line = bar.line(Theme::default().title);
+        assert_eq!(line.spans[0].content, title);
+    }
+
+    #[test]
+    fn a_range_with_a_fixed_start_and_a_live_end_names_the_start_on_the_clock() {
+        let range = TimeRange {
+            from: RelativeTime::Absolute(50_400_000),
+            to: RelativeTime::Now,
+        };
+        assert_eq!(range_text(&range, BAR_NOW), "14:00:00 UTC to now");
+    }
+
+    #[test]
+    fn a_range_with_a_live_start_and_a_fixed_end_names_the_end_on_the_clock() {
+        let range = TimeRange {
+            from: RelativeTime::Offset(-300_000),
+            to: RelativeTime::Absolute(50_520_000),
+        };
+        assert_eq!(range_text(&range, BAR_NOW), "now-5m to 14:02:00 UTC");
+    }
+
+    #[test]
+    fn a_range_with_one_fixed_end_names_no_raw_milliseconds() {
+        let range = TimeRange {
+            from: RelativeTime::Absolute(50_400_000),
+            to: RelativeTime::Offset(-60_000),
+        };
+        let text = range_text(&range, BAR_NOW);
+        assert_eq!(text, "14:00:00 UTC to now-1m");
+        assert!(!text.contains("50400000"), "{text}");
+    }
+
+    #[test]
+    fn a_new_text_of_the_usage_draws_a_frame() {
+        let variables = Variables::default();
+        let last = facts(&variables);
+        let mut now = last.clone();
+        now.bar = now
+            .bar
+            .clone()
+            .with_usage(UsageTexts::new(&invented_usage()));
+        assert!(draws(&last, &now), "A new usage must draw a frame.");
+    }
+
+    #[test]
+    fn the_same_texts_of_the_usage_draw_no_frame() {
+        let variables = Variables::default();
+        let mut last = facts(&variables);
+        last.bar = last
+            .bar
+            .clone()
+            .with_usage(UsageTexts::new(&invented_usage()));
+        let mut now = facts(&variables);
+        now.bar = now
+            .bar
+            .clone()
+            .with_usage(UsageTexts::new(&invented_usage()));
+        assert!(!draws(&last, &now), "The texts are the same.");
     }
 }

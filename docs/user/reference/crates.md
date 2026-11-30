@@ -179,7 +179,7 @@ implements `DataSource`, and it adds the data source to a `Registry`.
 
 | crate | items |
 |---|---|
-| `thunderbox-source-sysinfo` | `SysinfoSource`, and `KIND`, which holds `"sysinfo"`. |
+| `thunderbox-source-sysinfo` | `SysinfoSource`, `KIND`, which holds `"sysinfo"`, `UsageReader`, and `Usage`. |
 | `thunderbox-source-testdata` | `TestData`, and `KIND`, which holds `"testdata"`. |
 | `thunderbox-source-prometheus` | `Prometheus`, `Settings`, `KIND`, which holds `"prometheus"`, and `DEFAULT_URL`, which holds `"http://127.0.0.1:9090"`. |
 

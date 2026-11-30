@@ -205,7 +205,9 @@ The labels do not change on a refresh, because the window does not change.
 The title bar names the range in its first row. A live range and a range that
 follows the clock behind write the two ends as a dashboard file writes them, for
 example `now-2m to now`. A held range writes the two moments, for example
-`14:00:00 to 14:02:00 UTC`. Each key of the range changes this text at once.
+`14:00:00 to 14:02:00 UTC`. A range with one fixed end writes that end on the
+clock, for example `14:00:00 UTC to now`. Each key of the range changes this text
+at once.
 The section "Title bar" of [The command line](command-line.md) states the rules.
 
 ## The sentence of the status row
