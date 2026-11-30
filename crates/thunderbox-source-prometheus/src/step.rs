@@ -346,6 +346,27 @@ mod tests {
     }
 
     #[test]
+    fn a_moment_that_two_successive_windows_share_gets_the_same_time_in_both() {
+        let step = 2_400;
+        let mut compared = 0;
+        for k in 0..100 {
+            // Each window moves by 1,000 milliseconds, which is not a whole
+            // count of steps.
+            let from = 1_700_000_000_000 + k * 1_000;
+            let older = Grid::aligned(from, from + 120_000, step).timestamps();
+            let newer = Grid::aligned(from + 1_000, from + 121_000, step).timestamps();
+            for at in &older {
+                assert_eq!(at % step, 0, "A time must stand on a step.");
+                if *at >= newer[0] {
+                    assert!(newer.contains(at), "The time {at} left the newer grid.");
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared > 4_000, "The test compared {compared} times.");
+    }
+
+    #[test]
     fn timestamps_returns_one_time_for_each_point() {
         let grid = Grid {
             start: 1_000,

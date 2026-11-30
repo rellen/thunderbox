@@ -5,8 +5,8 @@
 | Status | Accepted |
 | Recorded | 2026-12-01 |
 | Source | new |
-| Code | `TimeGrid` in `crates/thunderbox-core/src/timegrid.rs`. Stage 1 holds this type alone. Section "What each stage holds" lists the later stages. |
-| Tests | `the_cpu_plot_has_a_step_of_909_milliseconds`, `a_moment_keeps_its_step_when_the_window_moves`, `a_moment_on_the_border_of_two_steps_belongs_to_the_later_step`, `a_moment_before_the_epoch_has_a_negative_step`, `the_limits_of_the_number_give_a_step_and_never_panic`, `each_round_step_of_the_list_is_a_step`, `the_reduction_keeps_the_largest_sample_of_a_step`, `the_reduction_gives_the_same_point_for_100_windows_that_move_by_one_sample`, `a_hole_never_wins_over_a_number` in `crates/thunderbox-core/src/timegrid.rs` |
+| Code | `TimeGrid` in `crates/thunderbox-core/src/timegrid.rs`. Stage 1 holds this type. Stage 2 adds the reductions of `History::range` in `crates/thunderbox-source-sysinfo/src/history.rs` and of `TestData::timestamps` in `crates/thunderbox-source-testdata/src/lib.rs`. Section "What each stage holds" lists the later stages. |
+| Tests | `the_cpu_plot_has_a_step_of_909_milliseconds`, `a_moment_keeps_its_step_when_the_window_moves`, `a_moment_on_the_border_of_two_steps_belongs_to_the_later_step`, `a_moment_before_the_epoch_has_a_negative_step`, `the_limits_of_the_number_give_a_step_and_never_panic`, `each_round_step_of_the_list_is_a_step`, `the_reduction_keeps_the_largest_sample_of_a_step`, `the_reduction_gives_the_same_point_for_100_windows_that_move_by_one_sample`, `a_hole_never_wins_over_a_number` in `crates/thunderbox-core/src/timegrid.rs`; `a_moment_that_two_successive_answers_share_holds_the_same_value`, `the_largest_sample_of_the_range_is_in_each_answer` in `crates/thunderbox-source-sysinfo/src/history.rs`; `a_time_that_two_answers_share_holds_the_same_value_in_both`, `each_time_of_an_answer_is_the_first_moment_of_a_step_of_the_grid` in `crates/thunderbox-source-testdata/src/lib.rs`; `a_panel_over_testdata_gets_the_same_value_for_the_same_moment` in `crates/thunderbox-dashboard/tests/runtime.rs`; `a_moment_that_two_successive_windows_share_gets_the_same_time_in_both` in `crates/thunderbox-source-prometheus/src/step.rs` |
 | Related | [ADR 0009](0009-the-data-source-reduces-the-points.md), [ADR 0023](0023-each-panel-asks-for-the-points-of-its-own-width.md), [ADR 0096](0096-a-filled-chart-of-several-series-chooses-one-series-for-each-cell.md), [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md) |
 
 ## Context
@@ -110,7 +110,7 @@ step. A panel and a data source both use it, so they cannot differ.
 | stage | what it holds | state |
 |---|---|---|
 | 1 | The type `TimeGrid`, its tests, and this record (decisions 1, 2, and 4 in the form of the type) | in the code |
-| 2 | The sysinfo data source and the testdata data source reduce on the grid (decision 4) | later |
+| 2 | The sysinfo data source and the testdata data source reduce on the grid (decision 4). The Prometheus data source already puts both ends of its range on whole steps, and stage 2 adds one test of that rule. | in the code |
 | 3 | `TimeSeriesPanel` on the grid, the moves of decision 3, the edges, and the panel field of decision 2 (decisions 1, 2, 3, 7, and 10) | later |
 | 4 | The axis of values and the width of the labels (decisions 5 and 6) | later |
 | 5 | Tests that the stat tile chart and the small chart of the grid panel move as one shape | later |
@@ -121,7 +121,14 @@ A later stage changes this table when it merges.
 
 ## Consequences
 
-- No panel uses `TimeGrid` after stage 1. No screen changes in this stage.
+- No panel uses `TimeGrid` after stage 1. The data sources `sysinfo` and
+  `testdata` use it after stage 2.
+- Stage 2 changes the values of testdata. The times of its points lie on the grid.
+  The query `ramp` rises in each period of 60 seconds, and no longer across the
+  window, because a value must depend on its moment alone. A chart over testdata
+  therefore draws another shape. Stage 6 records each such picture again.
+- A reduced answer of sysinfo holds the first moment of a step, and not the moment
+  of a sample. It can hold one point more than the point limit.
 - A change of the scale can change the whole shape one time. A resize, a new
   marker, and a new width of the labels each change the scale. Before this work,
   the real `network.rx` changed the width of its plot in 16 of 79 frames. With the

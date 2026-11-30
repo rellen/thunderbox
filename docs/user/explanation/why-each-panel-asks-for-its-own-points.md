@@ -105,11 +105,15 @@ cross a network:
   point limit. The step is the distance in time between two points. The server
   then does the work, and only the points that the panel can draw reach
   thunderbox.
-- The sysinfo data source takes the points from its own store, at an even
-  distance apart. It always takes the most recent sample, because a person
-  reads the right edge of a chart first.
+- The sysinfo data source takes the points from its own store. When the
+  window holds more samples than the panel asks for, the data source divides
+  the window into steps of one width. The width does not depend on where the
+  window stands. It returns the largest sample of each step, so a short peak
+  does not vanish. The same moment therefore keeps its value while the window
+  moves. When the window holds fewer samples than the panel asks for, the data
+  source returns each sample.
 - The testdata data source makes exactly the number of points that the panel
-  asks for.
+  asks for. It puts each point on the first moment of a step of the same kind.
 
 The Prometheus data source also raises the step in three ways. It raises the
 step to the `min_step` option of the data source. It raises the step to a round

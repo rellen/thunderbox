@@ -9,7 +9,9 @@
 //!   position in the result. One moment in time therefore gives one value, for
 //!   every number of points that a caller asks for. A person who makes a panel
 //!   wider sees the same shape at a higher resolution. The shape does not
-//!   change.
+//!   change. The time of a point lies on a grid of time that does not move with
+//!   the window. The same moment therefore keeps its value when the window
+//!   moves.
 //!
 //! The second property matters for a test. A caller reduces the number of
 //! points to the width of the panel. A test of that step needs a signal that
@@ -26,7 +28,7 @@
 
 use async_trait::async_trait;
 use thunderbox_core::{
-    Error, Field, FieldConfig, Frame, QueryRequest, Result, SourceDecl, Timestamp, Values,
+    Error, Field, FieldConfig, Frame, QueryRequest, Result, SourceDecl, TimeGrid, Timestamp, Values,
 };
 use thunderbox_source::{DataSource, SourceDescriptor};
 
@@ -40,7 +42,8 @@ enum Shape {
     RandomWalk,
     /// A smooth wave. This signal shows the resolution of a marker clearly.
     Sine,
-    /// A straight rise from 0 to 100 across the time range.
+    /// A straight rise from 0 to 100 in each period of 60 seconds. The value
+    /// falls to 0 at the end of each period.
     Ramp,
     /// A signal that moves slowly, and that has holes in the data. This signal
     /// tests how a panel shows a hole.
@@ -84,6 +87,9 @@ impl Shape {
 /// number can be as large as a `u32` holds. This limit is far above the width
 /// of any terminal.
 const MAX_POINTS: usize = 100_000;
+
+/// The time of one period of the signal `ramp`, in milliseconds.
+const RAMP_PERIOD_MS: i64 = 60_000;
 
 /// The text of the query that returns a list of invented processes.
 const PROCESSES: &str = "processes";
@@ -246,12 +252,33 @@ impl TestData {
         Ok(source)
     }
 
-    /// Returns the times of the points, spread evenly across the range.
+    /// Returns the times of the points.
     ///
     /// The result holds at most [`MAX_POINTS`] times. A caller that asks for
     /// more gets that number, so that a request cannot use all the memory.
+    ///
+    /// The times lie on a [`TimeGrid`] that does not move with the window. The
+    /// width of a step is the width of the window divided by the count of
+    /// points. The last point stands on the first moment of the step that holds
+    /// the end of the window. Each earlier point stands on the first moment of
+    /// the step before it. The same moment therefore keeps its time. The window
+    /// can move. The first time is never before the start of the window.
+    ///
+    /// A request has no grid in three cases: its window is not wider than 0,
+    /// its width does not fit in the type of the time, or a step is shorter
+    /// than one millisecond. The times then lie at an even distance apart,
+    /// from the start of the window.
     fn timestamps(req: &QueryRequest) -> Vec<Timestamp> {
         let n = (req.max_data_points.max(1) as usize).min(MAX_POINTS);
+        let grid = req
+            .to
+            .checked_sub(req.from)
+            .and_then(|width| TimeGrid::exact(width, n as u32));
+        if let Some(grid) = grid {
+            let last = grid.step_of(req.to);
+            let first = last.saturating_sub(n as i64 - 1);
+            return (first..=last).map(|k| grid.start_of_step(k)).collect();
+        }
         let span = i128::from(req.span_ms());
         let from = i128::from(req.from);
         (0..n)
@@ -334,9 +361,9 @@ impl TestData {
     /// Returns the value at one moment in time.
     ///
     /// The result depends only on `t_ms`. It never depends on the position of
-    /// the value in the result. The method returns `None` at a hole in the
-    /// data.
-    fn value_at(&self, shape: Shape, series: usize, t_ms: i64, range: (i64, i64)) -> Option<f64> {
+    /// the value in the result, and it never depends on the window. The method
+    /// returns `None` at a hole in the data.
+    fn value_at(&self, shape: Shape, series: usize, t_ms: i64) -> Option<f64> {
         // The hole lasts ten seconds in each minute. The hole follows absolute
         // time. It therefore stays in place when a person moves or scales the
         // time range.
@@ -362,11 +389,11 @@ impl TestData {
                 35.0 + 60.0 * drift(self.seed, 10_000 + series, t_ms)
             }
             Shape::Ramp => {
-                let (from, to) = range;
-                // A range of the widest span would overflow a plain
-                // subtraction, so each difference stops at the limit of the number.
-                let span = to.saturating_sub(from).max(1) as f64;
-                100.0 * (t_ms.saturating_sub(from) as f64 / span).clamp(0.0, 1.0)
+                // The rise follows absolute time, and not the window. Each
+                // period starts at 0 and reaches 100 at its end. The value
+                // then falls to 0 and the next period starts.
+                let into = t_ms.rem_euclid(RAMP_PERIOD_MS);
+                100.0 * into as f64 / RAMP_PERIOD_MS as f64
             }
         };
         Some(v)
@@ -391,13 +418,10 @@ impl DataSource for TestData {
         let shape = Shape::parse(&req.query.expr)?;
         let stamps = Self::timestamps(&req);
 
-        let range = (req.from, req.to);
         let mut fields = vec![Field::time("time", stamps.clone())];
         for s in 0..self.series {
-            let values: Vec<Option<f64>> = stamps
-                .iter()
-                .map(|t| self.value_at(shape, s, *t, range))
-                .collect();
+            let values: Vec<Option<f64>> =
+                stamps.iter().map(|t| self.value_at(shape, s, *t)).collect();
             // The load and the temperature of a core have the label and the
             // unit of the sysinfo data source. Every other signal has the
             // label `series`.
@@ -688,6 +712,112 @@ mod tests {
             step_ms: i64::MAX,
             max_data_points: points,
         }
+    }
+
+    /// Returns the times and the values of each series that one query gives
+    /// for the window from `from` to `to`.
+    fn answer(src: &TestData, expr: &str, from: i64, to: i64, points: u32) -> Vec<Vec<Point>> {
+        let frames = block_on(src.query(request_at(expr, from, to, points))).unwrap();
+        let (stamps, numeric) = frames[0].time_series().unwrap();
+        numeric
+            .iter()
+            .map(|field| {
+                let values = field.values.as_f64().unwrap();
+                stamps.iter().copied().zip(values.iter().copied()).collect()
+            })
+            .collect()
+    }
+
+    /// One point of an answer: a time and a value that can be a hole.
+    type Point = (Timestamp, Option<f64>);
+
+    const SIGNALS: [&str; 6] = [
+        "random_walk",
+        "sine",
+        "ramp",
+        "gappy",
+        "cpu.cores",
+        "temperature.cores",
+    ];
+
+    #[test]
+    fn each_time_of_an_answer_is_the_first_moment_of_a_step_of_the_grid() {
+        let src = TestData::new().with_series(2);
+        let grid = TimeGrid::exact(60_000, 50).unwrap();
+        // The windows move by one step, by a part of a step, and by a step and
+        // a part of a step.
+        for (k, shift) in [1_200, 444, 1_644].into_iter().enumerate() {
+            for window in 0..100 {
+                let from = 1_700_000_000_000 + window * shift + k as i64;
+                let answer = answer(&src, "sine", from, from + 60_000, 50);
+                assert_eq!(answer[0].len(), 50, "The caller gets 50 points.");
+                for (at, _) in &answer[0] {
+                    assert_eq!(
+                        grid.start_of_step(grid.step_of(*at)),
+                        *at,
+                        "The time {at} is not the first moment of a step."
+                    );
+                    assert!(*at >= from && *at <= from + 60_000, "{at} {from}");
+                }
+                assert!(answer[0].windows(2).all(|w| w[0].0 < w[1].0));
+            }
+        }
+    }
+
+    #[test]
+    fn a_time_that_two_answers_share_holds_the_same_value_in_both() {
+        let src = TestData::new().with_series(2);
+        for expr in SIGNALS {
+            for shift in [1_200, 444] {
+                let mut compared = 0;
+                for window in 0..100 {
+                    let from = 1_700_000_000_000 + window * shift;
+                    let older = answer(&src, expr, from, from + 60_000, 50);
+                    let newer = answer(&src, expr, from + shift, from + shift + 60_000, 50);
+                    for (a, b) in older.iter().zip(&newer) {
+                        for point in a {
+                            if let Some(other) = b.iter().find(|p| p.0 == point.0) {
+                                assert_eq!(point, other, "{expr}: the value changed.");
+                                compared += 1;
+                            }
+                        }
+                    }
+                }
+                assert!(compared > 4_000, "{expr}: the test compared {compared}.");
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_does_not_depend_on_its_position_in_the_answer() {
+        let src = TestData::new();
+        for expr in SIGNALS {
+            let wide = answer(&src, expr, 1_700_000_000_000, 1_700_000_060_000, 50);
+            // The same window shifted by 25 steps puts each shared time at
+            // another position.
+            let shifted = answer(&src, expr, 1_700_000_030_000, 1_700_000_090_000, 50);
+            let mut compared = 0;
+            for (position, point) in wide[0].iter().enumerate() {
+                if let Some(other) = shifted[0].iter().position(|p| p.0 == point.0) {
+                    assert_ne!(position, other, "The test needs another position.");
+                    assert_eq!(point.1, shifted[0][other].1, "{expr} at {}", point.0);
+                    compared += 1;
+                }
+            }
+            assert!(compared > 10, "{expr}: the test compared {compared}.");
+        }
+    }
+
+    #[test]
+    fn ramp_rises_from_0_to_100_in_each_period_of_60_seconds() {
+        let src = TestData::new();
+        // The window of 60 seconds ends on a border of a period. The last
+        // point stands on that border, and the 59 points before it rise.
+        let first = answer(&src, "ramp", 120_000, 180_000, 60);
+        let values: Vec<f64> = first[0].iter().map(|p| p.1.unwrap()).collect();
+        assert!(values[..59].windows(2).all(|w| w[0] < w[1]), "{values:?}");
+        assert!(values[58] > 95.0 && values[58] < 100.0, "{values:?}");
+        assert_eq!(values[59], 0.0, "A period starts at 0.");
     }
 
     #[test]

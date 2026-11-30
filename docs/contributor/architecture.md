@@ -57,7 +57,8 @@ records the decision.
 does not move with a window. Step `k` covers the time from `k * step` to
 `(k + 1) * step`, counted from the Unix epoch. The type finds the step of a
 moment with whole numbers, and it reduces points to the largest sample of each
-step. No panel and no data source uses the type yet. Later stages of
+step. The data sources `sysinfo` and `testdata` use the type to reduce their
+points. No panel uses the type yet. Later stages of
 [ADR 0113](adr/0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md)
 add those uses.
 
@@ -465,6 +466,14 @@ the sub-cells of the marker across one cell. `thunderbox_core::max_data_points`
 holds it. [ADR 0009](adr/0009-the-data-source-reduces-the-points.md) records
 the decision, and [ADR 0062](adr/0062-downsamples-promises-a-step-that-no-code-takes.md)
 records the step that thunderbox does not take.
+
+The data sources `sysinfo` and `testdata` reduce on a `TimeGrid` that does not
+move with the window. The width of a step is the width of the window divided by
+the point limit. One step then keeps its value while the window moves. The
+`sysinfo` data source keeps the largest sample of a step, and it never drops the
+largest sample of a window. The `testdata` data source puts each point on the
+first moment of a step. [ADR 0113](adr/0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md)
+records the decision.
 
 ## 9. The data sources
 

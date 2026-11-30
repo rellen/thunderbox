@@ -155,7 +155,7 @@ cargo run -p thunderbox-dashboard --example full_embed
 | `Gradient`, `AxisGradient` | The gradient of a chart or of a number: the colours, the levels, and the blend. `AxisGradient` is a gradient that knows the two ends of its range, and it returns the colour of one value. |
 | `GradientColor`, `COLOR_NAMES` | One colour of a gradient, and the list of the 16 names that a gradient can state. |
 | `InputUnit`, `INPUT_UNITS` | The input unit of a target, with its factor, and the list of the twenty texts that a target can state. |
-| `TimeGrid` | A grid of time that does not move with a window. `TimeGrid::exact` and `TimeGrid::round` build it. `step_of` returns the step that holds a moment, and `reduce_to_largest` keeps the largest sample of each step. No panel uses it yet. |
+| `TimeGrid` | A grid of time that does not move with a window. `TimeGrid::exact` and `TimeGrid::round` build it. `step_of` returns the step that holds a moment, and `reduce_to_largest` keeps the largest sample of each step. The data sources `sysinfo` and `testdata` use it. No panel uses it yet. |
 | `TimeRange`, `RelativeTime`, `TimeWindow`, `Timestamp` | The time range, a moment, a window, and a count of milliseconds after the Unix epoch. |
 | `MIN_SPAN_MS`, `MAX_SPAN_MS` | The narrowest and the widest time range that the keys give, and that `TimeRange::validate` accepts. |
 | `now_ms`, `parse_duration_ms` | The functions that read the clock, and that read a duration. `parse_duration_ms` returns an error for a duration that does not fit. |

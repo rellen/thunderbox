@@ -17,10 +17,10 @@ The data source has two properties:
 
 - The data does not change between two runs. One window and one seed always
   give the same values.
-- Each value of `random_walk`, `sine`, `gappy`, `cpu.cores`, and `temperature.cores`
-  depends on its own moment alone. A wider panel therefore shows the same shape at a higher resolution.
-  The query `ramp` reads the window as well, and the query `processes` reads
-  the end of the window.
+- Each value of `random_walk`, `sine`, `ramp`, `gappy`, `cpu.cores`, and
+  `temperature.cores` depends on its own moment alone. A wider panel therefore
+  shows the same shape at a higher resolution. The same moment keeps its value
+  while the window moves. The query `processes` reads the end of the window.
 
 ## Options
 
@@ -46,7 +46,7 @@ ignores the spaces around the name.
 |---|---|
 | `random_walk` | A signal that moves slowly between 0 and 100. Each series moves in its own way. |
 | `sine` | A smooth wave between 5 and 95. One period lasts 30 seconds. Each series starts at a different point of the wave. |
-| `ramp` | A straight rise from 0 at the start of the window to 100 at the end of the window. |
+| `ramp` | A straight rise from 0 to 100 in each period of 60 seconds. The value falls to 0 at the start of the next period. The periods follow the clock, and not the window. |
 | `gappy` | A signal that moves slowly between 0 and 100, with a hole of 10 seconds in each minute. The hole covers the seconds from 30 to 40 of each minute of the clock. |
 | `cpu.cores` | A load that moves slowly between 0 and 100 percent. Each series moves in its own way, and it stands for one core. The series have the label `core`, as the series of the sysinfo query `cpu.cores` have. |
 | `temperature.cores` | A temperature that moves slowly between 35 and 95 degrees Celsius. Each series moves in its own way, and it stands for one core. |
@@ -77,8 +77,16 @@ frame:
   `core` in place of the label `series`, and the unit `celsius`. The label
   holds `0` for the first core and `1` for the second core. The label of the
   query `cpu.cores` of the data source `sysinfo` follows the same rule.
-- The answer holds exactly the point limit of the panel. The points stand at an
-  even distance apart, from the start of the window.
+- The answer holds exactly the point limit of the panel. The window is divided
+  into steps of one width: the width of the window divided by the point limit.
+  The steps count from the Unix epoch, and they do not move with the window.
+  Each point stands on the first moment of one step, so the same moment keeps
+  its time and its value while the window moves. The first point is never before
+  the start of the window.
+- A window has no such steps in three cases: it is not wider than 0, its width
+  does not fit in a 64-bit whole number of milliseconds, or its step is shorter
+  than one millisecond. The points then stand at an even distance apart, from the start of
+  the window.
 
 Write `{{series}}` in the `legend` field to give each series a different name.
 The page [Legend patterns](../legend-patterns.md) states the rule.

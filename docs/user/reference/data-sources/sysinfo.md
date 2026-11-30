@@ -136,9 +136,17 @@ so this data source keeps a store of samples.
 - Each series holds 4096 samples or fewer. A full series drops its oldest
   sample for each new sample. A dashboard that refreshes each second fills a
   series in about one hour.
-- A query returns the point limit of the panel or fewer points. The points
-  stand at an even distance apart, and the most recent sample is always one of
-  them.
+- A window can hold more samples than the point limit of the panel. The data
+  source then divides the window into steps. The width of a step is the width
+  of the window divided by the point limit. The steps do not move with the
+  window, and a moment keeps its step while the window moves. The query
+  returns one point for each step that holds a sample. The value of the point
+  is the largest sample of the step, and its time is the first moment of the
+  step. The largest sample of the window is therefore always in the answer. The
+  answer can hold one point more than the point limit, because both ends of the
+  window belong to it. A step that holds no sample gives no point.
+- A window can hold no more samples than the point limit. The query then
+  returns each sample with its own time.
 
 Some signals need two samples:
 

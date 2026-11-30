@@ -2960,3 +2960,58 @@ async fn a_tick_that_changes_no_panel_wakes_no_reader() {
         "A tick that changes no panel must write no snapshot."
     );
 }
+
+/// A panel over the data source testdata gets one value for one moment, while
+/// the window moves. A chart then keeps the shape of its data. ADR 0113 in
+/// `docs/contributor/adr` states the rule.
+///
+/// The two windows have the same width, and the second one starts 1,000
+/// milliseconds after the first. That shift is not a whole count of steps.
+#[tokio::test]
+async fn a_panel_over_testdata_gets_the_same_value_for_the_same_moment() {
+    let dashboard = Dashboard::from_toml(
+        "title = \"test\"\n[source.one]\nkind = \"testdata\"\n\
+         [[panel]]\ntitle = \"first\"\nkind = \"timeseries\"\n\
+         grid = { x = 0, y = 0, w = 24, h = 8 }\n\
+         [[panel.target]]\nsource = \"one\"\nexpr = \"random_walk\"\n",
+    )
+    .expect("The dashboard must be correct.");
+    let registry =
+        Registry::new().with("one", Arc::new(thunderbox_source_testdata::TestData::new()));
+    let mut runtime =
+        DashboardRuntime::new(dashboard, registry, handle()).expect("The runtime must start.");
+    runtime.set_panel_area(area(100));
+    settle(&runtime).await;
+
+    let mut answers = Vec::new();
+    for from in [1_700_000_000_000, 1_700_000_001_000] {
+        runtime.set_time_range(TimeRange {
+            from: RelativeTime::Absolute(from),
+            to: RelativeTime::Absolute(from + 60_000),
+        });
+        settle(&runtime).await;
+        let snapshot = runtime.snapshot();
+        let PanelState::Ready(frames) = snapshot.panel(0) else {
+            panic!("The panel must hold its answer. {:?}", snapshot.panel(0));
+        };
+        let (times, numeric) = frames[0].time_series().expect("A series over time.");
+        let values = numeric[0].values.as_f64().expect("Numbers.").to_vec();
+        answers.push((times.to_vec(), values));
+    }
+    let (first, second) = (&answers[0], &answers[1]);
+    let mut shared = 0;
+    for (index, time) in first.0.iter().enumerate() {
+        if let Some(other) = second.0.iter().position(|t| t == time) {
+            assert_eq!(
+                first.1[index], second.1[other],
+                "The moment {time} must keep its value."
+            );
+            shared += 1;
+        }
+    }
+    assert!(
+        shared > first.0.len() / 2,
+        "The two answers share {shared} of {} moments.",
+        first.0.len()
+    );
+}
