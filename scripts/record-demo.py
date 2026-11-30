@@ -22,6 +22,7 @@ own list of keys. The scenes are these:
     stack_none      Two charts in one column, under no rule.
     stack_column    The same two charts, under the rule `align = "column"`.
     too_small       A terminal that is too small for one panel of its dashboard.
+    gradient        Two charts of one series that colour each cell by its height.
     rows            The row panels, which collapse and expand.
     bits            Two panels that draw one rate, the first in bytes and the
                     second in bits.
@@ -272,6 +273,49 @@ expr = "ramp"
 legend = "series {{series}}"
 """
 
+# The dashboard of the gradient scene.
+#
+# The two panels draw the same wave of one series, on an axis from 0 to 100.
+# The first panel states the default gradient, which draws three bands. The
+# second panel states a blend, which changes the colour on each row of cells.
+# The fixed ends of the axis keep each band at one place.
+GRADIENT_DASHBOARD = """
+title = "gradient"
+refresh = "1s"
+
+[time]
+from = "now-1m"
+to = "now"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "steps"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+gradient = true
+grid = { x = 0, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "blend"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+grid = { x = 12, y = 0, w = 12, h = 8 }
+[panel.gradient]
+blend = true
+[[panel.target]]
+source = "test"
+expr = "sine"
+"""
+
 
 # Each scene names a program, a size of terminal, and a list of steps. Each step
 # holds a pause in seconds, and then the keys to send. An empty text means that
@@ -436,6 +480,21 @@ SCENES = {
             # The testdata data source builds the points of the whole window at
             # once, so both charts are full from the first frame.
             (6.0, ""),
+            (0.4, "q"),  # Stop the program.
+        ],
+    },
+    # This scene records two charts that colour each cell by its height. The
+    # scene sends no key, so a reader compares the bands of the first chart
+    # with the blend of the second chart.
+    "gradient": {
+        "program": "target/debug/thunderbox",
+        "dashboard": GRADIENT_DASHBOARD,
+        "cols": 80,
+        "rows": 14,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so both charts are full from the first frame.
+            (4.0, ""),
             (0.4, "q"),  # Stop the program.
         ],
     },

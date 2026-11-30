@@ -4,6 +4,11 @@ This guide gives a chart a gradient. A gradient is a list of colours, from the
 colour of a low value to the colour of a high value. The chart then draws each
 cell in the colour of its height, so a high value shows a warm colour.
 
+![Two charts of one wave. The left chart shows a green band, a yellow band, and a red band. The right chart changes from green through yellow to red without a step.](../../media/gradient.gif)
+
+The left chart states `gradient = true`, and it draws three bands. The right
+chart states a blend, and each row of it has a colour of its own.
+
 ## Use the default gradient
 
 1. Find the panel of the kind `timeseries` in your dashboard file. The chart

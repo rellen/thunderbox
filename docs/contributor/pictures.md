@@ -47,6 +47,7 @@ picture of that scene in place of `docs/media/demo.gif`.
 | `too_small` | A terminal that is too small for one panel of its dashboard. | [Read a dashboard on a small terminal](../user/how-to/read-a-dashboard-on-a-small-terminal.md) |
 | `rows` | The row panels, which collapse and expand. | [Group panels under row panels](../user/how-to/group-panels-under-row-panels.md) |
 | `bits` | Two panels that draw one rate, the first in bytes and the second in bits. | [Show a rate in bits](../user/how-to/show-a-rate-in-bits.md) |
+| `gradient` | Two charts of one series that colour each cell by its height. The first chart draws three bands, and the second chart draws a blend. | [Colour a chart by its height](../user/how-to/colour-a-chart-by-its-height.md) |
 | `not_a_terminal` | The program with its standard output sent to a file. The program writes one message, and it draws no dashboard. | [The command line](../user/reference/command-line.md) |
 | `unknown_option` | The program with an option that it does not know. The program writes one message to the error output, and it stops with the code 1. | [The command line](../user/reference/command-line.md) |
 | `help` | The program with the option `--help`. The program writes the help text, and it stops. | [The command line](../user/reference/command-line.md) |
@@ -56,6 +57,10 @@ picture of that scene in place of `docs/media/demo.gif`.
 The two scenes of the stack hold a dashboard of their own. The script writes
 that dashboard to a file, and it gives the path of that file to the program.
 The two dashboards differ in one line, which is the line that states the rule.
+
+The scene `gradient` also holds a dashboard of its own. Its two panels draw
+the same wave on an axis from 0 to 100, so a reader compares the steps with the
+blend.
 
 The scene `not_a_terminal` holds the key `output` with the value `file`. The
 script then sends the standard output of the program to a temporary file, and
