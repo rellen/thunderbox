@@ -114,7 +114,8 @@ legend = "C{{core}}"
 # The unit and the decimal places of a top panel describe the column that puts
 # the rows in order. The other columns keep the hints that the data source
 # states. The column MemB holds bytes in the short form, so it reads `855Mi`.
-# The data source gives the columns pid, user, cpu, and MemB a fixed width.
+# The data source gives the columns pid, cpu, and MemB a fixed width. The
+# columns name and user share the rest in the ratio 3 to 1.
 [[panel]]
 title = "processes"
 kind = "top"

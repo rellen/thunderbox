@@ -89,7 +89,7 @@ states the rule.
 
 ## Change the width of a column
 
-The data source states a width for the columns `pid`, `user`, `cpu`, and `MemB`. To change a width, add the field
+The data source states a width for the columns `pid`, `cpu`, and `MemB`. To change a width, add the field
 `widths` to the panel. The field holds the header of each column and its number
 of cells:
 
@@ -106,7 +106,9 @@ source = "machine"
 expr = "processes"
 ```
 
-The columns that state no width share the rest of the panel in equal parts. A
+The columns that state no width share the rest of the panel in the ratio of their
+weights. The data source states the weight 3 for `name` and the weight 1 for `user`.
+A column that states no weight has the weight 1. A
 width must be 1 or more. [The table panel](../reference/panels/table.md) states
 the rule.
 

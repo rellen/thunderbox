@@ -53,13 +53,15 @@
 //! - `pid`, the number of the process. This column holds numbers and is an
 //!   identifier, so a panel writes every digit of 1234 and never writes
 //!   `1.2K`. A top panel never puts the rows in order by this column;
-//! - `user`, the name of the user who owns the process. The column holds text
-//!   in a fixed width of 8 cells, and a panel cuts a longer name. The text is
+//! - `name`, the short name of the program that the process runs. The column
+//!   holds text. It has the weight 3 for its share of the free room;
+//! - `user`, the name of the user who owns the process. The column holds text,
+//!   and it has the weight 1 for its share of the free room. A panel cuts a
+//!   name that does not fit. The text is
 //!   the number of the user when the machine gives no name, and it is empty
 //!   when the machine gives no number. This crate reads the list of the users
 //!   one time, and it reads the list again only for a number that no earlier
 //!   read named. ADR 0120 in `docs/contributor/adr` records the rule;
-//! - `name`, the short name of the program that the process runs;
 //! - `cpu`, the share of the processor since the sample before. A value of 100
 //!   is one whole core, as in the program `top`;
 //! - `MemB`, the memory that the process holds in physical memory, in bytes. The

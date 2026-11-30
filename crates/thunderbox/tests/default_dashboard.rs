@@ -314,8 +314,8 @@ async fn each_panel_of_the_default_dashboard_stays_on_a_terminal_of_110_by_32_ce
 /// The panel `processes` shows all five columns on the screen of the `app`
 /// scene, over the data source testdata. The panel holds 14 of 24 columns of the
 /// grid, so a column that does not fit would leave the panel at once. The
-/// column `user` takes a fixed width, and the columns `cpu` and `MemB` keep
-/// their place at the right.
+/// columns `pid`, `cpu`, and `MemB` take a fixed width, and the columns `name`
+/// and `user` share the rest.
 #[tokio::test]
 async fn the_panel_of_the_processes_shows_its_five_columns_on_a_terminal_of_110_by_32_cells() {
     let lines = draw_with_cores(8).await;
@@ -333,7 +333,7 @@ async fn the_panel_of_the_processes_shows_its_five_columns_on_a_terminal_of_110_
         .expect("The title must stand in the row.");
     let header: String = lines[title + 1].chars().skip(start).collect();
     let mut at = 0;
-    for column in ["pid", "user", "name", "cpu", "MemB"] {
+    for column in ["pid", "name", "user", "cpu", "MemB"] {
         let found = header[at..]
             .find(column)
             .unwrap_or_else(|| panic!("The header must show {column} in order. {dump}"));
@@ -345,6 +345,34 @@ async fn the_panel_of_the_processes_shows_its_five_columns_on_a_terminal_of_110_
         row.contains('%') && (row.contains("Mi") || row.contains("Gi")),
         "The columns cpu and MemB must show values. {dump}"
     );
+}
+
+/// The panel `processes` gives the column `name` about three times the width
+/// of the column `user`. The data source states the weights 3 and 1, and the
+/// columns `pid`, `cpu`, and `MemB` keep their fixed widths.
+#[tokio::test]
+async fn the_panel_of_the_processes_gives_name_about_three_times_the_width_of_user() {
+    let lines = draw_with_cores(8).await;
+    let title = lines
+        .iter()
+        .position(|l| l.contains("processes"))
+        .expect("The panel must keep its title.");
+    let header: Vec<char> = lines[title + 1].chars().collect();
+    let start_of = |word: &str| -> usize {
+        header
+            .windows(word.len())
+            .rposition(|w| w.iter().collect::<String>() == word)
+            .unwrap_or_else(|| panic!("The header must show {word}."))
+    };
+    let (name, user, cpu) = (start_of("name"), start_of("user"), start_of("cpu"));
+    // The column `cpu` is 4 cells wide, and its header stands at the right.
+    let name_width = user - name - 1;
+    let user_width = cpu - 1 - user - 1;
+    assert!(
+        name_width.abs_diff(3 * user_width) <= 3,
+        "The width of name is {name_width} and the width of user is {user_width}. {lines:?}"
+    );
+    assert!(user_width >= 4, "The column user must stay readable.");
 }
 
 /// The grid `core charts` joins the load and the temperature of each core. It

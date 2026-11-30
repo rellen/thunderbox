@@ -154,6 +154,9 @@ pub(crate) struct Column {
     /// The number of cells that the column takes, or `None` for a column that
     /// shares the rest of the panel.
     pub(crate) width: Option<usize>,
+    /// The weight of the column when it shares the rest of the panel. A fixed
+    /// column ignores it. A weight of 0 counts as 1.
+    pub(crate) flex: usize,
     /// This field is `true` for the column that puts the rows in order.
     ///
     /// The top panel sets this field, and [`draw_sheet`] then draws a line
@@ -161,6 +164,16 @@ pub(crate) struct Column {
     /// gives the order. The table panel keeps the order of the data, so it
     /// sets the field on no column.
     pub(crate) sorted: bool,
+}
+
+/// Returns the weight that a column states for its share of the free room.
+///
+/// A column that states no weight has the weight 1. A weight of 0 also becomes
+/// 1, because a column of no share would show nothing.
+pub(crate) fn weight_of(config: &thunderbox_core::FieldConfig) -> usize {
+    usize::try_from(config.flex.unwrap_or(1))
+        .unwrap_or(usize::MAX)
+        .max(1)
 }
 
 /// Returns the number of cells that a text needs on a terminal.
@@ -416,6 +429,7 @@ fn collect(
                 right: matches!(field.values, Values::F64(_)),
                 left: false,
                 width: field.config.width.map(|w| usize::from(w).max(1)),
+                flex: weight_of(&field.config),
                 sorted: false,
             });
         }
@@ -558,6 +572,7 @@ pub(crate) fn room_needed_with(fixed: &[Option<usize>], minimums: &[usize]) -> u
 /// the room in equal shares, as [`weighted_widths`] states. The panel draws no
 /// cell in the room that a list of fixed columns alone leaves over. That room
 /// stays empty at the right of the last column.
+#[cfg(test)]
 fn share_widths(fixed: &[Option<usize>], room: usize) -> Vec<usize> {
     share_weighted(fixed, &[], room)
 }
@@ -567,7 +582,7 @@ fn share_widths(fixed: &[Option<usize>], room: usize) -> Vec<usize> {
 ///
 /// The list `weights` holds one entry for each column. A fixed column ignores
 /// its entry. A flex column with no entry takes the weight 1. The table panel
-/// gives no weight, so its flex columns share the room in equal parts. The grid
+/// and the top panel give the weight that a column states with `flex`. The grid
 /// panel gives the weight that a part states with `flex`.
 ///
 /// No flex column takes fewer than [`MIN_COLUMN`] cells. A flex column whose
@@ -714,13 +729,30 @@ fn share_present(
 ///   the title alone.
 ///
 /// The caller cuts each cell to the width that this function returns.
+#[cfg(test)]
 fn plan_widths(fixed: &[Option<usize>], available: usize) -> (Vec<usize>, String) {
+    plan_weighted(fixed, &[], available)
+}
+
+/// Returns the width of each column, and the note about the columns that the
+/// panel dropped, with a weight for each flex column.
+///
+/// The function follows the rule of [`plan_widths`]. The flex columns share
+/// the free room in the ratio of `weights`, as [`share_weighted`] states. The
+/// list `weights` holds one entry for each column, and an empty list gives
+/// every flex column the weight 1. The panel then draws exactly as
+/// [`plan_widths`] does.
+fn plan_weighted(
+    fixed: &[Option<usize>],
+    weights: &[usize],
+    available: usize,
+) -> (Vec<usize>, String) {
     let count = fixed.len();
     if count == 0 || available == 0 {
         return (Vec::new(), String::new());
     }
     if room_needed(fixed) <= available {
-        return (share_widths(fixed, available), String::new());
+        return (share_weighted(fixed, weights, available), String::new());
     }
     for keep in (1..count).rev() {
         let note = format!("+{}", count - keep);
@@ -728,11 +760,14 @@ fn plan_widths(fixed: &[Option<usize>], available: usize) -> (Vec<usize>, String
         if room_needed(&fixed[..keep]) + COLUMN_GAP + short <= available {
             let room = available - COLUMN_GAP - short;
             let note = dropped_text(count - keep, short, Counted::Column);
-            return (share_widths(&fixed[..keep], room), note);
+            return (share_weighted(&fixed[..keep], weights, room), note);
         }
     }
     if room_needed(&fixed[..1]) <= available {
-        return (share_widths(&fixed[..1], available), String::new());
+        return (
+            share_weighted(&fixed[..1], weights, available),
+            String::new(),
+        );
     }
     (Vec::new(), String::new())
 }
@@ -791,7 +826,8 @@ pub(crate) fn draw_sheet(
 ) {
     let inner = block.inner(area);
     let fixed: Vec<Option<usize>> = sheet.columns.iter().map(|c| c.width).collect();
-    let (widths, note) = plan_widths(&fixed, usize::from(inner.width));
+    let weights: Vec<usize> = sheet.columns.iter().map(|c| c.flex).collect();
+    let (widths, note) = plan_weighted(&fixed, &weights, usize::from(inner.width));
     if widths.is_empty() {
         // The panel is narrower than one column. It draws the border and the
         // title, and it draws no column.
@@ -2626,5 +2662,117 @@ mod tests {
         assert_eq!(room_needed(&fixed), 2 + 4 + 4 + 4 + 3);
         assert_eq!(room_needed_with(&fixed, &[4, 4, 0, 4]), 2 + 4 + 4 + 2);
         assert_eq!(room_needed_with(&fixed, &[4, 0, 0, 4]), 2 + 4 + 1);
+    }
+    /// Returns one frame that holds the text columns `alpha` and `beta`. The
+    /// arguments give the settings of the two columns.
+    fn weighted_pair(alpha: FieldConfig, beta: FieldConfig) -> Vec<Frame> {
+        let column = |name: &str, config: FieldConfig| {
+            Field {
+                name: name.into(),
+                values: Values::Str(vec![Some("x".into()); 2]),
+                ..Default::default()
+            }
+            .with_config(config)
+        };
+        vec![Frame::new(vec![
+            column("alpha", alpha),
+            column("beta", beta),
+        ])]
+    }
+
+    /// Returns the cell where the header `beta` starts when the panel is `w`
+    /// cells wide.
+    fn start_of_beta(frames: &[Frame], w: u16) -> usize {
+        let theme = Theme::default();
+        let p = TablePanel::new("T", PanelData::Frames(frames), &theme);
+        let out = text(&render(&p, w, 5));
+        let header = out.lines().nth(1).unwrap_or_default().to_string();
+        header.chars().take_while(|c| *c != 'b').count()
+    }
+
+    fn flex(weight: u32) -> FieldConfig {
+        FieldConfig {
+            flex: Some(weight),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_weights_of_two_columns_give_three_to_one_in_a_room_that_divides_evenly() {
+        // The 41 inner cells hold one gap and 40 cells for the two columns.
+        let f = weighted_pair(flex(3), flex(1));
+        // The first column takes 30 cells. The second column starts at the cell
+        // 1 + 30 + 1 = 32.
+        assert_eq!(start_of_beta(&f, 43), 32);
+    }
+
+    #[test]
+    fn the_weights_of_two_columns_give_the_nearest_whole_cells_in_a_room_that_does_not_divide() {
+        // The 38 inner cells hold one gap and 37 cells. The shares are 27.75
+        // and 9.25. The cells round down to 27 and 9, and the first column
+        // takes the one cell that remains, so it takes 28 cells.
+        let f = weighted_pair(flex(3), flex(1));
+        assert_eq!(start_of_beta(&f, 40), 30);
+        // The weights 1 and 3 give 9 and 27 cells. The first column takes the
+        // cell that remains, so it takes 10 cells.
+        let f = weighted_pair(flex(1), flex(3));
+        assert_eq!(start_of_beta(&f, 40), 12);
+    }
+
+    #[test]
+    fn a_fixed_column_ignores_its_weight() {
+        let fixed = FieldConfig {
+            width: Some(6),
+            flex: Some(9),
+            ..Default::default()
+        };
+        let f = weighted_pair(fixed, flex(1));
+        // The first column takes exactly 6 cells, so the second starts at 8.
+        assert_eq!(start_of_beta(&f, 40), 8);
+    }
+
+    #[test]
+    fn a_column_with_no_weight_gives_the_widths_of_a_table_that_states_no_weight() {
+        let none = weighted_pair(FieldConfig::default(), FieldConfig::default());
+        let ones = weighted_pair(flex(1), flex(1));
+        for w in 12..60 {
+            assert_eq!(start_of_beta(&none, w), start_of_beta(&ones, w), "{w}");
+        }
+        // The 38 inner cells give 37 cells, which divide into 19 and 18.
+        assert_eq!(start_of_beta(&none, 40), 21);
+    }
+
+    #[test]
+    fn a_weight_of_0_counts_as_the_weight_1() {
+        let zero = weighted_pair(flex(0), flex(1));
+        let one = weighted_pair(flex(1), flex(1));
+        assert_eq!(start_of_beta(&zero, 40), start_of_beta(&one, 40));
+    }
+
+    #[test]
+    fn plan_weighted_gives_the_widths_of_plan_widths_when_it_gets_no_weight() {
+        for available in 0..70 {
+            for fixed in [
+                vec![None; 3],
+                vec![Some(6), None, None, Some(4), Some(5)],
+                vec![None, Some(5), None],
+            ] {
+                assert_eq!(
+                    plan_weighted(&fixed, &[], available),
+                    plan_widths(&fixed, available)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn plan_weighted_keeps_the_weights_of_the_columns_that_stay_when_it_drops_a_column() {
+        // The fifth column does not fit, so the panel drops it. The first two
+        // columns keep the ratio 3 to 1.
+        let fixed = [None, None, Some(4), Some(30), Some(30)];
+        let (widths, note) = plan_weighted(&fixed, &[3, 1, 1, 1, 1], 60);
+        assert!(!note.is_empty(), "The panel drops a column.");
+        assert_eq!(widths.len(), 4);
+        assert_eq!(widths[..2], [15, 5], "{widths:?}");
     }
 }

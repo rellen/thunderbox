@@ -298,9 +298,21 @@ pub struct FieldConfig {
     ///
     /// A column that states a width is a fixed column. The panel gives it
     /// exactly that width. The other columns share the rest of the panel in
-    /// equal shares. The `widths` field of the panel replaces this width. Every
-    /// other kind of panel ignores this field.
+    /// equal shares, unless a column states a weight with `flex`. The `widths`
+    /// field of the panel replaces this width. Every other kind of panel
+    /// ignores this field.
     pub width: Option<u16>,
+    /// The weight of the column when it shares the free room of a table panel
+    /// or a top panel.
+    ///
+    /// The free room is the room that the fixed columns and the gaps leave. A
+    /// column that states no weight has the weight 1. A column of the weight 3
+    /// therefore takes three times the share of a column of the weight 1. A
+    /// weight of 0 counts as the weight 1, because a column of no share would
+    /// show nothing. A fixed column ignores its weight. Every other kind of
+    /// panel ignores this field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flex: Option<u32>,
 }
 
 impl FieldConfig {
@@ -551,6 +563,26 @@ mod tests {
         };
         let text = toml::to_string(&config).unwrap();
         assert!(text.contains("width = 6"), "{text}");
+        let back: FieldConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back, config);
+    }
+
+    #[test]
+    fn an_ordinary_configuration_writes_no_flex_key() {
+        let text = toml::to_string(&FieldConfig::default()).unwrap();
+        assert!(!text.contains("flex"), "The form changed. {text}");
+        let back: FieldConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back.flex, None);
+    }
+
+    #[test]
+    fn a_weight_survives_a_round_trip_through_toml() {
+        let config = FieldConfig {
+            flex: Some(3),
+            ..Default::default()
+        };
+        let text = toml::to_string(&config).unwrap();
+        assert!(text.contains("flex = 3"), "{text}");
         let back: FieldConfig = toml::from_str(&text).unwrap();
         assert_eq!(back, config);
     }

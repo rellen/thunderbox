@@ -5,13 +5,22 @@
 | Status | Accepted |
 | Recorded | 2026-12-01 |
 | Source | new |
-| Code | `user_text`, `read_users`, `UserNames`, `ProcessSampler::with_users`, and `ProcessSampler::frame` in `crates/thunderbox-source-sysinfo/src/process.rs`, `PROCESS_TABLE` and `TestData::processes` in `crates/thunderbox-source-testdata/src/lib.rs`, the comment before the panel `processes` in `crates/thunderbox/src/default.toml` |
-| Tests | `a_known_identifier_gives_the_name_of_its_user`, `an_unknown_identifier_gives_the_identifier_as_a_number`, `a_process_with_no_identifier_gives_an_empty_text`, `the_list_of_the_users_is_read_one_time_for_many_samples`, `the_list_of_the_users_is_read_again_for_an_identifier_that_it_does_not_know`, `a_read_that_names_a_new_user_gives_the_name_at_once`, `an_identifier_that_a_read_did_not_name_causes_no_read_at_the_next_samples`, `a_sampler_reads_the_list_of_the_users_one_time_for_many_samples`, `the_frame_holds_the_five_columns_in_order_with_their_widths`, `the_column_user_is_text_and_no_identifier_rule_reaches_it`, and `the_column_user_holds_the_text_that_the_rule_gives_for_each_process` in `crates/thunderbox-source-sysinfo/src/process.rs`, `processes_returns_the_columns_of_the_sysinfo_list` and `processes_gives_each_row_a_user_from_its_fixed_list` in `crates/thunderbox-source-testdata/src/lib.rs`, `the_panel_draws_the_column_user_in_8_cells_and_cuts_a_longer_name` and `the_panel_returns_an_error_for_a_sort_column_that_holds_text` in `crates/thunderbox-widgets/src/top.rs`, `a_top_panel_gives_the_columns_of_the_process_list_the_widths_that_the_data_source_states` in `crates/thunderbox-dashboard/tests/panels.rs`, and `the_panel_of_the_processes_shows_its_five_columns_on_a_terminal_of_110_by_32_cells` in `crates/thunderbox/tests/default_dashboard.rs` |
+| Code | `FieldConfig::flex` in `crates/thunderbox-core/src/frame.rs`, `plan_weighted` and `weight_of` in `crates/thunderbox-widgets/src/table.rs`, `user_text`, `read_users`, `UserNames`, `ProcessSampler::with_users`, and `ProcessSampler::frame` in `crates/thunderbox-source-sysinfo/src/process.rs`, `PROCESS_TABLE` and `TestData::processes` in `crates/thunderbox-source-testdata/src/lib.rs`, the comment before the panel `processes` in `crates/thunderbox/src/default.toml` |
+| Tests | `a_known_identifier_gives_the_name_of_its_user`, `an_unknown_identifier_gives_the_identifier_as_a_number`, `a_process_with_no_identifier_gives_an_empty_text`, `the_list_of_the_users_is_read_one_time_for_many_samples`, `the_list_of_the_users_is_read_again_for_an_identifier_that_it_does_not_know`, `a_read_that_names_a_new_user_gives_the_name_at_once`, `an_identifier_that_a_read_did_not_name_causes_no_read_at_the_next_samples`, `a_sampler_reads_the_list_of_the_users_one_time_for_many_samples`, `the_frame_holds_the_five_columns_in_order_with_their_widths`, `the_column_user_is_text_and_no_identifier_rule_reaches_it`, and `the_column_user_holds_the_text_that_the_rule_gives_for_each_process` in `crates/thunderbox-source-sysinfo/src/process.rs`, `processes_returns_the_columns_of_the_sysinfo_list` and `processes_gives_each_row_a_user_from_its_fixed_list` in `crates/thunderbox-source-testdata/src/lib.rs`, `the_weights_of_two_columns_give_three_to_one_in_a_room_that_divides_evenly`, `the_weights_of_two_columns_give_the_nearest_whole_cells_in_a_room_that_does_not_divide`, `a_fixed_column_ignores_its_weight`, `a_column_with_no_weight_gives_the_widths_of_a_table_that_states_no_weight`, and `a_weight_of_0_counts_as_the_weight_1` in `crates/thunderbox-widgets/src/table.rs`, `the_panel_shares_the_free_room_among_the_columns_in_the_ratio_of_their_weights` in `crates/thunderbox-widgets/src/top.rs`, `the_panel_of_the_processes_gives_name_about_three_times_the_width_of_user` in `crates/thunderbox/tests/default_dashboard.rs`, `the_panel_draws_the_column_user_in_8_cells_and_cuts_a_longer_name` and `the_panel_returns_an_error_for_a_sort_column_that_holds_text` in `crates/thunderbox-widgets/src/top.rs`, `a_top_panel_gives_the_columns_of_the_process_list_the_widths_that_the_data_source_states` in `crates/thunderbox-dashboard/tests/panels.rs`, and `the_panel_of_the_processes_shows_its_five_columns_on_a_terminal_of_110_by_32_cells` in `crates/thunderbox/tests/default_dashboard.rs` |
 | Related | [ADR 0083](0083-a-column-can-hold-identifiers.md), [ADR 0087](0087-a-column-can-take-a-fixed-width-and-the-other-columns-share-the-rest.md) |
 
 ## Context
 
 The user wrote these words: `the processes table should also show user`.
+
+The first order of the columns put `user` before `name`. The user then asked
+for a change: `can we put the user after the name - and give name most of the
+flex`. The project changed the order at that request, so `name` now comes
+before `user`.
+
+The user then wrote one more sentence: `yeah user should still flex, just not
+as much as name`. The first design gave `user` a fixed width of 8 cells. The
+user asked for a column that flexes, so the project rejected that design.
 
 The query `processes` of the data sources sysinfo and testdata returned the
 columns `pid`, `name`, `cpu`, and `MemB`. A person who reads the list could not
@@ -30,8 +39,8 @@ share that function.
 
 The project makes these rules:
 
-1. The frame of the query `processes` holds a new column `user` after `pid` and
-   before `name`. The columns are `pid`, `user`, `name`, `cpu`, and `MemB`. The
+1. The frame of the query `processes` holds a new column `user` after `name` and
+   before `cpu`. The columns are `pid`, `name`, `user`, `cpu`, and `MemB`. The
    column `user` holds text, and it holds the name of the user who owns the
    process. It is not an identifier, and it is not a series.
 2. The function `user_text` holds the rule for the name. It reads nothing from
@@ -50,11 +59,16 @@ The project makes these rules:
      without a name. The machine lists no name for some accounts, so such a
      process shows its number at each sample. A read at each sample would
      return no new name.
-4. The column `user` has the fixed width of 8 cells in the field
-   `FieldConfig::width`, as `pid`, `cpu`, and `MemB` have fixed widths. A top
-   panel cuts a name of more than 8 cells, as it cuts every text. It ends the
-   cut text with a full stop. The column `name` stays the
-   one column that takes the rest of the width.
+4. The columns `name` and `user` state no width, and they state a weight in the
+   new field `FieldConfig::flex`. The column `name` has the weight 3, and the
+   column `user` has the weight 1. The columns `pid`, `cpu`, and `MemB` keep
+   their fixed widths. A table panel and a top panel give the free room to the
+   flex columns in the ratio of their weights. The column `name` therefore
+   takes three quarters, and the column `user` takes one quarter. A column that states no weight has the weight
+   1, so a table with no weight draws as it did. A fixed column ignores its
+   weight, and a weight of 0 counts as the weight 1. A top panel cuts a name
+   that does not fit, as it cuts every text, and it ends the cut text with a
+   full stop.
 5. The data source testdata returns the same five columns. Each of the 12 rows
    holds an invented name from the fixed list `root`, `daemon`, `build`, `web`,
    and `guest`. A picture of the scene `app` therefore shows no name of a person
@@ -112,10 +126,13 @@ belong to an account that `sysinfo` leaves out.
   each call of `sample_if_due`. The read walks the user database of the
   machine, and the first sample above shows its cost of about 12 ms. The test
   `the_list_of_the_users_is_read_one_time_for_many_samples` holds the rule.
-- **A column that takes the rest of the width.** Two columns of text would share
-  the width that is left. The numbers at the right would then move when a name
-  changes the share of the other column. A fixed width of 8 cells keeps the
-  columns `cpu` and `MemB` at the same cells at each refresh, as ADR 0087 asks.
+- **A fixed width of 8 cells for the column `user`.** The first form of the rule
+  gave `user` this width, so that `name` was the one column that takes the rest.
+  A panel then cut each name of more than 8 cells, even in a wide panel. The
+  user asked for a column that flexes, so the project rejected this design. The
+  width of a flex column depends on the width of the panel and on the weights,
+  and never on the text of a cell. The columns `cpu` and `MemB` therefore keep
+  their cells at each refresh, as ADR 0087 asks.
 - **A read of the list at each sample for a number that the list leaves out.**
   The first form of the rule read the list again for each number that the
   table did not hold. On macOS about 22 of each 100 processes hold such a

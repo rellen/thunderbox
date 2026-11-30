@@ -100,7 +100,7 @@ const PROCESSES: &str = "processes";
 ///
 /// - the name of the process;
 /// - the name of the user who owns the process, an invented name that fits the
-///   8 cells of the column `user`;
+///   cells of the column `user` in a narrow panel;
 /// - the largest share of the processor that the process reaches;
 /// - the memory that the process holds on average, in millions of bytes.
 ///
@@ -296,8 +296,8 @@ impl TestData {
     /// Returns the list of invented processes at one moment.
     ///
     /// The frame holds one row for each process, and the five columns of the
-    /// list of the sysinfo data source: `pid` as an identifier, `user` as text
-    /// in 8 cells, `name`, `cpu` as a share, and `MemB` in bytes, in the short
+    /// list of the sysinfo data source: `pid` as an identifier, `name` and
+    /// `user` as text with the weights 3 and 1, `cpu` as a share, and `MemB` in bytes, in the short
     /// form. The rows come in the
     /// order of the number of each process, as the rows of that list do.
     ///
@@ -346,16 +346,17 @@ impl TestData {
             width: Some(6),
             ..Default::default()
         });
-        // The width of the column is fixed, as in the list of the sysinfo data
-        // source. The column `name` takes the rest.
-        let user = text("user", users).with_config(FieldConfig {
-            width: Some(8),
+        // The columns `name` and `user` have no width. They share the free room
+        // with the weights 3 and 1, as in the list of the sysinfo data source.
+        let name = text("name", names).with_config(FieldConfig {
+            flex: Some(3),
             ..Default::default()
         });
-        Frame::named(
-            PROCESSES,
-            vec![identifier, user, text("name", names), cpu, memory],
-        )
+        let user = text("user", users).with_config(FieldConfig {
+            flex: Some(1),
+            ..Default::default()
+        });
+        Frame::named(PROCESSES, vec![identifier, name, user, cpu, memory])
     }
 
     /// Returns the value at one moment in time.
@@ -926,8 +927,8 @@ mod tests {
     /// Returns the names of the processes, from the largest share of the
     /// processor to the smallest.
     fn busiest_first(frame: &Frame) -> Vec<String> {
-        let Values::Str(names) = &frame.fields[2].values else {
-            panic!("The third column must hold the names.");
+        let Values::Str(names) = &frame.fields[1].values else {
+            panic!("The second column must hold the names.");
         };
         let cpu = frame.fields[3].values.as_f64().expect("cpu holds numbers.");
         let mut rows: Vec<(f64, String)> = cpu
@@ -946,7 +947,7 @@ mod tests {
     fn processes_returns_the_columns_of_the_sysinfo_list() {
         let frame = processes_at(&TestData::new(), 1_000_000);
         let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, vec!["pid", "user", "name", "cpu", "MemB"]);
+        assert_eq!(names, vec!["pid", "name", "user", "cpu", "MemB"]);
         assert_eq!(frame.len(), PROCESS_TABLE.len());
         assert!(frame.fields.iter().all(|f| f.len() == frame.len()));
         assert!(frame.time_field().is_none(), "A row describes a process.");
@@ -958,7 +959,7 @@ mod tests {
             "The column MemB takes the short form, so a panel writes `855Mi`."
         );
         let widths: Vec<Option<u16>> = frame.fields.iter().map(|f| f.config.width).collect();
-        assert_eq!(widths, vec![Some(6), Some(8), None, Some(4), Some(5)]);
+        assert_eq!(widths, vec![Some(6), None, None, Some(4), Some(5)]);
         assert!(frame.fields[0].config.identifier);
         let pids = frame.fields[0]
             .values
@@ -976,11 +977,17 @@ mod tests {
     #[test]
     fn processes_gives_each_row_a_user_from_its_fixed_list() {
         let frame = processes_at(&TestData::new(), 1_000_000);
-        let user = &frame.fields[1];
+        let user = &frame.fields[2];
         assert_eq!(user.name, "user");
         assert!(!user.config.identifier, "A name is not an identifier.");
         assert!(!user.is_numeric(), "A name is not a series.");
-        assert_eq!(user.config.width, Some(8));
+        assert_eq!(
+            user.config.width, None,
+            "The column user shares the free room."
+        );
+        assert_eq!(user.config.flex, Some(1));
+        assert_eq!(frame.fields[1].config.flex, Some(3));
+        assert_eq!(frame.fields[1].config.width, None);
         let Values::Str(values) = &user.values else {
             panic!("The column user must hold text. {user:?}");
         };

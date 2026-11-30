@@ -99,8 +99,8 @@ shape of the list of the data source `sysinfo`, so a top panel can draw it.
 | column | what it holds | the type of the column | unit | width |
 |---|---|---|---|---|
 | `pid` | An invented number of the process. | numbers, and an identifier | none | 6 cells |
-| `user` | An invented name of the user who owns the process. | text | none | 8 cells |
-| `name` | The name of the process. | text | none | none |
+| `name` | The name of the process. | text | none, weight 3 | none |
+| `user` | An invented name of the user who owns the process. | text | none | none, weight 1 |
 | `cpu` | A share of the processor that moves slowly. | numbers | `percent` | 4 cells |
 | `MemB` | An amount of memory that moves slowly, in bytes. | numbers | `bytes`, in the short form | 5 cells |
 

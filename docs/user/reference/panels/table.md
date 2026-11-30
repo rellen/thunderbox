@@ -104,8 +104,11 @@ A column gets its width from the first of these sources that states one:
 1. The field `widths` of the panel, for the header that the panel shows.
 2. The hint `width` of the data source for that column.
 
-A column that no source names is a flex column. The data source `sysinfo`
-states the widths of the process list. The page
+A column that no source names is a flex column. A flex column has a weight.
+The hint `flex` of the data source states it, and a column that states none
+has the weight 1. A weight of 0 counts as the weight 1. A fixed column ignores
+its weight. The data source `sysinfo` states the widths and the weights of the
+process list. The page
 [The data source sysinfo](../data-sources/sysinfo.md#list-of-the-processes)
 lists them.
 
@@ -129,7 +132,8 @@ The panel gives the width in these steps:
   column, and one empty cell between each pair of columns. The panel draws every
   column when they fit.
 - A fixed column takes exactly its width. The flex columns share the rest of the
-  width inside the border in equal parts. The columns and the empty cells fill
+  width inside the border in the ratio of their weights. Equal weights give
+  equal parts, and the weights 3 and 1 give three parts and one part. The columns and the empty cells fill
   that width.
 - A share can leave a few cells over. The flex columns from the left take one
   more cell each, until no cell remains.

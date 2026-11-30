@@ -108,7 +108,9 @@ The panel shares the layout of the [table panel](table.md):
 - A column can take a fixed number of cells. The hint `width` of the data source
   states it, and the field `widths` of the panel replaces it. The panel takes
   the first field of a header, as it does for every other hint. The columns that
-  state no width share the rest of the width inside the border in equal parts.
+  state no width share the rest of the width inside the border in the ratio of
+  their weights. A column that states no weight has the weight 1. The hint
+  `flex` of the data source states a weight.
   The text of a cell never changes the width of a column. The section "Width of
   the columns" of the [table panel](table.md) states the rule.
 - The field `widths` is a table from the text of a header to a number of cells.

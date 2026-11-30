@@ -557,8 +557,8 @@ async fn process_list() -> Vec<Frame> {
 }
 
 /// A top panel that draws the process list of the data source testdata gives
-/// `pid` 6 cells, `user` 8 cells, `cpu` 4 cells, and `MemB` 5 cells. The name
-/// takes the rest.
+/// `pid` 6 cells, `cpu` 4 cells, and `MemB` 5 cells. The columns `name` and
+/// `user` share the rest in the ratio 3 to 1.
 #[tokio::test]
 async fn a_top_panel_gives_the_columns_of_the_process_list_the_widths_that_the_data_source_states()
 {
@@ -583,20 +583,22 @@ grid = { x = 0, y = 0, w = 24, h = 10 }
     let out = draw(frames.clone());
     let header: Vec<char> = out.lines().nth(1).unwrap_or_default().chars().collect();
     let at = |start: usize, count: usize| header[start..start + count].iter().collect::<String>();
-    // The 38 inner cells hold 6, 8, 4, and 5 cells, four gaps, and 11 cells of
-    // the name. The border stands in the cell 0.
+    // The 38 inner cells hold 6, 4, and 5 cells and four gaps. The other 19
+    // cells divide in the ratio of the weights 3 and 1 of `name` and `user`,
+    // so `name` takes 15 cells and `user` takes 4 cells. The border stands in
+    // the cell 0.
     assert_eq!(at(4, 3), "pid", "{out}");
-    assert_eq!(at(8, 4), "user", "{out}");
-    assert_eq!(at(17, 4), "name", "{out}");
+    assert_eq!(at(8, 4), "name", "{out}");
+    assert_eq!(at(24, 4), "user", "{out}");
     assert_eq!(at(30, 3), "cpu", "{out}");
     assert_eq!(at(35, 4), "MemB", "{out}");
     // A list with other rows keeps every column at the same cells.
     let mut other = frames;
     let rows = other[0].len();
     other[0].fields[1].values =
-        thunderbox_core::Values::Str(vec![Some("a user with a very long name".into()); rows]);
-    other[0].fields[2].values =
         thunderbox_core::Values::Str(vec![Some("a process with a very long name".into()); rows]);
+    other[0].fields[2].values =
+        thunderbox_core::Values::Str(vec![Some("a user with a very long name".into()); rows]);
     let moved = draw(other);
     assert_eq!(
         moved.lines().nth(1),

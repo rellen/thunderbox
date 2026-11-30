@@ -32,11 +32,17 @@ pub struct ProcessRow {
     pub memory: f64,
 }
 
-/// The width of the column `user`, in cells.
+/// The weight of the column `name` for its share of the free room.
 ///
-/// A name of more than 8 cells is cut by the panel, and the panel ends the cut
-/// text with a full stop.
-const USER_WIDTH: u16 = 8;
+/// The column `user` has the weight 1, so the column `name` takes three parts
+/// for each part of the column `user`.
+const NAME_FLEX: u32 = 3;
+
+/// The weight of the column `user` for its share of the free room.
+///
+/// A panel cuts a name that does not fit, and it ends the cut text with a full
+/// stop.
+const USER_FLEX: u32 = 1;
 
 /// Returns the text that the column `user` shows for one process.
 ///
@@ -293,15 +299,21 @@ impl ProcessSampler {
             PROCESSES,
             vec![
                 identifier(rows.iter().map(|r| f64::from(r.pid)).collect(), "pid"),
-                // The width of the column is fixed, so the column `name` is the
-                // one column that takes the rest. A panel cuts a longer name.
-                text(rows.iter().map(|r| r.user.clone()).collect(), "user").with_config(
+                // The columns `name` and `user` have no width, so they share the
+                // room that the fixed columns leave. The weights give `name` three
+                // parts and `user` one part. A panel cuts a longer text.
+                text(rows.iter().map(|r| r.name.clone()).collect(), "name").with_config(
                     FieldConfig {
-                        width: Some(USER_WIDTH),
+                        flex: Some(NAME_FLEX),
                         ..Default::default()
                     },
                 ),
-                text(rows.iter().map(|r| r.name.clone()).collect(), "name"),
+                text(rows.iter().map(|r| r.user.clone()).collect(), "user").with_config(
+                    FieldConfig {
+                        flex: Some(USER_FLEX),
+                        ..Default::default()
+                    },
+                ),
                 number(rows.iter().map(|r| r.cpu).collect(), "cpu", "percent"),
                 memory(rows.iter().map(|r| r.memory).collect(), "MemB"),
             ],
@@ -368,7 +380,7 @@ mod tests {
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
         let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, vec!["pid", "user", "name", "cpu", "MemB"]);
+        assert_eq!(names, vec!["pid", "name", "user", "cpu", "MemB"]);
         let rows = frame.len();
         assert!(rows > 0, "A machine runs at least one process.");
         assert!(
@@ -394,7 +406,7 @@ mod tests {
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
         let widths: Vec<Option<u16>> = frame.fields.iter().map(|f| f.config.width).collect();
-        assert_eq!(widths, vec![Some(6), Some(8), None, Some(4), Some(5)]);
+        assert_eq!(widths, vec![Some(6), None, None, Some(4), Some(5)]);
     }
 
     #[test]
@@ -659,8 +671,8 @@ mod tests {
             columns,
             vec![
                 ("pid", Some(6)),
-                ("user", Some(8)),
                 ("name", None),
+                ("user", None),
                 ("cpu", Some(4)),
                 ("MemB", Some(5)),
             ]
@@ -668,11 +680,23 @@ mod tests {
     }
 
     #[test]
+    fn the_frame_states_the_weights_of_the_columns_name_and_user_and_no_width_for_user() {
+        let mut sampler = ProcessSampler::new();
+        sampler.sample_if_due(1_000, GAP);
+        let frame = sampler.frame(0, 2_000);
+        let weights: Vec<Option<u32>> = frame.fields.iter().map(|f| f.config.flex).collect();
+        assert_eq!(weights, vec![None, Some(3), Some(1), None, None]);
+        assert_eq!(frame.fields[2].name, "user");
+        assert_eq!(frame.fields[2].config.width, None);
+        assert_eq!(frame.fields[1].config.width, None);
+    }
+
+    #[test]
     fn the_column_user_is_text_and_no_identifier_rule_reaches_it() {
         let mut sampler = ProcessSampler::new();
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
-        let user = &frame.fields[1];
+        let user = &frame.fields[2];
         assert_eq!(user.name, "user");
         assert!(matches!(user.values, Values::Str(_)), "{user:?}");
         assert!(!user.config.identifier, "A name is not an identifier.");
@@ -686,7 +710,7 @@ mod tests {
         let mut sampler =
             ProcessSampler::with_users(UserNames::new(counted_reader(HashMap::new(), &count)));
         sampler.sample_if_due(1_000, GAP);
-        let Values::Str(texts) = &sampler.frame(0, 2_000).fields[1].values else {
+        let Values::Str(texts) = &sampler.frame(0, 2_000).fields[2].values else {
             panic!("The column user must hold text.");
         };
         // The double names no user, so each text is a number or empty.

@@ -165,8 +165,8 @@ The query `processes` reads no store. Its answer holds one frame, named
 | column | what it holds | the type of the column | unit | width |
 |---|---|---|---|---|
 | `pid` | The number of the process. | numbers, and an identifier | none | 6 cells |
-| `user` | The name of the user who owns the process. | text | none | 8 cells |
-| `name` | The short name of the program that the process runs. | text | none | none |
+| `name` | The short name of the program that the process runs. | text | none, weight 3 | none |
+| `user` | The name of the user who owns the process. | text | none | none, weight 1 |
 | `cpu` | The share of the processor since the sample before. A value of 100 is one whole core, as in the program `top`. | numbers | `percent` | 4 cells |
 | `MemB` | The memory that the process holds in physical memory, in bytes. | numbers | `bytes`, in the short form | 5 cells |
 
@@ -182,8 +182,9 @@ The query `processes` reads no store. Its answer holds one frame, named
   named. A process whose user has no name in that list shows the number of the
   user, for example `241`. The list holds no name for some accounts, for example
   an account whose shell is `false`. A process that has no number of a user
-  shows an empty cell. A name of more than 8 cells ends with a full stop at the
-  8th cell. A top panel never puts the rows in order by this column. The page
+  shows an empty cell. The column has the weight 1, and the column `name` has the
+  weight 3. They share the free room of a panel in the ratio 3 to 1. A panel
+  cuts a name that does not fit, and it ends the cut text with a full stop. A top panel never puts the rows in order by this column. The page
   [The top panel](../panels/top.md) states what happens when a panel names it.
 - The column `MemB` holds bytes. It states the unit `bytes` and the short form.
   A panel writes the letter of the scale alone, as in `855Mi` and `2.1Gi`. The

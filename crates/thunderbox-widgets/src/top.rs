@@ -31,7 +31,9 @@ use ratatui_core::widgets::Widget;
 use thunderbox_core::{Field, Frame, Values};
 
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
-use crate::table::{Column, Counted, Sheet, draw_sheet, dropped_text, entry, missing_entry, plain};
+use crate::table::{
+    Column, Counted, Sheet, draw_sheet, dropped_text, entry, missing_entry, plain, weight_of,
+};
 use crate::{PanelData, PanelOptions, Theme, draws_a_panel};
 
 /// A panel that draws a list of rows in order by one column, with the largest
@@ -325,6 +327,10 @@ fn rank(
                     .find_map(|fields| fields[column])
                     .and_then(|field| field.config.width)
                     .map(|width| usize::from(width).max(1)),
+                flex: lookup
+                    .iter()
+                    .find_map(|fields| fields[column])
+                    .map_or(1, |field| weight_of(&field.config)),
                 sorted,
             }
         })
@@ -1544,5 +1550,51 @@ mod tests {
         for cell in ["10%", "50%", "90%"] {
             assert_eq!(crate::panel::colour_of(&buf, cell), theme.text.fg);
         }
+    }
+    /// Returns one frame of processes whose columns `name` and `user` state a
+    /// weight and no width.
+    fn processes_with_weights(name_weight: u32, user_weight: u32) -> Vec<Frame> {
+        let weighted = |mut field: Field, weight: u32| {
+            field.config.flex = Some(weight);
+            field
+        };
+        let mut pid = Field::f64("pid", vec![Some(1.0); 2]).with_config(FieldConfig {
+            identifier: true,
+            ..Default::default()
+        });
+        pid.config.width = Some(6);
+        let mut cpu = number_field("cpu", "percent", vec![Some(5.0); 2]);
+        cpu.config.width = Some(4);
+        vec![Frame::named(
+            "processes",
+            vec![
+                pid,
+                weighted(text_field("name", &["init", "shell"]), name_weight),
+                weighted(text_field("user", &["root", "guest"]), user_weight),
+                cpu,
+            ],
+        )]
+    }
+
+    #[test]
+    fn the_panel_shares_the_free_room_among_the_columns_in_the_ratio_of_their_weights() {
+        let theme = Theme::default();
+        let f = processes_with_weights(3, 1);
+        let p = TopPanel::new("processes", PanelData::Frames(&f), &theme);
+        let header = line(&render(&p, 40, 8), 1);
+        // The 38 inner cells hold the widths 6 and 4, three gaps, and 25 cells
+        // for the two columns of text. The shares 18.75 and 6.25 give 19 and 6
+        // cells, so `name` starts at the cell 8 and `user` at the cell 28.
+        let at =
+            |start: usize, count: usize| header.chars().skip(start).take(count).collect::<String>();
+        assert_eq!(at(8, 4), "name", "{header}");
+        assert_eq!(at(28, 4), "user", "{header}");
+        // The weights 1 and 1 give 13 and 12 cells, so `user` starts at 22.
+        let f = processes_with_weights(1, 1);
+        let p = TopPanel::new("processes", PanelData::Frames(&f), &theme);
+        let header = line(&render(&p, 40, 8), 1);
+        let at =
+            |start: usize, count: usize| header.chars().skip(start).take(count).collect::<String>();
+        assert_eq!(at(22, 4), "user", "{header}");
     }
 }
