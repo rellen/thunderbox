@@ -544,6 +544,76 @@ fn a_range_that_is_too_wide_gets_an_error_that_names_the_limit() {
 /// when the frame changed no cell.
 const END_OF_FRAME: &[u8] = b"\x1b[39m\x1b[49m\x1b[59m\x1b[0m";
 
+/// The sequence that starts a synchronized update of the terminal.
+const START_OF_UPDATE: &[u8] = b"\x1b[?2026h";
+
+/// The sequence that ends a synchronized update of the terminal.
+const END_OF_UPDATE: &[u8] = b"\x1b[?2026l";
+
+/// Returns the positions where `needle` starts inside `haystack`.
+fn positions(haystack: &[u8], needle: &[u8]) -> Vec<usize> {
+    haystack
+        .windows(needle.len())
+        .enumerate()
+        .filter(|(_, window)| *window == needle)
+        .map(|(position, _)| position)
+        .collect()
+}
+
+/// Checks that each end of a frame lies inside a synchronized update, and
+/// returns the number of starts and the number of ends.
+///
+/// # Panics
+///
+/// Panics when a start follows a start, when an end follows an end, or when an
+/// end of a frame lies outside an update.
+fn check_updates(bytes: &[u8]) -> (usize, usize) {
+    #[derive(PartialEq)]
+    enum Mark {
+        Start,
+        End,
+        Frame,
+    }
+    let mut marks: Vec<(usize, Mark)> = Vec::new();
+    marks.extend(
+        positions(bytes, START_OF_UPDATE)
+            .into_iter()
+            .map(|p| (p, Mark::Start)),
+    );
+    marks.extend(
+        positions(bytes, END_OF_UPDATE)
+            .into_iter()
+            .map(|p| (p, Mark::End)),
+    );
+    marks.extend(
+        positions(bytes, END_OF_FRAME)
+            .into_iter()
+            .map(|p| (p, Mark::Frame)),
+    );
+    marks.sort_by_key(|(position, _)| *position);
+    let mut open = false;
+    let (mut starts, mut ends) = (0, 0);
+    for (position, mark) in marks {
+        match mark {
+            Mark::Start => {
+                assert!(!open, "A start at byte {position} follows a start.");
+                open = true;
+                starts += 1;
+            }
+            Mark::End => {
+                assert!(open, "An end at byte {position} follows an end.");
+                open = false;
+                ends += 1;
+            }
+            Mark::Frame => assert!(
+                open,
+                "The end of a frame at byte {position} lies outside an update."
+            ),
+        }
+    }
+    (starts, ends)
+}
+
 /// A dashboard that never refreshes, so no new answer changes its screen.
 ///
 /// The status row reports the age of the numbers after `OLD_NUMBERS`, which is
@@ -656,6 +726,40 @@ impl Screen {
             .windows(END_OF_FRAME.len())
             .filter(|window| *window == END_OF_FRAME)
             .count()
+    }
+
+    /// Returns a copy of the bytes that the program wrote so far.
+    fn bytes(&self) -> Vec<u8> {
+        self.written
+            .lock()
+            .expect("The test must be able to lock the output.")
+            .clone()
+    }
+
+    /// Sends the key `q`, waits until the program ends, and returns every byte
+    /// that it wrote.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the program does not end, or when it ends with an error.
+    fn stop(&mut self) -> Vec<u8> {
+        self.type_bytes(b"q");
+        let start = Instant::now();
+        loop {
+            if let Some(status) = self
+                .child
+                .try_wait()
+                .expect("The test must be able to wait for the program.")
+            {
+                assert!(status.success(), "The program must end without an error.");
+                break;
+            }
+            assert!(start.elapsed() < LIMIT, "The program must stop after q.");
+            thread::sleep(Duration::from_millis(20));
+        }
+        // The reader thread may still hold the last bytes of the pipe.
+        thread::sleep(Duration::from_millis(300));
+        self.bytes()
     }
 
     /// Sends bytes to the program, as a keyboard does.
@@ -833,5 +937,57 @@ fn a_burst_of_three_keys_costs_one_frame() {
         screen.frames() - started,
         1,
         "A burst of three keys must cost one frame."
+    );
+}
+
+#[test]
+fn each_frame_of_an_idle_dashboard_lies_inside_a_synchronized_update() {
+    let mut screen = Screen::start(std::path::Path::new(dashboard_variables()), 110, 32);
+    // The dashboard refreshes each second, so three seconds hold more frames.
+    thread::sleep(Duration::from_secs(3));
+    let bytes = screen.stop();
+    let frames = positions(&bytes, END_OF_FRAME).len();
+    let (starts, ends) = check_updates(&bytes);
+    assert!(frames >= 3, "The program drew {frames} frames.");
+    assert!(
+        starts >= frames,
+        "Each frame needs a start. {starts} < {frames}."
+    );
+    assert_eq!(starts, ends, "Each start needs an end.");
+}
+
+#[test]
+fn the_frame_of_a_burst_of_three_keys_lies_inside_a_synchronized_update() {
+    let path = write_dashboard("quiet-burst-sync.toml", QUIET_DASHBOARD);
+    let mut screen = Screen::start(&path, 80, 24);
+    let started = screen.frames_after_start(Duration::from_millis(500));
+    screen.type_bytes(b"\t\t\t");
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        screen.draws_more_than(started, Duration::from_millis(1500)),
+        "The keys Tab move the selection, so the program must draw a frame."
+    );
+    let bytes = screen.stop();
+    let (starts, ends) = check_updates(&bytes);
+    assert_eq!(starts, started + 1, "Each frame needs one start.");
+    assert_eq!(starts, ends, "Each start needs an end.");
+}
+
+#[test]
+fn a_dashboard_that_never_refreshes_writes_no_start_of_an_update_while_nobody_acts() {
+    let path = write_dashboard("quiet-sync.toml", QUIET_DASHBOARD);
+    let screen = Screen::start(&path, 80, 24);
+    screen.frames_after_start(Duration::from_millis(500));
+    let before = positions(&screen.bytes(), START_OF_UPDATE).len();
+    thread::sleep(Duration::from_secs(1));
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        before > 0,
+        "The first frames must hold a start of an update."
+    );
+    assert_eq!(
+        positions(&screen.bytes(), START_OF_UPDATE).len(),
+        before,
+        "A wake that draws no frame must write no start of an update."
     );
 }

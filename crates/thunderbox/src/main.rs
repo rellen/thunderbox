@@ -17,6 +17,8 @@ mod sources;
 
 use anyhow::{Context, Result, bail};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::queue;
+use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use ratatui::layout::{Constraint, Layout, Size};
 use ratatui::widgets::Paragraph;
 use thunderbox_core::{Dashboard, PanelKind, TimeRange, TimeWindow, now_ms};
@@ -788,7 +790,53 @@ fn apply_key(key: KeyEvent, dash: &mut DashboardRuntime, view: &mut DashboardVie
     false
 }
 
+/// A synchronized update of the terminal, which lasts as long as the guard.
+///
+/// A synchronized update is a mode of a terminal. The sequence `ESC [?2026h`
+/// starts the mode, and `ESC [?2026l` ends it. A terminal that knows the mode
+/// keeps the last complete screen while the mode is on. It shows the new
+/// screen when the mode ends. A terminal that does not know the mode ignores
+/// both sequences.
+///
+/// [`SynchronizedUpdate::begin`] queues the start. The end follows in `Drop`,
+/// so it reaches the writer when a draw returns, when a draw returns an error,
+/// and when a draw panics. The function `sync_update` of crossterm takes a
+/// closure and skips the end when that closure panics, so this program does
+/// not use it. ADR 0101 in `docs/contributor/adr` records the decision.
+struct SynchronizedUpdate<W: Write> {
+    writer: W,
+}
+
+impl<W: Write> SynchronizedUpdate<W> {
+    /// Queues the start of a synchronized update, and returns the guard.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the writer cannot take the start.
+    fn begin(mut writer: W) -> io::Result<Self> {
+        queue!(writer, BeginSynchronizedUpdate)?;
+        Ok(Self { writer })
+    }
+}
+
+impl<W: Write> Drop for SynchronizedUpdate<W> {
+    /// Writes the end of the update, and flushes the writer.
+    ///
+    /// The function ignores an error of the write. A drop cannot return an
+    /// error, and a panic inside a drop that runs in an unwind stops the
+    /// program.
+    fn drop(&mut self) {
+        let _ = queue!(self.writer, EndSynchronizedUpdate);
+        let _ = self.writer.flush();
+    }
+}
+
 /// Draws one frame, and returns the size of the area that holds the panels.
+///
+/// The frame lies between the start and the end of a synchronized update, so a
+/// terminal that knows the mode shows the frame at once. The guard shares the
+/// buffer of `io::stdout()` with the backend of ratatui, so the order of the
+/// bytes holds.
 ///
 /// The frame shows the facts that the caller compared. It reads no fact of its
 /// own for the two rows.
@@ -804,6 +852,9 @@ fn draw_frame(
     rows: &RowFacts<'_>,
     age: Option<Duration>,
 ) -> io::Result<Size> {
+    // The guard exists only on the path that draws a frame. A wake that draws no
+    // frame writes no byte.
+    let _update = SynchronizedUpdate::begin(io::stdout())?;
     let dashboard = dash.dashboard();
     let mut panel_area = Size::new(0, 0);
     // A dashboard that declares no variable draws no row for one. The default
@@ -930,6 +981,118 @@ async fn draw_loop(
 mod tests {
     use super::*;
     use thunderbox_core::PanelKind;
+
+    /// What a writer of the tests holds: the bytes, and the bytes that a flush
+    /// has already passed on.
+    #[derive(Default)]
+    struct Record {
+        bytes: Vec<u8>,
+        flushed: usize,
+    }
+
+    /// A writer that many owners share, so a test can write a draw and a guard
+    /// into one record, as `io::stdout()` does for the program.
+    #[derive(Clone, Default)]
+    struct Shared(std::rc::Rc<std::cell::RefCell<Record>>);
+
+    impl Write for Shared {
+        fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+            self.0.borrow_mut().bytes.extend_from_slice(buffer);
+            Ok(buffer.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            let mut record = self.0.borrow_mut();
+            record.flushed = record.bytes.len();
+            Ok(())
+        }
+    }
+
+    const START: &[u8] = b"\x1b[?2026h";
+    const END: &[u8] = b"\x1b[?2026l";
+
+    /// Runs `draw` between the start and the end of an update, as `draw_frame`
+    /// does, and returns the record and the result of the draw.
+    fn update_around<T>(draw: impl FnOnce(&mut Shared) -> T) -> (Shared, T) {
+        let shared = Shared::default();
+        let result = {
+            let _update = SynchronizedUpdate::begin(shared.clone())
+                .expect("The test writer must take the start.");
+            let mut writer = shared.clone();
+            draw(&mut writer)
+        };
+        (shared, result)
+    }
+
+    #[test]
+    fn the_guard_writes_the_start_before_the_draw_and_the_end_after_it() {
+        let (shared, ()) = update_around(|writer| {
+            writer.write_all(b"frame").expect("The write must work.");
+        });
+        let mut expected = START.to_vec();
+        expected.extend_from_slice(b"frame");
+        expected.extend_from_slice(END);
+        assert_eq!(
+            shared.0.borrow().bytes,
+            expected,
+            "The bytes must read start, frame, end."
+        );
+    }
+
+    #[test]
+    fn the_guard_flushes_the_writer_when_the_draw_returns() {
+        let (shared, ()) = update_around(|writer| {
+            writer.write_all(b"frame").expect("The write must work.");
+        });
+        let record = shared.0.borrow();
+        assert_eq!(
+            record.flushed,
+            record.bytes.len(),
+            "The guard must flush every byte, the end included."
+        );
+    }
+
+    #[test]
+    fn the_guard_writes_the_end_when_the_draw_returns_an_error() {
+        let (shared, result) = update_around(|writer| -> io::Result<()> {
+            writer.write_all(b"half").expect("The write must work.");
+            Err(io::Error::other("The draw returned an error."))
+        });
+        assert!(result.is_err(), "The draw must return its error.");
+        let record = shared.0.borrow();
+        assert!(
+            record.bytes.ends_with(END),
+            "The end must follow a draw that returns an error."
+        );
+        assert_eq!(
+            record.flushed,
+            record.bytes.len(),
+            "The guard must flush the end after an error."
+        );
+    }
+
+    #[test]
+    fn the_guard_writes_the_end_when_the_draw_panics() {
+        let shared = Shared::default();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _update = SynchronizedUpdate::begin(shared.clone())
+                .expect("The test writer must take the start.");
+            let mut writer = shared.clone();
+            writer.write_all(b"half").expect("The write must work.");
+            panic!("The draw panics on purpose.");
+        }));
+        assert!(outcome.is_err(), "The draw must panic.");
+        let record = shared.0.borrow();
+        assert!(
+            record.bytes.ends_with(END),
+            "The end must follow a draw that panics."
+        );
+        assert_eq!(
+            record.flushed,
+            record.bytes.len(),
+            "The guard must flush the end after a panic."
+        );
+    }
 
     #[test]
     fn age_of_does_not_panic_for_a_moment_at_the_limits_of_the_number() {

@@ -132,7 +132,7 @@ records govern that way:
 | the jobs of one set | [0030](adr/0030-a-set-of-queries-holds-one-job-for-each-panel.md), [0045](adr/0045-the-panels-of-one-set-of-queries-run-at-the-same-time.md) |
 | the tests of that way | [0032](adr/0032-each-rule-of-the-path-of-an-area-holds-a-test.md) |
 | the input unit of a target | [0098](adr/0098-a-target-can-state-an-input-unit.md), [0099](adr/0099-a-target-can-state-an-input-unit-of-bits.md) |
-| the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md) |
+| the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md) |
 
 ### 5.1 Facts of a frame
 
@@ -219,6 +219,29 @@ delay was shorter than 200 milliseconds:
 |---|---|---|
 | the key `Tab` | 3.4 milliseconds | 17.2 milliseconds |
 | a change of the window size | 4.7 milliseconds | 17.4 milliseconds |
+
+Each frame lies between the start and the end of a synchronized update. This
+is a mode of a terminal. The sequence `ESC [?2026h` starts it, and
+`ESC [?2026l` ends it. A terminal that knows the mode keeps the last complete
+screen, and it shows the new screen when the mode ends. A frame needs this
+rule because the standard output of Rust holds a buffer of 1024 bytes. A
+frame of 8,311 bytes therefore reaches the terminal in nine writes or more.
+
+The type `SynchronizedUpdate` in `crates/thunderbox/src/main.rs` holds the
+rule. `begin` queues the start. `Drop` writes the end and flushes the writer.
+The end therefore reaches the terminal when a draw returns, when it returns an
+error, and when it panics. `draw_frame` makes the guard, so a wake that draws no frame
+writes no byte. The example `full_embed` holds a copy of the type, because the
+libraries hold no code that controls a terminal. On a panic, the hook of
+ratatui restores the terminal before the guard writes the end.
+[ADR 0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md) states the decision.
+
+The measurement ran the program for 10 seconds in a pseudo-terminal of 110 by
+32 cells. Before the change it wrote 37,957 bytes in 10 frames, with 0 starts
+and 0 ends. After the change it wrote 36,228 bytes in 10 frames, with 10 starts
+and 10 ends. Each frame holds 16 more bytes, and the data of a run changes the
+total by more than that. Nobody measured a half frame on a screen, so the
+fault is inferred.
 
 ## 6. How a panel draws
 
@@ -410,7 +433,7 @@ documents of each feature that exists.
 | feature | user documents | records |
 |---|---|---|
 | the dashboard file | [reference](../user/reference/dashboard-file.md), [tutorial](../user/tutorials/write-your-first-dashboard.md) | 0014, 0041, 0073, 0074, 0080 |
-| the program that runs alone | [tutorial](../user/tutorials/watch-this-machine.md), [reference](../user/reference/command-line.md) | 0010, 0071, 0072 |
+| the program that runs alone | [tutorial](../user/tutorials/watch-this-machine.md), [reference](../user/reference/command-line.md) | 0010, 0071, 0072, 0094, 0101 |
 | the time series panel | [reference](../user/reference/panels/timeseries.md) | 0007, 0008, 0036, 0069, 0091, 0096 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
 | the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065 |

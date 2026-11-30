@@ -169,6 +169,7 @@
   - [ADR 0098: A target can state an input unit](contributor/adr/0098-a-target-can-state-an-input-unit.md)
   - [ADR 0099: A target can state an input unit of bits](contributor/adr/0099-a-target-can-state-an-input-unit-of-bits.md)
   - [ADR 0100: A panel can show a count of bytes in bits](contributor/adr/0100-a-panel-can-show-a-count-of-bytes-in-bits.md)
+  - [ADR 0101: The program shows each frame at once with a synchronized update](contributor/adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

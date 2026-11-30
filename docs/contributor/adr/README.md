@@ -143,3 +143,5 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0098](0098-a-target-can-state-an-input-unit.md) | A target can state an input unit | Accepted | new |
 | [0099](0099-a-target-can-state-an-input-unit-of-bits.md) | A target can state an input unit of bits | Accepted | [ADR 0098](0098-a-target-can-state-an-input-unit.md) |
 | [0100](0100-a-panel-can-show-a-count-of-bytes-in-bits.md) | A panel can show a count of bytes in bits | Accepted | [ADR 0099](0099-a-target-can-state-an-input-unit-of-bits.md) |
+||||||| parent of 7a38d18 (Show each frame at once with a synchronized update)
+| [0101](0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md) | The program shows each frame at once with a synchronized update | Accepted | new |

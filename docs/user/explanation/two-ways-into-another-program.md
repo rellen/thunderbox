@@ -169,6 +169,22 @@ A program that embeds a dashboard can copy that decision from the example
 `full_embed`. [ADR 0094](../../contributor/adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md)
 states the decision and its measurement.
 
+## Why the program shows each frame at once
+
+A terminal can draw the bytes of a frame while they arrive, and a large frame
+arrives in several writes. A synchronized update is a mode of a terminal that
+holds each frame back until the whole frame has arrived. The program writes the sequence `ESC [?2026h` before a frame,
+and it writes `ESC [?2026l` after the frame. A terminal that knows the mode
+keeps the last complete screen, and it shows the new screen when the mode ends.
+A terminal that does not know the mode ignores both sequences.
+
+The program `thunderbox` and the example `full_embed` hold a small guard type
+that writes the two sequences. A program that embeds the whole dashboard copies
+that guard from `full_embed`. The example `panel_embed` does not use the mode,
+because it is the smallest example.
+[ADR 0101](../../contributor/adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md)
+states the decision.
+
 ## Why the program binds the keys
 
 The layer of the dashboard consumes three keys alone. The keys `Tab` and

@@ -122,6 +122,9 @@ second. The runtime then starts a refresh when the refresh interval passes.
 thunderbox starts no timer of its own.
 [Two ways into another program](two-ways-into-another-program.md) explains why.
 
+The program draws each frame between two sequences that start and end a
+synchronized update. A terminal that knows this mode shows each frame at once.
+
 The runtime runs the panels of one set of queries at the same time. Assume a
 dashboard of four panels, where each data source takes one second. That
 dashboard answers in about one second, and not in four seconds. The queries of
