@@ -17,8 +17,8 @@ The data source has two properties:
 
 - The data does not change between two runs. One window and one seed always
   give the same values.
-- Each value of `random_walk`, `sine`, `gappy`, and `temperature.cores` depends on its own moment
-  alone. A wider panel therefore shows the same shape at a higher resolution.
+- Each value of `random_walk`, `sine`, `gappy`, `cpu.cores`, and `temperature.cores`
+  depends on its own moment alone. A wider panel therefore shows the same shape at a higher resolution.
   The query `ramp` reads the window as well, and the query `processes` reads
   the end of the window.
 
@@ -48,13 +48,14 @@ ignores the spaces around the name.
 | `sine` | A smooth wave between 5 and 95. One period lasts 30 seconds. Each series starts at a different point of the wave. |
 | `ramp` | A straight rise from 0 at the start of the window to 100 at the end of the window. |
 | `gappy` | A signal that moves slowly between 0 and 100, with a hole of 10 seconds in each minute. The hole covers the seconds from 30 to 40 of each minute of the clock. |
+| `cpu.cores` | A load that moves slowly between 0 and 100 percent. Each series moves in its own way, and it stands for one core. The series have the label `core`, as the series of the sysinfo query `cpu.cores` have. |
 | `temperature.cores` | A temperature that moves slowly between 35 and 95 degrees Celsius. Each series moves in its own way, and it stands for one core. |
 | `processes` | A list of 12 invented processes. The section below states the list. |
 
 A query of another name gives this error in the panel:
 
 ```
-The data source returned an error. The data source testdata knows no query "NAME". The known queries are random_walk, sine, ramp, gappy, temperature.cores, and processes.
+The data source returned an error. The data source testdata knows no query "NAME". The known queries are random_walk, sine, ramp, gappy, cpu.cores, temperature.cores, and processes.
 ```
 
 ## Answer of a signal

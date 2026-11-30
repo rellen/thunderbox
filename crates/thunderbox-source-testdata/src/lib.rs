@@ -50,6 +50,10 @@ enum Shape {
     /// `celsius`, as the query `temperature.cores` of the sysinfo data source
     /// has.
     Temperature,
+    /// The load of each core, in percent. The signal moves slowly between 0
+    /// and 100. It has the label `core` and the unit `percent`, as the query
+    /// `cpu.cores` of the sysinfo data source has.
+    CpuCores,
 }
 
 impl Shape {
@@ -65,9 +69,10 @@ impl Shape {
             "ramp" => Ok(Self::Ramp),
             "gappy" => Ok(Self::Gappy),
             "temperature.cores" => Ok(Self::Temperature),
+            "cpu.cores" => Ok(Self::CpuCores),
             other => Err(Error::Query(format!(
                 "The data source testdata knows no query {other:?}. The known queries are \
-                 random_walk, sine, ramp, gappy, temperature.cores, and {PROCESSES}."
+                 random_walk, sine, ramp, gappy, cpu.cores, temperature.cores, and {PROCESSES}."
             ))),
         }
     }
@@ -328,7 +333,9 @@ impl TestData {
             return None;
         }
         let v = match shape {
-            Shape::RandomWalk | Shape::Gappy => 100.0 * drift(self.seed, series, t_ms),
+            Shape::RandomWalk | Shape::Gappy | Shape::CpuCores => {
+                100.0 * drift(self.seed, series, t_ms)
+            }
             Shape::Sine => {
                 // The period is a number of seconds. The wave therefore keeps
                 // its frequency for every number of points. Each series starts
@@ -380,10 +387,12 @@ impl DataSource for TestData {
                 .iter()
                 .map(|t| self.value_at(shape, s, *t, range))
                 .collect();
-            // The temperature of a core has the label and the unit of the
-            // sysinfo data source. Every other signal has the label `series`.
+            // The load and the temperature of a core have the label and the
+            // unit of the sysinfo data source. Every other signal has the
+            // label `series`.
             let (label, unit) = match shape {
                 Shape::Temperature => ("core", "celsius"),
+                Shape::CpuCores => ("core", "percent"),
                 _ => ("series", "percent"),
             };
             fields.push(
@@ -541,6 +550,61 @@ mod tests {
     }
 
     #[test]
+    fn the_load_of_the_cores_has_the_label_and_the_unit_of_a_core() {
+        let src = TestData::new().with_series(3);
+        let frames = run(&src, "cpu.cores", 50).unwrap();
+        let (_, numeric) = frames[0].time_series().unwrap();
+        assert_eq!(numeric.len(), 3, "One series for each core.");
+        for (core, field) in numeric.iter().enumerate() {
+            assert_eq!(field.config.unit.as_deref(), Some("percent"));
+            assert_eq!(
+                field.labels.get("core").map(String::as_str),
+                Some(core.to_string().as_str()),
+                "The label must be core, with the number of the core."
+            );
+            assert!(
+                !field.labels.contains_key("series"),
+                "The load of a core carries no label series."
+            );
+            for v in field.values.as_f64().unwrap().iter().flatten() {
+                assert!(
+                    (0.0..=100.0).contains(v),
+                    "A load must stay between 0 and 100. {v}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_load_of_the_cores_has_the_same_core_labels_as_the_temperature() {
+        let src = TestData::new().with_series(4);
+        let labels = |expr: &str| -> Vec<Option<String>> {
+            let frames = run(&src, expr, 10).unwrap();
+            let (_, numeric) = frames[0].time_series().unwrap();
+            numeric
+                .iter()
+                .map(|f| f.labels.get("core").cloned())
+                .collect()
+        };
+        assert_eq!(
+            labels("cpu.cores"),
+            labels("temperature.cores"),
+            "A grid joins the two queries by the label core."
+        );
+    }
+
+    #[test]
+    fn the_load_of_a_core_is_not_the_temperature_of_that_core() {
+        let src = TestData::new();
+        let values = |expr: &str| -> Vec<Option<f64>> {
+            let frames = run(&src, expr, 30).unwrap();
+            let (_, numeric) = frames[0].time_series().unwrap();
+            numeric[0].values.as_f64().unwrap().to_vec()
+        };
+        assert_ne!(values("cpu.cores"), values("temperature.cores"));
+    }
+
+    #[test]
     fn the_temperature_of_a_core_moves_slowly() {
         let src = TestData::new();
         let frames = run(&src, "temperature.cores", 60).unwrap();
@@ -686,6 +750,10 @@ mod tests {
         assert!(
             err.contains("processes"),
             "The message must list the query of the processes. {err}"
+        );
+        assert!(
+            err.contains("cpu.cores"),
+            "The message must list the query of the cores. {err}"
         );
     }
 
