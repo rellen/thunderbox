@@ -112,6 +112,78 @@ impl NumberFormat<'_> {
         }
     }
 
+    /// Returns the width in cells of the widest label that an axis of values
+    /// holds in this format.
+    ///
+    /// A chart gives its column of value labels one width. The width depends
+    /// on the format alone, so the plot keeps its width when a label
+    /// changes. The width is the widest text that the rules of
+    /// [`NumberFormat::text`] write for a value of one sign:
+    ///
+    /// - `percent` takes 4 cells, as `100%` does.
+    /// - `celsius` takes 5 cells, as `100°C` does.
+    /// - `seconds` takes 6 cells, as `59.99s` does.
+    /// - A number with no unit takes 6 cells, as `999.9K` does.
+    /// - A count of bytes takes the number, the letter of the scale, the unit,
+    ///   and the suffix. The text `999.9Mi/s` takes 9 cells.
+    ///
+    /// A format that states `decimals` takes 3 whole digits and the stated
+    /// places, with the decimal point. A text can still be wider, for example
+    /// `1000%` or a negative number. A chart then takes the width of that
+    /// text, and it cuts no label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use thunderbox_widgets::NumberFormat;
+    /// let percent = NumberFormat {
+    ///     unit: Some("percent"),
+    ///     ..NumberFormat::default()
+    /// };
+    /// assert_eq!(percent.widest_label(), 4);
+    /// let rate = NumberFormat {
+    ///     unit: Some("bytes/s"),
+    ///     short: true,
+    ///     ..NumberFormat::default()
+    /// };
+    /// assert_eq!(rate.widest_label(), 9);
+    /// ```
+    pub fn widest_label(&self) -> u16 {
+        // The text of an automatic number holds 3 whole digits, the decimal
+        // point, and 1 place. A percent and a temperature hold whole numbers.
+        let automatic = |places: u16| if places == 0 { 3 } else { 3 + 1 + places };
+        let number = |automatic_places: u16| match self.decimals {
+            Some(places) => automatic(u16::from(places)),
+            None => automatic(automatic_places),
+        };
+        match self.unit {
+            Some("percent") => number(0) + 1,
+            Some("celsius") => number(0) + 2,
+            // An automatic number of seconds holds 2 whole digits, the decimal
+            // point, and 2 places.
+            Some("seconds") => {
+                self.decimals
+                    .map_or(5, |places| automatic(u16::from(places)))
+                    + 1
+            }
+            Some(kind @ ("bytes" | "bytes/s")) => {
+                let letter = match self.scale {
+                    Scale::Iec => 2,
+                    Scale::Si => 1,
+                };
+                let unit = match (self.bits, self.short) {
+                    (false, false) => 1,
+                    (false, true) => 0,
+                    (true, false) => 3,
+                    (true, true) => 1,
+                };
+                let suffix = if kind == "bytes/s" { 2 } else { 0 };
+                number(1) + letter + unit + suffix
+            }
+            _ => number(1) + 1,
+        }
+    }
+
     /// Returns the text of a count of bytes, in bytes or in bits.
     ///
     /// The `suffix` argument is the text at the end. A rate of bytes passes
@@ -1129,6 +1201,108 @@ mod tests {
             for step in [i64::MIN, -1, 0, 1, i64::MAX] {
                 let text = format_from_now(offset, step);
                 assert!(!text.is_empty());
+            }
+        }
+    }
+
+    fn format_of(unit: Option<&'static str>) -> NumberFormat<'static> {
+        NumberFormat {
+            unit,
+            ..NumberFormat::default()
+        }
+    }
+
+    #[test]
+    fn the_widest_label_of_a_unit_holds_the_width_of_the_table() {
+        assert_eq!(format_of(Some("percent")).widest_label(), 4);
+        assert_eq!(format_of(Some("celsius")).widest_label(), 5);
+        assert_eq!(format_of(Some("seconds")).widest_label(), 6);
+        assert_eq!(format_of(None).widest_label(), 6);
+        assert_eq!(format_of(Some("furlongs")).widest_label(), 6);
+    }
+
+    #[test]
+    fn the_widest_label_of_a_count_of_bytes_follows_the_form() {
+        let width = |unit, scale, short, bits| {
+            NumberFormat {
+                unit: Some(unit),
+                scale,
+                short,
+                bits,
+                ..NumberFormat::default()
+            }
+            .widest_label()
+        };
+        // The text `999.9MiB/s` holds 10 cells, and `999.9Mi/s` holds 9.
+        assert_eq!(width("bytes/s", Scale::Iec, false, false), 10);
+        assert_eq!(width("bytes/s", Scale::Iec, true, false), 9);
+        assert_eq!(width("bytes", Scale::Iec, false, false), 8);
+        assert_eq!(width("bytes", Scale::Iec, true, false), 7);
+        assert_eq!(width("bytes/s", Scale::Si, false, false), 9);
+        assert_eq!(width("bytes/s", Scale::Iec, false, true), 12);
+        assert_eq!(width("bytes/s", Scale::Iec, true, true), 10);
+        assert_eq!(width("bytes", Scale::Si, true, true), 7);
+    }
+
+    #[test]
+    fn the_widest_label_adds_the_decimals_that_the_format_states() {
+        let width = |unit, decimals| {
+            NumberFormat {
+                unit,
+                decimals,
+                ..NumberFormat::default()
+            }
+            .widest_label()
+        };
+        // The text `100.0%` holds 6 cells, and `100.00%` holds 7.
+        assert_eq!(width(Some("percent"), Some(1)), 6);
+        assert_eq!(width(Some("percent"), Some(2)), 7);
+        assert_eq!(width(Some("percent"), Some(0)), 4);
+        assert_eq!(width(Some("celsius"), Some(1)), 7);
+        assert_eq!(width(Some("seconds"), Some(3)), 8);
+        assert_eq!(width(None, Some(2)), 7);
+    }
+
+    #[test]
+    fn no_text_of_a_format_is_wider_than_its_widest_label() {
+        let values = [
+            0.0, 0.04, 0.5, 1.234, 5.0, 12.34, 99.94, 99.99, 100.0, 512.0, 999.0, 999.4, 1_000.0,
+            1_023.0, 15_300.0, 999_900.0, 12.5e6, 1.0e9, 3.3e12, 8.0e15,
+        ];
+        for unit in [None, Some("bytes"), Some("bytes/s"), Some("seconds")] {
+            for scale in [Scale::Iec, Scale::Si] {
+                for (short, bits) in [(false, false), (true, false), (false, true), (true, true)] {
+                    let format = NumberFormat {
+                        unit,
+                        scale,
+                        short,
+                        bits,
+                        ..NumberFormat::default()
+                    };
+                    for value in values {
+                        // A number of seconds from 100 has 3 whole digits.
+                        if unit == Some("seconds") && value >= 100.0 {
+                            continue;
+                        }
+                        let text = format.text(value);
+                        assert!(
+                            text.chars().count() <= usize::from(format.widest_label()),
+                            "The text {text} of {value} in {format:?} is wider than {}.",
+                            format.widest_label()
+                        );
+                    }
+                }
+            }
+        }
+        for unit in ["percent", "celsius"] {
+            for value in [0.0, 0.4, 5.0, 42.7, 99.5, 100.0, 999.0] {
+                let format = format_of(Some(unit));
+                let text = format.text(value);
+                assert!(
+                    text.chars().count() <= usize::from(format.widest_label()),
+                    "The text {text} is wider than {}.",
+                    format.widest_label()
+                );
             }
         }
     }

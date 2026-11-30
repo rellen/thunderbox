@@ -797,5 +797,14 @@ fn the_measurement_reads_the_labels_that_the_chart_on_the_grid_draws() {
     let (axis_x, _) = corner(&buf);
     // The column of the labels lies between the border and the axis.
     assert_eq!(panel.measure_label_width(), axis_x - 1);
-    assert_eq!(panel.measure_label_width(), 3);
+    // The column of a number with no unit holds 6 cells. The first label of
+    // the axis of time alone needs 3 cells.
+    assert_eq!(panel.measure_label_width(), 6);
+    let (mut plot, now) = panel.plot().expect("The frames hold data.");
+    plot.label_bounds = window_labels(window);
+    assert_eq!(
+        needed_label_width(&plot, TimeLabels::FromNow, now, 0),
+        3,
+        "The label -50s needs 3 cells."
+    );
 }

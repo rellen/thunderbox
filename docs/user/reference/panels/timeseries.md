@@ -75,6 +75,10 @@ each column holds one value for each row.
 - The labels of the axis of values stand at the right of their column by
   default. Each label then ends at the axis, and the labels end in the same
   cell. The field `value_labels` chooses the side.
+- The label column has one width. The width depends on the unit and on the form
+  of the number, and not on the labels of one frame. The plot therefore keeps
+  its width while the labels change. The section
+  [The label column](#the-label-column) gives the widths.
 - Each series takes the next colour of a fixed list of colours. The page
   [The panels](README.md#colour-of-a-series) gives that list. A chart of one
   series that states a gradient takes the colours of the gradient.
@@ -104,7 +108,7 @@ Half block and block hold 1.
   - a new size of the terminal;
   - a key that makes the window wider or narrower;
   - the key `m`;
-  - a label of the axis of values with a new width.
+  - a label of the axis of values that is wider than the label column.
 - A key that moves the window keeps the scale. A held window that a person
   moves keeps each column.
 - A chart of one series moves by one column of dots. Two series on one side of
@@ -339,6 +343,40 @@ A diverging chart applies the same rule to each side. The top of the upper
 side and the end of the lower side are round numbers of their own data. A
 gradient divides the axis that the chart shows, so its levels follow the round
 ends.
+
+## The label column
+
+The column of the labels of the axis of values holds the width of the widest
+text that the format of the panel writes. A label that is narrower stands at the
+side that the field `value_labels` states, and the column keeps its width.
+
+| unit | width in cells | widest text |
+|---|---|---|
+| `percent` | 4 | `100%` |
+| `celsius` | 5 | `100°C` |
+| `seconds` | 6 | `59.99s` |
+| no unit | 6 | `999.9K` |
+| `bytes/s`, scale `iec`, short form | 9 | `999.9Mi/s` |
+| `bytes/s`, scale `iec`, long form | 10 | `999.9MiB/s` |
+| `bytes`, scale `iec`, short form | 7 | `999.9Mi` |
+| `bytes`, scale `iec`, long form | 8 | `999.9MiB` |
+
+The scale `si` takes one cell less than the scale `iec`, because its letters
+hold one character. A count of bytes in bits takes the cells of the word `bit`
+in place of the cells of the word `B`, which are 3 and 1. A panel that states
+`decimals` takes 3 whole digits and the stated places, with the decimal point.
+
+A label can be wider than the column. A share of use of `1500` reads `2000%`,
+and a number of seconds from 100 holds 3 whole digits. Such a label shows whole
+because no label is cut. The column then takes the width of that label, and the
+plot starts at another cell for as long as the label stays. This is the one
+way that the width of the label column changes.
+
+A dashboard that states `align = "column"` gives each chart of a stack the
+widest of these widths. The widths come from the units, so the charts of one
+column start at the same cell with no measure of each frame. The first label of
+the axis of time can need more cells than the column. The column then takes
+that width. A chart gives no more than a third of its width to the labels.
 
 ## The point limit
 

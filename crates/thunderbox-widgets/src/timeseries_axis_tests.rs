@@ -240,3 +240,118 @@ fn a_chart_in_bits_on_the_si_scale_takes_a_round_number_of_the_bits() {
         "{labels:?}"
     );
 }
+
+/// Returns the column of the corner where the two axes meet.
+fn axis_column(buf: &Buffer) -> u16 {
+    (0..buf.area.height)
+        .flat_map(|y| (0..buf.area.width).map(move |x| (x, y)))
+        .find(|&(x, y)| buf[(x, y)].symbol() == "└")
+        .expect("The panel must draw the two axes.")
+        .0
+}
+
+fn drawn(unit: &str, peak: f64, options: PanelOptions<'_>) -> Buffer {
+    let f = frame(unit, &rise_to(peak));
+    let theme = Theme::default();
+    let p = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme).options(options);
+    draw(&p, 60, 12)
+}
+
+#[test]
+fn the_label_column_keeps_its_width_when_the_labels_change() {
+    for (unit, small, large) in [
+        ("percent", 3.0, 63.0),
+        ("celsius", 3.0, 63.0),
+        ("seconds", 0.03, 31.0),
+        ("", 3.0, 500.0),
+        ("bytes/s", 3.0, 700.0 * MI),
+    ] {
+        let options = PanelOptions {
+            short: Some(true),
+            ..PanelOptions::default()
+        };
+        let (a, b) = (drawn(unit, small, options), drawn(unit, large, options));
+        assert_ne!(value_labels(&a), value_labels(&b), "The unit is {unit}.");
+        assert_eq!(axis_column(&a), axis_column(&b), "The unit is {unit}.");
+    }
+}
+
+#[test]
+fn the_label_column_of_a_unit_holds_the_width_of_its_widest_label() {
+    for (unit, width) in [("percent", 4), ("celsius", 5), ("seconds", 6), ("", 6)] {
+        let buf = drawn(unit, 3.0, PanelOptions::default());
+        assert_eq!(
+            axis_column(&buf),
+            1 + width,
+            "The unit is {unit}.\n{:?}",
+            value_labels(&buf)
+        );
+    }
+}
+
+#[test]
+fn a_label_that_is_wider_than_the_column_shows_whole() {
+    let buf = drawn("percent", 1500.0, PanelOptions::default());
+    let labels = value_labels(&buf);
+    assert_eq!(labels[0], "2000%", "{labels:?}");
+    // The column takes the width of the label of 5 cells.
+    assert_eq!(axis_column(&buf), 6);
+}
+
+#[test]
+fn a_narrow_label_stands_at_the_side_that_the_panel_states() {
+    let at_left_edge = |align: LabelAlign| {
+        let f = frame("percent", &rise_to(3.0));
+        let theme = Theme::default();
+        let p = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme).value_labels(align);
+        let buf = draw(&p, 60, 12);
+        // The top label is `5%`. The column holds 4 cells from the border.
+        (1..5).map(|x| buf[(x, 1)].symbol()).collect::<String>()
+    };
+    assert_eq!(at_left_edge(LabelAlign::Right), "  5%");
+    assert_eq!(at_left_edge(LabelAlign::Left), "5%  ");
+}
+
+#[test]
+fn the_measurement_reads_the_width_of_the_format_and_not_the_labels_of_a_frame() {
+    let theme = Theme::default();
+    let measure = |peak: f64| {
+        let f = frame("percent", &rise_to(peak));
+        TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme).measure_label_width()
+    };
+    assert_eq!(measure(3.0), 4);
+    assert_eq!(measure(63.0), 4);
+}
+
+#[test]
+fn charts_of_one_stack_start_at_the_same_cell_with_no_measure_of_a_frame() {
+    let theme = Theme::default();
+    let share = frame("percent", &rise_to(3.0));
+    let rate = frame("bytes/s", &rise_to(700.0 * MI));
+    let top = TimeSeriesPanel::new("a", PanelData::Frames(&share), &theme);
+    let bottom = TimeSeriesPanel::new("b", PanelData::Frames(&rate), &theme);
+    let width = top.measure_label_width().max(bottom.measure_label_width());
+    let a = draw(&top.label_width(width), 60, 10);
+    let b = draw(&bottom.label_width(width), 60, 10);
+    assert_eq!(axis_column(&a), axis_column(&b));
+    assert_eq!(axis_column(&a), 1 + 10);
+}
+
+#[test]
+fn a_panel_that_states_decimals_adds_their_cells() {
+    let theme = Theme::default();
+    let measure = |decimals: Option<u8>| {
+        let f = frame("percent", &rise_to(63.0));
+        let options = PanelOptions {
+            decimals,
+            ..PanelOptions::default()
+        };
+        TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
+            .options(options)
+            .measure_label_width()
+    };
+    assert_eq!(measure(None), 4);
+    // The text `100.0%` holds 6 cells.
+    assert_eq!(measure(Some(1)), 6);
+    assert_eq!(measure(Some(2)), 7);
+}

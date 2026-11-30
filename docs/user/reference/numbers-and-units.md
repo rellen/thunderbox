@@ -213,6 +213,17 @@ the round number in the unit that the labels show. The page
 [The time series panel](panels/timeseries.md#round-numbers) states the full
 rule.
 
+## Width of a label of an axis
+
+A time series panel gives the labels of its axis of values one width. The width
+depends on the unit and on the form of the number, as the width of a table
+column does. The page
+[The time series panel](panels/timeseries.md#the-label-column) holds the
+widths. A `percent` takes 4 cells, a `celsius` 5, and `seconds` and a number
+with no unit take 6. A count of bytes takes 7 to 12 cells by its scale, its
+form, and its unit. A panel that states `decimals` takes 3 whole digits and the stated
+places.
+
 ## Input unit
 
 The input unit of a target is the unit that the tool behind the query reports.

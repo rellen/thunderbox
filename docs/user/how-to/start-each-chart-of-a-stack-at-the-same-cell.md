@@ -37,6 +37,10 @@ the same column on both axes of time.
 - Two charts with a different `x` or a different `w` keep their own
   measurements.
 - A chart gives no more than a third of its width to the labels.
+- The width of each label column comes from the unit of its panel. The widest
+  width of a stack is the width of the stack. The page
+  [The time series panel](../reference/panels/timeseries.md#the-label-column)
+  gives the widths.
 - The field `value_labels` of a panel chooses the side of the label column where
   the labels of the values stand. Both values give the chart the same width, so
   the rule keeps each chart at the same cell under both values.

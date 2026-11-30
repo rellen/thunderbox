@@ -326,6 +326,7 @@ impl<'a> TimeSeriesPanel<'a> {
         // A chart on the grid of time names the two ends of its window. The
         // measurement reads the same labels as the draw.
         plot.label_bounds = self.window.and_then(window_labels);
+        let format = self.options.format_for(&plot.config);
         let values = if self.diverges(&plot) {
             let (upper, zero, lower) = self.side_labels(&plot, &self.ends_of(&plot));
             [upper, Some(zero), lower]
@@ -335,9 +336,11 @@ impl<'a> TimeSeriesPanel<'a> {
                 .max()
                 .unwrap_or(0) as u16
         } else {
-            let format = self.options.format_for(&plot.config);
             widest(&y_labels(plot.y_bounds, format, Style::default()))
         };
+        // The column has the width of its format, and a label that is wider
+        // takes more.
+        let values = values.max(format.widest_label());
         needed_label_width(&plot, self.time_labels, now, values)
     }
 
@@ -520,15 +523,19 @@ impl<'a> TimeSeriesPanel<'a> {
         mut value_labels: Vec<Line<'static>>,
     ) -> ChartParts<'a> {
         // A caller that draws a stack of panels states one width for the whole
-        // stack. Every chart of the stack then starts at the same cell.
-        if let Some(width) = self.label_width {
-            pad_labels(
-                &mut value_labels,
-                width.min(label_width_limit(area)),
-                self.theme.muted,
-                self.value_labels,
-            );
-        }
+        // stack. Every chart of the stack then starts at the same cell. A panel
+        // that states no width takes the width of its format, so the plot keeps
+        // its width while the labels change. A label that is wider than that
+        // width stays whole, and the column takes the width of that label.
+        let width = self
+            .label_width
+            .unwrap_or_else(|| self.options.format_for(&plot.config).widest_label());
+        pad_labels(
+            &mut value_labels,
+            width.min(label_width_limit(area)),
+            self.theme.muted,
+            self.value_labels,
+        );
         let alignment = match self.value_labels {
             LabelAlign::Left => Alignment::Left,
             LabelAlign::Right => Alignment::Right,
@@ -2122,6 +2129,28 @@ mod tests {
             .sum()
     }
 
+    /// Returns the labels of the axis of values that a reference chart draws.
+    ///
+    /// The panel pads each label to the width of its format (ADR 0113), so the
+    /// reference does the same. The argument `width` is the width of the area.
+    fn reference_labels(
+        panel: &TimeSeriesPanel<'_>,
+        plot: &Plot,
+        width: u16,
+    ) -> Vec<Line<'static>> {
+        let format = panel.options.format_for(&plot.config);
+        let mut labels = y_labels(plot.y_bounds, format, panel.theme.muted);
+        pad_labels(
+            &mut labels,
+            format
+                .widest_label()
+                .min(label_width_limit(Rect::new(0, 0, width, 1))),
+            panel.theme.muted,
+            LabelAlign::Right,
+        );
+        labels
+    }
+
     /// Draws the datasets that a filled chart of one series needs and no more.
     /// This function draws the `Area` datasets alone, with the axes of the
     /// panel. It is the reference that ratatui draws without a line pass.
@@ -2159,11 +2188,7 @@ mod tests {
                     // The panel puts each label at the right by default
                     // (ADR 0089), so the reference does the same.
                     .labels_alignment(Alignment::Right)
-                    .labels(y_labels(
-                        plot.y_bounds,
-                        panel.options.format_for(&plot.config),
-                        panel.theme.muted,
-                    )),
+                    .labels(reference_labels(panel, &plot, w)),
             )
             .hidden_legend_constraints((
                 ratatui_core::layout::Constraint::Ratio(0, 1),
@@ -2546,6 +2571,11 @@ mod tests {
     // the foreground colours, and the background colours. Five pictures of
     // docs/media depend on these cells.
 
+    // The label column holds the width of its format since ADR 0113. A label
+    // that is narrower than the column takes padding, and the padding takes the
+    // colour of the labels. The three pictures therefore hold that colour in
+    // the blank cells of the label column, and each other cell is as it was.
+
     const PICTURE_A: &str = r"╭network─────────────────────────────────────────────────────────────╮
 │ 42│                            ⣶⣶⣶⣶⣶⣶⣶⣶                            │
 │   │                            ⣿⣿⣿⣿⣿⣿⣿⣿                            │
@@ -2560,14 +2590,14 @@ mod tests {
 ╰────────────────────────────────────────────────────────────────────╯
 
 abbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-a_aaa____________________________00000000____________________________a
+aaaaa____________________________00000000____________________________a
 a___a____________________________00000000____________________________a
 a___a___________________________0000000000___________________________a
 a___a___________________________0000000000___________________________a
-a_aaa___________________________0000000000___________________________a
+aaaaa___________________________0000000000___________________________a
 a___a___________________________0000000000___________________________a
 a___a___________________________0000000000___________________________a
-a__aa1111111111111111111111111111111111111111111111111111111111111111a
+aaaaa1111111111111111111111111111111111111111111111111111111111111111a
 a___aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 aaaaa______________________________aaaa___________________________aaaa
 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -2603,18 +2633,18 @@ ______________________________________________________________________";
 ╰──────────────────────────────────────────────────────────╯
 
 abbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-a_aaa__________________________0000000000000000000000000000a
+aaaaa__________________________0000000000000000000000000000a
 a___a__________________________0000000000000000000000000000a
 a___a__________________________0000000000000000000000000000a
 a___a__________________________0000000000000000000000000000a
 a___a__________________________0000000000000000000000000000a
 a___a_____22222222_____________0000000000000222222220000000a
-a_aaa111221111111122111111111111111111111122111111112221111a
+aaaaa111221111111122111111111111111111111122111111112221111a
 a___a122221111111122221111111101111111122222111111112222111a
 a___a222221111111122222211111101111112222222111111112222221a
 a___a222221111111122222222211101111122222222111111112222222a
 a___a222221111111122222222222222222222222222111111112222222a
-a__aa000000000000000000000000002222222222222111111112222222a
+aaaaa000000000000000000000000002222222222222111111112222222a
 a___aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 aaaaa_________________________aaaa______________________aaaa
 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -2664,7 +2694,7 @@ ____________________________________________________________";
 ╰──────────────────────────────────────────────────────────────────────────────╯
 
 abbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-a_aaa___________________________________________________________________aaaaaaaa
+aaaaa___________________________________________________________________aaaaaaaa
 a___a____________________________________0000000000000000000000000000000a00000aa
 a___a____________________________________0000000000000000000000000000000a11111aa
 a___a____________________________________0000000000000000000000000000000a22222aa
@@ -2675,7 +2705,7 @@ a___a___________________________________000000000000000000000000000000000000000a
 a___a___________________________________000000000000000000000000000000000000000a
 a___a_________22222_____________________000000000000000000000022220000000000000a
 a___a______222222222222_________________000000000000000000222222222220000000000a
-a_aaa11111221111111111221111111111111111111111111111111112211111111112211111111a
+aaaaa11111221111111111221111111111111111111111111111111112211111111112211111111a
 a___a11122211111111111122211111111111111011111111111111222111111111112222111111a
 a___a12222211111111111122222111111111111011111111111122222111111111112222221111a
 a___a22222211111111111122222211111111111011111111111222222111111111112222222111a
@@ -2685,7 +2715,7 @@ a___a22222211111111111122222222222111111011111122222222222111111111112222222222a
 a___a22222211111111111122222222222221111011112222222222222111111111112222222222a
 a___a22222211111111111122222222222222221012222222222222222111111111112222222222a
 a___a22222211111111111122222222222222222222222222222222222111111111112222222222a
-a__aa00000000000000000000000000000000000022222222222222222111111111112222222222a
+aaaaa00000000000000000000000000000000000022222222222222222111111111112222222222a
 a___aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 aaaaa__________________________________aaaa_________________________________aaaa
 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -2720,7 +2750,9 @@ ________________________________________________________________________________
     /// Returns the options that state the top of the axis of values. The
     /// three pictures above hold the axis of the first version, which ended 5
     /// percent above the largest value. The round ends of ADR 0113 end the axis
-    /// at another number, so the pictures state the old end.
+    /// at another number, so the pictures state the old end. The pictures also
+    /// state the old width of the label column, which was 3 cells. The column
+    /// of a chart with no unit now holds 6 cells.
     fn top_of(max: f64) -> PanelOptions<'static> {
         PanelOptions {
             max: Some(max),
@@ -2735,6 +2767,7 @@ ________________________________________________________________________________
         let p = TimeSeriesPanel::new("network", PanelData::Frames(&f), &theme)
             .filled(true)
             .show_legend(false)
+            .label_width(3)
             .options(top_of(42.0));
         assert_eq!(picture_of(&render(&p, 70, 12), &theme, 2), PICTURE_A);
     }
@@ -2747,6 +2780,7 @@ ________________________________________________________________________________
         let p = TimeSeriesPanel::new("mix", PanelData::Frames(&f), &theme)
             .filled(true)
             .marker(Marker::HalfBlock)
+            .label_width(3)
             .options(top_of(63.0));
         assert_eq!(picture_of(&render(&p, 60, 16), &theme, 3), PICTURE_B);
     }
@@ -2757,6 +2791,7 @@ ________________________________________________________________________________
         let f = three_series_that_cross();
         let p = TimeSeriesPanel::new("mix", PanelData::Frames(&f), &theme)
             .filled(true)
+            .label_width(3)
             .options(top_of(63.0));
         assert_eq!(picture_of(&render(&p, 80, 26), &theme, 3), PICTURE_C);
     }
@@ -2863,11 +2898,7 @@ ________________________________________________________________________________
                     .style(panel.theme.axis)
                     .bounds(plot.y_bounds)
                     .labels_alignment(Alignment::Right)
-                    .labels(y_labels(
-                        plot.y_bounds,
-                        panel.options.format_for(&plot.config),
-                        panel.theme.muted,
-                    )),
+                    .labels(reference_labels(panel, &plot, w)),
             );
         let area = Rect::new(0, 0, w, h);
         let mut buf = Buffer::empty(area);
@@ -3283,11 +3314,7 @@ ________________________________________________________________________________
                     .style(panel.theme.axis)
                     .bounds(plot.y_bounds)
                     .labels_alignment(Alignment::Right)
-                    .labels(y_labels(
-                        plot.y_bounds,
-                        panel.options.format_for(&plot.config),
-                        panel.theme.muted,
-                    )),
+                    .labels(reference_labels(panel, &plot, w)),
             );
         let area = Rect::new(0, 0, w, h);
         let mut buf = Buffer::empty(area);
@@ -4850,7 +4877,9 @@ ________________________________________________________________________________
         });
         // The end of the lower side reads `118MiB/s`, which holds 8 cells. The
         // end of the upper side reads `1B/s`, and the zero line reads `0B/s`.
-        assert_eq!(p.measure_label_width(), 8);
+        // The column of the unit `bytes/s` in the long form holds 10 cells
+        // (`999.9MiB/s` has 10), and it covers each of those labels.
+        assert_eq!(p.measure_label_width(), 10);
         let buf = render(&p, 60, 12);
         let (upper, lower) = sides(&buf);
         assert_eq!(label_at(&buf, lower.end - 1), "118MiB/s", "{}", text(&buf));
@@ -5369,8 +5398,8 @@ mod align_tests {
         );
         assert_eq!(
             (long as usize, short as usize),
-            (long_drawn, short_drawn),
-            "The measured width must equal the widest label that the chart draws."
+            (10, 9),
+            "The measured width must equal the width of the format. The widest label that the chart draws holds {long_drawn} and {short_drawn} cells."
         );
     }
 
@@ -5572,7 +5601,11 @@ mod align_tests {
             now: TWO_PM + 120_000,
         };
         let p = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme).window(window);
-        assert_eq!(p.measure_label_width(), 2, "The label from now is -2m.");
+        assert_eq!(
+            p.measure_label_width(),
+            6,
+            "The column of a number with no unit holds 6 cells, and the label -2m needs 2."
+        );
         assert_eq!(
             p.time_labels(TimeLabels::Clock).measure_label_width(),
             7,
@@ -5591,7 +5624,14 @@ mod align_tests {
             to: 1_000,
             now: 61_000,
         };
-        let p = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme).window(window);
+        // The column of a percent holds 4 cells, so the label of the axis of time
+        // is the wider one.
+        let p = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
+            .options(PanelOptions {
+                unit: Some("percent"),
+                ..PanelOptions::default()
+            })
+            .window(window);
         assert_eq!(
             x_labels(
                 p.plot().expect("The frames hold data.").0.x_bounds,

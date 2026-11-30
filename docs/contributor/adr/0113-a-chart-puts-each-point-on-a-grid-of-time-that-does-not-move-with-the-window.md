@@ -94,7 +94,25 @@ point on a grid of time that does not move with the window.
      the axis still changes the whole shape one time, as a change of the scale
      does.
 6. The column of the value labels has one width that depends on the unit and the
-   form, as the columns of a table have (ADR 0087). This is answer 5.
+   form, as the columns of a table have (ADR 0087). This is answer 5. The code
+   holds the table in `NumberFormat::widest_label`, beside the format code:
+   - `percent` takes 4 cells, `celsius` 5, `seconds` 6, and a number with no
+     unit 6.
+   - A count of bytes takes four parts. The number takes 5 cells, as `999.9`
+     does. The letter of the scale takes 2 cells on the IEC scale and 1 cell on
+     the SI scale. The unit is `B`, `bit`, `b`, or none. The suffix `/s` takes
+     2 cells. The text `999.9Mi/s` takes 9 cells.
+   - A panel that states `decimals` takes 3 whole digits and the stated places.
+   - `parts_with_labels` pads each label to that width, at the side that
+     `value_labels` states (ADR 0089). A width that a caller states wins.
+   - A label that is wider than the width shows whole, and the column takes the
+     width of that label (ADR 0065 forbids a cut label). This happens for a
+     share of use above 999, for a number of seconds from 100, and for a
+     negative number. The plot then has another width for as long as the label
+     stays.
+   - `measure_label_width` reads the same width, so the stack rule `align`
+     gives the charts of one column one plot width with no measure of each
+     frame.
 7. The chart draws the newest step at once. The last column of dots can grow one
    time while its step fills. This is answer 6.
 8. The runtime schedules each refresh against a fixed clock, so that
@@ -178,7 +196,7 @@ step. A panel and a data source both use it, so they cannot differ.
 | 1 | The type `TimeGrid`, its tests, and this record (decisions 1, 2, and 4 in the form of the type) | in the code |
 | 2 | The sysinfo data source and the testdata data source reduce on the grid (decision 4). The Prometheus data source already puts both ends of its range on whole steps, and stage 2 adds one test of that rule. | in the code |
 | 3 | `TimeSeriesPanel` on the grid, the moves of decision 3, the edges, and the panel field of decision 2 (decisions 1, 2, 3, 7, 10, and 11) | in the code |
-| 4 | The axis of values and the width of the labels (decisions 5 and 6) | part A, the round ends, is in the code |
+| 4 | The axis of values and the width of the labels (decisions 5 and 6) | parts A and B are in the code |
 | 5 | Tests that the stat tile chart and the small chart of the grid panel move as one shape | later |
 | 6 | The documents and the pictures of each chart that moves | later |
 | 7 | The refresh against a fixed clock (decision 8) | in the code; ADR 0114 records it |
@@ -355,6 +373,13 @@ that rule out, because the fill of ratatui already reaches the largest sample
 of a column. The code now gives each point to ratatui.
 
 ## Designs that the project rejected
+
+- **Measure the widest label of each frame, and keep the largest width ever
+  seen.** The column would only grow, and a chart would keep a wide column
+  after a short peak. Fault: the width would then depend on the history of
+  the panel, and two runs of one dashboard would draw two charts.
+- **Cut a label to the fixed width.** A label that is wider than the width
+  would lose its last characters. ADR 0065 forbids a cut label.
 
 - **A bottom that is a round number that is not above the smallest value, with
   no margin.** A series that stays at a round value (20, for example) then lies

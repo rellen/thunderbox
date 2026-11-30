@@ -506,6 +506,13 @@ two ends of the axis. Each end is a round number, so the axis changes only when
 the data passes a round number. `TimeSeriesPanel::plot` applies it before the
 limits of the panel, and a diverging chart applies `round_up` to each side.
 
+The column of the labels of the axis of values also has a fixed width.
+`NumberFormat::widest_label` in `crates/thunderbox-widgets/src/value.rs` holds
+the table of widths, beside the rules that write a number. `parts_with_labels`
+pads each label to that width. `measure_label_width` reads it, so a stack of
+charts starts at one cell with no measure of each frame. A label that is
+wider than the width stays whole, and the column takes the width of that label.
+
 A chart that holds two series or more on one side of its plot moves by whole
 cells. The last column of its plot is then always the last column of dots of a
 cell. A panel that holds no window takes no grid, and it draws as it did before
