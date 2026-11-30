@@ -464,6 +464,11 @@ lists that part for each kind.
   panel give the range. A panel that states neither takes the range that the
   data source attached to the column. A column with no range takes the
   smallest and the largest value of its data, with zero added.
+- A gradient colours the text of the number of a bar gauge. A threshold
+  colours the bar of a bar gauge alone. A panel with no gradient writes the
+  number in the colour of the text.
+- A top panel colours the numbers of the column that gives the order alone.
+  Every other column keeps the colour of its data source.
 - The default gradient holds green, yellow, and red, in three equal parts of
   the range. A value that is equal to a level takes the colour above that
   level.

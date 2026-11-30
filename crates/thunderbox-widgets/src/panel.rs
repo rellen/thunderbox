@@ -384,6 +384,21 @@ impl<'a> PanelOptions<'a> {
             .unwrap_or(fallback)
     }
 
+    /// Returns `true` when [`PanelOptions::color_for`] returns the colour of
+    /// the gradient for this value.
+    ///
+    /// A panel whose number keeps the colour of the text under a threshold
+    /// asks this question first. The method returns `false` for a panel with
+    /// no gradient, for an identifier, and for a value that is not finite.
+    pub fn colours_by_gradient(
+        &self,
+        value: f64,
+        config: &FieldConfig,
+        data: Option<(f64, f64)>,
+    ) -> bool {
+        !config.identifier && value.is_finite() && self.gradient_for(config, data).is_some()
+    }
+
     /// Returns the gradient of the panel on the range of one column, or
     /// `None` when the panel states no gradient that it can use.
     fn gradient_for(&self, config: &FieldConfig, data: Option<(f64, f64)>) -> Option<AxisGradient> {
@@ -1517,5 +1532,26 @@ grid = { x = 0, y = 0, w = 6, h = 4 }
             PanelOptions::from_panel(&dashboard.panels[0]).gradient,
             None
         );
+    }
+
+    #[test]
+    fn colours_by_gradient_is_true_for_a_finite_number_under_a_gradient_only() {
+        let gradient = Gradient::default();
+        let with = PanelOptions {
+            min: Some(0.0),
+            max: Some(90.0),
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        let none = PanelOptions::default();
+        let plain = FieldConfig::default();
+        let identifier = FieldConfig {
+            identifier: true,
+            ..Default::default()
+        };
+        assert!(with.colours_by_gradient(40.0, &plain, None));
+        assert!(!with.colours_by_gradient(f64::NAN, &plain, None));
+        assert!(!with.colours_by_gradient(40.0, &identifier, None));
+        assert!(!none.colours_by_gradient(40.0, &plain, None));
     }
 }

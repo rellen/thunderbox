@@ -6,7 +6,7 @@
 | Recorded | 2026-11-30 |
 | Source | [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md) |
 | Code | `crates/thunderbox-widgets/src/panel.rs`, `crates/thunderbox-widgets/src/theme.rs`, `crates/thunderbox-core/src/dashboard.rs`, `crates/thunderbox/src/default.toml` |
-| Tests | `color_for_divides_the_range_of_the_panel_into_equal_parts_for_a_gradient`, `color_for_gives_a_value_on_a_level_the_colour_above_that_level`, `color_for_reads_the_range_of_the_panel_then_of_the_column_then_of_the_data`, `color_for_reads_the_levels_of_a_gradient_in_bits_on_a_panel_that_shows_bits`, `a_gradient_of_the_panel_wins_over_the_thresholds_of_the_column`, `color_for_returns_the_fallback_for_an_identifier_under_a_gradient`, `color_for_returns_the_fallback_for_a_value_that_is_not_finite_under_a_gradient`, `color_for_with_no_gradient_returns_the_colour_of_the_threshold`, `from_panel_reads_the_gradient_field`, `a_gradient_colours_each_bar_by_its_value_in_the_range_of_the_panel`, `a_gradient_colours_the_bar_of_a_gauge_by_its_value`, `a_gradient_colours_the_number_and_the_small_chart_of_a_tile_by_the_value`, `a_gradient_colours_each_cell_of_a_table_by_its_own_value`, `a_gradient_of_a_top_panel_wins_over_the_thresholds_of_the_column_that_gives_the_order`, `a_gradient_of_a_top_panel_leaves_each_other_column_to_its_data_source`, `a_chart_reads_the_gradient_that_its_options_state`, `validate_accepts_a_gradient_on_each_panel_that_shows_a_chart_or_a_number`, `validate_returns_an_error_for_a_gradient_on_a_row_panel`, `validate_returns_an_error_for_a_gradient_and_a_threshold_on_a_panel_that_shows_a_number`, `a_time_series_panel_can_state_a_gradient_and_a_threshold`, `the_panels_of_the_processor_and_of_the_cores_state_a_gradient_over_0_to_100`, and the tests of `crates/thunderbox-dashboard/tests/number_gradient.rs` |
+| Tests | `color_for_divides_the_range_of_the_panel_into_equal_parts_for_a_gradient`, `colours_by_gradient_is_true_for_a_finite_number_under_a_gradient_only`, `a_gradient_colours_the_number_of_a_bar_by_its_value`, `a_panel_with_no_gradient_writes_the_number_of_a_bar_in_the_colour_of_the_text`, `a_gradient_colours_the_number_of_a_gauge_by_its_value`, `a_panel_with_no_gradient_writes_the_number_of_a_gauge_in_the_colour_of_the_series`, `a_panel_with_no_gradient_writes_the_number_of_a_tile_in_the_colour_of_the_series`, `a_panel_with_no_gradient_writes_each_number_of_a_table_in_the_colour_of_the_text`, `a_gradient_colours_the_number_of_the_column_that_gives_the_order_by_its_value`, `a_panel_with_no_gradient_writes_the_number_of_a_top_panel_in_the_colour_of_the_text`, `color_for_gives_a_value_on_a_level_the_colour_above_that_level`, `color_for_reads_the_range_of_the_panel_then_of_the_column_then_of_the_data`, `color_for_reads_the_levels_of_a_gradient_in_bits_on_a_panel_that_shows_bits`, `a_gradient_of_the_panel_wins_over_the_thresholds_of_the_column`, `color_for_returns_the_fallback_for_an_identifier_under_a_gradient`, `color_for_returns_the_fallback_for_a_value_that_is_not_finite_under_a_gradient`, `color_for_with_no_gradient_returns_the_colour_of_the_threshold`, `from_panel_reads_the_gradient_field`, `a_gradient_colours_each_bar_by_its_value_in_the_range_of_the_panel`, `a_gradient_colours_the_bar_of_a_gauge_by_its_value`, `a_gradient_colours_the_number_and_the_small_chart_of_a_tile_by_the_value`, `a_gradient_colours_each_cell_of_a_table_by_its_own_value`, `a_gradient_of_a_top_panel_wins_over_the_thresholds_of_the_column_that_gives_the_order`, `a_gradient_of_a_top_panel_leaves_each_other_column_to_its_data_source`, `a_chart_reads_the_gradient_that_its_options_state`, `validate_accepts_a_gradient_on_each_panel_that_shows_a_chart_or_a_number`, `validate_returns_an_error_for_a_gradient_on_a_row_panel`, `validate_returns_an_error_for_a_gradient_and_a_threshold_on_a_panel_that_shows_a_number`, `a_time_series_panel_can_state_a_gradient_and_a_threshold`, `the_panels_of_the_processor_and_of_the_cores_state_a_gradient_over_0_to_100`, and the tests of `crates/thunderbox-dashboard/tests/number_gradient.rs` |
 | Related | [ADR 0007](0007-the-settings-of-a-panel-win-over-the-column.md), [ADR 0083](0083-a-column-can-hold-identifiers.md), [ADR 0100](0100-a-panel-can-show-a-count-of-bytes-in-bits.md), [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md) |
 
 This record adds to ADR 0102. It replaces one rule of that record: the first
@@ -46,13 +46,18 @@ column, then the smallest and the largest value of the data.
    panels calls it. `PanelOptions` holds the gradient in its field `gradient`,
    and `PanelOptions::from_panel` fills it. The parts are:
    - the number and the small chart of a stat tile;
-   - the bar of a gauge;
-   - the bar of a bar gauge. The text of its number took no colour of a
-     threshold, and it takes no colour of a gradient;
+   - the bar of a gauge, and the text of its number. The bar paints the
+     colour under that text, and the text shows the colour;
+   - the bar of a bar gauge, and the text of the number beside the bar. A
+     threshold colours the bar alone, and the text of the number keeps the
+     colour of the text on a panel with no gradient. The method
+     `PanelOptions::colours_by_gradient` tells the bar gauge whether
+     `color_for` returns the colour of a gradient for a value;
    - the text of each number of a table;
    - the text of each number of the column that gives the order of a top
      panel. The settings of a top panel describe that column alone, and the
-     gradient follows the same rule.
+     gradient follows the same rule. Every other column of a top panel keeps
+     the colour that its data source gives.
 3. **The range.** The gradient divides the range that
    `PanelOptions::bounds_for` returns for the column. `color_for` therefore
    takes one more argument, which holds the smallest and the largest value of
@@ -103,6 +108,8 @@ column, then the smallest and the largest value of the data.
   numbers of two columns can then show two colours.
 - The bar gauge `cores` no longer shows red from 80 percent. It shows yellow
   from about 33 percent and red from about 67 percent.
+- The numbers of the bar gauge `cores` take the colour of the bar. The
+  picture of the scene `app` shows that colour.
 - The table finds the range of a column for each cell of a panel that states a
   gradient and no range. The section Measurements gives the time.
 - A dashboard file that stated a gradient on a row panel got an error before,
@@ -143,6 +150,11 @@ failed. Every rule made a test fail.
 | 7 | The table of the cores states the gradient. | 1 |
 | 7 | The table of the cores states its range. | 1 |
 | 7 | The bar gauge `cores` states no threshold. | 9 |
+| 2 | The bar gauge colours the text of its number with the gradient. | 1 |
+| 2 | The gauge draws the bar and its number with the colour of `color_for`. | 7 |
+| 2 | The stat panel draws its number with the colour of `color_for`. | 6 |
+| 2 | The table draws each number with the colour of `color_for`. | 13 |
+| 2 | The top panel gives its gradient to the column that gives the order. | 5 |
 | 9 | A chart reads the gradient of its options. | 1 |
 | 9 | The builder of a chart wins over its options. | 1 |
 
@@ -178,9 +190,6 @@ a panel, in place of 0.6 seconds. Three recordings then held 196,805 to
   changes. The range of the panel comes first, and the documents ask for it.
 - **A gradient as the default of a panel.** The user asked for an option. A
   panel that states no field draws as before.
-- **A colour for the text of the number of a bar gauge.** The bar already
-  carries the colour, and the text took no colour of a threshold before. The
-  rule stays "each part that took the colour of a threshold".
 - **The gradient on every column of a top panel.** The fields `min` and `max`
   of the panel give one range. A list of processes holds a share of the
   processor beside a count of bytes, and one range cannot describe both.

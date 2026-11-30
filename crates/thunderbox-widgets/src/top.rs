@@ -1423,4 +1423,61 @@ mod tests {
             "{out}"
         );
     }
+
+    /// Returns one frame that holds three processes with a low, a middle, and
+    /// a high number in the column `cpu`.
+    fn three_loads() -> Vec<Frame> {
+        vec![Frame::named(
+            "processes",
+            vec![
+                text_field("name", &["idle", "editor", "cargo"]),
+                number_field("cpu", "percent", vec![Some(10.0), Some(50.0), Some(90.0)]),
+            ],
+        )]
+    }
+
+    #[test]
+    fn a_gradient_colours_the_number_of_the_column_that_gives_the_order_by_its_value() {
+        let theme = Theme::default();
+        let f = three_loads();
+        let gradient = thunderbox_core::Gradient::default();
+        let p = TopPanel::new("processes", PanelData::Frames(&f), &theme)
+            .sort_by("cpu")
+            .options(PanelOptions {
+                min: Some(0.0),
+                max: Some(100.0),
+                gradient: Some(&gradient),
+                ..Default::default()
+            });
+        let buf = render(&p, 40, 8);
+        let out = text(&buf);
+        for (cell, want) in [
+            ("10%", Color::Green),
+            ("50%", Color::Yellow),
+            ("90%", Color::Red),
+        ] {
+            assert_eq!(
+                crate::panel::colour_of(&buf, cell),
+                Some(want),
+                "The number {cell}. {out}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_panel_with_no_gradient_writes_the_number_of_a_top_panel_in_the_colour_of_the_text() {
+        let theme = Theme::default();
+        let f = three_loads();
+        let p = TopPanel::new("processes", PanelData::Frames(&f), &theme)
+            .sort_by("cpu")
+            .options(PanelOptions {
+                min: Some(0.0),
+                max: Some(100.0),
+                ..Default::default()
+            });
+        let buf = render(&p, 40, 8);
+        for cell in ["10%", "50%", "90%"] {
+            assert_eq!(crate::panel::colour_of(&buf, cell), theme.text.fg);
+        }
+    }
 }

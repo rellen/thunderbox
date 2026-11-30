@@ -59,8 +59,9 @@ same parts.
 - The filled part takes the colour of the threshold that the number reaches. A
   number that reaches no threshold takes the colour of its series.
 - A panel that states the field `gradient` gives the filled part the colour of
-  the gradient at the number. The gradient divides the range of the meter.
-  Such a panel reads no threshold.
+  the gradient at the number. The text of the number stands on the bar, and it
+  shows the same colour. The gradient divides the range of the meter. Such a
+  panel reads no threshold.
 - The text of the number stands in the middle of the bar. The bar shows no text
   when the whole text does not fit the width.
 - A number below the range gives an empty bar. A number above the range gives a

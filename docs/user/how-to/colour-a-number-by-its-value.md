@@ -120,8 +120,8 @@ A panel that states `bits = true` states `min`, `max`, and the levels in bits.
 | kind | the part that takes the colour |
 |---|---|
 | `stat` | The number and its small chart. |
-| `gauge` | The bar. |
-| `bargauge` | The bar. The text of the number keeps its colour. |
+| `gauge` | The bar, and the text of the number on it. |
+| `bargauge` | The bar, and the text of the number beside it. |
 | `table` | The text of each number. |
 | `top` | The text of each number of the column that gives the order. |
 

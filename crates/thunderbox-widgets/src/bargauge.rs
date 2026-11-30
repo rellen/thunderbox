@@ -361,9 +361,16 @@ impl Widget for &BarGaugePanel<'_> {
             spans.push(Span::styled(track, self.theme.muted));
             if parts.value > 0 {
                 spans.push(Span::raw(" "));
+                // A gradient colours the number as it colours the bar. Under
+                // no gradient the number keeps the colour of the text.
+                let number_style = if self.options.colours_by_gradient(s.value, s.config, range) {
+                    Style::default().fg(color)
+                } else {
+                    self.theme.text
+                };
                 spans.push(Span::styled(
                     pad_before(&values[i], parts.value),
-                    self.theme.text,
+                    number_style,
                 ));
             }
             let y = inner.y.saturating_add(i as u16);
@@ -1241,5 +1248,47 @@ mod tests {
         let buf = render(&p, 40, 5);
         assert_eq!(bar_color(&buf, 1), Some(theme.series_color(0)));
         assert_eq!(bar_color(&buf, 2), Some(theme.series_color(1)));
+    }
+
+    #[test]
+    fn a_gradient_colours_the_number_of_a_bar_by_its_value() {
+        let f = frames(&[("a", 10.0), ("b", 50.0), ("c", 90.0)]);
+        let theme = Theme::default();
+        let gradient = thunderbox_core::Gradient::default();
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            gradient: Some(&gradient),
+            ..Default::default()
+        };
+        let p = BarGaugePanel::new("load", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 40, 5);
+        let out = text(&buf);
+        for (cell, want) in [
+            ("10", Color::Green),
+            ("50", Color::Yellow),
+            ("90", Color::Red),
+        ] {
+            assert_eq!(
+                crate::panel::colour_of(&buf, cell),
+                Some(want),
+                "The number {cell}. {out}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_panel_with_no_gradient_writes_the_number_of_a_bar_in_the_colour_of_the_text() {
+        let f = frames(&[("a", 10.0), ("b", 90.0)]);
+        let theme = Theme::default();
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            ..Default::default()
+        };
+        let p = BarGaugePanel::new("load", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 40, 5);
+        assert_eq!(crate::panel::colour_of(&buf, "10"), theme.text.fg);
+        assert_eq!(crate::panel::colour_of(&buf, "90"), theme.text.fg);
     }
 }

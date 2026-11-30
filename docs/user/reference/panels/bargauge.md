@@ -58,8 +58,10 @@ A row holds these parts, from the left to the right:
 - The bar takes the colour of the threshold that the number reaches. A number
   that reaches no threshold takes the colour of its series.
 - A panel that states the field `gradient` gives each bar the colour of the
-  gradient at its number. The gradient divides the range of the bar. Such a
-  panel reads no threshold. The text of the number keeps its colour.
+  gradient at its number. The text of the number takes the same colour. The
+  gradient divides the range of the bar. Such a panel reads no threshold. A
+  panel with a threshold and no gradient writes the number in the colour of the
+  text.
 - A number below the range gives an empty bar. A number above the range gives a
   full bar.
 - The panel shows the name for one series as well.
@@ -106,7 +108,7 @@ The panel finds each end of the range with the first rule that applies:
 | `max` | The panel puts this value at the right end of each bar. The value counts bits when the panel states `bits = true`. |
 | `reduce` | The panel reduces each series to one number with this step. |
 | `[[panel.threshold]]` | The panel colours each bar with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
-| `gradient` | The panel colours each bar with the colour of the gradient at its number. The program rejects a panel that states a gradient and a threshold. |
+| `gradient` | The panel colours each bar, and the text of its number, with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
 | `[[panel.target]]` | The panel shows one row for each series of the answer of each target. |
 
 ## Texts that the panel can draw

@@ -1288,4 +1288,49 @@ mod tests {
             assert!(colors.contains(&want), "No meter is {want:?}.");
         }
     }
+
+    /// Returns the colour of the number of a gauge that shows one value. The
+    /// range is 0 to 100, and the `gradient` argument is the gradient of the
+    /// panel.
+    ///
+    /// The bar paints the cell of a number that it covers with its colour as
+    /// the background. The function therefore returns the background in that
+    /// cell, and the foreground in every other cell.
+    fn number_color(value: f64, gradient: Option<&thunderbox_core::Gradient>) -> Option<Color> {
+        let f = frames(&[("usage", value)]);
+        let theme = Theme::default();
+        let options = PanelOptions {
+            gradient,
+            ..percent()
+        };
+        let p = GaugePanel::new("Load", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 40, 8);
+        let wanted = format!("{value:.0}%");
+        let first = wanted.chars().next()?.to_string();
+        buf.content
+            .iter()
+            .find(|cell| cell.symbol() == first && cell.fg != Color::Reset)
+            .map(|cell| cell.fg)
+            .or_else(|| {
+                buf.content
+                    .iter()
+                    .find(|cell| cell.symbol() == first)
+                    .map(|cell| cell.bg)
+            })
+    }
+
+    #[test]
+    fn a_gradient_colours_the_number_of_a_gauge_by_its_value() {
+        let gradient = thunderbox_core::Gradient::default();
+        assert_eq!(number_color(20.0, Some(&gradient)), Some(Color::Green));
+        assert_eq!(number_color(50.0, Some(&gradient)), Some(Color::Yellow));
+        assert_eq!(number_color(95.0, Some(&gradient)), Some(Color::Red));
+    }
+
+    #[test]
+    fn a_panel_with_no_gradient_writes_the_number_of_a_gauge_in_the_colour_of_the_series() {
+        let theme = Theme::default();
+        assert_eq!(number_color(20.0, None), Some(theme.series_color(0)));
+        assert_eq!(number_color(95.0, None), Some(theme.series_color(0)));
+    }
 }

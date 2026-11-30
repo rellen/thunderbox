@@ -1460,4 +1460,19 @@ mod tests {
         let number = buf.content.iter().find(|c| c.symbol() == "█").map(|c| c.fg);
         assert_eq!(number, Some(Color::Yellow));
     }
+
+    #[test]
+    fn a_panel_with_no_gradient_writes_the_number_of_a_tile_in_the_colour_of_the_series() {
+        let f = frames(vec![Some(5.0), Some(50.0), Some(95.0)]);
+        let theme = Theme::default();
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            ..Default::default()
+        };
+        let p = StatPanel::new("n", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 20, 10);
+        let number = buf.content.iter().find(|c| c.symbol() == "█").map(|c| c.fg);
+        assert_eq!(number, Some(theme.series_color(0)));
+    }
 }

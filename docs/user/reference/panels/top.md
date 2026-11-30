@@ -74,7 +74,9 @@ states the pattern.
   column that gives the order. They apply to no other column.
 - The field `gradient` of the panel, with the fields `min` and `max` that give
   its range, applies to the column that gives the order alone. The gradient
-  wins over each threshold that the data source attached to that column.
+  wins over each threshold that the data source attached to that column. The
+  panel writes each number of that column in the colour of the gradient at the
+  number. Every other column keeps the colour that its data source gives.
 - The fields `scale`, `short`, and `bits` apply to every column. A column that holds
   bytes reads them, and a column of another unit ignores them.
 - Every other column keeps the configuration that its data source states. A

@@ -2305,4 +2305,20 @@ mod tests {
             "An identifier is a name, and a gradient colours a value."
         );
     }
+
+    #[test]
+    fn a_panel_with_no_gradient_writes_each_number_of_a_table_in_the_colour_of_the_text() {
+        let theme = Theme::default();
+        let f = two_columns();
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            ..Default::default()
+        };
+        let p = TablePanel::new("load", PanelData::Frames(&f), &theme).options(options);
+        let buf = render(&p, 40, 7);
+        for cell in ["11", "55", "99"] {
+            assert_eq!(crate::panel::colour_of(&buf, cell), theme.text.fg);
+        }
+    }
 }
