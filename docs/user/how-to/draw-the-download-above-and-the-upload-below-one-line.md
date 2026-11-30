@@ -6,6 +6,12 @@ line, and the others fill down from it. The download and the upload of a
 network are an example: a reader sees both directions in one panel, and no
 series hides the other.
 
+![One chart with a zero line in its middle. The series download fills the rows above the line in one colour, and the series upload fills the rows below the line in another colour. The labels of the axis read 100/s at the top, 0/s at the zero line, and 100/s at the bottom.](../../media/diverging_chart.gif)
+
+The series `download` fills up from the zero line, and the series `upload`
+fills down from it. Look at the three labels at the left: the label at the
+bottom reads `100/s`, with no minus sign.
+
 ## Put one target below the zero line
 
 1. Find the panel of the kind `timeseries` in your dashboard file.

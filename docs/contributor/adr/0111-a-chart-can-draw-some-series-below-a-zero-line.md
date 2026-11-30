@@ -147,7 +147,7 @@ The three errors of `Dashboard::validate` have these texts:
   changes the place of a value on the axis of values alone, and it changes no
   time of a point. That work must keep the tests of this record green.
 - Each picture that draws the built-in dashboard changes. The scene `app`
-  draws it.
+  draws it, and a new scene `diverging_chart` draws one such chart alone.
 
 ## Measurements
 
@@ -208,6 +208,11 @@ the bottom of one axis, as the panel `network` did before this record.
 |---|---|---|
 | 38 by 9 | 84 | 101 |
 | 110 by 32 | 638 | 695 |
+
+**The pictures.** `docs/media/diverging_chart.gif` holds 17,410 bytes. Three
+recordings of the scene `app` held 193,231 bytes, 189,351 bytes, and 189,596
+bytes. `docs/media/demo.gif` is the second one. Both are under the limit of
+200 kilobytes.
 
 ## Designs that the project rejected
 

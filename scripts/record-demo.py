@@ -30,6 +30,8 @@ own list of keys. The scenes are these:
                     second in bits.
     title_padding   Three small panels whose titles stand between two corners of
                     the border, under the rule `title_padding = "corners"`.
+    diverging_chart One diverging chart, with a download above its zero line
+                    and an upload below it.
     not_a_terminal  The program with its standard output sent to a file.
     unknown_option  The program with an option that it does not know.
     help            The program with the option `--help`.
@@ -341,6 +343,41 @@ expr = "ramp"
 legend = "series {{series}}"
 """
 
+# The dashboard of the scene `diverging_chart`.
+#
+# The one panel draws a diverging chart, which holds a zero line in the middle
+# of its plot. The first target draws above that line. The second target states
+# `below = true`, so its series draws below the line. Both series read the data
+# source testdata, so the scene shows no data of this machine. The data source
+# declares the range 0 to 100 for each series, so both sides end at 100.
+DIVERGING_DASHBOARD = """
+title = "diverging"
+refresh = "1s"
+
+[time]
+from = "now-1m"
+to = "now"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "network"
+kind = "timeseries"
+unit = "bytes/s"
+short = true
+grid = { x = 0, y = 0, w = 24, h = 10 }
+[[panel.target]]
+source = "test"
+expr = "random_walk"
+legend = "download"
+[[panel.target]]
+source = "test"
+expr = "sine"
+legend = "upload"
+below = true
+"""
+
 # The dashboard of the gradient scene.
 #
 # The three panels draw the same wave of one series, on an axis from 0 to 100.
@@ -593,6 +630,22 @@ SCENES = {
             # The testdata data source builds the points of the whole window at
             # once, so both charts are full from the first frame.
             (6.0, ""),
+            (0.4, "q"),  # Stop the program.
+        ],
+    },
+    # This scene records one diverging chart. The scene sends no key. The
+    # download fills up from the zero line, and the upload fills down from it.
+    "diverging_chart": {
+        "program": "target/debug/thunderbox",
+        "dashboard": DIVERGING_DASHBOARD,
+        "cols": 80,
+        # The terminal holds 20 lines, so the chart is tall enough for its
+        # legend, which names the two series.
+        "rows": 20,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so the chart is full from the first frame.
+            (4.0, ""),
             (0.4, "q"),  # Stop the program.
         ],
     },

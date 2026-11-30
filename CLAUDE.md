@@ -668,7 +668,7 @@ and no reason is a fault.
 
 A picture is a file in the GIF format, and `docs/media` holds each one. Keep
 each picture under 200 kilobytes. The pictures of `docs/media` hold 1.5
-kilobytes to 197 kilobytes today, and `demo.gif` holds the largest of those. No
+kilobytes to 189 kilobytes today, and `demo.gif` holds the largest of those. No
 command measures a picture against the limit, and the workflow reads no file of
 `docs/media`. Measure the picture yourself after you record a scene.
 
@@ -715,7 +715,7 @@ text of the second kind:
 
 | the text | where it lives | the scenes that draw it |
 |---|---|---|
-| the status row, which ends with the list of the keys | `status_text`, `KEYS` and `ROW_KEY` in `crates/thunderbox/src/main.rs` | `app`, `stack_none`, `stack_column`, `variables`, `too_small`, `rows`, `bits`, `gradient`, `grid`, `title_padding`. The hint `ROW_KEY` appears in `rows` alone, because no other scene draws a dashboard that holds a row panel. |
+| the status row, which ends with the list of the keys | `status_text`, `KEYS` and `ROW_KEY` in `crates/thunderbox/src/main.rs` | `app`, `stack_none`, `stack_column`, `variables`, `too_small`, `rows`, `bits`, `gradient`, `grid`, `title_padding`, `diverging_chart`. The hint `ROW_KEY` appears in `rows` alone, because no other scene draws a dashboard that holds a row panel. |
 | the row of the variables | `Variables::row_text` in `crates/thunderbox-dashboard/src/variable.rs`, and `VARIABLE_KEYS` in `crates/thunderbox/src/main.rs` | `variables` alone. The dashboard of every other scene declares no variable, and the program then draws no such row. |
 | the row of the keys of an example | the text inside that example | the scene of that example alone |
 
