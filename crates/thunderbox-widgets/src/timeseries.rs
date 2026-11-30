@@ -374,7 +374,8 @@ impl<'a> TimeSeriesPanel<'a> {
         let mut plot = collect(frames)?;
         // A limit that the panel states wins over the data source, and over the
         // data. The meter panels follow the same order.
-        apply_limits(&mut plot, self.options.min, self.options.max);
+        let (min, max) = self.options.limits_of_panel(&plot.config);
+        apply_limits(&mut plot, min, max);
         let now = match self.window {
             Some(window) => {
                 cover_window(&mut plot, window);
@@ -2955,6 +2956,24 @@ mod align_tests {
             FieldConfig::default(),
         );
         assert!(labels.contains("GiB/s"), "{labels}");
+    }
+
+    /// The limit of the panel counts bits, and the data counts bytes. The top
+    /// label of the axis therefore reads the limit that the panel states.
+    #[test]
+    fn the_axis_of_a_panel_in_bits_ends_at_the_limit_that_the_panel_states_in_bits() {
+        let labels = rate_labels(
+            PanelOptions {
+                unit: Some("bytes/s"),
+                scale: Some(thunderbox_core::Scale::Si),
+                bits: Some(true),
+                min: Some(0.0),
+                max: Some(80.0e9),
+                ..Default::default()
+            },
+            FieldConfig::default(),
+        );
+        assert!(labels.contains("80Gbit/s"), "{labels}");
     }
 
     #[test]

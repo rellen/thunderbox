@@ -110,10 +110,11 @@ compare two refreshes.
 | `decimals` | The panel writes the number and the range row with this number of decimal places. |
 | `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
 | `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
-| `min` | The panel puts this value at the left end of each meter. |
-| `max` | The panel puts this value at the right end of each meter. |
+| `bits` | The panel writes a count of bytes in bits when the value is `true`. |
+| `min` | The panel puts this value at the left end of each meter. The value counts bits when the panel states `bits = true`. |
+| `max` | The panel puts this value at the right end of each meter. The value counts bits when the panel states `bits = true`. |
 | `reduce` | The panel reduces each series to one number with this step. |
-| `[[panel.threshold]]` | The panel colours the bar with the colour of the threshold that the number reaches. |
+| `[[panel.threshold]]` | The panel colours the bar with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
 | `[[panel.target]]` | The panel shows one meter for each series of the answer of each target. |
 
 ## Texts that the panel can draw

@@ -238,6 +238,13 @@ pub struct FieldConfig {
     /// has a short form.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub short: Option<bool>,
+    /// States whether a panel shows a count of bytes in bits. A panel that
+    /// states this field wins over this field. A column that states no value
+    /// stays in bytes. Only a count of bytes has a form in bits. The column
+    /// holds bytes in both cases, and the panel multiplies each number by 8
+    /// when it writes the number.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bits: Option<bool>,
     /// The smallest value that an axis shows.
     pub min: Option<f64>,
     /// The largest value that an axis shows.
@@ -255,8 +262,8 @@ pub struct FieldConfig {
     ///   for it, so a legend pattern, a reduction, and a chart skip it.
     /// - A panel writes every digit of each number. It writes no letter of the
     ///   scale, such as `K`, and it writes no unit.
-    /// - The `unit`, the `decimals`, the `scale`, the `short` field, and the
-    ///   thresholds of a panel never apply to it. The `decimals` of this
+    /// - The `unit`, the `decimals`, the `scale`, the `short` field, the
+    ///   `bits` field, and the thresholds of a panel never apply to it. The `decimals` of this
     ///   configuration applies when the data source states it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub identifier: bool,
@@ -518,6 +525,26 @@ mod tests {
         };
         let text = toml::to_string(&config).unwrap();
         assert!(text.contains("width = 6"), "{text}");
+        let back: FieldConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back, config);
+    }
+
+    #[test]
+    fn an_ordinary_configuration_writes_no_bits_key() {
+        let text = toml::to_string(&FieldConfig::default()).unwrap();
+        assert!(!text.contains("bits"), "The form changed. {text}");
+        let back: FieldConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back.bits, None);
+    }
+
+    #[test]
+    fn a_bits_field_survives_a_round_trip_through_toml() {
+        let config = FieldConfig {
+            bits: Some(true),
+            ..Default::default()
+        };
+        let text = toml::to_string(&config).unwrap();
+        assert!(text.contains("bits = true"), "{text}");
         let back: FieldConfig = toml::from_str(&text).unwrap();
         assert_eq!(back, config);
     }

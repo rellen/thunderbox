@@ -245,10 +245,15 @@ share of the width of the panel, and the text of a cell never changes a width.
 [ADR 0007](adr/0007-the-settings-of-a-panel-win-over-the-column.md) states how
 the settings of a panel and the configuration of a column combine.
 `PanelOptions::format_for` is the one place that applies that rule. It returns
-a `NumberFormat`, which holds the unit, the decimal places, the scale, and the
-form of a number. Every panel writes a number with that value.
+a `NumberFormat`, which holds the unit, the decimal places, the scale, the short
+form, and the form in bits of a number. Every panel writes a number with that value.
 [ADR 0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md)
 states the scale and the form of a count of bytes.
+[ADR 0100](adr/0100-a-panel-can-show-a-count-of-bytes-in-bits.md) states the
+form in bits. A column stays in bytes, and the panel multiplies each number by
+`BITS_IN_A_BYTE` when it writes the number. `PanelOptions::bounds_for` and
+`PanelOptions::color_for` read the limits of the panel in bits, and they leave
+the limits of the column in bytes.
 [ADR 0008](adr/0008-draw-each-chart-through-a-wrapper-of-the-project.md) states
 the wrapper that each chart must use, and that the code does not use yet.
 
@@ -420,6 +425,7 @@ documents of each feature that exists.
 | the legend pattern | [how-to](../user/how-to/name-each-series.md), [reference](../user/reference/legend-patterns.md) | 0017 |
 | the thresholds and the units | [how-to](../user/how-to/colour-a-value-that-reaches-a-bound.md), [reference](../user/reference/numbers-and-units.md) | 0007, 0080 |
 | the field `scale` and the field `short` of a panel and of a column, which write a count of bytes | [reference of the dashboard file](../user/reference/dashboard-file.md), [numbers and units](../user/reference/numbers-and-units.md) | 0097 |
+| the field `bits` of a panel and of a column, which writes a count of bytes in bits | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-a-rate-in-bits.md), [numbers and units](../user/reference/numbers-and-units.md) | 0100 |
 | the field `input` of a target, which converts the input unit into bytes | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/convert-an-input-unit-into-bytes.md), [numbers and units](../user/reference/numbers-and-units.md) | 0098, 0099 |
 | one width for a stack of charts | [how-to](../user/how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | 0039, 0089 |
 | the marker | [how-to](../user/how-to/change-the-glyph-of-a-chart.md) | 0009 |

@@ -1,6 +1,6 @@
 //! Text for a number, and text for a moment in time.
 
-use thunderbox_core::{Scale, TimeWindow, Timestamp};
+use thunderbox_core::{BITS_IN_A_BYTE, Scale, TimeWindow, Timestamp};
 
 /// A count of milliseconds in one second.
 const SECOND_MS: f64 = 1_000.0;
@@ -22,13 +22,14 @@ pub const MISSING: &str = "—";
 
 /// The rules that write one number.
 ///
-/// A panel resolves these four fields from the panel and from the column, and
+/// A panel resolves these five fields from the panel and from the column, and
 /// then it calls [`NumberFormat::text`]. [`crate::PanelOptions::format_for`] holds that
 /// rule of resolution. The default value writes a count of bytes on the IEC
 /// scale, in the long form.
 ///
 /// A count of bytes is the unit `bytes` or the unit `bytes/s`. Only a count of
-/// bytes reads `scale` and `short`. A number with no unit keeps the SI scale.
+/// bytes reads `scale`, `short`, and `bits`. A number with no unit keeps the SI
+/// scale.
 /// A unit that no rule knows also keeps it, because a count of things has no
 /// scale of 1024.
 ///
@@ -48,6 +49,12 @@ pub const MISSING: &str = "—";
 ///     ..format
 /// };
 /// assert_eq!(si.text(12_300_000.0), "12.3M/s");
+/// let bits = NumberFormat {
+///     bits: true,
+///     short: false,
+///     ..si
+/// };
+/// assert_eq!(bits.text(12_500_000.0), "100Mbit/s");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct NumberFormat<'a> {
@@ -61,6 +68,10 @@ pub struct NumberFormat<'a> {
     pub scale: Scale,
     /// States whether a count of bytes leaves out the letter `B`.
     pub short: bool,
+    /// States whether a count of bytes shows in bits. The format multiplies
+    /// the number by [`BITS_IN_A_BYTE`] before it writes the number. The long
+    /// form then writes `bit` in place of `B`, and the short form writes `b`.
+    pub bits: bool,
 }
 
 impl NumberFormat<'_> {
@@ -100,14 +111,20 @@ impl NumberFormat<'_> {
         }
     }
 
-    /// Returns the text of a count of bytes.
+    /// Returns the text of a count of bytes, in bytes or in bits.
     ///
     /// The `suffix` argument is the text at the end. A rate of bytes passes
     /// `/s`, and a count of bytes passes the empty text.
     fn bytes(&self, v: f64, suffix: &str) -> String {
+        let v = if self.bits { v * BITS_IN_A_BYTE } else { v };
         let (number, letter) = with_letter(v, self.decimals, self.scale);
-        let b = if self.short { "" } else { "B" };
-        format!("{number}{letter}{b}{suffix}")
+        let unit = match (self.bits, self.short) {
+            (false, false) => "B",
+            (false, true) => "",
+            (true, false) => "bit",
+            (true, true) => "b",
+        };
+        format!("{number}{letter}{unit}{suffix}")
     }
 }
 
@@ -498,6 +515,12 @@ mod tests {
     }
 
     #[test]
+    fn format_value_writes_a_count_of_bytes_in_bytes() {
+        assert_eq!(format_value(64.0, Some("bytes"), None), "64B");
+        assert_eq!(format_value(64.0, Some("bytes/s"), None), "64B/s");
+    }
+
+    #[test]
     fn format_value_returns_a_symbol_for_a_value_that_is_not_finite() {
         assert_eq!(format_value(f64::NAN, None, None), MISSING);
         assert_eq!(format_value(f64::INFINITY, Some("bytes"), None), MISSING);
@@ -595,6 +618,7 @@ mod tests {
             decimals: None,
             scale,
             short,
+            bits: false,
         }
     }
 
@@ -669,6 +693,7 @@ mod tests {
             decimals: None,
             scale,
             short,
+            bits: false,
         };
         assert_eq!(
             rate(Scale::Iec, false).text(12.3 * 1_048_576.0),
@@ -695,6 +720,7 @@ mod tests {
                 decimals: None,
                 scale: Scale::Iec,
                 short: true,
+                bits: true,
             };
             let other = NumberFormat {
                 scale: Scale::Si,
@@ -711,10 +737,111 @@ mod tests {
         assert_eq!(NumberFormat::default().text(1_500.0), "1.5K");
     }
 
+    /// Returns a format for a count of bytes in bits.
+    fn bits(unit: &'static str, scale: Scale, short: bool) -> NumberFormat<'static> {
+        NumberFormat {
+            unit: Some(unit),
+            decimals: None,
+            scale,
+            short,
+            bits: true,
+        }
+    }
+
+    /// The format multiplies the count of bytes by 8, and the long form writes
+    /// `bit`. Each row holds a count of bytes, a format, and the text.
+    #[test]
+    fn a_format_in_bits_multiplies_the_count_of_bytes_by_8_and_writes_bit() {
+        for (value, format, expected) in [
+            (64.0, bits("bytes", Scale::Iec, false), "512bit"),
+            (
+                12_500_000.0,
+                bits("bytes/s", Scale::Iec, false),
+                "95.4Mibit/s",
+            ),
+            (12_500_000.0, bits("bytes/s", Scale::Si, false), "100Mbit/s"),
+            (0.0, bits("bytes", Scale::Iec, false), "0bit"),
+            (125.0, bits("bytes", Scale::Si, false), "1Kbit"),
+        ] {
+            assert_eq!(format.text(value), expected, "The value {value}.");
+        }
+    }
+
+    /// The short form writes the letter of the scale and one letter `b`.
+    #[test]
+    fn a_format_in_bits_writes_one_letter_b_in_the_short_form() {
+        for (value, format, expected) in [
+            (64.0, bits("bytes", Scale::Iec, true), "512b"),
+            (12_500_000.0, bits("bytes/s", Scale::Iec, true), "95.4Mib/s"),
+            (12_500_000.0, bits("bytes/s", Scale::Si, true), "100Mb/s"),
+        ] {
+            assert_eq!(format.text(value), expected, "The value {value}.");
+        }
+    }
+
+    #[test]
+    fn a_format_in_bits_keeps_the_sign_of_a_negative_number() {
+        assert_eq!(bits("bytes", Scale::Iec, false).text(-64.0), "-512bit");
+        assert_eq!(
+            bits("bytes/s", Scale::Si, true).text(-12_500_000.0),
+            "-100Mb/s"
+        );
+    }
+
+    /// The product takes the next letter when it rounds to 1000. The value
+    /// 124 900 bytes is 999 200 bits, and 124 999 bytes is 999 992 bits.
+    #[test]
+    fn a_format_in_bits_takes_the_next_letter_when_the_product_rounds_to_1000() {
+        let si = bits("bytes", Scale::Si, false);
+        assert_eq!(si.text(124_900.0), "999Kbit");
+        assert_eq!(si.text(124_999.0), "1Mbit");
+        let iec = bits("bytes", Scale::Iec, false);
+        assert_eq!(iec.text(124.9 * 1024.0), "999Kibit");
+        assert_eq!(iec.text(125.0 * 1024.0), "1Mibit");
+    }
+
+    #[test]
+    fn a_format_in_bits_keeps_every_place_that_the_caller_asks_for() {
+        let format = NumberFormat {
+            decimals: Some(2),
+            ..bits("bytes/s", Scale::Si, false)
+        };
+        assert_eq!(format.text(12_500_000.0), "100.00Mbit/s");
+        assert_eq!(format.text(64.0), "512.00bit/s");
+    }
+
+    #[test]
+    fn a_format_in_bits_returns_a_symbol_for_a_value_that_is_not_finite() {
+        assert_eq!(bits("bytes", Scale::Iec, false).text(f64::NAN), MISSING);
+    }
+
+    /// Only a count of bytes has a form in bits. A number with no unit, and a
+    /// number of another unit, keep their text.
+    #[test]
+    fn a_number_that_is_not_a_count_of_bytes_ignores_the_bits_field() {
+        for unit in [None, Some("furlongs"), Some("percent"), Some("seconds")] {
+            let plain = NumberFormat {
+                unit,
+                ..NumberFormat::default()
+            };
+            let in_bits = NumberFormat {
+                bits: true,
+                ..plain
+            };
+            assert_eq!(
+                in_bits.text(1_536.0),
+                plain.text(1_536.0),
+                "The unit {unit:?}."
+            );
+            assert_eq!(in_bits.text(42.7), plain.text(42.7), "The unit {unit:?}.");
+        }
+    }
+
     #[test]
     fn the_default_format_is_the_iec_scale_and_the_long_form() {
         let format = NumberFormat::default();
         assert_eq!((format.scale, format.short), (Scale::Iec, false));
+        assert!(!format.bits);
         let of_bytes = NumberFormat {
             unit: Some("bytes"),
             ..format

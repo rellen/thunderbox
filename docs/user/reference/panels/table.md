@@ -159,9 +159,10 @@ The panel gives the width in these steps:
 | `decimals` | The panel writes each number with this number of decimal places. |
 | `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
 | `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
+| `bits` | The panel writes a count of bytes in bits when the value is `true`. |
 | `left` | The panel keeps the columns of these headers at the left. |
 | `widths` | The panel gives the columns of these headers a fixed number of cells. |
-| `[[panel.threshold]]` | The panel colours each number with the colour of the threshold that the number reaches. |
+| `[[panel.threshold]]` | The panel colours each number with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
 | `[[panel.target]]` | The panel shows the columns of the answer of each target. |
 
 The panel ignores the fields `min`, `max`, and `reduce`.

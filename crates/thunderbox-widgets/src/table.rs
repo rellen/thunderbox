@@ -1852,12 +1852,28 @@ mod tests {
     }
 
     #[test]
+    fn shorter_texts_keep_the_form_in_bits_of_the_format() {
+        let bits = NumberFormat {
+            unit: Some("bytes/s"),
+            decimals: Some(2),
+            scale: Scale::Si,
+            short: true,
+            bits: true,
+        };
+        assert_eq!(
+            shorter_texts(157_500.0, bits, "1.26Mb/s"),
+            ["1.3Mb/s", "1Mb/s"]
+        );
+    }
+
+    #[test]
     fn shorter_texts_keep_the_scale_and_the_short_form_of_the_format() {
         let short = NumberFormat {
             unit: Some("bytes"),
             decimals: Some(2),
             scale: Scale::Iec,
             short: true,
+            bits: false,
         };
         assert_eq!(
             shorter_texts(1_261.0 * 1_048_576.0, short, "1.23Gi"),
@@ -2079,6 +2095,24 @@ mod tests {
             "1.3Gi"
         );
         assert_eq!(one_number(value, options, FieldConfig::default(), 4), "1Gi");
+    }
+
+    #[test]
+    fn the_panel_rounds_a_count_of_bytes_in_bits_to_fit_its_column() {
+        let options = PanelOptions {
+            unit: Some("bytes"),
+            decimals: Some(2),
+            short: Some(true),
+            bits: Some(true),
+            ..Default::default()
+        };
+        // The value is 1.26 GiB, and 10.08 Gib in bits.
+        let value = 1.26 * 1_073_741_824.0;
+        let config = FieldConfig::default;
+        assert_eq!(one_number(value, options, config(), 8), "10.08Gib");
+        assert_eq!(one_number(value, options, config(), 7), "10.1Gib");
+        assert_eq!(one_number(value, options, config(), 5), "10Gib");
+        assert_eq!(one_number(value, options, config(), 4), MISSING);
     }
 
     #[test]

@@ -168,30 +168,34 @@ kind.
 | `decimals` | whole number from 0 to 255 | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The number of decimal places. |
 | `scale` | `"iec"` or `"si"` | `"iec"` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The scale that writes a count of bytes. The IEC scale counts in steps of 1024, with the letters `Ki`, `Mi`, and `Gi`. The SI scale counts in steps of 1000, with the letters `K`, `M`, and `G`. |
 | `short` | true or false | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The form of a count of bytes. The value `true` leaves out the letter `B`, so the text `1.5Ki` replaces `1.5KiB`. |
-| `min` | number | none | `timeseries`, `stat`, `gauge`, `bargauge` | The smallest value of the axis, of the small chart, or of the meter. |
-| `max` | number | none | `timeseries`, `stat`, `gauge`, `bargauge` | The largest value of the axis, of the small chart, or of the meter. |
+| `bits` | true or false | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The unit of a count of bytes. The value `true` writes the count in bits. The column stays in bytes, and the panel multiplies each number by 8, so the text `95.4Mibit/s` replaces `11.9MiB/s`. The fields `min` and `max`, and the thresholds of the panel, then count bits. |
+| `min` | number | none | `timeseries`, `stat`, `gauge`, `bargauge` | The smallest value of the axis, of the small chart, or of the meter. The value counts bits when the panel states `bits = true`. |
+| `max` | number | none | `timeseries`, `stat`, `gauge`, `bargauge` | The largest value of the axis, of the small chart, or of the meter. The value counts bits when the panel states `bits = true`. |
 | `reduce` | text | `"last"` | `stat`, `gauge`, `bargauge` | The step that reduces a column of numbers to one number. |
 | `sort` | text | none | `top` | The header of the column that puts the rows in order. |
 | `left` | array of text | empty | `table`, `top` | The headers of the columns that stand at the left. Each name is the text that the header of a column shows. |
 | `widths` | table of whole numbers | empty | `table`, `top` | The number of cells of each named column. Each key is the text that the header of a column shows. Each value is 1 or more. The columns that state no width share the rest of the panel in equal parts. |
 | `value_labels` | `"left"` or `"right"` | `"right"` | `timeseries` | The side of the label column where the labels of the axis of values stand. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. |
 | `collapsed` | true or false | `false` | `row` | The state that a row panel starts in. |
-| `[[panel.threshold]]` | array of tables | none | `stat`, `gauge`, `bargauge`, `table`, `top` | One bound, and the colour of a value that reaches it. |
+| `[[panel.threshold]]` | array of tables | none | `stat`, `gauge`, `bargauge`, `table`, `top` | One bound, and the colour of a value that reaches it. The bound counts bits when the panel states `bits = true`. |
 | `[[panel.target]]` | array of tables | none | every kind except `row` | One query of the panel. |
 
 These rules apply to the fields of a panel:
 
-- A data source can attach a unit, decimal places, a scale, a form, a range,
-  and thresholds to a column. The field of the panel replaces the value of the
+- A data source can attach a unit, decimal places, a scale, a short form, a
+  form in bits, a range, and thresholds to a column. The field of the panel replaces the value of the
   column for each of these.
-- Only a count of bytes reads `scale` and `short`. A count of bytes is the unit
-  `bytes` or the unit `bytes/s`. The page [Numbers and units](numbers-and-units.md)
+- Only a count of bytes reads `scale`, `short`, and `bits`. A count of bytes is
+  the unit `bytes` or the unit `bytes/s`. The page [Numbers and units](numbers-and-units.md)
   states the rule.
 - The program matches the field `unit` against the four names exactly. The
   name `Percent` is a fault, and so is an empty name.
 - A top panel applies `unit`, `decimals`, and the thresholds to one column
   alone. That column is the column that puts the rows in order. The panel
-  applies `scale` and `short` to every column.
+  applies `scale`, `short`, and `bits` to every column.
+- A panel that states `bits = true` states `min`, `max`, and its thresholds in
+  bits. A range or a threshold that a data source attaches to a column stays
+  in bytes.
 - A data source can attach a width to a column. The field `widths` of the panel
   replaces that width for each column that it names.
 - A panel ignores a field that its kind does not read, with six exceptions.
@@ -337,6 +341,7 @@ table `[time]`. Both texts name the same moment.
 | A panel states a `unit` that is not one of the four names. | `The panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds.` |
 | A panel that is not a top panel states `scale`, and its unit is `percent` or `seconds`. | `panel "NAME" states the field scale, and its unit is UNIT. Only a count of bytes has a scale` |
 | A panel that is not a top panel states `short`, and its unit is `percent` or `seconds`. | `panel "NAME" states the field short, and its unit is UNIT. Only a count of bytes has a short form` |
+| A panel that is not a top panel states `bits`, and its unit is `percent` or `seconds`. | `panel "NAME" states the field bits, and its unit is UNIT. Only a count of bytes has a form in bits` |
 | A panel states a `min` that is not smaller than its `max`. | `panel "NAME" has min MIN and max MAX; min must be smaller than max` |
 | A panel that is not a top panel states a `sort` column. | `panel "NAME" states the sort column "COLUMN". Only a panel of the kind top reads that field` |
 | A top panel states a `sort` column that has an empty name. | `panel "NAME" states a sort column with an empty name` |

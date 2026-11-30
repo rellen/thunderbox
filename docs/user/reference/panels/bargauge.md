@@ -98,10 +98,11 @@ The panel finds each end of the range with the first rule that applies:
 | `decimals` | The panel writes each number with this number of decimal places. |
 | `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
 | `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
-| `min` | The panel puts this value at the left end of each bar. |
-| `max` | The panel puts this value at the right end of each bar. |
+| `bits` | The panel writes a count of bytes in bits when the value is `true`. |
+| `min` | The panel puts this value at the left end of each bar. The value counts bits when the panel states `bits = true`. |
+| `max` | The panel puts this value at the right end of each bar. The value counts bits when the panel states `bits = true`. |
 | `reduce` | The panel reduces each series to one number with this step. |
-| `[[panel.threshold]]` | The panel colours each bar with the colour of the threshold that the number reaches. |
+| `[[panel.threshold]]` | The panel colours each bar with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
 | `[[panel.target]]` | The panel shows one row for each series of the answer of each target. |
 
 ## Texts that the panel can draw

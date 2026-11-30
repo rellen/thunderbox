@@ -12,7 +12,7 @@ use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
 use ratatui_widgets::block::Block;
 use ratatui_widgets::borders::BorderType;
-use thunderbox_core::{FieldConfig, Frame, Panel, Reduce, Scale, Threshold};
+use thunderbox_core::{BITS_IN_A_BYTE, FieldConfig, Frame, Panel, Reduce, Scale, Threshold};
 
 use crate::{NumberFormat, PanelData, Theme};
 
@@ -90,13 +90,20 @@ pub struct PanelOptions<'a> {
     /// States whether a count of bytes leaves out the letter `B`. A panel that
     /// states no value uses the form of the column, and then the long form.
     pub short: Option<bool>,
-    /// The smallest value that a meter shows.
+    /// States whether a count of bytes shows in bits. A panel that states no
+    /// value uses the form of the column, and then bytes. The `min`, the `max`,
+    /// and the `thresholds` of the panel then count bits.
+    pub bits: Option<bool>,
+    /// The smallest value that a meter shows. The value counts bits when the
+    /// panel shows a count of bytes in bits.
     pub min: Option<f64>,
-    /// The largest value that a meter shows.
+    /// The largest value that a meter shows. The value counts bits when the
+    /// panel shows a count of bytes in bits.
     pub max: Option<f64>,
     /// The step that turns a column of numbers into one number.
     pub reduce: Reduce,
-    /// The thresholds that change the colour of a value.
+    /// The thresholds that change the colour of a value. A threshold counts
+    /// bits when the panel shows a count of bytes in bits.
     pub thresholds: &'a [Threshold],
 }
 
@@ -128,6 +135,7 @@ impl<'a> PanelOptions<'a> {
             decimals: panel.decimals,
             scale: panel.scale,
             short: panel.short,
+            bits: panel.bits,
             min: panel.min,
             max: panel.max,
             reduce: panel.reduce,
@@ -160,9 +168,29 @@ impl<'a> PanelOptions<'a> {
         self.short.or(config.short).unwrap_or_default()
     }
 
+    /// Returns `true` when the panel, or the column, asks for a count of bytes
+    /// in bits.
+    ///
+    /// The method returns `false` when neither states the field.
+    pub fn bits_for(&self, config: &FieldConfig) -> bool {
+        self.bits.or(config.bits).unwrap_or_default()
+    }
+
+    /// Returns `true` when the panel writes the numbers of this column in bits.
+    ///
+    /// Only a count of bytes has a form in bits. The method therefore returns
+    /// `false` for an identifier, and for a column whose unit is not `bytes`
+    /// and not `bytes/s`. The format and the limits of the panel both read this
+    /// method, so a limit counts bits only where the text shows bits.
+    fn shows_bits(&self, config: &FieldConfig) -> bool {
+        !config.identifier
+            && matches!(self.unit_for(config), Some("bytes" | "bytes/s"))
+            && self.bits_for(config)
+    }
+
     /// Returns the format that writes a number of this column.
     ///
-    /// The panel wins over the column for each of the four fields. The
+    /// The panel wins over the column for each of the five fields. The
     /// default value serves a field that neither states. This method is the
     /// one place that holds that rule, so that every panel writes a number in
     /// the same way. A caller passes the column of the number, or the column
@@ -173,6 +201,7 @@ impl<'a> PanelOptions<'a> {
             decimals: self.decimals_for(config),
             scale: self.scale_for(config),
             short: self.short_for(config),
+            bits: self.bits_for(config),
         }
     }
 
@@ -181,8 +210,9 @@ impl<'a> PanelOptions<'a> {
     /// A column that is an identifier is an exception to the rule that the
     /// panel wins over the column. The method writes every digit of the
     /// number, with no letter of the scale and with no unit. It ignores the
-    /// `unit`, the `decimals`, the `scale`, and the `short` of the panel. It
-    /// also ignores the `unit`, the `scale`, and the `short` of the column. It
+    /// `unit`, the `decimals`, the `scale`, the `short`, and the `bits` of the
+    /// panel. It also ignores the `unit`, the `scale`, the `short`, and the
+    /// `bits` of the column. It
     /// applies the `decimals` of the column when the column states them. A
     /// whole number holds no decimal point when the column states no
     /// `decimals`.
@@ -196,17 +226,39 @@ impl<'a> PanelOptions<'a> {
         self.format_for(config).text(value)
     }
 
+    /// Returns the `min` and the `max` of the panel, in the unit of the column.
+    ///
+    /// A limit of the panel counts bits when the panel shows the column in
+    /// bits. The method then divides it by [`BITS_IN_A_BYTE`], so that it
+    /// holds bytes, as the data and the limits of the column do. A chart reads
+    /// this method too, so that every panel reads a limit in one way.
+    pub(crate) fn limits_of_panel(&self, config: &FieldConfig) -> (Option<f64>, Option<f64>) {
+        let own = if self.shows_bits(config) {
+            BITS_IN_A_BYTE
+        } else {
+            1.0
+        };
+        (self.min.map(|v| v / own), self.max.map(|v| v / own))
+    }
+
     /// Returns the smallest and the largest value that a meter shows.
     ///
     /// The method reads the panel first, then the column configuration, and
     /// then `data`, which holds the smallest and the largest value in the
-    /// result. The method adds zero to the range that `data` gives, so that a
-    /// bar starts from a fixed point. It widens a range that has no width,
-    /// because a meter would otherwise divide by zero.
+    /// result. The data and the column hold bytes.
+    ///
+    /// The `min` and the `max` of the panel hold bits when the panel shows
+    /// bits. The method then divides each of them by [`BITS_IN_A_BYTE`]. The
+    /// limits of the column stay as they are.
+    ///
+    /// The method adds zero to the range that `data` gives, so that a bar
+    /// starts from a fixed point. It widens a range that has no width, because
+    /// a meter would otherwise divide by zero.
     pub fn bounds_for(&self, config: &FieldConfig, data: Option<(f64, f64)>) -> (f64, f64) {
         let (low, high) = data.unwrap_or((0.0, 1.0));
-        let mut min = self.min.or(config.min).unwrap_or(low.min(0.0));
-        let mut max = self.max.or(config.max).unwrap_or(high.max(0.0));
+        let (own_min, own_max) = self.limits_of_panel(config);
+        let mut min = own_min.or(config.min).unwrap_or(low.min(0.0));
+        let mut max = own_max.or(config.max).unwrap_or(high.max(0.0));
         if !min.is_finite() {
             min = 0.0;
         }
@@ -228,7 +280,10 @@ impl<'a> PanelOptions<'a> {
     /// Returns the colour of one value.
     ///
     /// The method returns the colour of the threshold that the value reaches.
-    /// It returns `fallback` when the value reaches no threshold, and when the
+    /// The `value` holds bytes when the column is a count of bytes. The
+    /// thresholds of the panel hold bits when the panel shows bits, so the
+    /// method compares them with the value times [`BITS_IN_A_BYTE`]. The
+    /// thresholds of the column stay in bytes. It returns `fallback` when the value reaches no threshold, and when the
     /// theme does not define the colour of the threshold. It also returns
     /// `fallback` for an identifier, because a threshold means nothing for a
     /// name.
@@ -242,7 +297,12 @@ impl<'a> PanelOptions<'a> {
         if config.identifier {
             return fallback;
         }
-        Threshold::at(self.thresholds_for(config), value)
+        let compared = if !self.thresholds.is_empty() && self.shows_bits(config) {
+            value * BITS_IN_A_BYTE
+        } else {
+            value
+        };
+        Threshold::at(self.thresholds_for(config), compared)
             .and_then(|t| theme.threshold_color(&t.color))
             .unwrap_or(fallback)
     }
@@ -529,8 +589,212 @@ mod tests {
                 decimals: Some(2),
                 scale: Scale::Si,
                 short: true,
+                bits: false,
             }
         );
+    }
+
+    #[test]
+    fn the_panel_wins_over_the_column_for_the_bits_field_in_both_directions() {
+        let column = |bits| FieldConfig { bits, ..config() };
+        let panel = |bits| PanelOptions {
+            bits,
+            ..Default::default()
+        };
+        assert!(!panel(Some(false)).bits_for(&column(Some(true))));
+        assert!(panel(Some(true)).bits_for(&column(Some(false))));
+        assert!(panel(None).bits_for(&column(Some(true))));
+        assert!(!panel(None).bits_for(&column(Some(false))));
+        assert!(!panel(None).bits_for(&column(None)));
+        assert!(panel(Some(true)).bits_for(&column(None)));
+    }
+
+    #[test]
+    fn format_for_fills_the_bits_field() {
+        let column = FieldConfig {
+            bits: Some(true),
+            ..config()
+        };
+        let options = PanelOptions::default();
+        assert!(options.format_for(&column).bits);
+        let off = PanelOptions {
+            bits: Some(false),
+            ..Default::default()
+        };
+        assert!(!off.format_for(&column).bits);
+        assert!(!options.format_for(&config()).bits);
+    }
+
+    #[test]
+    fn text_writes_a_count_of_bytes_in_bits_when_the_panel_asks() {
+        let options = PanelOptions {
+            unit: Some("bytes/s"),
+            scale: Some(Scale::Si),
+            bits: Some(true),
+            ..Default::default()
+        };
+        let column = FieldConfig {
+            decimals: None,
+            ..config()
+        };
+        assert_eq!(options.text(12_500_000.0, &column), "100Mbit/s");
+    }
+
+    #[test]
+    fn text_ignores_the_bits_field_for_an_identifier() {
+        let options = PanelOptions {
+            unit: Some("bytes"),
+            bits: Some(true),
+            ..Default::default()
+        };
+        let column = FieldConfig {
+            bits: Some(true),
+            ..identifier_config()
+        };
+        assert_eq!(options.text(1_234_567.0, &column), "1234567");
+    }
+
+    #[test]
+    fn bounds_for_divides_the_limits_of_the_panel_by_8_when_the_panel_shows_bits() {
+        let options = PanelOptions {
+            bits: Some(true),
+            min: Some(80.0),
+            max: Some(800.0),
+            ..Default::default()
+        };
+        // The limits of the column stay in bytes, and the panel wins.
+        assert_eq!(options.bounds_for(&config(), None), (10.0, 100.0));
+        let off = PanelOptions {
+            bits: Some(false),
+            ..options
+        };
+        assert_eq!(off.bounds_for(&config(), None), (80.0, 800.0));
+    }
+
+    #[test]
+    fn bounds_for_leaves_the_limits_of_the_column_in_bytes_when_the_panel_shows_bits() {
+        let options = PanelOptions {
+            bits: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(options.bounds_for(&config(), None), (1.0, 9.0));
+        let column = FieldConfig {
+            bits: Some(true),
+            ..config()
+        };
+        let plain = PanelOptions::default();
+        assert_eq!(plain.bounds_for(&column, None), (1.0, 9.0));
+    }
+
+    #[test]
+    fn bounds_for_divides_the_limit_of_the_panel_only_for_a_count_of_bytes() {
+        let options = PanelOptions {
+            bits: Some(true),
+            unit: Some("percent"),
+            max: Some(80.0),
+            ..Default::default()
+        };
+        assert_eq!(
+            options.bounds_for(&FieldConfig::default(), None),
+            (0.0, 80.0)
+        );
+        let bytes = PanelOptions {
+            unit: Some("bytes"),
+            ..options
+        };
+        // The same limit of the panel divides by 8 for a count of bytes, and
+        // it stays as it is for an identifier.
+        assert_eq!(bytes.bounds_for(&FieldConfig::default(), None).1, 10.0);
+        assert_eq!(bytes.bounds_for(&identifier_config(), None).1, 80.0);
+    }
+
+    #[test]
+    fn color_for_compares_a_threshold_of_the_panel_with_the_number_in_bits() {
+        let theme = Theme::default();
+        let list = [Threshold {
+            value: 80.0,
+            color: "warning".into(),
+        }];
+        let options = PanelOptions {
+            bits: Some(true),
+            thresholds: &list,
+            ..Default::default()
+        };
+        // The value holds bytes. 10 bytes are 80 bits, and 9 bytes are 72 bits.
+        assert_eq!(
+            options.color_for(10.0, &config(), &theme, Color::Cyan),
+            theme.warning
+        );
+        assert_eq!(
+            options.color_for(9.0, &config(), &theme, Color::Cyan),
+            Color::Cyan
+        );
+        let bytes = PanelOptions {
+            bits: Some(false),
+            ..options
+        };
+        assert_eq!(
+            bytes.color_for(10.0, &config(), &theme, Color::Cyan),
+            Color::Cyan
+        );
+    }
+
+    #[test]
+    fn color_for_compares_a_threshold_of_the_column_with_the_number_in_bytes() {
+        let theme = Theme::default();
+        let options = PanelOptions {
+            bits: Some(true),
+            ..Default::default()
+        };
+        // The threshold of the column is 5.0 bytes. The value 5.0 reaches it,
+        // and the value 4.0 does not, although 4.0 bytes are 32 bits.
+        assert_eq!(
+            options.color_for(5.0, &config(), &theme, Color::Cyan),
+            theme.critical
+        );
+        assert_eq!(
+            options.color_for(4.0, &config(), &theme, Color::Cyan),
+            Color::Cyan
+        );
+    }
+
+    #[test]
+    fn color_for_reads_the_threshold_of_the_panel_in_bytes_for_a_unit_without_bytes() {
+        let theme = Theme::default();
+        let list = [Threshold {
+            value: 80.0,
+            color: "warning".into(),
+        }];
+        let options = PanelOptions {
+            unit: Some("percent"),
+            bits: Some(true),
+            thresholds: &list,
+            ..Default::default()
+        };
+        assert_eq!(
+            options.color_for(10.0, &FieldConfig::default(), &theme, Color::Cyan),
+            Color::Cyan
+        );
+        assert_eq!(
+            options.color_for(80.0, &FieldConfig::default(), &theme, Color::Cyan),
+            theme.warning
+        );
+    }
+
+    #[test]
+    fn from_panel_reads_the_bits_field() {
+        let text = r#"
+title = "board"
+[[panel]]
+title = "net"
+kind = "stat"
+unit = "bytes/s"
+bits = true
+grid = { x = 0, y = 0, w = 6, h = 4 }
+"#;
+        let dashboard = thunderbox_core::Dashboard::from_toml(text).unwrap();
+        let options = PanelOptions::from_panel(&dashboard.panels[0]);
+        assert_eq!(options.bits, Some(true));
     }
 
     #[test]

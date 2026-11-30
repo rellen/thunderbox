@@ -3,7 +3,7 @@
 This page states how a panel writes a number. It lists these parts:
 
 - the units;
-- the scales and the forms of a count of bytes;
+- the scales and the forms of a count of bytes, and the form in bits;
 - the input unit of a target, and the field `input` that converts it;
 - the decimal places;
 - the steps of the field `reduce`;
@@ -93,26 +93,79 @@ The short form needs fewer cells. A narrow chart or a narrow column can use it.
 | 12900000 | `bytes/s` | `iec` | `false` | `12.3MiB/s` |
 | 12900000 | `bytes/s` | `iec` | `true` | `12.3Mi/s` |
 
+### Bytes in bits
+
+A panel can write a count of bytes in bits. The field `bits` of a panel chooses
+the form. The value is `true` or `false`. The default is `false`.
+
+- The column stays in bytes. The panel multiplies each number by 8 when it
+  writes the number.
+- The field applies to a count of bytes alone. A count of bytes is the unit
+  `bytes` or the unit `bytes/s`. The units `percent` and `seconds`, a number
+  with no unit, and an identifier ignore the field.
+- The panel then applies the rules of the scale to the product with no change.
+  The default scale is `iec`, as for bytes. The value `scale = "si"` selects
+  steps of 1000. The product of a number can reach 1000, and the panel then
+  takes the next letter. The decimal places follow the same rules as for bytes.
+- The long form writes the letter of the scale, and then `bit`.
+- The short form writes the letter of the scale, and then `b`. One small
+  letter `b` stays, so a reader can see that the text counts bits, and not bytes.
+- A rate keeps `/s` at its end in both forms.
+
+This table shows the text for a column that holds the stated number:
+
+| the number of the column | unit | `scale` | `short` | text |
+|---|---|---|---|---|
+| 64 | `bytes` | `iec` | `false` | `512bit` |
+| 64 | `bytes` | `iec` | `true` | `512b` |
+| 12500000 | `bytes/s` | `iec` | `false` | `95.4Mibit/s` |
+| 12500000 | `bytes/s` | `si` | `false` | `100Mbit/s` |
+| 12500000 | `bytes/s` | `iec` | `true` | `95.4Mib/s` |
+| 12500000 | `bytes/s` | `si` | `true` | `100Mb/s` |
+
+The short form of bits differs from the short form of bytes by one letter. The
+text `100Mb/s` is a rate in bits, and the text `100M/s` is a rate in bytes.
+
+The limits of the panel use the unit that the screen shows. A panel that
+writes bits counts bits in these fields:
+
+- The panel divides `min` and `max` by 8 before it uses them. A gauge with
+  `max = 800000000` therefore ends at 800 million bits, which is 100 million
+  bytes in the column.
+- The panel compares each threshold of the panel with the number times 8. A
+  threshold of 800000000 colours a rate of 800 million bits for each second, or
+  more.
+- A range or a threshold that a data source attaches to a column stays in
+  bytes. A panel can therefore use two units. The limits of the panel count
+  bits, and the limits of the column count bytes.
+
+The field `bits` has no effect on the data that a data source returns. The
+guide [Show a rate in bits](../how-to/show-a-rate-in-bits.md) shows a whole
+dashboard file.
+
 ### Where the scale and the form come from
 
-A panel can state both fields. A data source can also attach both fields to a
-column. The panel wins over the column. When neither states a field, the scale
-is `iec` and the form is the long form. A panel can state one field and leave
-the other field to the column.
+A panel can state each of the three fields `scale`, `short`, and `bits`. A data
+source can also attach each of them to a column. The panel wins over the
+column. When neither states a field, the scale is `iec`, the form is the long
+form, and the count stays in bytes. A panel can state one field and leave the
+other fields to the column.
 
-The program returns an error for a panel that states `scale` or `short` when
-its unit is `percent` or `seconds`. No count of bytes can reach such a panel.
-The error reads `panel "net" states the field scale, and its unit is percent.
-Only a count of bytes has a scale`. A panel that states no unit can state both
-fields, because its columns can hold bytes. A top panel is the exception. Its
-unit describes one column, and the two fields reach every other column. The
-program therefore accepts both fields on a top panel of any unit.
+The program returns an error for a panel that states `scale`, `short`, or
+`bits` when its unit is `percent` or `seconds`. No count of bytes can reach
+such a panel. The error reads `panel "net" states the field scale, and its unit
+is percent. Only a count of bytes has a scale`. The error for `bits` ends with
+`Only a count of bytes has a form in bits`. A panel that states no unit can
+state all three fields, because its columns can hold bytes. A top panel is the
+exception. Its unit describes one column, and the three fields reach every
+other column. The program therefore accepts all three fields on a top panel of
+any unit.
 
-An identifier ignores both fields, as it ignores the unit.
+An identifier ignores all three fields, as it ignores the unit.
 
 A top panel applies the unit and the decimal places of the panel to the column
-that puts the rows in order. It applies `scale` and `short` to every column,
-because only a column of bytes reads them.
+that puts the rows in order. It applies `scale`, `short`, and `bits` to every
+column, because only a column of bytes reads them.
 
 ### Letters of the scale
 
@@ -144,8 +197,9 @@ multiplies each number of the answer, so that the number holds bytes. The panel
 chooses the letter of the scale, as it does for any other count of bytes.
 
 A tool can also report bits. One byte holds 8 bits, so the factor of a bit
-unit is the number of bytes in one of that unit. A panel never shows bits. It
-shows the number of bytes that the conversion gives.
+unit is the number of bytes in one of that unit. A panel shows the number of
+bytes that the conversion gives. The field `bits` makes the panel write that
+number in bits again, as the section [Bytes in bits](#bytes-in-bits) states.
 
 The field `input` names the input unit, and it does not name the unit that a
 person reads. The field `unit` of a panel is a different field. The page
@@ -185,7 +239,7 @@ error lists the known texts, and the table of errors on the page
 | 1500 | `KB` | 1500000 `bytes` | `1.4MiB`, or `1.5MB` with `scale = "si"` |
 | 12 | `MB/s` | 12000000 `bytes/s` | `11.4MiB/s`, or `11.4Mi/s` with `short = true` |
 | 2 | `GiB` | 2147483648 `bytes` | `2GiB` |
-| 100 | `Mbit/s` | 12500000 `bytes/s` | `11.9MiB/s` |
+| 100 | `Mbit/s` | 12500000 `bytes/s` | `11.9MiB/s`, or `95.4Mibit/s` with `bits = true`, or `100Mbit/s` with `bits = true` and `scale = "si"` |
 
 The example below is a whole dashboard file. It needs a Prometheus server at
 the stated address, because the data sources `sysinfo` and `testdata` state
@@ -254,7 +308,8 @@ The runtime applies the factor in this way:
   "TEXT". An input unit gives a count of bytes`.
 - The factor does not change the range or the thresholds that a data source
   attaches to a column. The `min`, the `max`, and the thresholds of the panel
-  compare with the number after the conversion, which holds bytes.
+  compare with the number after the conversion, which holds bytes. A panel
+  that states `bits = true` states them in bits.
 
 ## Decimal places
 
@@ -312,6 +367,7 @@ on it:
 | `decimals` | none |
 | `scale` | none |
 | `short` | none |
+| `bits` | none |
 | `[[panel.threshold]]` | none, so the identifier keeps its usual colour |
 
 An identifier is not a series. The panels `stat`, `gauge`, `bargauge`, and
@@ -425,6 +481,8 @@ finite, so they never draw the symbol.
 
 - [Architecture decision record 0007](../../contributor/adr/0007-the-settings-of-a-panel-win-over-the-column.md)
   states why the field of a panel replaces the value of the column.
+- [Architecture decision record 0100](../../contributor/adr/0100-a-panel-can-show-a-count-of-bytes-in-bits.md)
+  states why a panel can write a count of bytes in bits.
 - [Architecture decision record 0083](../../contributor/adr/0083-a-column-can-hold-identifiers.md)
   states why a column can hold identifiers.
 - [The panels](panels/README.md) lists the fields that each kind reads.

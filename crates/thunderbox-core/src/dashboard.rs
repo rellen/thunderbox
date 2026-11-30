@@ -106,9 +106,9 @@ impl Dashboard {
     /// - the refresh duration is 0, in any unit;
     /// - a panel has a width or a height of 0;
     /// - a panel states a unit that [`UNITS`] does not hold;
-    /// - a panel that is not a top panel states the field `scale` or the field
-    ///   `short`, and its unit is `percent` or `seconds`. No count of bytes can
-    ///   reach such a panel;
+    /// - a panel that is not a top panel states one of the fields `scale`,
+    ///   `short`, and `bits`, and its unit is `percent` or `seconds`. No count
+    ///   of bytes can reach such a panel;
     /// - a panel reaches past the right edge of the grid;
     /// - a panel sets a `min` that is not smaller than its `max`;
     /// - a panel that is not a top panel states a `sort` column;
@@ -194,12 +194,12 @@ impl Dashboard {
                     UNITS.join(", ")
                 )));
             }
-            // Only a count of bytes has a scale and a short form. A panel whose
-            // unit is not a count of bytes would ignore both fields. A panel
-            // that states no unit can state them, because its columns can hold
-            // bytes. A top panel can also state them, because its unit
-            // describes one column alone, and the two fields reach each of the
-            // other columns.
+            // Only a count of bytes has a scale, a short form, and a form in
+            // bits. A panel whose unit is not a count of bytes would ignore
+            // these fields. A panel that states no unit can state them,
+            // because its columns can hold bytes. A top panel can also state
+            // them, because its unit describes one column alone, and the
+            // fields reach each of the other columns.
             if panel.kind != PanelKind::Top
                 && let Some(unit) = panel.unit.as_deref()
                 && !matches!(unit, "bytes" | "bytes/s")
@@ -207,6 +207,7 @@ impl Dashboard {
                 for (field, noun, stated) in [
                     ("scale", "scale", panel.scale.is_some()),
                     ("short", "short form", panel.short.is_some()),
+                    ("bits", "form in bits", panel.bits.is_some()),
                 ] {
                     if stated {
                         return Err(Error::Dashboard(format!(
@@ -548,6 +549,19 @@ pub struct Panel {
     /// `percent` or `seconds`, unless the panel is a top panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub short: Option<bool>,
+    /// States whether a count of bytes shows in bits. The text `95.4Mibit/s`
+    /// is a count in bits, and `12MiB/s` is the same rate in bytes. The column
+    /// stays in bytes, and the panel multiplies each number by 8 when it
+    /// writes the number. A panel that states no value takes the form of the
+    /// column, and then bytes.
+    ///
+    /// The fields `min` and `max`, and the thresholds of the panel, use the
+    /// unit that the screen shows. They count bits when this field is `true`.
+    ///
+    /// [`Dashboard::validate`] rejects the field when the unit of the panel is
+    /// `percent` or `seconds`, unless the panel is a top panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bits: Option<bool>,
     /// The smallest value that a meter shows. A gauge needs this value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
@@ -1594,6 +1608,60 @@ expr = "q"
             assert!(
                 Dashboard::from_toml(&text).is_ok(),
                 "A top panel of the unit {unit} can state both fields."
+            );
+        }
+    }
+
+    #[test]
+    fn from_toml_reads_the_bits_field_of_a_panel() {
+        for (line, expected) in [("bits = true", Some(true)), ("bits = false", Some(false))] {
+            let dash = Dashboard::from_toml(&unit_and_line(Some("bytes/s"), line)).unwrap();
+            assert_eq!(dash.panels[0].bits, expected, "The line {line}.");
+            let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
+            assert_eq!(round, dash);
+            assert!(dash.to_toml().unwrap().contains(line));
+        }
+        let plain = Dashboard::from_toml(&unit_and_line(Some("bytes/s"), "")).unwrap();
+        assert_eq!(plain.panels[0].bits, None);
+        assert!(!plain.to_toml().unwrap().contains("bits"));
+    }
+
+    #[test]
+    fn validate_accepts_the_bits_field_for_a_count_of_bytes_and_for_no_unit() {
+        for unit in [Some("bytes"), Some("bytes/s"), None] {
+            for line in ["bits = true", "bits = false"] {
+                assert!(
+                    Dashboard::from_toml(&unit_and_line(unit, line)).is_ok(),
+                    "The unit {unit:?} can hold the line {line}."
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_the_bits_field_on_a_unit_without_bytes() {
+        for unit in ["percent", "seconds"] {
+            let error = Dashboard::from_toml(&unit_and_line(Some(unit), "bits = true"))
+                .expect_err("A unit that is not a count of bytes has no form in bits.")
+                .to_string();
+            assert!(
+                error.contains(&format!(
+                    "panel \"net\" states the field bits, and its unit is {unit}. \
+                     Only a count of bytes has a form in bits"
+                )),
+                "The message is wrong. {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_accepts_the_bits_field_on_a_top_panel_of_any_unit() {
+        for unit in ["percent", "seconds", "bytes"] {
+            let text = unit_and_line(Some(unit), "bits = true")
+                .replace("kind = \"stat\"", "kind = \"top\"");
+            assert!(
+                Dashboard::from_toml(&text).is_ok(),
+                "A top panel of the unit {unit} can state the field bits."
             );
         }
     }

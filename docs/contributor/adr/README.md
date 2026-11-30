@@ -142,3 +142,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0097](0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md) | A count of bytes uses the IEC scale, and a panel can choose the scale and the short form | Accepted | [ADR 0088](0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md) |
 | [0098](0098-a-target-can-state-an-input-unit.md) | A target can state an input unit | Accepted | new |
 | [0099](0099-a-target-can-state-an-input-unit-of-bits.md) | A target can state an input unit of bits | Accepted | [ADR 0098](0098-a-target-can-state-an-input-unit.md) |
+| [0100](0100-a-panel-can-show-a-count-of-bytes-in-bits.md) | A panel can show a count of bytes in bits | Accepted | [ADR 0099](0099-a-target-can-state-an-input-unit-of-bits.md) |

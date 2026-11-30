@@ -53,9 +53,10 @@ A network tool often reports a rate in bits for each second, for example
 the runtime multiplies each number by the factor of that text. The factor of
 `Mbit` is 125000.
 
-A panel shows bytes, and not bits. A number of 100 with `input = "Mbit/s"`
-becomes 12500000 bytes for each second, and the panel shows `11.9MiB/s`. This
-dashboard file holds one such target:
+A panel shows bytes by default. A number of 100 with `input = "Mbit/s"`
+becomes 12500000 bytes for each second, and the panel shows `11.9MiB/s`. The
+guide [Show a rate in bits](show-a-rate-in-bits.md) makes the panel write the
+rate in bits again. This dashboard file holds one such target:
 
 ```toml
 title = "network"
@@ -84,7 +85,9 @@ The panel chooses the letter after the conversion. These fields of the panel
 change the text:
 
 - `scale = "si"` writes `1.6MB`, where the default writes `1.5MiB`;
-- `short = true` writes `1.5Mi`, and it leaves out the letter `B`.
+- `short = true` writes `1.5Mi`, and it leaves out the letter `B`;
+- `bits = true` writes the count in bits, as the guide
+  [Show a rate in bits](show-a-rate-in-bits.md) states.
 
 ## Do not state the unit twice
 

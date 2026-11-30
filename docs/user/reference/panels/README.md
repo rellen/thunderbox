@@ -26,6 +26,7 @@ and `grid`.
 | `decimals` | x | x | x | x | x | x | |
 | `scale` | x | x | x | x | x | x | |
 | `short` | x | x | x | x | x | x | |
+| `bits` | x | x | x | x | x | x | |
 | `min` | x | x | x | x | | | |
 | `max` | x | x | x | x | | | |
 | `reduce` | | x | x | x | | | |

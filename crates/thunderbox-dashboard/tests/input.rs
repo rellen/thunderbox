@@ -18,10 +18,11 @@ mod common;
 
 use common::settle;
 
-/// A data source of a tool that reports the use of memory in KiB.
+/// A data source of a tool that reports one number.
 ///
 /// The data source states no unit, as a tool of this kind does not state one.
-struct Tool;
+/// The field holds the number that the tool reports.
+struct Tool(f64);
 
 #[async_trait]
 impl DataSource for Tool {
@@ -34,7 +35,7 @@ impl DataSource for Tool {
             "memory",
             vec![
                 Field::time("time", vec![0, 1000]),
-                Field::f64("used", vec![Some(1536.0), Some(1536.0)]),
+                Field::f64("used", vec![Some(self.0), Some(self.0)]),
             ],
         )])
     }
@@ -61,10 +62,16 @@ expr = "used"
     )
 }
 
-/// Runs the dashboard, draws it, and returns the text of the screen.
+/// Runs the dashboard with a tool that reports 1536, and returns the screen.
 async fn screen(toml: &str) -> String {
+    screen_of(toml, 1536.0).await
+}
+
+/// Runs the dashboard, draws it, and returns the text of the screen. The tool
+/// reports the number `reported`.
+async fn screen_of(toml: &str, reported: f64) -> String {
     let dashboard = Dashboard::from_toml(toml).expect("The test dashboard must be correct.");
-    let sources = Registry::new().with("tool", Arc::new(Tool));
+    let sources = Registry::new().with("tool", Arc::new(Tool(reported)));
     let runtime = DashboardRuntime::new(
         dashboard.clone(),
         sources,
@@ -101,7 +108,10 @@ async fn a_panel_writes_the_number_of_a_tool_that_reports_mibit_in_bytes() {
         drawn.contains("192MiB"),
         "1536 Mibit is 201326592 bytes, and the IEC scale writes 192MiB. {drawn}"
     );
-    assert!(!drawn.contains("bit"), "A panel never writes bits. {drawn}");
+    assert!(
+        !drawn.contains("bit"),
+        "A panel that states no bits field writes no bits. {drawn}"
+    );
 }
 
 #[tokio::test]
@@ -131,4 +141,33 @@ async fn a_target_that_states_no_input_unit_leaves_the_number_as_it_was() {
 async fn a_target_that_states_a_rate_gives_the_panel_a_rate() {
     let drawn = screen(&dashboard("", "input = \"KiB/s\"")).await;
     assert!(drawn.contains("1.5MiB/s"), "{drawn}");
+}
+
+#[tokio::test]
+async fn a_panel_in_bits_writes_the_number_that_a_tool_reports_in_mbit_per_second() {
+    // The panel states no unit. The runtime sets the unit `bytes/s` on the column.
+    let lines = "bits = true\nscale = \"si\"";
+    let drawn = screen_of(&dashboard(lines, "input = \"Mbit/s\""), 100.0).await;
+    assert!(
+        drawn.contains("100Mbit/s"),
+        "100 Mbit/s must read 100Mbit/s on the SI scale. {drawn}"
+    );
+    let drawn = screen_of(
+        &dashboard("unit = \"bytes/s\"\nbits = true", "input = \"Mbit/s\""),
+        100.0,
+    )
+    .await;
+    assert!(
+        drawn.contains("95.4Mibit/s"),
+        "100 Mbit/s must read 95.4Mibit/s on the IEC scale. {drawn}"
+    );
+    let drawn = screen_of(
+        &dashboard("unit = \"bytes/s\"", "input = \"Mbit/s\""),
+        100.0,
+    )
+    .await;
+    assert!(
+        drawn.contains("11.9MiB/s") && !drawn.contains("bit"),
+        "A panel that states no bits field writes bytes. {drawn}"
+    );
 }

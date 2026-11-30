@@ -288,11 +288,13 @@ fn rank(
     places.sort_by(|a, b| largest_first(a.0, b.0));
 
     let shown = total.min(limit);
-    // The scale and the short form describe a count of bytes, and a column of
-    // another unit ignores both. They therefore reach every column.
+    // The scale, the short form, and the form in bits describe a count of
+    // bytes, and a column of another unit ignores all three. They therefore
+    // reach every column.
     let plain_options = PanelOptions {
         scale: options.scale,
         short: options.short,
+        bits: options.bits,
         ..PanelOptions::default()
     };
     let columns = headers
@@ -794,6 +796,30 @@ mod tests {
         assert!(
             out.contains("150M") && !out.contains("150MB") && !out.contains("143Mi"),
             "The column memory takes the SI scale and the short form. {out}"
+        );
+        assert!(out.contains("97%"), "The column cpu keeps its unit. {out}");
+    }
+
+    /// The field `bits` reaches every column of bytes, as `scale` and `short`
+    /// do, and a column of another unit ignores it.
+    #[test]
+    fn the_bits_field_of_the_panel_reaches_every_column_of_bytes() {
+        let theme = Theme::default();
+        let f = processes();
+        let options = PanelOptions {
+            unit: Some("percent"),
+            scale: Some(thunderbox_core::Scale::Si),
+            short: Some(true),
+            bits: Some(true),
+            ..Default::default()
+        };
+        let p = TopPanel::new("processes", PanelData::Frames(&f), &theme)
+            .sort_by("cpu")
+            .options(options);
+        let out = text(&render(&p, 40, 8));
+        assert!(
+            out.contains("1.2G") && !out.contains("150M"),
+            "The column memory holds 150 MB, and the panel writes 1.2 Gb. {out}"
         );
         assert!(out.contains("97%"), "The column cpu keeps its unit. {out}");
     }

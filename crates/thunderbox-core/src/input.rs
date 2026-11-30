@@ -11,7 +11,11 @@ pub const INPUT_UNITS: [&str; 20] = [
 ];
 
 /// The number of bits in one byte.
-const BITS_IN_A_BYTE: f64 = 8.0;
+///
+/// A target that states a unit of bits uses this factor to write the number in
+/// bytes. A panel that shows bits uses the same factor to write the number
+/// again in bits, and to read a limit of the dashboard file.
+pub const BITS_IN_A_BYTE: f64 = 8.0;
 
 /// The unit that the tool behind a query reports.
 ///
@@ -19,8 +23,8 @@ const BITS_IN_A_BYTE: f64 = 8.0;
 /// bits. The runtime multiplies each number of the answer by
 /// [`InputUnit::factor`], so that the number holds bytes. The panels then
 /// choose the letter of the scale, as for any other count of bytes. A panel
-/// never writes bits. ADR 0098 and ADR 0099 in `docs/contributor/adr` state
-/// the rule.
+/// writes bits only when its field `bits` asks for them. ADR 0098, ADR 0099,
+/// and ADR 0100 in `docs/contributor/adr` state the rule.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InputUnit {
     /// The number of bytes in one of this unit.
