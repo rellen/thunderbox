@@ -177,8 +177,12 @@ kind.
 | `widths` | table of whole numbers | empty | `table`, `top` | The number of cells of each named column. Each key is the text that the header of a column shows. Each value is 1 or more. The columns that state no width share the rest of the panel in equal parts. |
 | `value_labels` | `"left"` or `"right"` | `"right"` | `timeseries` | The side of the label column where the labels of the axis of values stand. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. |
 | `gradient` | true or false, or a table | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The gradient that colours a chart of one series by the height of each cell, or a number by its value. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
+| `by` | text | required for `grid` | `grid` | The name of the label that makes the cells of a grid panel. The panel makes one cell for each value of that label. The name must not be empty. |
+| `order` | `"rows"` or `"columns"` | `"rows"` | `grid` | The order in which the cells fill the panel. The value `"rows"` fills a row before it starts the next row. The value `"columns"` uses every row of the panel before it starts the next column. |
+| `columns` | whole number from 1 to 65535 | none | `grid` | The count of columns of a grid panel. The panel uses fewer columns when the count does not fit. A panel that states no count uses as many columns as fit. |
 | `collapsed` | true or false | `false` | `row` | The state that a row panel starts in. |
 | `[[panel.threshold]]` | array of tables | none | `stat`, `gauge`, `bargauge`, `table`, `top` | One bound, and the colour of a value that reaches it. The bound counts bits when the panel states `bits = true`. Such a panel states a threshold or a gradient, and not both. |
+| `[[panel.part]]` | array of tables | required for `grid` | `grid` | One part of a cell of a grid panel. The parts stand in the cell in the order of the list. |
 | `[[panel.target]]` | array of tables | none | every kind except `row` | One query of the panel. |
 
 These rules apply to the fields of a panel:
@@ -199,15 +203,21 @@ These rules apply to the fields of a panel:
   in bytes.
 - A data source can attach a width to a column. The field `widths` of the panel
   replaces that width for each column that it names.
-- A panel ignores a field that its kind does not read, with seven exceptions.
+- A panel ignores a field that its kind does not read, with these exceptions.
   The program rejects `sort` on a panel that is not a top panel. It rejects
   `left` and `widths` on a panel that is not a table panel or a top panel. It rejects
   `value_labels` on a panel that is not a time series panel. It rejects
-  `gradient` on a row panel. It rejects `collapsed` on a panel that is not a
-  row panel. It rejects a target on a row panel.
+  `gradient` on a row panel and on a grid panel. It rejects `collapsed` on a
+  panel that is not a row panel. It rejects `by`, `order`, `columns`, and
+  `[[panel.part]]` on a panel that is not a grid panel. It rejects a target
+  on a row panel.
 - A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a
   gradient or a threshold, and not both. One of the two decides the colour of
   a number.
+- A grid panel reads `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`,
+  and the thresholds in its parts. The program rejects `unit`, `decimals`,
+  `scale`, `short`, `bits`, `min`, `max`, `reduce`, and `[[panel.threshold]]` on
+  the grid panel itself.
 - The program rejects a `min` that is not smaller than the `max` of the same
   panel, on every kind of panel.
 
@@ -298,6 +308,30 @@ gives an example.
 The page [Numbers and units](numbers-and-units.md#thresholds) states the
 rule of a threshold.
 
+#### Table `[[panel.part]]`
+
+A part is one piece of a cell of a grid panel. The field `kind` selects the
+type of the part. One table holds the keys of all three kinds, and each kind
+reads some of them. The program rejects a key that the kind of the part does
+not read.
+
+| field | type | default | the kinds that read it | what it states |
+|---|---|---|---|---|
+| `kind` | `"label"`, `"chart"`, or `"value"` | required | every kind | The type of the part. |
+| `text` | text | required for `label` | `label` | The pattern of the text. A name between two pairs of brace brackets reads a label of the series. The page [Legend patterns](legend-patterns.md) states the form. The text must not be empty. |
+| `target` | text | required for `chart` and `value` | `chart`, `value` | The name of the target that gives the series. The name is the field `name` of a `[[panel.target]]` table of the same panel. |
+| `min` | number | none | `chart` | The number at the bottom of the chart. A chart that states none takes the smallest number of its series. |
+| `max` | number | none | `chart` | The number at the top of the chart. A chart that states none takes the largest number of its series. |
+| `unit` | text | none | `value` | The unit of the number. The value must be one of the five names of the field `unit` of a panel. |
+| `decimals` | whole number from 0 to 255 | none | `value` | The number of decimal places. |
+| `scale` | `"iec"` or `"si"` | `"iec"` | `value` | The scale that writes a count of bytes. |
+| `short` | true or false | `false` | `value` | The short form of a count of bytes. |
+| `bits` | true or false | `false` | `value` | The form in bits of a count of bytes. |
+| `width` | whole number | by the unit | `value` | The width of the value, in cells. The value must be 1 or more. A value that states no width takes 4 cells for `percent`, 5 for `celsius`, and 6 for each other unit. |
+| `[[panel.part.threshold]]` | array of tables | none | `chart`, `value` | One bound, and the colour of a chart or a value that reaches it. The table has the fields of `[[panel.threshold]]`. |
+
+The page [Grid panel](panels/grid.md) states how each part draws.
+
 #### Table `[[panel.target]]`
 
 | field | type | default | what it states |
@@ -349,8 +383,10 @@ The program rejects each of these faults:
 - the file omits a required field;
 - a value has the wrong type;
 - a whole number is outside the range of its field;
-- the field `kind` of a panel, the field `align`, or the field `reduce` holds
-  a value that is not in its list;
+- the field `kind` of a panel or of a part holds a value that is not in its
+  list;
+- the field `order`, the field `align`, or the field `reduce` holds a value
+  that is not in its list;
 - a moment of the table `[time]` has a form that the program cannot read;
 - an offset of a moment of the table `[time]` holds a duration that does not
   fit;
@@ -363,6 +399,7 @@ The program rejects a field that it does not know in each of these places:
 - a `[[panel]]` table;
 - the field `grid` of a panel;
 - a `[[panel.threshold]]` table;
+- a `[[panel.part]]` table, and a `[[panel.part.threshold]]` table;
 - a `[[panel.target]]` table;
 - a `[[variable]]` table.
 
@@ -420,6 +457,13 @@ table `[time]`. Both texts name the same moment.
 | A level of a gradient is not a finite number. | `panel "NAME" states a gradient level that is not a finite number` |
 | A level of a gradient is not larger than the level before it. | `panel "NAME" states the gradient levels A and B in that order. Each level must be larger than the level before it` |
 | A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a gradient and a threshold. | `panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
+| A panel that is not a grid panel states the field `order`, `by`, `columns`, or `part`. | `panel "NAME" states the field FIELD. Only a panel of the kind grid reads that field` |
+| A grid panel states the field `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `reduce`, or `threshold`. | `panel "NAME" is a grid and states the field FIELD. A grid reads that field in a part, and not on the panel` |
+| A grid panel states the field `gradient`. | `panel "NAME" is a grid and states the field gradient. A grid panel draws no gradient` |
+| A grid panel states no `by`. | `panel "NAME" is a grid and states no field by. A grid needs the name of the label that makes its cells` |
+| A grid panel states a `by` with an empty name. | `panel "NAME" states a field by with an empty name` |
+| A grid panel states `columns = 0`. | `panel "NAME" states columns = 0. A grid needs 1 column or more` |
+| A grid panel holds no part. | `panel "NAME" is a grid and holds no part. A grid needs at least one part, as in [[panel.part]]` |
 | A row panel does not span the whole width of the grid with one row. | `row "NAME" must span the whole grid with one row, as in grid = { x = 0, y = Y, w = 24, h = 1 }` |
 | A row panel holds a target. | `row "NAME" holds a target. A row panel shows no data` |
 | A panel that is not a row panel states the field `collapsed`. | `panel "NAME" states the field collapsed. Only a panel of the kind row reads that field` |
@@ -438,6 +482,16 @@ table `[time]`. Both texts name the same moment.
 | Two targets of one panel state the same `name`. | `panel "NAME" states the target name "TEXT" two times. Each target of a panel needs its own name` |
 | A target states an `input` that is not one of the known texts. | `panel "NAME" states the input unit "TEXT". The known input units are B, kB, KB, MB, GB, TB, KiB, MiB, GiB, TiB, bit, kbit, Kbit, Mbit, Gbit, Tbit, Kibit, Mibit, Gibit, Tibit, each with or without /s` |
 | A target states an `input`, and its panel states the unit `percent`, the unit `seconds`, or the unit `celsius`. | `panel "NAME" states the unit UNIT, and a target of it states the input unit "TEXT". An input unit gives a count of bytes` |
+| A part states a key that its kind does not read. | `part N of panel "NAME" is a KIND and states the field FIELD. A KIND does not read that field` |
+| A label part states no `text`. | `part N of panel "NAME" is a label and states no text. A label needs the field text` |
+| A label part states an empty `text`. | `part N of panel "NAME" states a text that is empty` |
+| A chart part or a value part states no `target`. | `part N of panel "NAME" is a KIND and states no target. A KIND needs the name of a target of the panel` |
+| A chart part or a value part states a `target` that no target of the panel names. | `part N of panel "NAME" names the target "TARGET", and no target of the panel has that name.` and a sentence that lists the names |
+| A chart part states a `min` that is not smaller than its `max`. | `part N of panel "NAME" has min MIN and max MAX; min must be smaller than max` |
+| A value part states the width 0. | `part N of panel "NAME" states the width 0. A width must be 1 or more` |
+| A value part states a `unit` that is not one of the five names. | `part N of panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius.` |
+| A value part states `scale`, `short`, or `bits`, and its unit is `percent`, `seconds`, or `celsius`. | `part N of panel "NAME" states the field FIELD, and its unit is UNIT. Only a count of bytes has a NOUN` |
+| A value part states the unit `percent`, `seconds`, or `celsius`, and its target states an `input`. | `part N of panel "NAME" states the unit UNIT, and its target "TARGET" states the input unit "TEXT". An input unit gives a count of bytes` |
 
 The program checks every variable before it checks a panel. A dashboard can
 therefore declare a variable after the panel that refers to it.

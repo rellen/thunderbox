@@ -451,6 +451,7 @@ The panels apply the colour of a threshold in these places:
 | `bargauge` | The bar. | the colour of the series |
 | `table` | The text of each number. | grey |
 | `top` | The text of each number of the column that gives the order. | grey |
+| `grid` | The whole small chart of a part, and the text of a value part. | the colour of the series of the theme for a chart, and the colour of ordinary text for a value |
 
 The panels `timeseries` and `row` read no threshold.
 
@@ -505,6 +506,8 @@ symbol is not a mark of punctuation.
 | `table`, `top` | The number does not fit its column, and no form of it with fewer decimal places fits. The panel never cuts a number. |
 | `table` | A frame holds fewer rows than another frame. The symbol fills the cells above the rows of the shorter frame. |
 | `top` | A frame holds no column for a header that another frame holds. |
+| `grid` | A value part finds no series for the value of the label, or the last number is a hole. |
+| `grid` | The number does not fit the width of its value part. The panel rounds first, and it never cuts a number. |
 
 A table panel and a top panel first drop decimal places from a number that does
 not fit its column. They drop one place at each step, down to no place, and they

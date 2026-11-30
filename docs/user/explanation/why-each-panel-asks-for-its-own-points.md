@@ -75,6 +75,8 @@ Every kind of panel follows this one rule:
 - A chart draws a point at each position that the marker can address inside its
   width.
 - A stat panel draws a small chart of the most recent points across its width.
+- A grid panel draws a small chart of the most recent points in each cell. The
+  chart is narrower than the panel, so it shows the end of the window.
 - A gauge and a bar gauge read the most recent point. A data source returns
   that point at every point limit.
 - The rows of a top panel describe things, and not moments. The sysinfo data

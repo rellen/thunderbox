@@ -22,11 +22,6 @@ use crate::smallchart::SmallChart;
 use crate::table::{Counted, cell_text, display_width, dropped_text, shorter_texts};
 use crate::{MISSING, Marker, PanelData, PanelOptions, Theme, draws_a_panel};
 
-/// The order in which the cells of a grid panel fill the area.
-///
-/// The variant [`GridOrder::Rows`] fills a row from left to right before it
-/// starts the next row. The variant [`GridOrder::Columns`] uses every row of
-/// the area before it starts the next column.
 pub use crate::cells::Order as GridOrder;
 
 /// The smallest width of a chart, in cells.
@@ -90,6 +85,40 @@ pub enum GridPart<'a> {
 }
 
 impl<'a> GridPart<'a> {
+    /// Returns the part that a part of a dashboard file states.
+    ///
+    /// [`thunderbox_core::Dashboard::validate`] returns an error for a part
+    /// that lacks the field that its kind needs. A part that this method reads
+    /// without that check takes the empty text for the field that it lacks. A
+    /// label then shows nothing, and a chart or a value finds no series.
+    pub fn from_part(part: &'a thunderbox_core::Part) -> Self {
+        let target = part.target.as_deref().unwrap_or("");
+        match part.kind {
+            thunderbox_core::PartKind::Label => Self::Label {
+                pattern: part.text.as_deref().unwrap_or(""),
+            },
+            thunderbox_core::PartKind::Chart => Self::Chart {
+                target,
+                min: part.min,
+                max: part.max,
+                thresholds: &part.thresholds,
+            },
+            thunderbox_core::PartKind::Value => Self::Value {
+                target,
+                options: PanelOptions {
+                    unit: part.unit.as_deref(),
+                    decimals: part.decimals,
+                    scale: part.scale,
+                    short: part.short,
+                    bits: part.bits,
+                    thresholds: &part.thresholds,
+                    ..PanelOptions::default()
+                },
+                width: part.width,
+            },
+        }
+    }
+
     /// Returns the name of the target that the part reads, if it reads one.
     fn target(&self) -> Option<&'a str> {
         match *self {
@@ -1572,5 +1601,131 @@ mod tests {
             "The panel draws what it draws in the intersection."
         );
         assert!(rows(&buf).join("\n").contains("C0"));
+    }
+
+    #[test]
+    fn a_temperature_of_the_unit_celsius_fills_a_value_of_5_cells() {
+        // The heat of core 9 ends at 49, so the text is `49°C`. The text takes
+        // 4 of the 5 cells, and it stands at the right of them.
+        let frames = cores_frames(10);
+        let parts = [GridPart::Value {
+            target: "heat",
+            options: PanelOptions {
+                unit: Some("celsius"),
+                ..PanelOptions::default()
+            },
+            width: None,
+        }];
+        let theme = Theme::default();
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .columns(1)
+            .targets(&TARGETS);
+        let lines = rows(&draw(&panel, 12, 12));
+        assert!(lines[1].starts_with("│ 40°C"), "{lines:?}");
+        assert!(lines[10].starts_with("│ 49°C"), "{lines:?}");
+        // A temperature of 100 degrees is the longest text that fits.
+        let mut frames = cores_frames(1);
+        frames[1] = frame_of(&[0], |_| 100.0);
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .targets(&TARGETS);
+        let lines = rows(&draw(&panel, 12, 3));
+        assert!(lines[1].starts_with("│100°C"), "{lines:?}");
+    }
+
+    #[test]
+    fn a_negative_temperature_of_the_unit_celsius_fits_a_value_of_5_cells() {
+        let mut frames = cores_frames(1);
+        frames[1] = frame_of(&[0], |_| -4.0);
+        let parts = [GridPart::Value {
+            target: "heat",
+            options: PanelOptions {
+                unit: Some("celsius"),
+                ..PanelOptions::default()
+            },
+            width: None,
+        }];
+        let theme = Theme::default();
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .targets(&TARGETS);
+        let lines = rows(&draw(&panel, 12, 3));
+        assert!(lines[1].starts_with("│ -4°C"), "{lines:?}");
+    }
+
+    #[test]
+    fn a_part_of_the_dashboard_file_gives_the_part_of_the_panel() {
+        use thunderbox_core::{Part, PartKind};
+        let blank = Part {
+            kind: PartKind::Label,
+            text: None,
+            target: None,
+            min: None,
+            max: None,
+            unit: None,
+            decimals: None,
+            scale: None,
+            short: None,
+            bits: None,
+            width: None,
+            thresholds: Vec::new(),
+        };
+        let label = Part {
+            text: Some("C{{core}}".into()),
+            ..blank.clone()
+        };
+        assert_eq!(
+            GridPart::from_part(&label),
+            GridPart::Label {
+                pattern: "C{{core}}"
+            }
+        );
+        let warning = Threshold {
+            value: 60.0,
+            color: "warning".into(),
+        };
+        let chart = Part {
+            kind: PartKind::Chart,
+            target: Some("load".into()),
+            min: Some(0.0),
+            max: Some(100.0),
+            thresholds: vec![warning.clone()],
+            ..blank.clone()
+        };
+        assert_eq!(
+            GridPart::from_part(&chart),
+            GridPart::Chart {
+                target: "load",
+                min: Some(0.0),
+                max: Some(100.0),
+                thresholds: std::slice::from_ref(&warning),
+            }
+        );
+        let value = Part {
+            kind: PartKind::Value,
+            target: Some("heat".into()),
+            unit: Some("celsius".into()),
+            decimals: Some(1),
+            width: Some(7),
+            thresholds: vec![warning.clone()],
+            ..blank
+        };
+        assert_eq!(
+            GridPart::from_part(&value),
+            GridPart::Value {
+                target: "heat",
+                options: PanelOptions {
+                    unit: Some("celsius"),
+                    decimals: Some(1),
+                    thresholds: &[warning],
+                    ..PanelOptions::default()
+                },
+                width: Some(7),
+            }
+        );
     }
 }

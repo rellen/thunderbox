@@ -1,0 +1,63 @@
+# A dashboard that shows one row of small charts for each core.
+#
+# The grid panel makes one cell for each core. A cell holds a label, a small
+# chart of the load, the load, a small chart of the temperature, and the
+# temperature. The two targets carry a name, and each part reads the target
+# that it names. The grid panel joins the two targets by the label `core`.
+#
+# The data source is the sysinfo data source, so this dashboard shows this
+# machine. A machine that has no temperature sensor shows the symbol of a
+# missing number in place of a temperature.
+#
+#     cargo run -p thunderbox -- dashboards/grid.toml
+
+title = "cores"
+refresh = "1s"
+
+[source.machine]
+kind = "sysinfo"
+
+[[panel]]
+title = "core charts"
+kind = "grid"
+order = "rows"
+by = "core"
+grid = { x = 0, y = 0, w = 24, h = 6 }
+
+[[panel.target]]
+name = "load"
+source = "machine"
+expr = "cpu.cores"
+[[panel.target]]
+name = "heat"
+source = "machine"
+expr = "temperature.cores"
+
+[[panel.part]]
+kind = "label"
+text = "C{{core}}"
+[[panel.part]]
+kind = "chart"
+target = "load"
+min = 0.0
+max = 100.0
+[[panel.part.threshold]]
+value = 60.0
+color = "warning"
+[[panel.part.threshold]]
+value = 85.0
+color = "critical"
+[[panel.part]]
+kind = "value"
+target = "load"
+unit = "percent"
+decimals = 0
+[[panel.part]]
+kind = "chart"
+target = "heat"
+min = 30.0
+max = 100.0
+[[panel.part]]
+kind = "value"
+target = "heat"
+unit = "celsius"

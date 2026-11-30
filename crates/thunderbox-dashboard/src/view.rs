@@ -7,8 +7,8 @@ use ratatui_core::layout::Rect;
 use ratatui_core::widgets::Widget;
 use thunderbox_core::{Align, Dashboard, GridPos, Panel, PanelKind};
 use thunderbox_widgets::{
-    BarGaugePanel, GaugePanel, Marker, PanelData, PanelOptions, RowPanel, StatPanel, TablePanel,
-    Theme, TimeLabels, TimeSeriesPanel, TopPanel, draws_a_panel,
+    BarGaugePanel, GaugePanel, GridPanel, GridPart, Marker, PanelData, PanelOptions, RowPanel,
+    StatPanel, TablePanel, Theme, TimeLabels, TimeSeriesPanel, TopPanel, draws_a_panel,
 };
 
 use crate::grid::{hidden, owners, places};
@@ -375,6 +375,28 @@ impl DashboardView {
                     top = top.sort_by(column);
                 }
                 top.render(area, buf);
+            }
+            PanelKind::Grid => {
+                let parts: Vec<GridPart> = panel.parts.iter().map(GridPart::from_part).collect();
+                // The runtime writes the name of its target on each frame, and
+                // the grid joins each part to the frames of one target.
+                let targets: Vec<Option<&str>> = match &data {
+                    PanelData::Frames(frames) => {
+                        frames.iter().map(|f| f.target.as_deref()).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                let mut grid = GridPanel::new(title, data, &self.theme)
+                    .by(panel.by.as_deref().unwrap_or(""))
+                    .order(panel.order.unwrap_or_default())
+                    .parts(&parts)
+                    .targets(&targets)
+                    .marker(self.marker)
+                    .focused(selected);
+                if let Some(columns) = panel.columns {
+                    grid = grid.columns(columns);
+                }
+                grid.render(area, buf);
             }
             // `render` draws each row panel itself, because a row panel needs
             // the count of the panels that it holds and no data.

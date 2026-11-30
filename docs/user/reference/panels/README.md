@@ -13,6 +13,7 @@ that table.
 | `bargauge` | [Bar gauge panel](bargauge.md) | One bar for each series, against a range. |
 | `table` | [Table panel](table.md) | Every value of the answer, in rows and columns. |
 | `top` | [Top panel](top.md) | A list of rows in order by one column, with the largest value first. |
+| `grid` | [Grid panel](grid.md) | One cell of small parts for each value of a label. |
 | `row` | [Row panel](row.md) | A line across the whole grid that holds the panels below it. |
 
 ## Fields that each kind reads
@@ -20,20 +21,28 @@ that table.
 A cross shows that the kind reads the field. Every kind reads `title`, `kind`,
 and `grid`.
 
-| field | `timeseries` | `stat` | `gauge` | `bargauge` | `table` | `top` | `row` |
-|---|---|---|---|---|---|---|---|
-| `unit` | x | x | x | x | x | x | |
-| `decimals` | x | x | x | x | x | x | |
-| `scale` | x | x | x | x | x | x | |
-| `short` | x | x | x | x | x | x | |
-| `bits` | x | x | x | x | x | x | |
-| `min` | x | x | x | x | | | |
-| `max` | x | x | x | x | | | |
-| `reduce` | | x | x | x | | | |
-| `sort` | | | | | | x | |
-| `collapsed` | | | | | | | x |
-| `[[panel.threshold]]` | | x | x | x | x | x | |
-| `[[panel.target]]` | x | x | x | x | x | x | |
+| field | `timeseries` | `stat` | `gauge` | `bargauge` | `table` | `top` | `grid` | `row` |
+|---|---|---|---|---|---|---|---|---|
+| `unit` | x | x | x | x | x | x | | |
+| `decimals` | x | x | x | x | x | x | | |
+| `scale` | x | x | x | x | x | x | | |
+| `short` | x | x | x | x | x | x | | |
+| `bits` | x | x | x | x | x | x | | |
+| `min` | x | x | x | x | | | | |
+| `max` | x | x | x | x | | | | |
+| `reduce` | | x | x | x | | | | |
+| `sort` | | | | | | x | | |
+| `by` | | | | | | | x | |
+| `order` | | | | | | | x | |
+| `columns` | | | | | | | x | |
+| `collapsed` | | | | | | | | x |
+| `[[panel.threshold]]` | | x | x | x | x | x | | |
+| `[[panel.part]]` | | | | | | | x | |
+| `[[panel.target]]` | x | x | x | x | x | x | x | |
+
+A grid panel reads the fields `unit`, `decimals`, `scale`, `short`, `bits`,
+`min`, `max`, and the thresholds in its parts. It reads none of them on the
+panel itself. The program rejects these fields on a grid panel.
 
 ## Rules that every panel shares
 
@@ -109,6 +118,7 @@ not fit.
 |---|---|---|
 | `stat`, `gauge`, `bargauge` | `1 series does not fit.` or `N series do not fit.` | `+N` |
 | `top` | `1 row does not fit.` or `N rows do not fit.` | `+N` |
+| `grid` | `1 cell does not fit.` or `N cells do not fit.` | `+N` |
 | `row` | `The row hides 1 panel.` or `The row hides N panels.` | `+N` |
 
 A table panel and a top panel write no complete sentence about the columns that

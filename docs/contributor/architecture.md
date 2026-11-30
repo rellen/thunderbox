@@ -262,6 +262,7 @@ fault is inferred.
 | `bargauge` | `BarGaugePanel` | one named bar for each series |
 | `table` | `TablePanel` | the columns of the frames |
 | `top` | `TopPanel` | the rows of the frames, in order by one column |
+| `grid` | `GridPanel` | one cell of small parts for each value of a label |
 | `row` | `RowPanel` | the line of a row panel, which shows no data |
 
 Each renderer that shows data takes a title, the data, a theme, and a
@@ -296,8 +297,10 @@ bar code. The grid panel uses the wrapper.
 `crates/thunderbox-widgets/src/grid.rs` holds the grid panel. It makes one cell
 for each value of one label. A cell is one row of parts: a label, a chart, and
 a value. The panel joins the series of several targets by that label. It
-takes the name of the target of each frame as a list beside the frames. It
-asks the planner for the place of each cell, in the order of rows or in the
+takes the name of the target of each frame as a list beside the frames. The
+view of `thunderbox-dashboard` builds that list from the field `Frame::target`,
+and it builds the parts from the field `Panel::parts` with `GridPart::from_part`.
+The panel asks the planner for the place of each cell, in the order of rows or in the
 order of columns. [ADR 0106](adr/0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md)
 states the rules.
 
@@ -498,6 +501,7 @@ documents of each feature that exists.
 | the top panel | [how-to](../user/how-to/show-the-busiest-processes.md), [reference](../user/reference/panels/top.md) | 0046, 0047, 0048, 0049, 0063, 0065, 0083, 0084, 0085, 0086, 0087 |
 | the field `left` of a table panel and a top panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-the-busiest-processes.md) | 0085 |
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |
+| the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |
 | the time range | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/time-ranges.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0035, 0036, 0037, 0038, 0073, 0074, 0075, 0076, 0077, 0091, 0092 |
 | the key `f`, which makes a held window follow the clock behind the present moment | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/command-line.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0093 |

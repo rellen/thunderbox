@@ -129,6 +129,30 @@ impl Dashboard {
     ///   method lists the five conditions;
     /// - a panel that is not a time series panel states a gradient and a
     ///   threshold. One of the two decides the colour of a number;
+    /// - a grid panel states the field `gradient`. A grid panel draws no
+    ///   gradient;
+    /// - a panel that is not a grid panel states one of the fields `order`,
+    ///   `by`, `columns`, and `part`;
+    /// - a grid panel states one of the fields `unit`, `decimals`, `scale`,
+    ///   `short`, `bits`, `min`, `max`, `reduce`, and `threshold`. A grid panel
+    ///   reads these fields in its parts;
+    /// - a grid panel states no `by`, or a `by` with an empty name;
+    /// - a grid panel states `columns = 0`;
+    /// - a grid panel holds no part;
+    /// - a part states a field that its kind does not read. A label reads
+    ///   `text`. A chart reads `target`, `min`, `max`, and `threshold`. A value
+    ///   reads `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `width`,
+    ///   and `threshold`;
+    /// - a label part states no text, or an empty text;
+    /// - a chart part or a value part states no target, or states a target
+    ///   name that no target of the panel has;
+    /// - a chart part has a `min` that is not smaller than its `max`;
+    /// - a value part states the width 0;
+    /// - a value part states a unit that [`UNITS`] does not hold;
+    /// - a value part states `scale`, `short`, or `bits`, and its unit is not a
+    ///   count of bytes;
+    /// - a value part states the unit `percent`, `seconds`, or `celsius`, and
+    ///   its target states an input unit;
     /// - a row panel does not span the whole width of the grid with one row;
     /// - a row panel holds a target;
     /// - a panel that is not a row panel states the field `collapsed`;
@@ -323,6 +347,15 @@ impl Dashboard {
                             panel.title
                         )));
                     }
+                    // A grid panel reads no gradient. A part of a grid panel
+                    // states no such field either.
+                    PanelKind::Grid => {
+                        return Err(Error::Dashboard(format!(
+                            "panel {:?} is a grid and states the field gradient. A grid panel \
+                             draws no gradient",
+                            panel.title
+                        )));
+                    }
                 };
                 if let Err(fault) = gradient.check() {
                     return Err(Error::Dashboard(format!(
@@ -342,6 +375,7 @@ impl Dashboard {
                     )));
                 }
             }
+            Self::validate_grid_fields(panel)?;
             // A panel finds the frames of a target by its name. An empty name
             // and a name that two targets share would give no answer to that
             // search.
@@ -402,6 +436,225 @@ impl Dashboard {
                         panel.title
                     )));
                 }
+            }
+            if panel.kind == PanelKind::Grid {
+                Self::validate_parts(panel)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks the fields of a panel that belong to the kind grid.
+    ///
+    /// A panel of another kind draws no cell of parts. A person who writes
+    /// these fields on such a panel expects a change that the panel never
+    /// draws. A grid panel reads the unit, the limits, and the thresholds in
+    /// its parts. The same fields on the panel itself would have no effect.
+    ///
+    /// # Errors
+    ///
+    /// This method returns an error in each of the conditions that
+    /// [`Dashboard::validate`] states for the fields of a grid panel.
+    fn validate_grid_fields(panel: &Panel) -> Result<()> {
+        if panel.kind != PanelKind::Grid {
+            for (field, stated) in [
+                ("order", panel.order.is_some()),
+                ("by", panel.by.is_some()),
+                ("columns", panel.columns.is_some()),
+                ("part", !panel.parts.is_empty()),
+            ] {
+                if stated {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field {field}. Only a panel of the kind grid \
+                         reads that field",
+                        panel.title
+                    )));
+                }
+            }
+            return Ok(());
+        }
+        for (field, stated) in [
+            ("unit", panel.unit.is_some()),
+            ("decimals", panel.decimals.is_some()),
+            ("scale", panel.scale.is_some()),
+            ("short", panel.short.is_some()),
+            ("bits", panel.bits.is_some()),
+            ("min", panel.min.is_some()),
+            ("max", panel.max.is_some()),
+            ("reduce", !panel.reduce.is_default()),
+            ("threshold", !panel.thresholds.is_empty()),
+        ] {
+            if stated {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} is a grid and states the field {field}. A grid reads that \
+                     field in a part, and not on the panel",
+                    panel.title
+                )));
+            }
+        }
+        match panel.by.as_deref() {
+            None => {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} is a grid and states no field by. A grid needs the name of \
+                     the label that makes its cells",
+                    panel.title
+                )));
+            }
+            Some(by) if by.trim().is_empty() => {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states a field by with an empty name",
+                    panel.title
+                )));
+            }
+            Some(_) => {}
+        }
+        if panel.columns == Some(0) {
+            return Err(Error::Dashboard(format!(
+                "panel {:?} states columns = 0. A grid needs 1 column or more",
+                panel.title
+            )));
+        }
+        if panel.parts.is_empty() {
+            return Err(Error::Dashboard(format!(
+                "panel {:?} is a grid and holds no part. A grid needs at least one part, \
+                 as in [[panel.part]]",
+                panel.title
+            )));
+        }
+        Ok(())
+    }
+
+    /// Checks each part of a grid panel.
+    ///
+    /// # Errors
+    ///
+    /// This method returns an error in each of the conditions that
+    /// [`Dashboard::validate`] states for a part of a grid panel.
+    fn validate_parts(panel: &Panel) -> Result<()> {
+        let names: Vec<&str> = panel
+            .targets
+            .iter()
+            .filter_map(|target| target.name.as_deref())
+            .collect();
+        for (index, part) in panel.parts.iter().enumerate() {
+            let place = format!("part {} of panel {:?}", index + 1, panel.title);
+            let kind = part.kind.name();
+            let used: &[&str] = match part.kind {
+                PartKind::Label => &["text"],
+                PartKind::Chart => &["target", "min", "max", "threshold"],
+                PartKind::Value => &[
+                    "target",
+                    "unit",
+                    "decimals",
+                    "scale",
+                    "short",
+                    "bits",
+                    "width",
+                    "threshold",
+                ],
+            };
+            for (field, stated) in [
+                ("text", part.text.is_some()),
+                ("target", part.target.is_some()),
+                ("min", part.min.is_some()),
+                ("max", part.max.is_some()),
+                ("unit", part.unit.is_some()),
+                ("decimals", part.decimals.is_some()),
+                ("scale", part.scale.is_some()),
+                ("short", part.short.is_some()),
+                ("bits", part.bits.is_some()),
+                ("width", part.width.is_some()),
+                ("threshold", !part.thresholds.is_empty()),
+            ] {
+                if stated && !used.contains(&field) {
+                    return Err(Error::Dashboard(format!(
+                        "{place} is a {kind} and states the field {field}. A {kind} does \
+                         not read that field"
+                    )));
+                }
+            }
+            if part.kind == PartKind::Label {
+                match part.text.as_deref() {
+                    None => {
+                        return Err(Error::Dashboard(format!(
+                            "{place} is a label and states no text. A label needs the \
+                             field text"
+                        )));
+                    }
+                    Some("") => {
+                        return Err(Error::Dashboard(format!(
+                            "{place} states a text that is empty"
+                        )));
+                    }
+                    Some(_) => {}
+                }
+                continue;
+            }
+            let Some(target) = part.target.as_deref() else {
+                return Err(Error::Dashboard(format!(
+                    "{place} is a {kind} and states no target. A {kind} needs the name \
+                     of a target of the panel"
+                )));
+            };
+            if !names.contains(&target) {
+                let known = if names.is_empty() {
+                    "No target of the panel states a name.".to_string()
+                } else {
+                    format!("The names of the targets are {}.", names.join(", "))
+                };
+                return Err(Error::Dashboard(format!(
+                    "{place} names the target {target:?}, and no target of the panel has \
+                     that name. {known}"
+                )));
+            }
+            if let (Some(min), Some(max)) = (part.min, part.max)
+                && min >= max
+            {
+                return Err(Error::Dashboard(format!(
+                    "{place} has min {min} and max {max}; min must be smaller than max"
+                )));
+            }
+            if part.width == Some(0) {
+                return Err(Error::Dashboard(format!(
+                    "{place} states the width 0. A width must be 1 or more"
+                )));
+            }
+            let Some(unit) = part.unit.as_deref() else {
+                continue;
+            };
+            if !UNITS.contains(&unit) {
+                return Err(Error::Dashboard(format!(
+                    "{place} states the unit {unit:?}, and no rule knows that unit. The \
+                     known units are {}.",
+                    UNITS.join(", ")
+                )));
+            }
+            if !matches!(unit, "bytes" | "bytes/s") {
+                for (field, noun, stated) in [
+                    ("scale", "scale", part.scale.is_some()),
+                    ("short", "short form", part.short.is_some()),
+                    ("bits", "form in bits", part.bits.is_some()),
+                ] {
+                    if stated {
+                        return Err(Error::Dashboard(format!(
+                            "{place} states the field {field}, and its unit is {unit}. \
+                             Only a count of bytes has a {noun}"
+                        )));
+                    }
+                }
+            }
+            let input = panel
+                .targets
+                .iter()
+                .find(|t| t.name.as_deref() == Some(target))
+                .and_then(|t| t.input.as_deref());
+            if let Some(input) = input
+                && matches!(unit, "percent" | "seconds" | "celsius")
+            {
+                return Err(Error::Dashboard(format!(
+                    "{place} states the unit {unit}, and its target {target:?} states the \
+                     input unit {input:?}. An input unit gives a count of bytes"
+                )));
             }
         }
         Ok(())
@@ -726,6 +979,36 @@ pub struct Panel {
         skip_serializing_if = "Option::is_none"
     )]
     pub gradient: Option<Gradient>,
+    /// The order in which the cells of a grid panel fill the panel.
+    ///
+    /// The value `rows` fills a row from left to right before it starts the
+    /// next row. The value `columns` uses every row of the panel before it
+    /// starts the next column. A grid panel that states no order uses
+    /// [`GridOrder::Rows`].
+    ///
+    /// Only a panel of the kind [`PanelKind::Grid`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<GridOrder>,
+    /// The name of the label that makes the cells of a grid panel.
+    ///
+    /// The panel makes one cell for each value of this label. The name `core`
+    /// makes one cell for each core of a processor.
+    ///
+    /// A panel of the kind [`PanelKind::Grid`] needs this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// It also rejects a name that is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// The number of columns of a grid panel. The panel uses fewer columns when
+    /// this number does not fit. A grid panel that states no number uses as
+    /// many columns as fit.
+    ///
+    /// Only a panel of the kind [`PanelKind::Grid`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// It also rejects the number 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u16>,
     /// The place of the panel on the grid.
     pub grid: GridPos,
     /// The thresholds that change the colour of a value.
@@ -734,6 +1017,118 @@ pub struct Panel {
     /// The queries that supply the data for this panel.
     #[serde(default, rename = "target", skip_serializing_if = "Vec::is_empty")]
     pub targets: Vec<Target>,
+    /// The parts of each cell of a grid panel, in the order that the cell
+    /// draws them.
+    ///
+    /// A grid panel needs at least one part. [`Part`] describes each kind of
+    /// part. Only a panel of the kind [`PanelKind::Grid`] reads this list.
+    /// [`Dashboard::validate`] rejects the list on every other kind of panel.
+    #[serde(default, rename = "part", skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Part>,
+}
+
+/// The order in which the cells of a grid panel fill the panel.
+///
+/// The variant [`GridOrder::Rows`] fills a row from left to right before it
+/// starts the next row. The variant [`GridOrder::Columns`] uses every row of
+/// the panel before it starts the next column. A panel of 4 rows and 8 cells
+/// shows the difference. In row order, the first row holds the cells 0 to 3.
+/// In column order, the first column holds the cells 0 to 3.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GridOrder {
+    /// The cells fill a row from left to right. This value is the default
+    /// value.
+    #[default]
+    Rows,
+    /// The cells fill a column from top to bottom.
+    Columns,
+}
+
+/// The type of a part of a cell of a grid panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PartKind {
+    /// A text that names the cell. The part reads the field `text`.
+    Label,
+    /// A small chart of one row. The part reads the fields `target`, `min`,
+    /// `max`, and `threshold`.
+    Chart,
+    /// The last number of a series, as text. The part reads the fields
+    /// `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `width`, and
+    /// `threshold`.
+    Value,
+}
+
+impl PartKind {
+    /// Returns the name that the file uses for this kind.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Label => "label",
+            Self::Chart => "chart",
+            Self::Value => "value",
+        }
+    }
+}
+
+/// One part of a cell of a grid panel.
+///
+/// A cell is one row of text. It draws its parts in the order of the list, from
+/// left to right. The field `kind` selects the type of the part, and each type
+/// reads some of the other fields. [`Dashboard::validate`] returns an error for
+/// a field that the type of the part does not read.
+///
+/// The fields `unit`, `decimals`, `scale`, `short`, and `bits` repeat the
+/// fields of [`Panel`], and a value part reads them. A grid panel reads none of
+/// those fields on the panel itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    /// The type of the part.
+    pub kind: PartKind,
+    /// The pattern of the text of a label part.
+    ///
+    /// A name between two pairs of brace brackets reads a label of the series.
+    /// The pattern `C{{core}}` is an example. [`crate::legend`] states the
+    /// whole rule. A label part needs this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The name of the target that gives the series of a chart part or of a
+    /// value part. The name is the field `name` of a target of the same panel.
+    /// A chart part and a value part need this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// The number at the bottom of a chart part. A chart that states no number
+    /// reads the lowest number of its series.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// The number at the top of a chart part. A chart that states no number
+    /// reads the highest number of its series.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    /// The name of the unit of a value part. [`UNITS`] lists the names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// The number of decimal places of a value part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decimals: Option<u8>,
+    /// The scale that writes a count of bytes in a value part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<Scale>,
+    /// States whether a value part writes a count of bytes in the short form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short: Option<bool>,
+    /// States whether a value part writes a count of bytes in bits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bits: Option<bool>,
+    /// The width of a value part, in cells. A value part that states no width
+    /// takes the width that its unit needs. A width must be 1 or more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u16>,
+    /// The thresholds that change the colour of a chart part or of a value
+    /// part.
+    #[serde(default, rename = "threshold", skip_serializing_if = "Vec::is_empty")]
+    pub thresholds: Vec<Threshold>,
 }
 
 /// One query that belongs to a panel.
@@ -892,6 +1287,14 @@ pub enum PanelKind {
     /// A row panel shows no data, so it holds no target. It takes one line of
     /// the terminal, whatever the height of the terminal.
     Row,
+    /// One cell of small parts for each value of a label.
+    ///
+    /// A cell is one row of text. It holds a label, a small chart, and a value,
+    /// for example. The fields [`Panel::by`], [`Panel::order`],
+    /// [`Panel::columns`], and [`Panel::parts`] describe the panel. Each part
+    /// names a target of the panel by the field `name` of that target. ADR
+    /// 0106 in `docs/contributor/adr` records the rules.
+    Grid,
 }
 
 /// The place of a panel on the grid.
@@ -2402,5 +2805,504 @@ options = ["sine"]
             .unwrap_err()
             .to_string();
         assert!(err.contains("nonsense"), "The message is wrong. {err}");
+    }
+}
+
+/// Tests for the panel of the kind `grid`, and for the parts of its cells.
+#[cfg(test)]
+mod grid_tests {
+    use super::*;
+
+    /// The grid panel of the example. Its targets are `load` and `heat`.
+    const EXAMPLE: &str = r#"
+title = "cores"
+[source.machine]
+kind = "sysinfo"
+
+[[panel]]
+title = "core charts"
+kind = "grid"
+order = "columns"
+by = "core"
+columns = 3
+grid = { x = 0, y = 7, w = 24, h = 4 }
+
+[[panel.target]]
+name = "load"
+source = "machine"
+expr = "cpu.cores"
+[[panel.target]]
+name = "heat"
+source = "machine"
+expr = "temperature.cores"
+
+[[panel.part]]
+kind = "label"
+text = "C{{core}}"
+[[panel.part]]
+kind = "chart"
+target = "load"
+min = 0.0
+max = 100.0
+[[panel.part.threshold]]
+value = 60.0
+color = "warning"
+[[panel.part.threshold]]
+value = 85.0
+color = "critical"
+[[panel.part]]
+kind = "value"
+target = "load"
+unit = "percent"
+decimals = 0
+[[panel.part]]
+kind = "chart"
+target = "heat"
+min = 30.0
+max = 100.0
+[[panel.part]]
+kind = "value"
+target = "heat"
+unit = "celsius"
+width = 6
+"#;
+
+    /// Returns the text of a dashboard of one grid panel. `panel` holds the
+    /// lines that follow the field `by`, and `parts` holds the parts. The panel
+    /// holds the targets `load` and `heat`.
+    fn grid_text(panel: &str, parts: &str) -> String {
+        format!(
+            r#"
+title = "x"
+[[panel]]
+title = "cores"
+kind = "grid"
+by = "core"
+{panel}
+grid = {{ x = 0, y = 0, w = 24, h = 4 }}
+[[panel.target]]
+name = "load"
+source = "a"
+expr = "cpu.cores"
+[[panel.target]]
+name = "heat"
+source = "a"
+expr = "temperature.cores"
+{parts}
+"#
+        )
+    }
+
+    /// The parts of a correct grid panel.
+    const PARTS: &str = "[[panel.part]]\nkind = \"label\"\ntext = \"C{{core}}\"\n";
+
+    /// Returns the message of the error for a dashboard of one grid panel.
+    fn error_of(panel: &str, parts: &str) -> String {
+        Dashboard::from_toml(&grid_text(panel, parts))
+            .expect_err("The test dashboard must hold a fault.")
+            .to_string()
+    }
+
+    /// Returns the message that the dashboard reports for a fault.
+    fn is(fault: &str) -> String {
+        format!("The dashboard is not correct. {fault}")
+    }
+
+    #[test]
+    fn a_grid_panel_reads_each_field_of_the_example() {
+        let dashboard = Dashboard::from_toml(EXAMPLE).unwrap();
+        let panel = &dashboard.panels[0];
+        assert_eq!(panel.kind, PanelKind::Grid);
+        assert_eq!(panel.order, Some(GridOrder::Columns));
+        assert_eq!(panel.by.as_deref(), Some("core"));
+        assert_eq!(panel.columns, Some(3));
+        assert_eq!(panel.parts.len(), 5);
+        assert_eq!(panel.parts[0].kind, PartKind::Label);
+        assert_eq!(panel.parts[0].text.as_deref(), Some("C{{core}}"));
+        assert_eq!(panel.parts[1].kind, PartKind::Chart);
+        assert_eq!(panel.parts[1].target.as_deref(), Some("load"));
+        assert_eq!(
+            (panel.parts[1].min, panel.parts[1].max),
+            (Some(0.0), Some(100.0))
+        );
+        assert_eq!(panel.parts[1].thresholds.len(), 2);
+        assert_eq!(panel.parts[1].thresholds[1].color, "critical");
+        assert_eq!(panel.parts[2].kind, PartKind::Value);
+        assert_eq!(panel.parts[2].unit.as_deref(), Some("percent"));
+        assert_eq!(panel.parts[2].decimals, Some(0));
+        assert_eq!(panel.parts[4].width, Some(6));
+        assert_eq!(panel.targets[1].name.as_deref(), Some("heat"));
+    }
+
+    #[test]
+    fn a_grid_panel_that_states_no_order_fills_its_rows_first() {
+        let dashboard = Dashboard::from_toml(&grid_text("", PARTS)).unwrap();
+        assert_eq!(dashboard.panels[0].order, None);
+        assert_eq!(
+            dashboard.panels[0].order.unwrap_or_default(),
+            GridOrder::Rows
+        );
+        let rows = Dashboard::from_toml(&grid_text("order = \"rows\"", PARTS)).unwrap();
+        assert_eq!(rows.panels[0].order, Some(GridOrder::Rows));
+    }
+
+    #[test]
+    fn to_toml_and_from_toml_keep_a_grid_panel() {
+        let dashboard = Dashboard::from_toml(EXAMPLE).unwrap();
+        let again = Dashboard::from_toml(&dashboard.to_toml().unwrap()).unwrap();
+        assert_eq!(again, dashboard);
+    }
+
+    #[test]
+    fn a_panel_that_states_no_grid_field_writes_none() {
+        let dashboard = Dashboard::from_toml(&one_panel_of("stat")).unwrap();
+        let text = dashboard.to_toml().unwrap();
+        for field in ["order", "by", "columns", "part"] {
+            assert!(!text.contains(field), "The text holds {field}. {text}");
+        }
+    }
+
+    /// Returns the text of a dashboard of one panel of this kind.
+    fn one_panel_of(kind: &str) -> String {
+        format!(
+            "title = \"x\"\n[[panel]]\ntitle = \"p\"\nkind = \"{kind}\"\n\
+             grid = {{ x = 0, y = 0, w = 12, h = 8 }}\n"
+        )
+    }
+
+    #[test]
+    fn the_reader_rejects_a_kind_of_part_that_no_rule_knows() {
+        let err = error_of("", "[[panel.part]]\nkind = \"sparkline\"\n");
+        assert!(err.contains("sparkline"), "{err}");
+    }
+
+    #[test]
+    fn the_reader_rejects_a_key_of_a_part_that_no_rule_knows() {
+        let err = error_of(
+            "",
+            "[[panel.part]]\nkind = \"label\"\ntext = \"a\"\nfont = 1\n",
+        );
+        assert!(err.contains("font"), "{err}");
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_grid_field_on_a_panel_that_is_not_a_grid() {
+        for kind in ["timeseries", "stat", "gauge", "bargauge", "table", "top"] {
+            for (line, field) in [
+                ("order = \"rows\"\n", "order"),
+                ("by = \"core\"\n", "by"),
+                ("columns = 2\n", "columns"),
+            ] {
+                let text = format!(
+                    "title = \"x\"\n[[panel]]\ntitle = \"p\"\nkind = \"{kind}\"\n{line}\
+                     grid = {{ x = 0, y = 0, w = 12, h = 8 }}\n"
+                );
+                assert_eq!(
+                    Dashboard::from_toml(&text).unwrap_err().to_string(),
+                    is(&format!(
+                        "panel \"p\" states the field {field}. Only a panel of the kind \
+                         grid reads that field"
+                    )),
+                    "{kind} {field}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_part_on_a_panel_that_is_not_a_grid() {
+        let text = format!("{}{PARTS}", one_panel_of("table"));
+        assert_eq!(
+            Dashboard::from_toml(&text).unwrap_err().to_string(),
+            is(
+                "panel \"p\" states the field part. Only a panel of the kind grid reads \
+                that field"
+            )
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_grid_with_no_part() {
+        assert_eq!(
+            error_of("", ""),
+            is(
+                "panel \"cores\" is a grid and holds no part. A grid needs at least one \
+                part, as in [[panel.part]]"
+            )
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_grid_with_no_by() {
+        let text = grid_text("", PARTS).replace("by = \"core\"\n", "");
+        assert_eq!(
+            Dashboard::from_toml(&text).unwrap_err().to_string(),
+            is(
+                "panel \"cores\" is a grid and states no field by. A grid needs the name \
+                of the label that makes its cells"
+            )
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_grid_with_a_by_that_is_empty() {
+        let text = grid_text("", PARTS).replace("by = \"core\"", "by = \" \"");
+        assert_eq!(
+            Dashboard::from_toml(&text).unwrap_err().to_string(),
+            is("panel \"cores\" states a field by with an empty name")
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_columns_that_are_0() {
+        assert_eq!(
+            error_of("columns = 0", PARTS),
+            is("panel \"cores\" states columns = 0. A grid needs 1 column or more")
+        );
+        assert!(Dashboard::from_toml(&grid_text("columns = 1", PARTS)).is_ok());
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_label_with_no_text() {
+        assert_eq!(
+            error_of("", "[[panel.part]]\nkind = \"label\"\n"),
+            is(
+                "part 1 of panel \"cores\" is a label and states no text. A label needs \
+                the field text"
+            )
+        );
+        assert_eq!(
+            error_of("", "[[panel.part]]\nkind = \"label\"\ntext = \"\"\n"),
+            is("part 1 of panel \"cores\" states a text that is empty")
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_chart_or_a_value_with_no_target() {
+        for kind in ["chart", "value"] {
+            assert_eq!(
+                error_of("", &format!("{PARTS}[[panel.part]]\nkind = \"{kind}\"\n")),
+                is(&format!(
+                    "part 2 of panel \"cores\" is a {kind} and states no target. A {kind} \
+                     needs the name of a target of the panel"
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_target_that_no_target_of_the_panel_names() {
+        let part = "[[panel.part]]\nkind = \"chart\"\ntarget = \"cold\"\n";
+        assert_eq!(
+            error_of("", part),
+            is(
+                "part 1 of panel \"cores\" names the target \"cold\", and no target of \
+                the panel has that name. The names of the targets are load, heat."
+            )
+        );
+        let text = grid_text("", part)
+            .replace("name = \"load\"\n", "")
+            .replace("name = \"heat\"\n", "");
+        assert_eq!(
+            Dashboard::from_toml(&text).unwrap_err().to_string(),
+            is(
+                "part 1 of panel \"cores\" names the target \"cold\", and no target of \
+                the panel has that name. No target of the panel states a name."
+            )
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_field_that_the_kind_of_the_part_does_not_read() {
+        let label = "kind = \"label\"\ntext = \"a\"\n";
+        let chart = "kind = \"chart\"\ntarget = \"load\"\n";
+        let value = "kind = \"value\"\ntarget = \"load\"\n";
+        for (kind, base, lines) in [
+            (
+                "label",
+                label,
+                vec![
+                    "target = \"load\"",
+                    "min = 0.0",
+                    "max = 1.0",
+                    "unit = \"percent\"",
+                    "decimals = 1",
+                    "scale = \"si\"",
+                    "short = true",
+                    "bits = true",
+                    "width = 4",
+                    "[[panel.part.threshold]]\nvalue = 1.0\ncolor = \"warning\"",
+                ],
+            ),
+            (
+                "chart",
+                chart,
+                vec![
+                    "text = \"a\"",
+                    "unit = \"percent\"",
+                    "decimals = 1",
+                    "scale = \"si\"",
+                    "short = true",
+                    "bits = true",
+                    "width = 4",
+                ],
+            ),
+            (
+                "value",
+                value,
+                vec!["text = \"a\"", "min = 0.0", "max = 1.0"],
+            ),
+        ] {
+            for line in lines {
+                let field = line
+                    .trim_start_matches("[[panel.part.")
+                    .split([' ', '=', ']'])
+                    .next()
+                    .unwrap();
+                let parts = format!("[[panel.part]]\n{base}{line}\n");
+                assert_eq!(
+                    error_of("", &parts),
+                    is(&format!(
+                        "part 1 of panel \"cores\" is a {kind} and states the field \
+                         {field}. A {kind} does not read that field"
+                    )),
+                    "{kind} {line}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_field_of_a_part_on_the_grid_panel_itself() {
+        for (line, field) in [
+            ("unit = \"percent\"", "unit"),
+            ("decimals = 1", "decimals"),
+            ("scale = \"si\"", "scale"),
+            ("short = true", "short"),
+            ("bits = true", "bits"),
+            ("min = 0.0", "min"),
+            ("max = 1.0", "max"),
+            ("reduce = \"max\"", "reduce"),
+        ] {
+            assert_eq!(
+                error_of(line, PARTS),
+                is(&format!(
+                    "panel \"cores\" is a grid and states the field {field}. A grid reads \
+                     that field in a part, and not on the panel"
+                )),
+                "{line}"
+            );
+        }
+        let text = grid_text("", PARTS).replace(
+            "[[panel.target]]\nname = \"load\"",
+            "[[panel.threshold]]\nvalue = 1.0\ncolor = \"warning\"\n[[panel.target]]\nname = \"load\"",
+        );
+        assert_eq!(
+            Dashboard::from_toml(&text).unwrap_err().to_string(),
+            is(
+                "panel \"cores\" is a grid and states the field threshold. A grid reads \
+                that field in a part, and not on the panel"
+            )
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_gradient_on_the_grid_panel() {
+        for line in [
+            "gradient = true",
+            "gradient = { colors = [\"green\", \"red\"] }",
+        ] {
+            assert_eq!(
+                error_of(line, PARTS),
+                is(
+                    "panel \"cores\" is a grid and states the field gradient. A grid panel \
+                    draws no gradient"
+                ),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_chart_whose_min_is_not_smaller_than_its_max() {
+        let parts = "[[panel.part]]\nkind = \"chart\"\ntarget = \"load\"\nmin = 5.0\nmax = 5.0\n";
+        assert_eq!(
+            error_of("", parts),
+            is("part 1 of panel \"cores\" has min 5 and max 5; min must be smaller than max")
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_value_of_the_width_0() {
+        let parts = "[[panel.part]]\nkind = \"value\"\ntarget = \"load\"\nwidth = 0\n";
+        assert_eq!(
+            error_of("", parts),
+            is("part 1 of panel \"cores\" states the width 0. A width must be 1 or more")
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_value_with_a_unit_that_no_rule_knows() {
+        let parts = "[[panel.part]]\nkind = \"value\"\ntarget = \"load\"\nunit = \"furlongs\"\n";
+        let err = error_of("", parts);
+        assert!(
+            err.starts_with(&is(
+                "part 1 of panel \"cores\" states the unit \"furlongs\""
+            )),
+            "{err}"
+        );
+        for unit in UNITS {
+            assert!(err.contains(unit), "The message must list {unit}. {err}");
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_scale_on_a_value_that_is_not_a_count_of_bytes() {
+        for unit in ["percent", "seconds", "celsius"] {
+            for (field, noun) in [
+                ("scale = \"si\"", "scale"),
+                ("short = true", "short form"),
+                ("bits = true", "form in bits"),
+            ] {
+                let parts = format!(
+                    "[[panel.part]]\nkind = \"value\"\ntarget = \"load\"\nunit = \"{unit}\"\n{field}\n"
+                );
+                let name = field.split(' ').next().unwrap();
+                assert_eq!(
+                    error_of("", &parts),
+                    is(&format!(
+                        "part 1 of panel \"cores\" states the field {name}, and its unit \
+                         is {unit}. Only a count of bytes has a {noun}"
+                    ))
+                );
+            }
+        }
+        let bytes = "[[panel.part]]\nkind = \"value\"\ntarget = \"load\"\nunit = \"bytes/s\"\nbits = true\n";
+        assert!(Dashboard::from_toml(&grid_text("", bytes)).is_ok());
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_an_input_unit_under_a_value_of_a_share_or_a_time() {
+        let text = grid_text(
+            "",
+            "[[panel.part]]\nkind = \"value\"\ntarget = \"load\"\nunit = \"celsius\"\n",
+        )
+        .replace(
+            "expr = \"cpu.cores\"",
+            "expr = \"cpu.cores\"\ninput = \"MiB\"",
+        );
+        assert_eq!(
+            Dashboard::from_toml(&text).unwrap_err().to_string(),
+            is(
+                "part 1 of panel \"cores\" states the unit celsius, and its target \"load\" \
+                states the input unit \"MiB\". An input unit gives a count of bytes"
+            )
+        );
+    }
+
+    #[test]
+    fn validate_reports_the_number_of_the_part_that_holds_the_fault() {
+        let parts = format!("{PARTS}{PARTS}[[panel.part]]\nkind = \"chart\"\n");
+        assert!(error_of("", &parts).contains("part 3 of panel"));
     }
 }

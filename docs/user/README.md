@@ -30,6 +30,7 @@ the need of the reader. A person who contributes to thunderbox reads
 |---|---|
 | [Install thunderbox](how-to/install-thunderbox.md) | Install the program with Cargo or with Nix. |
 | [Show the busiest processes](how-to/show-the-busiest-processes.md) | Add a top panel that lists the processes of a machine. |
+| [Show one row of small charts for each core](how-to/show-one-row-of-small-charts-for-each-core.md) | Add a grid panel that draws one cell for each core. |
 | [Group panels under row panels](how-to/group-panels-under-row-panels.md) | Add row panels, and collapse them. |
 | [Let a person select a value](how-to/let-a-person-select-a-value.md) | Add a variable, and refer to it in a query. |
 | [Name each series](how-to/name-each-series.md) | Write a pattern in the `legend` field. |

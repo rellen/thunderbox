@@ -26,7 +26,7 @@ fn each_file_under_dashboards_loads() {
         count += 1;
     }
     assert!(
-        count >= 3,
-        "The folder must hold the three dashboards of the repository. It held {count}."
+        count >= 4,
+        "The folder must hold the four dashboards of the repository. It held {count}."
     );
 }

@@ -5,9 +5,9 @@
 | Status | Accepted |
 | Recorded | 2026-11-30 |
 | Source | new |
-| Code | `crates/thunderbox-widgets/src/grid.rs`, `crates/thunderbox-widgets/src/cells.rs`, `crates/thunderbox-widgets/src/smallchart.rs`, and the variant `Counted::Cell` in `crates/thunderbox-widgets/src/table.rs` |
-| Tests | the tests of the module `grid` in `grid.rs`, and the tests of the planner in `cells.rs` |
-| Related | [ADR 0008](0008-draw-each-chart-through-a-wrapper-of-the-project.md), [ADR 0023](0023-each-panel-asks-for-the-points-of-its-own-width.md), [ADR 0070](0070-each-panel-draws-inside-the-intersection-of-its-area-and-the-buffer.md), [ADR 0086](0086-a-table-rounds-a-number-to-fit-its-column.md) |
+| Code | `crates/thunderbox-widgets/src/grid.rs`, `crates/thunderbox-widgets/src/cells.rs`, `crates/thunderbox-widgets/src/smallchart.rs`, the variant `Counted::Cell` in `crates/thunderbox-widgets/src/table.rs`, the types `GridOrder`, `Part`, and `PartKind` and the methods `validate_grid_fields` and `validate_parts` in `crates/thunderbox-core/src/dashboard.rs`, and the arm `PanelKind::Grid` in `crates/thunderbox-dashboard/src/view.rs` |
+| Tests | the tests of the module `grid` in `grid.rs`, the tests of the planner in `cells.rs`, the tests of the module `grid_tests` in `dashboard.rs`, and the tests in `crates/thunderbox-dashboard/tests/grid.rs` |
+| Related | [ADR 0107](0107-a-cell-of-a-grid-does-not-hold-a-whole-panel.md), [ADR 0105](0105-a-target-can-state-a-name-and-the-runtime-writes-it-on-each-frame.md), [ADR 0103](0103-a-temperature-has-the-unit-celsius-and-a-panel-writes-it-as-49c.md), [ADR 0008](0008-draw-each-chart-through-a-wrapper-of-the-project.md), [ADR 0023](0023-each-panel-asks-for-the-points-of-its-own-width.md), [ADR 0070](0070-each-panel-draws-inside-the-intersection-of-its-area-and-the-buffer.md), [ADR 0086](0086-a-table-rounds-a-number-to-fit-its-column.md) |
 
 ## Context
 
@@ -40,10 +40,11 @@ A part is one of three kinds:
 
 ### The join
 
-Each frame carries the name of its target. The widgets crate does not hold the
-frame field for that name yet. The panel therefore takes the names as a list
-beside the frames. The list holds one entry for each frame. A frame with no
-name joins no part.
+Each frame carries the name of its target (ADR 0105). The panel takes the names
+as a list beside the frames, so a program that holds its own frames can draw
+the panel. The list holds one entry for each frame, in the order of the frames.
+The view of `thunderbox-dashboard` builds the list from the field
+`Frame::target`. A frame with no name joins no part.
 
 The panel makes one cell for each value of the label `by`, in the order of the
 first target that a part names. When no part names a target, every frame gives
@@ -113,6 +114,67 @@ every cell would take one colour, and the colour would say nothing about the
 value. The whole chart takes one colour by the number now. The stat tile uses
 the same rule.
 
+### The fields of the dashboard file
+
+The file selects the panel with `kind = "grid"`. The panel reads these fields:
+
+| field | rule |
+|---|---|
+| `by` | The name of the label that makes the cells. The grid needs it, and the name must not be empty. |
+| `order` | The value `rows` or the value `columns`. The default is `rows`. |
+| `columns` | The count of columns. The count must be 1 or more. A grid with no count uses as many columns as fit. |
+| `[[panel.part]]` | The parts of a cell, in order. The grid needs one part or more. |
+| `[[panel.target]]` | The queries. A target that a part names needs the field `name`. |
+
+A part is one table with the field `kind`. The value is `label`, `chart`, or
+`value`. One flat table holds all the keys of the three kinds. The check at
+load time rejects a key that the kind does not read:
+
+| kind | the keys that it reads |
+|---|---|
+| `label` | `text`. The label needs it, and the text must not be empty. |
+| `chart` | `target`, `min`, `max`, and `[[panel.part.threshold]]`. The chart needs `target`. |
+| `value` | `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `width`, and `[[panel.part.threshold]]`. The value needs `target`. |
+
+The type `GridOrder` lives in `thunderbox-core`. The planner of `cells.rs` and
+the dashboard file use that one type, so no code converts between two types.
+
+### The checks at load time
+
+`Dashboard::validate` returns an error in each of these cases. Each message
+starts with `panel "NAME"` or with `part N of panel "NAME"`, as the other
+messages do:
+
+- A panel that is not a grid states `order`, `by`, `columns`, or `part`.
+- A grid states `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`,
+  `reduce`, or `threshold` on the panel.
+- A grid states no `by`, or a `by` with an empty name.
+- A grid states `columns = 0`.
+- A grid holds no part.
+- A part states a key that its kind does not read.
+- A label states no text, or an empty text.
+- A chart or a value states no target, or a target that no target of the panel
+  names.
+- A chart states a `min` that is not smaller than its `max`.
+- A value states the width 0, or a unit that no rule knows.
+- A value states `scale`, `short`, or `bits`, and its unit is not a count of
+  bytes.
+- A value states the unit `percent`, `seconds`, or `celsius`, and its target
+  states an input unit.
+
+The rule for a field that the panel itself does not read follows the newest
+rule of the file. The older kinds ignore the fields `unit`, `reduce`, and the
+like when the kind does not read them. The fields `sort`, `left`, `widths`,
+`value_labels`, and `gradient` return an error on the wrong kind. A person who
+writes such a field expects a change that never comes. A grid reads
+the unit, the limits, and the thresholds in its parts only, so the same fields
+on the panel would have no effect. The grid therefore rejects them, and the
+message states that the part reads them.
+
+A part cannot name a target that does not exist, and a name needs the field
+`name` of a target. The check lists the names that the panel holds. A person
+can then find a name that has a wrong letter.
+
 ## Consequences
 
 - The stat panel and the grid panel share one planner. The stat panel keeps its
@@ -124,11 +186,19 @@ the same rule.
 - The join reads the frames once for each render. The index of each part is a
   map by the value of the label. The cost therefore grows with the count of
   series. It does not grow with the count of cells times the count of series.
-- The unit `celsius` and the frame field that stores the name of a target arrive
-  with other changes. The width rule already names `celsius`. The tests of this
-  panel use the units `percent` and `degrees`, and a later change adds a test
-  for the text `49°C`.
-- A later change extends this record with the fields of the dashboard file.
+- The runtime needs no change for the points (ADR 0023). Each target asks for
+  the points of the width of the panel. A chart of a cell is much narrower than
+  the points that it receives, so it shows the most recent points.
+- A panel with one inner row and too many cells draws the cells that fit and no
+  note. The planner keeps no row for the note. This limit is known, and this
+  record does not repair it.
+- The note never counts exactly one cell. The note takes a row, so at least two
+  cells drop. The singular form comes from `dropped_text`, and the tests of
+  `table.rs` hold it.
+- A grid holds no cell of several rows and no whole panel in a cell (ADR 0107).
+- A new key of a part needs three changes. Add the key to the struct `Part`.
+  Add the key to the list of the keys that each kind reads. Add an entry to the
+  reference page.
 
 ## Measurements
 
@@ -142,6 +212,9 @@ The reader ran 2,000 draws and divided the total by 2,000.
 | rows | 51 microseconds |
 
 ## Designs that the project rejected
+
+The rejected designs for the dashboard file are in ADR 0107. These designs
+concern the widget:
 
 - **`WidgetRef` of ratatui.** The trait is not reachable from `ratatui-core`,
   which the crate uses. A cell would need the whole `ratatui` crate.

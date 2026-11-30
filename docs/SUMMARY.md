@@ -18,6 +18,7 @@
 
 - [Install thunderbox](user/how-to/install-thunderbox.md)
 - [Show the busiest processes](user/how-to/show-the-busiest-processes.md)
+- [Show one row of small charts for each core](user/how-to/show-one-row-of-small-charts-for-each-core.md)
 - [Group panels under row panels](user/how-to/group-panels-under-row-panels.md)
 - [Let a person select a value](user/how-to/let-a-person-select-a-value.md)
 - [Name each series](user/how-to/name-each-series.md)
@@ -44,6 +45,7 @@
   - [Bar gauge panel](user/reference/panels/bargauge.md)
   - [Table panel](user/reference/panels/table.md)
   - [Top panel](user/reference/panels/top.md)
+  - [Grid panel](user/reference/panels/grid.md)
   - [Row panel](user/reference/panels/row.md)
 - [Data sources](user/reference/data-sources/README.md)
   - [Sysinfo data source](user/reference/data-sources/sysinfo.md)
@@ -177,6 +179,7 @@
   - [ADR 0104: The temperature of a core is its own sensor, or the average of the processor sensors](contributor/adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md)
   - [ADR 0105: A target can state a name, and the runtime writes it on each frame](contributor/adr/0105-a-target-can-state-a-name-and-the-runtime-writes-it-on-each-frame.md)
   - [ADR 0106: A grid panel draws one cell of small parts for each value of a label](contributor/adr/0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md)
+  - [ADR 0107: A cell of a grid does not hold a whole panel](contributor/adr/0107-a-cell-of-a-grid-does-not-hold-a-whole-panel.md)
   - [ADR 0108: A gradient can colour a number by its value](contributor/adr/0108-a-gradient-can-colour-a-number-by-its-value.md)
   - [ADR 0109: A short chart with a gradient keeps the hot colours](contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
   - [ADR 0110: The title of a panel and the header of a table are bold](contributor/adr/0110-the-title-of-a-panel-and-the-header-of-a-table-are-bold.md)

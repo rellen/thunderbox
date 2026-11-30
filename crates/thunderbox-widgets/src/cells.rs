@@ -18,15 +18,10 @@
 use ratatui_core::layout::Rect;
 
 /// The order in which the cells fill the area.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Order {
-    /// The cells fill a row from left to right. The planner then starts the
-    /// next row.
-    Rows,
-    /// The cells fill a column from top to bottom. The planner then starts the
-    /// next column.
-    Columns,
-}
+///
+/// The type is [`thunderbox_core::GridOrder`], so the dashboard file and the
+/// planner use one type.
+pub use thunderbox_core::GridOrder as Order;
 
 /// What the planner needs to know about the cells and the area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
