@@ -53,6 +53,9 @@ each column holds one value for each row.
   not an identifier. An identifier cannot give the order, because it names a
   thing and does not measure it. The column `pid` of the data source `sysinfo`
   is an identifier.
+- A column of text never gives the order. A field `sort = "user"` therefore
+  shows the text `No column of numbers shows the header "user".` in place of
+  the rows. The column `user` of the data source `sysinfo` is a column of text.
 - The row that holds the largest number comes first.
 - Two rows that hold the same number keep the order of the data. Such rows
   therefore stay in their places on each refresh.

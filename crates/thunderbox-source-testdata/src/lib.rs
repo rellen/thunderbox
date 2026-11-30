@@ -90,27 +90,29 @@ const PROCESSES: &str = "processes";
 
 /// The invented processes of the query `processes`.
 ///
-/// Each row holds three values:
+/// Each row holds four values:
 ///
 /// - the name of the process;
+/// - the name of the user who owns the process, an invented name that fits the
+///   8 cells of the column `user`;
 /// - the largest share of the processor that the process reaches;
 /// - the memory that the process holds on average, in millions of bytes.
 ///
 /// A share of 100 is one whole core, as the sysinfo data source reports it. The
 /// process `compiler` therefore reaches almost two cores.
-const PROCESS_TABLE: [(&str, f64, f64); 12] = [
-    ("init", 2.0, 12.0),
-    ("shell", 4.0, 6.0),
-    ("editor", 25.0, 180.0),
-    ("compiler", 190.0, 900.0),
-    ("browser", 60.0, 2100.0),
-    ("database", 45.0, 1400.0),
-    ("server", 35.0, 350.0),
-    ("indexer", 80.0, 260.0),
-    ("backup", 30.0, 120.0),
-    ("logger", 6.0, 40.0),
-    ("player", 15.0, 210.0),
-    ("terminal", 8.0, 90.0),
+const PROCESS_TABLE: [(&str, &str, f64, f64); 12] = [
+    ("init", "root", 2.0, 12.0),
+    ("shell", "guest", 4.0, 6.0),
+    ("editor", "build", 25.0, 180.0),
+    ("compiler", "build", 190.0, 900.0),
+    ("browser", "guest", 60.0, 2100.0),
+    ("database", "daemon", 45.0, 1400.0),
+    ("server", "web", 35.0, 350.0),
+    ("indexer", "daemon", 80.0, 260.0),
+    ("backup", "root", 30.0, 120.0),
+    ("logger", "daemon", 6.0, 40.0),
+    ("player", "guest", 15.0, 210.0),
+    ("terminal", "guest", 8.0, 90.0),
 ];
 
 /// Mixes the bits of a number. This function is the splitmix64 algorithm.
@@ -266,9 +268,10 @@ impl TestData {
 
     /// Returns the list of invented processes at one moment.
     ///
-    /// The frame holds one row for each process, and the four columns of the
-    /// list of the sysinfo data source: `pid` as an identifier, `name`, `cpu` as
-    /// a share, and `MemB` in bytes, in the short form. The rows come in the
+    /// The frame holds one row for each process, and the five columns of the
+    /// list of the sysinfo data source: `pid` as an identifier, `user` as text
+    /// in 8 cells, `name`, `cpu` as a share, and `MemB` in bytes, in the short
+    /// form. The rows come in the
     /// order of the number of each process, as the rows of that list do.
     ///
     /// Each value depends only on the seed and on `at`. The share of each
@@ -277,11 +280,13 @@ impl TestData {
     fn processes(&self, at: Timestamp) -> Frame {
         let count = PROCESS_TABLE.len();
         let mut pids = Vec::with_capacity(count);
+        let mut users = Vec::with_capacity(count);
         let mut names = Vec::with_capacity(count);
         let mut cpu = Vec::with_capacity(count);
         let mut memory = Vec::with_capacity(count);
-        for (index, (name, peak, megabytes)) in PROCESS_TABLE.iter().enumerate() {
+        for (index, (name, user, peak, megabytes)) in PROCESS_TABLE.iter().enumerate() {
             pids.push(Some((1 + 211 * index) as f64));
+            users.push(Some((*user).to_string()));
             names.push(Some((*name).to_string()));
             cpu.push(Some(peak * drift(self.seed, index, at)));
             // The memory reads a series of its own, so its value does not
@@ -314,9 +319,15 @@ impl TestData {
             width: Some(6),
             ..Default::default()
         });
+        // The width of the column is fixed, as in the list of the sysinfo data
+        // source. The column `name` takes the rest.
+        let user = text("user", users).with_config(FieldConfig {
+            width: Some(8),
+            ..Default::default()
+        });
         Frame::named(
             PROCESSES,
-            vec![identifier, text("name", names), cpu, memory],
+            vec![identifier, user, text("name", names), cpu, memory],
         )
     }
 
@@ -785,10 +796,10 @@ mod tests {
     /// Returns the names of the processes, from the largest share of the
     /// processor to the smallest.
     fn busiest_first(frame: &Frame) -> Vec<String> {
-        let Values::Str(names) = &frame.fields[1].values else {
-            panic!("The second column must hold the names.");
+        let Values::Str(names) = &frame.fields[2].values else {
+            panic!("The third column must hold the names.");
         };
-        let cpu = frame.fields[2].values.as_f64().expect("cpu holds numbers.");
+        let cpu = frame.fields[3].values.as_f64().expect("cpu holds numbers.");
         let mut rows: Vec<(f64, String)> = cpu
             .iter()
             .zip(names)
@@ -805,19 +816,19 @@ mod tests {
     fn processes_returns_the_columns_of_the_sysinfo_list() {
         let frame = processes_at(&TestData::new(), 1_000_000);
         let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, vec!["pid", "name", "cpu", "MemB"]);
+        assert_eq!(names, vec!["pid", "user", "name", "cpu", "MemB"]);
         assert_eq!(frame.len(), PROCESS_TABLE.len());
         assert!(frame.fields.iter().all(|f| f.len() == frame.len()));
         assert!(frame.time_field().is_none(), "A row describes a process.");
-        assert_eq!(frame.fields[2].config.unit.as_deref(), Some("percent"));
-        assert_eq!(frame.fields[3].config.unit.as_deref(), Some("bytes"));
+        assert_eq!(frame.fields[3].config.unit.as_deref(), Some("percent"));
+        assert_eq!(frame.fields[4].config.unit.as_deref(), Some("bytes"));
         assert_eq!(
-            frame.fields[3].config.short,
+            frame.fields[4].config.short,
             Some(true),
             "The column MemB takes the short form, so a panel writes `855Mi`."
         );
         let widths: Vec<Option<u16>> = frame.fields.iter().map(|f| f.config.width).collect();
-        assert_eq!(widths, vec![Some(6), None, Some(4), Some(5)]);
+        assert_eq!(widths, vec![Some(6), Some(8), None, Some(4), Some(5)]);
         assert!(frame.fields[0].config.identifier);
         let pids = frame.fields[0]
             .values
@@ -827,6 +838,34 @@ mod tests {
         assert!(
             pids.windows(2).all(|pair| pair[0] < pair[1]),
             "The rows come in the order of the number of each process. {pids:?}"
+        );
+    }
+
+    /// The names are invented. A picture of the scene therefore shows no name
+    /// of a person or of a machine.
+    #[test]
+    fn processes_gives_each_row_a_user_from_its_fixed_list() {
+        let frame = processes_at(&TestData::new(), 1_000_000);
+        let user = &frame.fields[1];
+        assert_eq!(user.name, "user");
+        assert!(!user.config.identifier, "A name is not an identifier.");
+        assert!(!user.is_numeric(), "A name is not a series.");
+        assert_eq!(user.config.width, Some(8));
+        let Values::Str(values) = &user.values else {
+            panic!("The column user must hold text. {user:?}");
+        };
+        let fixed = ["root", "daemon", "build", "web", "guest"];
+        assert_eq!(values.len(), PROCESS_TABLE.len());
+        for (value, row) in values.iter().zip(PROCESS_TABLE.iter()) {
+            let name = value.as_deref().expect("Each row holds a user.");
+            assert_eq!(name, row.1, "The user comes from the table.");
+            assert!(fixed.contains(&name), "{name} is not in the fixed list.");
+            assert!(name.chars().count() <= 8, "{name} must fit the 8 cells.");
+        }
+        let distinct: std::collections::BTreeSet<_> = values.iter().flatten().collect();
+        assert!(
+            distinct.len() >= 3,
+            "A picture needs more than one user. {distinct:?}"
         );
     }
 
@@ -860,9 +899,9 @@ mod tests {
     fn each_process_stays_inside_its_own_range() {
         for at in (0..50).map(|i| i * 7_000) {
             let frame = processes_at(&TestData::new(), at);
-            let cpu = frame.fields[2].values.as_f64().unwrap();
-            let memory = frame.fields[3].values.as_f64().unwrap();
-            for (index, (_, peak, megabytes)) in PROCESS_TABLE.iter().enumerate() {
+            let cpu = frame.fields[3].values.as_f64().unwrap();
+            let memory = frame.fields[4].values.as_f64().unwrap();
+            for (index, (_, _, peak, megabytes)) in PROCESS_TABLE.iter().enumerate() {
                 let share = cpu[index].unwrap();
                 assert!((0.0..=*peak).contains(&share), "{share} {peak}");
                 let bytes = memory[index].unwrap();

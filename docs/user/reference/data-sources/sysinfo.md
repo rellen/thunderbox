@@ -152,11 +152,12 @@ Some signals need two samples:
 ## List of the processes
 
 The query `processes` reads no store. Its answer holds one frame, named
-`processes`, with one row for each process and these four columns:
+`processes`, with one row for each process and these five columns:
 
 | column | what it holds | the type of the column | unit | width |
 |---|---|---|---|---|
 | `pid` | The number of the process. | numbers, and an identifier | none | 6 cells |
+| `user` | The name of the user who owns the process. | text | none | 8 cells |
 | `name` | The short name of the program that the process runs. | text | none | none |
 | `cpu` | The share of the processor since the sample before. A value of 100 is one whole core, as in the program `top`. | numbers | `percent` | 4 cells |
 | `MemB` | The memory that the process holds in physical memory, in bytes. | numbers | `bytes`, in the short form | 5 cells |
@@ -167,6 +168,15 @@ The query `processes` reads no store. Its answer holds one frame, named
   process 1234 as `1234`, and never as `1.2K`. A top panel never puts the rows
   in order by this column. The page [Numbers and units](../numbers-and-units.md)
   states the rules for an identifier.
+- The column `user` holds the name of the user who owns the process. The data
+  source reads the list of the users of the machine at the first sample. It
+  reads the list again only when a process holds a number that no earlier read
+  named. A process whose user has no name in that list shows the number of the
+  user, for example `241`. The list holds no name for some accounts, for example
+  an account whose shell is `false`. A process that has no number of a user
+  shows an empty cell. A name of more than 8 cells ends with a full stop at the
+  8th cell. A top panel never puts the rows in order by this column. The page
+  [The top panel](../panels/top.md) states what happens when a panel names it.
 - The column `MemB` holds bytes. It states the unit `bytes` and the short form.
   A panel writes the letter of the scale alone, as in `855Mi` and `2.1Gi`. The
   column states no scale, so the panel chooses it, and the default is the IEC
@@ -174,7 +184,7 @@ The query `processes` reads no store. Its answer holds one frame, named
   for 900 million bytes. A table panel or a top panel rounds a number that does
   not fit its 5 cells, so `12.3Mi` shows `12Mi`. The header `MemB` states that
   the values are bytes.
-- The data source states a width for three columns. A table panel or a top
+- The data source states a width for four columns. A table panel or a top
   panel gives each of them exactly that many cells, and the column `name` takes
   the rest. The field `widths` of a panel replaces a width. A number of 7 digits
   in the column `pid` shows `—` in 6 cells. A share above 999 in the column `cpu`
@@ -185,7 +195,7 @@ The query `processes` reads no store. Its answer holds one frame, named
   of its own.
 - The first sample reports a share of 0 for each process.
 - The data source keeps no list from the past. A window that does not hold the
-  moment of the last sample returns the four columns and no row. The panel then
+  moment of the last sample returns the five columns and no row. The panel then
   shows `no data`.
 - The data source takes no sample of the processes for a dashboard that asks
   for no list of the processes.

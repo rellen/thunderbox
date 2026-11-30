@@ -4,9 +4,10 @@
 //! thing, and not one moment, so this code keeps no store over time. It keeps
 //! the list of the last sample alone.
 
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, Users};
 use thunderbox_core::{Field, FieldConfig, Frame, Timestamp, Values};
 
 /// The text of the query that returns the processes of this machine.
@@ -19,12 +20,129 @@ pub struct ProcessRow {
     pub pid: u32,
     /// The short name of the program that the process runs.
     pub name: String,
+    /// The name of the user who owns the process. The text is the number of
+    /// the user when the machine gives no name, and it is empty when the machine
+    /// gives no number.
+    pub user: String,
     /// The share of the processor that the process used since the sample
     /// before. A value of 100 is one whole core, so a process that runs on two
     /// cores reports 200.
     pub cpu: f64,
     /// The memory that the process holds in physical memory, in bytes.
     pub memory: f64,
+}
+
+/// The width of the column `user`, in cells.
+///
+/// A name of more than 8 cells is cut by the panel, and the panel ends the cut
+/// text with a full stop.
+const USER_WIDTH: u16 = 8;
+
+/// Returns the text that the column `user` shows for one process.
+///
+/// This function reads nothing from the machine. The caller gives it the
+/// number of the user of the process and the table of the names.
+///
+/// - The text is the name when `names` holds the number.
+/// - The text is the number when `names` does not hold it.
+/// - The text is empty when the process has no number.
+fn user_text(uid: Option<u32>, names: &HashMap<u32, String>) -> String {
+    match uid {
+        Some(uid) => names.get(&uid).cloned().unwrap_or_else(|| uid.to_string()),
+        None => String::new(),
+    }
+}
+
+/// Reads the list of the users of this machine, as a table from the number of
+/// a user to the name of that user.
+///
+/// The machine gives no name for some accounts, as for an account that has no
+/// shell. This table holds no entry for such an account.
+fn read_users() -> HashMap<u32, String> {
+    Users::new_with_refreshed_list()
+        .list()
+        .iter()
+        .filter_map(|user| Some((uid_number(user.id())?, user.name().to_string())))
+        .collect()
+}
+
+/// Returns the number of a user, when the operating system gives a number.
+#[cfg(unix)]
+fn uid_number(uid: &sysinfo::Uid) -> Option<u32> {
+    Some(**uid)
+}
+
+/// Returns the number of a user, when the operating system gives a number.
+///
+/// This system names a user by a value that is not a number, so the function
+/// returns no number.
+#[cfg(not(unix))]
+fn uid_number(_uid: &sysinfo::Uid) -> Option<u32> {
+    None
+}
+
+/// The names of the users, and the rule that says when to read them again.
+///
+/// A read of the list of the users is slow, and it opens files of the machine.
+/// The list changes seldom. This type therefore holds these rules:
+///
+/// - It reads the list one time, at the first sample of the processes.
+/// - It reads the list again when a process holds a number that the table does
+///   not hold, and that no earlier read named.
+/// - It never reads the list for a number that an earlier read did not name.
+///   The machine lists no name for some accounts, so such a process shows its
+///   number at each sample. A read at each sample would give no new name.
+struct UserNames {
+    /// The reader of the list. A test gives a double that reads no machine.
+    read: Box<dyn FnMut() -> HashMap<u32, String> + Send>,
+    /// The table of the last read.
+    names: HashMap<u32, String>,
+    /// The numbers that the last reads did not name.
+    unnamed: HashSet<u32>,
+    /// True after the first read.
+    loaded: bool,
+}
+
+impl UserNames {
+    /// Returns a table that uses `read` to read the list of the users.
+    ///
+    /// The table reads nothing until the first call of
+    /// [`UserNames::resolve`].
+    fn new(read: impl FnMut() -> HashMap<u32, String> + Send + 'static) -> Self {
+        Self {
+            read: Box::new(read),
+            names: HashMap::new(),
+            unnamed: HashSet::new(),
+            loaded: false,
+        }
+    }
+
+    /// Returns a table that reads the users of this machine.
+    fn system() -> Self {
+        Self::new(read_users)
+    }
+
+    /// Returns the text of the column `user` for each number in `uids`.
+    ///
+    /// The function reads the list of the users when it is due, as the type
+    /// states.
+    fn resolve(&mut self, uids: &[Option<u32>]) -> Vec<String> {
+        let known =
+            |this: &Self, uid: u32| this.names.contains_key(&uid) || this.unnamed.contains(&uid);
+        let due = !self.loaded || uids.iter().flatten().any(|uid| !known(self, *uid));
+        if due {
+            self.names = (self.read)();
+            self.loaded = true;
+            for uid in uids.iter().flatten() {
+                if !self.names.contains_key(uid) {
+                    self.unnamed.insert(*uid);
+                }
+            }
+        }
+        uids.iter()
+            .map(|uid| user_text(*uid, &self.names))
+            .collect()
+    }
 }
 
 /// The reader that takes one sample of the processes of this machine.
@@ -37,6 +155,8 @@ pub struct ProcessRow {
 /// time between two of its own samples.
 pub struct ProcessSampler {
     system: System,
+    /// The names of the users of the processes.
+    users: UserNames,
     /// The processes of the last sample, in the order of their number.
     rows: Vec<ProcessRow>,
     /// The moment when the machine produced the last sample.
@@ -58,8 +178,14 @@ impl ProcessSampler {
     /// that shows no list of processes therefore pays nothing for this
     /// reader.
     pub fn new() -> Self {
+        Self::with_users(UserNames::system())
+    }
+
+    /// Returns a reader that takes the names of the users from `users`.
+    fn with_users(users: UserNames) -> Self {
         Self {
             system: System::new(),
+            users,
             rows: Vec::new(),
             taken_at: None,
             last: None,
@@ -90,14 +216,23 @@ impl ProcessSampler {
             ProcessRefreshKind::nothing()
                 .with_cpu()
                 .with_memory()
+                // The number of the user does not change for a process, so
+                // `sysinfo` reads it one time for each process.
+                .with_user(UpdateKind::OnlyIfNotSet)
                 .without_tasks(),
         );
-        let mut rows: Vec<ProcessRow> = self
-            .system
-            .processes()
-            .values()
-            .map(|process| ProcessRow {
+        let processes: Vec<&sysinfo::Process> = self.system.processes().values().collect();
+        let uids: Vec<Option<u32>> = processes
+            .iter()
+            .map(|process| process.user_id().and_then(uid_number))
+            .collect();
+        let users = self.users.resolve(&uids);
+        let mut rows: Vec<ProcessRow> = processes
+            .iter()
+            .zip(users)
+            .map(|(process, user)| ProcessRow {
                 pid: process.pid().as_u32(),
+                user,
                 name: process.name().to_string_lossy().into_owned(),
                 cpu: f64::from(process.cpu_usage()),
                 memory: process.memory() as f64,
@@ -158,6 +293,14 @@ impl ProcessSampler {
             PROCESSES,
             vec![
                 identifier(rows.iter().map(|r| f64::from(r.pid)).collect(), "pid"),
+                // The width of the column is fixed, so the column `name` is the
+                // one column that takes the rest. A panel cuts a longer name.
+                text(rows.iter().map(|r| r.user.clone()).collect(), "user").with_config(
+                    FieldConfig {
+                        width: Some(USER_WIDTH),
+                        ..Default::default()
+                    },
+                ),
                 text(rows.iter().map(|r| r.name.clone()).collect(), "name"),
                 number(rows.iter().map(|r| r.cpu).collect(), "cpu", "percent"),
                 memory(rows.iter().map(|r| r.memory).collect(), "MemB"),
@@ -169,6 +312,8 @@ impl ProcessSampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
 
     /// The gap that the tests of this module wait between two samples.
     const GAP: Duration = Duration::from_millis(250);
@@ -223,22 +368,22 @@ mod tests {
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
         let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, vec!["pid", "name", "cpu", "MemB"]);
+        assert_eq!(names, vec!["pid", "user", "name", "cpu", "MemB"]);
         let rows = frame.len();
         assert!(rows > 0, "A machine runs at least one process.");
         assert!(
             frame.fields.iter().all(|f| f.len() == rows),
             "The fifth duty of a data source asks for one length."
         );
-        assert_eq!(frame.fields[2].config.unit.as_deref(), Some("percent"));
-        assert_eq!(frame.fields[3].config.unit.as_deref(), Some("bytes"));
+        assert_eq!(frame.fields[3].config.unit.as_deref(), Some("percent"));
+        assert_eq!(frame.fields[4].config.unit.as_deref(), Some("bytes"));
         assert_eq!(
-            frame.fields[3].config.short,
+            frame.fields[4].config.short,
             Some(true),
             "The column MemB takes the short form, so a panel writes `855Mi`."
         );
         assert_eq!(
-            frame.fields[3].config.scale, None,
+            frame.fields[4].config.scale, None,
             "The column MemB leaves the scale to the panel."
         );
     }
@@ -249,7 +394,7 @@ mod tests {
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
         let widths: Vec<Option<u16>> = frame.fields.iter().map(|f| f.config.width).collect();
-        assert_eq!(widths, vec![Some(6), None, Some(4), Some(5)]);
+        assert_eq!(widths, vec![Some(6), Some(8), None, Some(4), Some(5)]);
     }
 
     #[test]
@@ -357,7 +502,7 @@ mod tests {
         sampler.sample_if_due(1_000_000, GAP);
         for (from, to) in [(0, 60_000), (1_000_001, 2_000_000)] {
             let frame = sampler.frame(from, to);
-            assert_eq!(frame.fields.len(), 4, "The columns must stay.");
+            assert_eq!(frame.fields.len(), 5, "The columns must stay.");
             assert!(
                 frame.is_empty(),
                 "This data source keeps no list from the past. {from} {to}"
@@ -369,10 +514,194 @@ mod tests {
         );
     }
 
+    /// Returns a table of two users, as a machine can hold it.
+    fn two_users() -> HashMap<u32, String> {
+        HashMap::from([(0, "root".to_string()), (1000, "build".to_string())])
+    }
+
+    /// Returns a reader of the users that is a double. It returns `users`, and
+    /// it adds one to `count` at each read. It reads no data of this machine.
+    fn counted_reader(
+        users: HashMap<u32, String>,
+        count: &Arc<AtomicUsize>,
+    ) -> impl FnMut() -> HashMap<u32, String> + Send + 'static {
+        let count = Arc::clone(count);
+        move || {
+            count.fetch_add(1, Ordering::SeqCst);
+            users.clone()
+        }
+    }
+
+    #[test]
+    fn a_known_identifier_gives_the_name_of_its_user() {
+        assert_eq!(user_text(Some(0), &two_users()), "root");
+        assert_eq!(user_text(Some(1000), &two_users()), "build");
+    }
+
+    #[test]
+    fn an_unknown_identifier_gives_the_identifier_as_a_number() {
+        assert_eq!(user_text(Some(501), &two_users()), "501");
+        assert_eq!(
+            user_text(Some(4_294_967_294), &HashMap::new()),
+            "4294967294"
+        );
+    }
+
+    #[test]
+    fn a_process_with_no_identifier_gives_an_empty_text() {
+        assert_eq!(user_text(None, &two_users()), "");
+        assert_eq!(user_text(None, &HashMap::new()), "");
+    }
+
+    #[test]
+    fn the_list_of_the_users_is_read_one_time_for_many_samples() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let mut names = UserNames::new(counted_reader(two_users(), &count));
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            0,
+            "A new reader reads nothing."
+        );
+        for _ in 0..10 {
+            let texts = names.resolve(&[Some(0), Some(1000), None]);
+            assert_eq!(texts, vec!["root", "build", ""]);
+        }
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            1,
+            "Ten samples of known users must read the list one time."
+        );
+    }
+
+    #[test]
+    fn the_list_of_the_users_is_read_again_for_an_identifier_that_it_does_not_know() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let mut names = UserNames::new(counted_reader(two_users(), &count));
+        names.resolve(&[Some(0)]);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        // The machine can add a user while the program runs. A new process of
+        // that user then holds an identifier that the list does not know.
+        let texts = names.resolve(&[Some(0), Some(1000)]);
+        assert_eq!(texts, vec!["root", "build"]);
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            1,
+            "The list names both identifiers, so no second read is due."
+        );
+        let texts = names.resolve(&[Some(0), Some(777)]);
+        assert_eq!(texts, vec!["root", "777"]);
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            2,
+            "A new identifier that the list does not know must cause one read."
+        );
+    }
+
+    #[test]
+    fn a_read_that_names_a_new_user_gives_the_name_at_once() {
+        let users = Arc::new(Mutex::new(two_users()));
+        let source = Arc::clone(&users);
+        let mut names = UserNames::new(move || source.lock().unwrap().clone());
+        assert_eq!(names.resolve(&[Some(777)]), vec!["777"]);
+        users.lock().unwrap().insert(888, "guest".to_string());
+        assert_eq!(
+            names.resolve(&[Some(888)]),
+            vec!["guest"],
+            "The identifier 888 is new, so the reader must read the list again."
+        );
+    }
+
+    #[test]
+    fn an_identifier_that_a_read_did_not_name_causes_no_read_at_the_next_samples() {
+        // The machine lists no name for some users, as for an account that
+        // has no shell. Such a process shows its number at each sample. The
+        // reader must not read the whole list at each sample for it.
+        let count = Arc::new(AtomicUsize::new(0));
+        let mut names = UserNames::new(counted_reader(two_users(), &count));
+        for _ in 0..10 {
+            assert_eq!(names.resolve(&[Some(0), Some(241)]), vec!["root", "241"]);
+        }
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            1,
+            "The first read did not name 241, and the next samples must not read again."
+        );
+    }
+
+    #[test]
+    fn a_sampler_reads_the_list_of_the_users_one_time_for_many_samples() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let mut sampler =
+            ProcessSampler::with_users(UserNames::new(counted_reader(HashMap::new(), &count)));
+        for at in 0..5 {
+            sampler.sample_if_due(1_000 * at, Duration::ZERO);
+        }
+        let reads = count.load(Ordering::SeqCst);
+        // Each process that the double does not name causes at most one read,
+        // and the first sample reads the list.
+        assert!(
+            (1..=2).contains(&reads),
+            "Five samples must not read the list five times. {reads}"
+        );
+    }
+
+    #[test]
+    fn the_frame_holds_the_five_columns_in_order_with_their_widths() {
+        let mut sampler = ProcessSampler::new();
+        sampler.sample_if_due(1_000, GAP);
+        let frame = sampler.frame(0, 2_000);
+        let columns: Vec<(&str, Option<u16>)> = frame
+            .fields
+            .iter()
+            .map(|f| (f.name.as_str(), f.config.width))
+            .collect();
+        assert_eq!(
+            columns,
+            vec![
+                ("pid", Some(6)),
+                ("user", Some(8)),
+                ("name", None),
+                ("cpu", Some(4)),
+                ("MemB", Some(5)),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_column_user_is_text_and_no_identifier_rule_reaches_it() {
+        let mut sampler = ProcessSampler::new();
+        sampler.sample_if_due(1_000, GAP);
+        let frame = sampler.frame(0, 2_000);
+        let user = &frame.fields[1];
+        assert_eq!(user.name, "user");
+        assert!(matches!(user.values, Values::Str(_)), "{user:?}");
+        assert!(!user.config.identifier, "A name is not an identifier.");
+        assert!(!user.is_numeric(), "A name is not a series.");
+        assert_eq!(user.config.unit, None);
+    }
+
+    #[test]
+    fn the_column_user_holds_the_text_that_the_rule_gives_for_each_process() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let mut sampler =
+            ProcessSampler::with_users(UserNames::new(counted_reader(HashMap::new(), &count)));
+        sampler.sample_if_due(1_000, GAP);
+        let Values::Str(texts) = &sampler.frame(0, 2_000).fields[1].values else {
+            panic!("The column user must hold text.");
+        };
+        // The double names no user, so each text is a number or empty.
+        assert!(
+            texts.iter().all(|t| t
+                .as_deref()
+                .is_some_and(|t| t.chars().all(|c| c.is_ascii_digit()))),
+            "{texts:?}"
+        );
+    }
+
     #[test]
     fn a_reader_that_took_no_sample_returns_no_row() {
         let frame = ProcessSampler::new().frame(Timestamp::MIN, Timestamp::MAX);
-        assert_eq!(frame.fields.len(), 4);
+        assert_eq!(frame.fields.len(), 5);
         assert!(frame.is_empty());
     }
 }

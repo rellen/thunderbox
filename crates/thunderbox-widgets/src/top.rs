@@ -1264,6 +1264,71 @@ mod tests {
         );
     }
 
+    /// Returns one frame of processes in the shape of the process list. The
+    /// column `user` takes 8 cells, and it stands after the column `pid`.
+    fn processes_with_users(users: &[&str]) -> Vec<Frame> {
+        let rows = users.len();
+        let mut user = text_field("user", users);
+        user.config.width = Some(8);
+        let mut pid = Field::f64("pid", vec![Some(1.0); rows]).with_config(FieldConfig {
+            identifier: true,
+            ..Default::default()
+        });
+        pid.config.width = Some(6);
+        let mut cpu = number_field("cpu", "percent", vec![Some(5.0); rows]);
+        cpu.config.width = Some(4);
+        vec![Frame::named(
+            "processes",
+            vec![pid, user, text_field("name", &vec!["init"; rows]), cpu],
+        )]
+    }
+
+    #[test]
+    fn the_panel_draws_the_column_user_in_8_cells_and_cuts_a_longer_name() {
+        let theme = Theme::default();
+        let f = processes_with_users(&["root", "a_user_with_a_long_name"]);
+        let p = TopPanel::new("processes", PanelData::Frames(&f), &theme).sort_by("cpu");
+        let out = render(&p, 40, 8);
+        // The 38 inner cells hold 6 and 8 cells, 4 cells of `cpu`, three gaps,
+        // and 17 cells of the name. The `user` starts at the cell 8.
+        let header = line(&out, 1);
+        assert_eq!(
+            header.chars().skip(8).take(4).collect::<String>(),
+            "user",
+            "{header}"
+        );
+        assert_eq!(
+            header.chars().skip(17).take(4).collect::<String>(),
+            "name",
+            "The name starts after the 8 cells of the column user. {header}"
+        );
+        let cells = |row: u16| line(&out, row).chars().skip(8).take(8).collect::<String>();
+        let rows = [cells(2), cells(3)];
+        assert!(rows.contains(&"root    ".to_string()), "{rows:?}");
+        assert!(
+            rows.contains(&"a_user_.".to_string()),
+            "A name of more than 8 cells keeps 7 cells and a full stop. {rows:?}"
+        );
+    }
+
+    #[test]
+    fn the_panel_returns_an_error_for_a_sort_column_that_holds_text() {
+        let theme = Theme::default();
+        let f = processes_with_users(&["root", "build"]);
+        let by_user = TopPanel::new("processes", PanelData::Frames(&f), &theme).sort_by("user");
+        let out = text(&render(&by_user, 70, 8));
+        assert!(
+            out.contains("No column of numbers shows the header"),
+            "A column of text never gives the order. {out}"
+        );
+        let by_default = TopPanel::new("processes", PanelData::Frames(&f), &theme);
+        let out = text(&render(&by_default, 70, 8));
+        assert!(
+            !out.contains("No column of numbers"),
+            "A panel that names no column takes the column cpu. {out}"
+        );
+    }
+
     #[test]
     fn the_process_columns_stay_at_the_same_cells_when_the_rows_change() {
         let theme = Theme::default();

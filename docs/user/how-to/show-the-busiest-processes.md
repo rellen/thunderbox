@@ -89,7 +89,7 @@ states the rule.
 
 ## Change the width of a column
 
-The data source states a width for the columns `pid`, `cpu`, and `MemB`. To change a width, add the field
+The data source states a width for the columns `pid`, `user`, `cpu`, and `MemB`. To change a width, add the field
 `widths` to the panel. The field holds the header of each column and its number
 of cells:
 
@@ -122,7 +122,7 @@ the rule.
 2. Change the field `source` of the target to `"test"`.
 
 The data source `testdata` answers the query `processes` with a list of twelve
-invented processes. That list has the same four columns. Use it for a picture or
+invented processes. That list has the same five columns. Use it for a picture or
 for a test that must show nothing of your machine.
 
 ## Pages for the facts and the reasons
@@ -130,6 +130,6 @@ for a test that must show nothing of your machine.
 - [The top panel](../reference/panels/top.md) states the fields `sort` and
   `threshold` of a top panel.
 - [The data source sysinfo](../reference/data-sources/sysinfo.md) states the
-  four columns of the list.
+  five columns of the list.
 - [The data source testdata](../reference/data-sources/testdata.md) states the
   invented list.

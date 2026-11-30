@@ -305,6 +305,42 @@ async fn each_panel_of_the_default_dashboard_stays_on_a_terminal_of_110_by_32_ce
     }
 }
 
+/// The panel `processes` shows all five columns on the screen of the `app`
+/// scene, over the data source testdata. The panel holds 14 of 24 columns of the
+/// grid, so a column that does not fit would leave the panel at once. The
+/// column `user` takes a fixed width, and the columns `cpu` and `MemB` keep
+/// their place at the right.
+#[tokio::test]
+async fn the_panel_of_the_processes_shows_its_five_columns_on_a_terminal_of_110_by_32_cells() {
+    let lines = draw_with_cores(8).await;
+    let dump = lines.join("\n");
+    let title = lines
+        .iter()
+        .position(|l| l.contains("processes"))
+        .expect("The panel must keep its title.");
+    // The grid puts another panel beside this panel, so the test starts the
+    // header at the cell where the title of this panel starts.
+    let row: Vec<char> = lines[title].chars().collect();
+    let start = row
+        .windows("processes".len())
+        .position(|w| w.iter().collect::<String>() == "processes")
+        .expect("The title must stand in the row.");
+    let header: String = lines[title + 1].chars().skip(start).collect();
+    let mut at = 0;
+    for column in ["pid", "user", "name", "cpu", "MemB"] {
+        let found = header[at..]
+            .find(column)
+            .unwrap_or_else(|| panic!("The header must show {column} in order. {dump}"));
+        at += found + column.len();
+    }
+    // The first row of data holds a share and an amount of memory.
+    let row: String = lines[title + 2].chars().skip(start).collect();
+    assert!(
+        row.contains('%') && (row.contains("Mi") || row.contains("Gi")),
+        "The columns cpu and MemB must show values. {dump}"
+    );
+}
+
 /// The grid `core charts` joins the load and the temperature of each core. It
 /// holds five parts: a label, and a chart and a number for each of the two
 /// targets. Each chart and each number states the default gradient. The range of

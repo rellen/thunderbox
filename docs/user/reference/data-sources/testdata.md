@@ -91,27 +91,31 @@ shape of the list of the data source `sysinfo`, so a top panel can draw it.
 | column | what it holds | the type of the column | unit | width |
 |---|---|---|---|---|
 | `pid` | An invented number of the process. | numbers, and an identifier | none | 6 cells |
+| `user` | An invented name of the user who owns the process. | text | none | 8 cells |
 | `name` | The name of the process. | text | none | none |
 | `cpu` | A share of the processor that moves slowly. | numbers | `percent` | 4 cells |
 | `MemB` | An amount of memory that moves slowly, in bytes. | numbers | `bytes`, in the short form | 5 cells |
 
 The list holds these processes, in this order:
 
-| `name` | `pid` | the largest share of the processor | the mean memory |
-|---|---|---|---|
-| `init` | `1` | 2 | 12 million bytes |
-| `shell` | `212` | 4 | 6 million bytes |
-| `editor` | `423` | 25 | 180 million bytes |
-| `compiler` | `634` | 190 | 900 million bytes |
-| `browser` | `845` | 60 | 2100 million bytes |
-| `database` | `1056` | 45 | 1400 million bytes |
-| `server` | `1267` | 35 | 350 million bytes |
-| `indexer` | `1478` | 80 | 260 million bytes |
-| `backup` | `1689` | 30 | 120 million bytes |
-| `logger` | `1900` | 6 | 40 million bytes |
-| `player` | `2111` | 15 | 210 million bytes |
-| `terminal` | `2322` | 8 | 90 million bytes |
+| `name` | `pid` | `user` | the largest share of the processor | the mean memory |
+|---|---|---|---|---|
+| `init` | `1` | `root` | 2 | 12 million bytes |
+| `shell` | `212` | `guest` | 4 | 6 million bytes |
+| `editor` | `423` | `build` | 25 | 180 million bytes |
+| `compiler` | `634` | `build` | 190 | 900 million bytes |
+| `browser` | `845` | `guest` | 60 | 2100 million bytes |
+| `database` | `1056` | `daemon` | 45 | 1400 million bytes |
+| `server` | `1267` | `web` | 35 | 350 million bytes |
+| `indexer` | `1478` | `daemon` | 80 | 260 million bytes |
+| `backup` | `1689` | `root` | 30 | 120 million bytes |
+| `logger` | `1900` | `daemon` | 6 | 40 million bytes |
+| `player` | `2111` | `guest` | 15 | 210 million bytes |
+| `terminal` | `2322` | `guest` | 8 | 90 million bytes |
 
+- The names of the users come from a fixed list of five invented names. The
+  list is `root`, `daemon`, `build`, `web`, and `guest`. The column shows no
+  name of a person or of this machine.
 - A share of 100 is one whole core. The process `compiler` therefore reaches
   almost two cores.
 - The column `MemB` holds bytes in the short form, as in the list of the data

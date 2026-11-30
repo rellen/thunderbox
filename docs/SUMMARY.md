@@ -192,6 +192,7 @@
   - [ADR 0115: A bar gauge can draw thin bars in the middle of its row](contributor/adr/0115-a-bar-gauge-can-draw-thin-bars-in-the-middle-of-its-row.md)
   - [ADR 0116: A panel title can stand between square corners, and the built-in dashboard uses round corners](contributor/adr/0116-a-panel-title-can-stand-between-square-corners-and-the-built-in-dashboard-uses-round-corners.md)
   - [ADR 0117: A chart of one row colours each character by its own value](contributor/adr/0117-a-chart-of-one-row-colours-each-character-by-its-own-value.md)
+  - [ADR 0120: The process list shows the user of each process](contributor/adr/0120-the-process-list-shows-the-user-of-each-process.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)
