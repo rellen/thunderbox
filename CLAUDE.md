@@ -715,7 +715,7 @@ text of the second kind:
 
 | the text | where it lives | the scenes that draw it |
 |---|---|---|
-| the status row, which ends with the list of the keys | `status_text`, `KEYS` and `ROW_KEY` in `crates/thunderbox/src/main.rs` | `app`, `stack_none`, `stack_column`, `variables`, `too_small`, `rows`, `bits`, `gradient`, `grid`. The hint `ROW_KEY` appears in `rows` alone, because no other scene draws a dashboard that holds a row panel. |
+| the status row, which ends with the list of the keys | `status_text`, `KEYS` and `ROW_KEY` in `crates/thunderbox/src/main.rs` | `app`, `stack_none`, `stack_column`, `variables`, `too_small`, `rows`, `bits`, `gradient`, `grid`, `title_padding`. The hint `ROW_KEY` appears in `rows` alone, because no other scene draws a dashboard that holds a row panel. |
 | the row of the variables | `Variables::row_text` in `crates/thunderbox-dashboard/src/variable.rs`, and `VARIABLE_KEYS` in `crates/thunderbox/src/main.rs` | `variables` alone. The dashboard of every other scene declares no variable, and the program then draws no such row. |
 | the row of the keys of an example | the text inside that example | the scene of that example alone |
 

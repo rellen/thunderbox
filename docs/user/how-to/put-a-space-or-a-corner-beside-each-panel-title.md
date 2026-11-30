@@ -62,6 +62,12 @@ source = "machine"
 expr = "memory"
 ```
 
+![Three panels stand under the rule `title_padding = "corners"`. A corner of the border stands on each side of each title.](../../media/title_padding.gif)
+
+In this picture, the border steps round each title: the titles `cpu`, `cpu now`,
+and `memory` each stand between a top-right corner and a top-left corner. The
+picture reads the data source testdata, so it shows no data of your machine.
+
 ## Choose your own characters
 
 Use a table with the keys `left` and `right` to choose the characters. Both

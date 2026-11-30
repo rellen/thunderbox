@@ -28,6 +28,8 @@ own list of keys. The scenes are these:
     rows            The row panels, which collapse and expand.
     bits            Two panels that draw one rate, the first in bytes and the
                     second in bits.
+    title_padding   Three small panels whose titles stand between two corners of
+                    the border, under the rule `title_padding = "corners"`.
     not_a_terminal  The program with its standard output sent to a file.
     unknown_option  The program with an option that it does not know.
     help            The program with the option `--help`.
@@ -235,6 +237,54 @@ grid = { x = 12, y = 0, w = 12, h = 8 }
 [[panel.target]]
 source = "test"
 expr = "sine"
+"""
+
+# The dashboard of the title_padding scene. It is the dashboard of the how-to
+# page `put-a-space-or-a-corner-beside-each-panel-title.md`, with the data source
+# testdata in place of sysinfo, so the scene reads no data of this machine.
+TITLE_PADDING_DASHBOARD = """
+title = "titles"
+refresh = "1s"
+title_padding = "corners"
+
+[time]
+from = "now-30s"
+to = "now"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "cpu"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+grid = { x = 0, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "cpu now"
+kind = "stat"
+unit = "percent"
+decimals = 0
+grid = { x = 12, y = 0, w = 6, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "memory"
+kind = "gauge"
+unit = "percent"
+min = 0.0
+max = 100.0
+grid = { x = 18, y = 0, w = 6, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "ramp"
 """
 
 # The dashboard of the too_small scene.
@@ -472,6 +522,18 @@ SCENES = {
     "bits": {
         "program": "target/debug/thunderbox",
         "dashboard": BITS_DASHBOARD,
+        "cols": 80,
+        "rows": 12,
+        "steps": [
+            (3.0, ""),  # The window holds the points after the first answer.
+            (0.4, "q"),  # Stop the program.
+        ],
+    },
+    # This scene records the field `title_padding`. Each title stands between two
+    # corners of the border.
+    "title_padding": {
+        "program": "target/debug/thunderbox",
+        "dashboard": TITLE_PADDING_DASHBOARD,
         "cols": 80,
         "rows": 12,
         "steps": [
