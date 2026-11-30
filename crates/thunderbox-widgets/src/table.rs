@@ -169,7 +169,7 @@ pub(crate) struct Column {
 /// that joins the character before it needs no cell. The panel measures a text
 /// with the rule that the terminal uses. A column therefore holds the whole
 /// text that the panel gives it.
-fn display_width(text: &str) -> usize {
+pub(crate) fn display_width(text: &str) -> usize {
     Span::raw(text).width()
 }
 
@@ -283,7 +283,7 @@ pub(crate) fn missing_entry(theme: &Theme) -> Entry {
 ///
 /// The `decimals` argument is the number of decimal places that the panel
 /// asks for. The format writes at most two places when `decimals` is `None`.
-fn shorter_texts(value: f64, format: NumberFormat<'_>, full: &str) -> Vec<String> {
+pub(crate) fn shorter_texts(value: f64, format: NumberFormat<'_>, full: &str) -> Vec<String> {
     let most = format.decimals.unwrap_or(2);
     let mut kept: Vec<String> = Vec::new();
     let mut width = display_width(full);
@@ -468,7 +468,12 @@ fn cell(text: String, style: Style, right: bool) -> Cell<'static> {
 /// A number first drops decimal places. The function returns the first text of
 /// `text` and `shorter` that fits the column. The text `12.3M` in a column of 4
 /// cells therefore becomes `12M`. It returns `None` only when no text fits.
-fn cell_text(text: &str, shorter: &[String], width: usize, number: bool) -> Option<String> {
+pub(crate) fn cell_text(
+    text: &str,
+    shorter: &[String],
+    width: usize,
+    number: bool,
+) -> Option<String> {
     if number {
         return std::iter::once(text)
             .chain(shorter.iter().map(String::as_str))
@@ -485,20 +490,24 @@ pub(crate) enum Counted {
     Column,
     /// A row that the panel dropped at the bottom.
     Row,
+    /// A cell of the grid panel, which holds one row of small parts.
+    Cell,
 }
 
-/// Returns the text of a note that states how many columns or rows the panel
-/// dropped.
+/// Returns the text of a note that states how many columns, rows, or cells the
+/// panel dropped.
 ///
 /// The table panel and the top panel draw a note about a column at the right
 /// of the header row. The top panel draws a note about a row at the right of
-/// the bottom border. A reader then knows that the panel holds more. The
+/// the bottom border. The grid panel draws a note about a cell in the last row
+/// of its area. A reader then knows that the panel holds more. The
 /// function returns a short form for a narrow panel. It returns an empty text
 /// for a panel that has no room for the note.
 pub(crate) fn dropped_text(dropped: usize, width: usize, counted: Counted) -> String {
     let (one, many) = match counted {
         Counted::Column => ("column", "columns"),
         Counted::Row => ("row", "rows"),
+        Counted::Cell => ("cell", "cells"),
     };
     let long = if dropped == 1 {
         format!("1 {one} does not fit.")
@@ -1782,6 +1791,13 @@ mod tests {
             dropped_text(4, 30, Counted::Column),
             "4 columns do not fit."
         );
+    }
+
+    #[test]
+    fn dropped_text_states_the_number_of_cells() {
+        assert_eq!(dropped_text(1, 30, Counted::Cell), "1 cell does not fit.");
+        assert_eq!(dropped_text(10, 30, Counted::Cell), "10 cells do not fit.");
+        assert_eq!(dropped_text(10, 19, Counted::Cell), "+10");
     }
 
     #[test]

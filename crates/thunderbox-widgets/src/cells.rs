@@ -1,8 +1,8 @@
 //! The planner that places equal cells in an area.
 //!
 //! The planner draws nothing. It takes plain values and it returns plain
-//! values, so a unit test calls it with no buffer. The stat panel uses it today.
-//! The grid panel uses it later.
+//! values, so a unit test calls it with no buffer. The stat panel and the grid
+//! panel use it.
 //!
 //! The planner follows these rules:
 //!
@@ -15,15 +15,11 @@
 //! - When some cells do not fit, the last row of the area holds a note. The
 //!   planner returns the count of the cells that it dropped.
 
-// The grid panel uses the column order, the stated count of columns, and the
-// rectangle of each cell. No panel uses them yet.
-#![allow(dead_code)]
-
 use ratatui_core::layout::Rect;
 
 /// The order in which the cells fill the area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Order {
+pub enum Order {
     /// The cells fill a row from left to right. The planner then starts the
     /// next row.
     Rows,

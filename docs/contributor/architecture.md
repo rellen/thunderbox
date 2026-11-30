@@ -292,7 +292,14 @@ takes the points, optional limits, a colour, and a marker. It draws the most
 recent points that fit the width, and a hole in the data draws no dot. The
 marker `Block` holds one level in a row, so a chart of one row with that marker
 draws the bar characters. The stat panel draws its own small chart with the same
-bar code. The grid panel will use the wrapper.
+bar code. The grid panel uses the wrapper.
+`crates/thunderbox-widgets/src/grid.rs` holds the grid panel. It makes one cell
+for each value of one label. A cell is one row of parts: a label, a chart, and
+a value. The panel joins the series of several targets by that label. It
+takes the name of the target of each frame as a list beside the frames. It
+asks the planner for the place of each cell, in the order of rows or in the
+order of columns. [ADR 0106](adr/0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md)
+states the rules.
 
 [ADR 0007](adr/0007-the-settings-of-a-panel-win-over-the-column.md) states how
 the settings of a panel and the configuration of a column combine.

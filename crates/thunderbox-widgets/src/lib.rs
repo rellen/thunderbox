@@ -26,6 +26,8 @@
 //! - [`StatPanel`] draws one large number for each series.
 //! - [`GaugePanel`] draws one value against a range, as a meter.
 //! - [`BarGaugePanel`] draws one bar for each series, against a range.
+//! - [`GridPanel`] draws one cell of small parts for each value of a label, for
+//!   example one row of charts for each core of a processor.
 //! - [`TablePanel`] draws the columns of the frames, as rows and columns.
 //! - [`TopPanel`] draws a list of rows in order by one column, with the largest
 //!   value first. The program `top` shows the processes of a machine in this
@@ -46,6 +48,7 @@
 mod bargauge;
 mod cells;
 mod gauge;
+mod grid;
 mod marker;
 mod panel;
 mod row;
@@ -59,6 +62,7 @@ mod value;
 
 pub use bargauge::BarGaugePanel;
 pub use gauge::GaugePanel;
+pub use grid::{GridOrder, GridPanel, GridPart};
 pub use marker::Marker;
 pub use panel::{LOADING, NO_DATA, PanelOptions, draws_a_panel};
 pub use row::RowPanel;

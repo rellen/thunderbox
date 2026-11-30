@@ -6,10 +6,6 @@
 //! ADR 0008 in `docs/contributor/adr` asks for a wrapper of the project around
 //! each chart. [`SmallChart`] is that wrapper for the chart of one series.
 
-// The grid panel calls the type `SmallChart`. No panel calls it yet. Stage 6
-// removes this line.
-#![allow(dead_code)]
-
 use std::ops::Range;
 
 use ratatui_core::buffer::Buffer;

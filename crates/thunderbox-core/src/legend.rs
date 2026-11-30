@@ -19,7 +19,7 @@
 //! example, and a panel shows that text without a change.
 //!
 //! The rule is idempotent, which means that a second call gives the same
-//! answer as the first call. The private function `render` reads the name of
+//! answer as the first call. The function [`render`] reads the name of
 //! the column and its labels. The function [`apply`] then writes the result
 //! into the display name of the column configuration. Neither function reads
 //! the display name, and neither function removes a label. A second call of
@@ -96,7 +96,7 @@ pub fn apply(pattern: Option<&str>, frames: &mut [Frame]) {
 /// The function keeps a pattern that is not correct as plain text. A pattern
 /// that holds no second pair of brackets is one example. A pattern that holds
 /// a brace bracket in the name of a label is the other example.
-fn render(pattern: &str, field: &Field) -> Option<String> {
+pub fn render(pattern: &str, field: &Field) -> Option<String> {
     let mut out = String::with_capacity(pattern.len());
     let mut rest = pattern;
     while let Some(open) = rest.find("{{") {

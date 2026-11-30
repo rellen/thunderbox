@@ -137,9 +137,10 @@ Three panels call it, so a reader meets the same words everywhere. A new short
 label follows the same three steps, and it takes a row in the table above.
 
 `thunderbox-widgets/src/table.rs` holds a second function of that name. The table
-panel and the top panel call it. It counts a column for both panels, and it
-counts a row for the top panel. The other three panels count a series, so the
-two functions write different words. The two functions also measure the width
+panel, the top panel, and the grid panel call it. It counts a column for the
+table panel and the top panel. It counts a row for the top panel, and it counts
+a cell for the grid panel. The other three panels count a series, so the two
+functions write different words. The two functions also measure the width
 in different units. The function of `panel.rs` compares
 `long.chars().count()`, and the function of `table.rs` compares
 `display_width(&long)`. One character is not
@@ -424,12 +425,12 @@ The measurement: one link to an item that does not exist gives
 `cargo doc --no-deps` one warning and the code 0. The same link gives
 `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` the code 101.
 
-The count of the doctests must not fall. That count is 39 today:
+The count of the doctests must not fall. That count is 40 today:
 
 | crate | doctests |
 |---|---|
 | `thunderbox-core` | 20 |
-| `thunderbox-widgets` | 17 |
+| `thunderbox-widgets` | 18 |
 | `thunderbox-dashboard` | 1 |
 | `thunderbox-source-prometheus` | 1 |
 | each other crate | 0 |
