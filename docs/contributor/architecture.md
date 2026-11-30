@@ -53,6 +53,14 @@ applies the legend pattern and the input unit. A data source never sets the
 field. [ADR 0105](adr/0105-a-target-can-state-a-name-and-the-runtime-writes-it-on-each-frame.md)
 records the decision.
 
+`crates/thunderbox-core/src/timegrid.rs` holds `TimeGrid`, a grid of time that
+does not move with a window. Step `k` covers the time from `k * step` to
+`(k + 1) * step`, counted from the Unix epoch. The type finds the step of a
+moment with whole numbers, and it reduces points to the largest sample of each
+step. No panel and no data source uses the type yet. Later stages of
+[ADR 0113](adr/0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md)
+add those uses.
+
 ## 3. The crates
 
 | crate | what it holds | what it depends on |

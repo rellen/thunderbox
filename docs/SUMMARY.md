@@ -188,6 +188,7 @@
   - [ADR 0110: The title of a panel and the header of a table are bold](contributor/adr/0110-the-title-of-a-panel-and-the-header-of-a-table-are-bold.md)
   - [ADR 0111: A chart can draw some series below a zero line](contributor/adr/0111-a-chart-can-draw-some-series-below-a-zero-line.md)
   - [ADR 0112: The title of a panel can have padding on each side](contributor/adr/0112-the-title-of-a-panel-can-have-padding-on-each-side.md)
+  - [ADR 0113: A chart puts each point on a grid of time that does not move with the window](contributor/adr/0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md)
   - [ADR 0114: A refresh follows a fixed clock](contributor/adr/0114-a-refresh-follows-a-fixed-clock.md)
   - [ADR 0115: A bar gauge can draw thin bars in the middle of its row](contributor/adr/0115-a-bar-gauge-can-draw-thin-bars-in-the-middle-of-its-row.md)
   - [ADR 0116: A panel title can stand between square corners, and the built-in dashboard uses round corners](contributor/adr/0116-a-panel-title-can-stand-between-square-corners-and-the-built-in-dashboard-uses-round-corners.md)

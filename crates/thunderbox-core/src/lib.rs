@@ -9,6 +9,7 @@
 //! - [`Dashboard`] is the document that states what to draw.
 //! - [`legend`] holds the rule that names a series.
 //! - [`variable`] holds the rule that puts a selected value into a query.
+//! - [`TimeGrid`] is a grid of time that does not move with a window.
 
 mod dashboard;
 mod error;
@@ -20,6 +21,7 @@ mod query;
 mod reduce;
 mod scale;
 pub(crate) mod time;
+mod timegrid;
 pub mod variable;
 
 pub use dashboard::{
@@ -38,3 +40,4 @@ pub use time::{
     MAX_SPAN_MS, MIN_SPAN_MS, RelativeTime, TimeRange, TimeWindow, Timestamp, now_ms,
     parse_duration_ms,
 };
+pub use timegrid::TimeGrid;
