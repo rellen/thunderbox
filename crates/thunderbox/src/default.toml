@@ -160,6 +160,7 @@ target = "load"
 min = 0.0
 max = 100.0
 gradient = true
+flex = 3
 [[panel.part]]
 kind = "value"
 target = "load"
@@ -174,6 +175,8 @@ target = "heat"
 min = 40.0
 max = 100.0
 gradient = true
+flex = 1
+min_width = 0
 [[panel.part]]
 kind = "value"
 target = "heat"

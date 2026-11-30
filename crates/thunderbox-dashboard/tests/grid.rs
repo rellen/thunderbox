@@ -606,3 +606,26 @@ async fn a_part_that_states_a_flex_or_a_width_draws_in_the_view() {
     assert!(first.contains("45°C"), "{first}");
     assert_eq!(labels_of(first).len(), 4, "{first}");
 }
+
+#[tokio::test]
+async fn a_chart_with_the_smallest_width_0_lets_the_other_chart_stay_in_a_narrow_cell() {
+    let one_column = CORES.replace("by = \"core\"", "by = \"core\"\ncolumns = { max = 1 }");
+    let shrinking = one_column.replace(
+        "kind = \"chart\"\ntarget = \"heat\"",
+        "kind = \"chart\"\ntarget = \"heat\"\nmin_width = 0",
+    );
+    let has_chart = |line: &str| line.chars().any(|c| ('\u{2801}'..='\u{28ff}').contains(&c));
+    // The terminal is 24 cells wide, so a cell is 22 cells wide. Five parts at
+    // the smallest width need 23 cells, and the same parts need 18 cells when
+    // the chart of the temperature can shrink to nothing.
+    let sources = Registry::new().with("machine", Arc::new(Machine));
+    let (dashboard, snapshot) = answer(&one_column, sources).await;
+    let lines = rows(&draw(&dashboard, &snapshot, 24, 4));
+    assert!(!has_chart(&lines[1]), "{lines:?}");
+    assert!(lines[1].contains("C0"), "{lines:?}");
+    let sources = Registry::new().with("machine", Arc::new(Machine));
+    let (dashboard, snapshot) = answer(&shrinking, sources).await;
+    let lines = rows(&draw(&dashboard, &snapshot, 24, 4));
+    assert!(has_chart(&lines[1]), "{lines:?}");
+    assert!(lines[1].contains("45°C"), "{lines:?}");
+}

@@ -121,7 +121,9 @@ parts, from the left to the right:
 4. a small chart of the temperature of the core;
 5. the temperature, as a whole number of degrees Celsius, such as `49°C`.
 
-Each chart and each number takes a colour from a gradient. The load runs from
+The chart of the load takes three quarters of the room of the two charts. The
+chart of the temperature takes the other quarter, and it leaves the cell first
+when the cell is narrow. Each chart and each number takes a colour from a gradient. The load runs from
 0 to 100 percent. The temperature runs from 40 to 100 degrees. A part is green
 at the low end of its range, yellow in the middle, and red at the high end.
 

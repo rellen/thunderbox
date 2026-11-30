@@ -35,7 +35,7 @@ use crate::{MISSING, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel
 /// adds one full stop to a text that it cut. Four cells hold a short number
 /// such as `1.5K`, or three letters of a name. The panel therefore drops a
 /// column on the right before it makes a column narrower than this width.
-const MIN_COLUMN: usize = 4;
+pub(crate) const MIN_COLUMN: usize = 4;
 
 /// The number of cells that the panel leaves between two columns.
 pub(crate) const COLUMN_GAP: usize = 1;
@@ -532,8 +532,24 @@ pub(crate) fn dropped_text(dropped: usize, width: usize, counted: Counted) -> St
 /// Each pair of columns needs one gap. The grid panel calls this function for
 /// the parts of its cells, so a table and a grid use one rule.
 pub(crate) fn room_needed(fixed: &[Option<usize>]) -> usize {
-    let cells: usize = fixed.iter().map(|w| w.unwrap_or(MIN_COLUMN)).sum();
-    cells + fixed.len().saturating_sub(1) * COLUMN_GAP
+    room_needed_with(fixed, &[])
+}
+
+/// Returns the number of cells that the columns need at the least, when each
+/// flex column states its smallest width.
+///
+/// The list `minimums` holds one entry for each column. A fixed column ignores
+/// its entry. A flex column with no entry needs [`MIN_COLUMN`] cells. A column
+/// that needs no cell draws nothing, so it needs no gap. Each pair of the other
+/// columns needs one gap.
+pub(crate) fn room_needed_with(fixed: &[Option<usize>], minimums: &[usize]) -> usize {
+    let widths = fixed
+        .iter()
+        .enumerate()
+        .map(|(index, w)| w.unwrap_or_else(|| minimums.get(index).copied().unwrap_or(MIN_COLUMN)))
+        .filter(|width| *width > 0);
+    let (cells, count) = widths.fold((0, 0), |(cells, count), width| (cells + width, count + 1));
+    cells + usize::saturating_sub(count, 1) * COLUMN_GAP
 }
 
 /// Returns the width of each column that shares `room` cells.
@@ -564,15 +580,77 @@ pub(crate) fn share_weighted(
     weights: &[usize],
     room: usize,
 ) -> Vec<usize> {
-    let taken: usize = fixed.iter().flatten().sum();
-    let rest = room.saturating_sub(taken + fixed.len().saturating_sub(1) * COLUMN_GAP);
-    let flex_weights: Vec<usize> = fixed
+    share_with_minimums(fixed, weights, &[], room)
+}
+
+/// Returns the width of each column that shares `room` cells, when each flex
+/// column states its smallest width.
+///
+/// The list `minimums` holds one entry for each column. A fixed column ignores
+/// its entry. A flex column with no entry takes the smallest width
+/// [`MIN_COLUMN`]. The rule has these parts:
+///
+/// - A fixed column takes exactly its width.
+/// - The flex columns share the rest of the room in the ratio of their
+///   weights. A flex column whose share falls below its smallest width takes
+///   exactly that width. The other flex columns then share the rest again.
+/// - A flex column with the smallest width 0 can take no cell. That column then
+///   draws nothing, so it takes no gap. When such a column takes no cell, the
+///   function removes it, and the other columns share the room again. The
+///   column with the lowest weight leaves first. Of two columns with the same
+///   weight, the column at the right leaves first.
+///
+/// A caller that gives at least [`room_needed_with`] cells never takes cells
+/// that the room does not hold.
+pub(crate) fn share_with_minimums(
+    fixed: &[Option<usize>],
+    weights: &[usize],
+    minimums: &[usize],
+    room: usize,
+) -> Vec<usize> {
+    let weight_of = |index: usize| weights.get(index).copied().unwrap_or(1);
+    let mut present = vec![true; fixed.len()];
+    loop {
+        let widths = share_present(fixed, weights, minimums, &present, room);
+        let leaving = (0..fixed.len())
+            .filter(|i| present[*i] && fixed[*i].is_none() && widths[*i] == 0)
+            .min_by_key(|i| (weight_of(*i), std::cmp::Reverse(*i)));
+        match leaving {
+            Some(index) => present[index] = false,
+            None => return widths,
+        }
+    }
+}
+
+/// Returns the width of each column that shares `room` cells, when the columns
+/// that `present` marks false take no cell and no gap.
+///
+/// The function states the rule of [`share_with_minimums`] without the last
+/// part. A column that `present` marks false has the width 0.
+fn share_present(
+    fixed: &[Option<usize>],
+    weights: &[usize],
+    minimums: &[usize],
+    present: &[bool],
+    room: usize,
+) -> Vec<usize> {
+    let kept: Vec<usize> = (0..fixed.len()).filter(|i| present[*i]).collect();
+    let taken: usize = kept.iter().filter_map(|i| fixed[*i]).sum();
+    let rest = room.saturating_sub(taken + kept.len().saturating_sub(1) * COLUMN_GAP);
+    let flex: Vec<usize> = kept
         .iter()
-        .enumerate()
-        .filter(|(_, w)| w.is_none())
-        .map(|(index, _)| weights.get(index).copied().unwrap_or(1))
+        .copied()
+        .filter(|i| fixed[*i].is_none())
         .collect();
-    let mut shares: Vec<Option<usize>> = vec![None; flex_weights.len()];
+    let flex_weights: Vec<usize> = flex
+        .iter()
+        .map(|index| weights.get(*index).copied().unwrap_or(1))
+        .collect();
+    let smallest: Vec<usize> = flex
+        .iter()
+        .map(|index| minimums.get(*index).copied().unwrap_or(MIN_COLUMN))
+        .collect();
+    let mut shares: Vec<Option<usize>> = vec![None; flex.len()];
     loop {
         let free: Vec<usize> = (0..shares.len()).filter(|i| shares[*i].is_none()).collect();
         let frozen: usize = shares.iter().flatten().sum();
@@ -587,7 +665,7 @@ pub(crate) fn share_weighted(
         let narrow: Vec<usize> = free
             .iter()
             .zip(&parts)
-            .filter(|(_, width)| **width < MIN_COLUMN)
+            .filter(|(index, width)| **width < smallest[**index])
             .map(|(index, _)| *index)
             .collect();
         if narrow.is_empty() {
@@ -597,14 +675,17 @@ pub(crate) fn share_weighted(
             break;
         }
         for index in narrow {
-            shares[index] = Some(MIN_COLUMN);
+            shares[index] = Some(smallest[index]);
         }
     }
-    let mut shares = shares.into_iter().flatten();
-    fixed
-        .iter()
-        .map(|w| w.unwrap_or_else(|| shares.next().unwrap_or(0)))
-        .collect()
+    let mut widths = vec![0; fixed.len()];
+    for (index, width) in kept.iter().filter_map(|i| fixed[*i].map(|w| (*i, w))) {
+        widths[index] = width;
+    }
+    for (index, share) in flex.into_iter().zip(shares) {
+        widths[index] = share.unwrap_or(0);
+    }
+    widths
 }
 
 /// Returns the width of each column, and the note about the columns that the
@@ -2453,5 +2534,97 @@ mod tests {
                 "The widths and the gaps fill the room."
             );
         }
+    }
+
+    #[test]
+    fn share_with_minimums_gives_two_flex_columns_shares_in_the_ratio_3_to_1() {
+        // One gap leaves 40 cells for the two columns.
+        let widths = share_with_minimums(&[None, None], &[3, 1], &[4, 4], 41);
+        assert_eq!(widths, vec![30, 10]);
+    }
+
+    #[test]
+    fn share_with_minimums_gives_a_column_below_its_smallest_width_that_width() {
+        // The shares of 3 to 1 give 15 cells and 5 cells. The second column
+        // needs 10 cells, so it takes 10, and the first column takes the rest.
+        let widths = share_with_minimums(&[None, None], &[3, 1], &[0, 10], 21);
+        assert_eq!(widths, vec![10, 10]);
+        // The second column states its own smallest width. The first column
+        // keeps the smallest width of a table.
+        let widths = share_with_minimums(&[None, None], &[5, 1], &[4, 8], 20);
+        assert_eq!(widths, vec![11, 8]);
+        // Both columns fall below their smallest widths, and the third column
+        // takes the rest again.
+        let widths = share_with_minimums(&[None; 3], &[1, 1, 8], &[6, 6, 4], 30);
+        assert_eq!(widths, vec![6, 6, 16]);
+    }
+
+    #[test]
+    fn share_with_minimums_lets_a_column_with_the_smallest_width_0_shrink_to_nothing() {
+        // The room holds the first column at 4 cells, and no cell more.
+        assert_eq!(
+            share_with_minimums(&[None, None], &[3, 1], &[4, 0], 4),
+            vec![4, 0]
+        );
+        // The second column takes no cell and no gap, so the first column takes
+        // all 5 cells.
+        assert_eq!(
+            share_with_minimums(&[None, None], &[3, 1], &[4, 0], 5),
+            vec![5, 0]
+        );
+        // The room holds a gap and one cell for the second column.
+        assert_eq!(
+            share_with_minimums(&[None, None], &[3, 1], &[4, 0], 6),
+            vec![4, 1]
+        );
+    }
+
+    #[test]
+    fn share_with_minimums_takes_no_gap_for_a_column_that_takes_no_cell() {
+        let with = share_with_minimums(
+            &[Some(2), None, None, Some(4)],
+            &[1, 3, 1, 1],
+            &[4, 4, 0, 4],
+            13,
+        );
+        let without = share_with_minimums(&[Some(2), None, Some(4)], &[1, 3, 1], &[4, 4, 4], 13);
+        assert_eq!(with, vec![2, 5, 0, 4]);
+        assert_eq!(with[..2], without[..2]);
+        assert_eq!(with[3], without[2]);
+        assert_eq!(with.iter().sum::<usize>() + 2 * COLUMN_GAP, 13);
+    }
+
+    #[test]
+    fn share_with_minimums_removes_the_column_with_the_lowest_weight_first() {
+        // Two columns can shrink to nothing. The room holds one of them.
+        let widths = share_with_minimums(&[None, None, None], &[6, 1, 2], &[4, 0, 0], 6);
+        assert_eq!(widths, vec![4, 0, 1]);
+        // Two columns of the same weight: the column at the right leaves first.
+        let widths = share_with_minimums(&[None, None, None], &[3, 1, 1], &[4, 0, 0], 6);
+        assert_eq!(widths, vec![4, 1, 0]);
+    }
+
+    #[test]
+    fn share_with_minimums_gives_the_same_widths_as_share_weighted_for_the_smallest_width_of_a_table()
+     {
+        for room in 9..70_usize {
+            let fixed = [None, Some(5), None, None];
+            if room_needed(&fixed) > room {
+                continue;
+            }
+            assert_eq!(
+                share_with_minimums(&fixed, &[2, 1, 1, 3], &[MIN_COLUMN; 4], room),
+                share_weighted(&fixed, &[2, 1, 1, 3], room)
+            );
+        }
+    }
+
+    #[test]
+    fn room_needed_with_counts_no_cell_and_no_gap_for_a_column_with_the_smallest_width_0() {
+        let fixed = [Some(2), None, None, Some(4)];
+        assert_eq!(room_needed_with(&fixed, &[4, 4, 4, 4]), room_needed(&fixed));
+        assert_eq!(room_needed(&fixed), 2 + 4 + 4 + 4 + 3);
+        assert_eq!(room_needed_with(&fixed, &[4, 4, 0, 4]), 2 + 4 + 4 + 2);
+        assert_eq!(room_needed_with(&fixed, &[4, 0, 0, 4]), 2 + 4 + 1);
     }
 }

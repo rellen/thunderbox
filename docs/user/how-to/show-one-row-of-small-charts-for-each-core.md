@@ -43,6 +43,7 @@ The built-in dashboard of the program holds the same panel, so the command
    min = 0.0
    max = 100.0
    gradient = true
+   flex = 3
    [[panel.part]]
    kind = "value"
    target = "load"
@@ -57,6 +58,8 @@ The built-in dashboard of the program holds the same panel, so the command
    min = 40.0
    max = 100.0
    gradient = true
+   flex = 1
+   min_width = 0
    [[panel.part]]
    kind = "value"
    target = "heat"
@@ -163,6 +166,23 @@ state a fixed width, or a share of that room:
 
 The chart of the load now takes twice the room of the chart of the temperature.
 The label takes exactly 6 cells.
+
+## Let a chart shrink to nothing
+
+A flex part takes 4 cells at the least. A chart of the temperature can be a flat
+line, because a machine can report one temperature for every core. You can let
+that chart leave its room to the other chart:
+
+1. Add the key `min_width = 0` to the chart of the temperature.
+2. Add the key `flex = 3` to the chart of the load.
+
+The file of step 1 in this guide holds both keys. The chart of the load now takes
+three quarters of the room of the two charts. A cell that is too narrow for both
+charts draws the chart of the temperature at the width 0, which means that it
+draws nothing. The chart of the load keeps its room. The cell drops the chart of
+the load only when the label, the values, and that chart do not fit. The section
+[The smallest width of a part](../reference/panels/grid.md#the-smallest-width-of-a-part)
+states the order.
 
 ## A machine that has no temperature sensor
 

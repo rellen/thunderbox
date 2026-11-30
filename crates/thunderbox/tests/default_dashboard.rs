@@ -213,6 +213,12 @@ fn the_panels_of_the_processor_and_of_the_cores_state_a_gradient_over_0_to_100()
 /// the `app` scene, which holds 32 rows and gives one row to the status row.
 /// The function returns the text of each row.
 async fn draw_with_cores(cores: usize) -> Vec<String> {
+    draw_with_cores_and_width(cores, 110).await
+}
+
+/// Draws the default dashboard as `draw_with_cores` does, in a terminal of
+/// `width` cells.
+async fn draw_with_cores_and_width(cores: usize, width: u16) -> Vec<String> {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use thunderbox_dashboard::DashboardView;
@@ -238,10 +244,10 @@ async fn draw_with_cores(cores: usize) -> Vec<String> {
         tokio::runtime::Handle::current(),
     )
     .expect("The runtime must start.");
-    runtime.set_panel_area(ratatui::layout::Size::new(110, 31));
+    runtime.set_panel_area(ratatui::layout::Size::new(width, 31));
     settle(&runtime).await;
     let snapshot = runtime.snapshot();
-    let area = Rect::new(0, 0, 110, 31);
+    let area = Rect::new(0, 0, width, 31);
     let mut buf = Buffer::empty(area);
     DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
     (0..area.height)
@@ -396,4 +402,71 @@ fn the_built_in_dashboard_states_the_form_corners() {
         dashboard.title_padding,
         thunderbox_core::TitlePadding::Corners
     );
+}
+
+/// The grid `core charts` gives the load chart the share 3, and it gives the
+/// temperature chart the share 1 and the smallest width 0. A machine can
+/// report one temperature for every core. The chart of the temperature is then
+/// a flat line, and the load chart keeps three quarters of the room.
+#[test]
+fn the_grid_of_the_cores_lets_the_temperature_chart_shrink_for_the_load_chart() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let grid = dashboard
+        .panels
+        .iter()
+        .find(|p| p.title == "core charts")
+        .expect("The default dashboard must hold the grid of the cores.");
+    let sizes: Vec<(Option<u16>, Option<u16>, Option<u16>)> = grid
+        .parts
+        .iter()
+        .map(|p| (p.width, p.flex, p.min_width))
+        .collect();
+    assert_eq!(
+        sizes,
+        vec![
+            (None, None, None),
+            (None, Some(3), None),
+            (None, None, None),
+            (None, Some(1), Some(0)),
+            (None, None, None),
+        ]
+    );
+}
+
+/// Returns the widths of the runs of braille characters in a line. A chart is
+/// one run, and a space or a letter ends it.
+fn chart_runs(line: &str) -> Vec<usize> {
+    line.split(|c: char| !('\u{2800}'..='\u{28ff}').contains(&c))
+        .filter(|run| !run.is_empty())
+        .map(|run| run.chars().count())
+        .collect()
+}
+
+/// The load chart and the temperature chart share the room in the ratio 3 to 1
+/// on a wide terminal. On a narrow terminal the temperature chart leaves first,
+/// and the load chart stays.
+#[tokio::test]
+async fn the_load_chart_takes_three_quarters_of_the_charts_and_the_temperature_chart_leaves_first()
+{
+    let first_row = |lines: Vec<String>| {
+        let top = lines
+            .iter()
+            .position(|l| l.contains("core charts"))
+            .expect("The panel must keep its title.");
+        lines[top + 1].clone()
+    };
+    let row = first_row(draw_with_cores_and_width(8, 110).await);
+    let runs = chart_runs(&row);
+    assert_eq!(runs.len(), 4, "{row}");
+    // A cell is 53 cells wide. The label takes 2 cells, the two values take 9,
+    // and four gaps take 4. The charts share the 38 cells that remain. The
+    // shares of 3 to 1 give 28 and 9, and the first chart takes the cell that
+    // does not divide.
+    assert_eq!(runs[..2], [29, 9], "{row}");
+    // A terminal of 20 cells holds one column of 18 cells. The five parts
+    // need 4 cells for each chart, and the temperature chart has no room.
+    let row = first_row(draw_with_cores_and_width(4, 20).await);
+    assert_eq!(chart_runs(&row), vec![4], "{row}");
+    assert!(row.contains("C0") && row.contains("°C"), "{row}");
 }

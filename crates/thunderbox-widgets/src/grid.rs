@@ -20,8 +20,8 @@ use crate::cells;
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
 use crate::smallchart::SmallChart;
 use crate::table::{
-    COLUMN_GAP, Counted, cell_text, display_width, dropped_text, room_needed, share_weighted,
-    shorter_texts,
+    COLUMN_GAP, Counted, MIN_COLUMN, cell_text, display_width, dropped_text, room_needed_with,
+    share_with_minimums, shorter_texts,
 };
 use crate::{MISSING, Marker, PanelData, PanelOptions, Theme, draws_a_panel};
 
@@ -34,6 +34,10 @@ const PART_GAP: u16 = COLUMN_GAP as u16;
 
 /// The number of empty cells between two cells of the grid.
 const CELL_GAP: u16 = 2;
+
+/// The smallest width of a flex part that states no `min_width`, in cells. The
+/// width is the smallest width of a flex column of a table.
+const SMALLEST_FLEX: u16 = MIN_COLUMN as u16;
 
 /// The width of a value in the unit `percent`, in cells. The longest text is
 /// `100%`.
@@ -65,6 +69,10 @@ pub enum GridPart<'a> {
         /// The share of the room that stays. The field `None` leaves the width
         /// to the text, or to `width`.
         flex: Option<u16>,
+        /// The smallest width of a label that states a `flex`, in cells. The
+        /// field `None` gives the smallest width 4. A fixed label ignores the
+        /// field.
+        min_width: Option<u16>,
     },
     /// A chart of one row. The chart takes the colour of the gradient at the
     /// last number of the series. A chart with no gradient takes the colour of
@@ -91,6 +99,11 @@ pub enum GridPart<'a> {
         /// The share of the room that stays. A chart that states neither
         /// `width` nor `flex` takes the share 1.
         flex: Option<u16>,
+        /// The smallest width of a chart that has a `flex`, in cells. The
+        /// field `None` gives the smallest width 4. The smallest width 0 lets
+        /// the chart shrink to nothing, so the other flex parts take its
+        /// room. A chart that states a `width` ignores the field.
+        min_width: Option<u16>,
     },
     /// The last number of a series, as text.
     Value {
@@ -105,6 +118,10 @@ pub enum GridPart<'a> {
         /// The share of the room that stays. The field `None` leaves the width
         /// to the unit, or to `width`.
         flex: Option<u16>,
+        /// The smallest width of a value that states a `flex`, in cells. The
+        /// field `None` gives the smallest width 4. A fixed value ignores the
+        /// field.
+        min_width: Option<u16>,
     },
 }
 
@@ -122,6 +139,7 @@ impl<'a> GridPart<'a> {
                 pattern: part.text.as_deref().unwrap_or(""),
                 width: part.width,
                 flex: part.flex,
+                min_width: part.min_width,
             },
             thunderbox_core::PartKind::Chart => Self::Chart {
                 target,
@@ -131,6 +149,7 @@ impl<'a> GridPart<'a> {
                 gradient: part.gradient.as_ref(),
                 width: part.width,
                 flex: part.flex,
+                min_width: part.min_width,
             },
             thunderbox_core::PartKind::Value => Self::Value {
                 target,
@@ -148,6 +167,7 @@ impl<'a> GridPart<'a> {
                 },
                 width: part.width,
                 flex: part.flex,
+                min_width: part.min_width,
             },
         }
     }
@@ -158,6 +178,15 @@ impl<'a> GridPart<'a> {
             Self::Label { width, flex, .. }
             | Self::Chart { width, flex, .. }
             | Self::Value { width, flex, .. } => (width, flex),
+        }
+    }
+
+    /// Returns the `min_width` that the part states.
+    fn min_width(&self) -> Option<u16> {
+        match *self {
+            Self::Label { min_width, .. }
+            | Self::Chart { min_width, .. }
+            | Self::Value { min_width, .. } => min_width,
         }
     }
 
@@ -219,7 +248,12 @@ fn default_value_width(unit: Option<&str>) -> u16 {
 /// let frames = [load];
 /// let targets = [Some("load")];
 /// let parts = [
-///     GridPart::Label { pattern: "C{{core}}", width: None, flex: None },
+///     GridPart::Label {
+///         pattern: "C{{core}}",
+///         width: None,
+///         flex: None,
+///         min_width: None,
+///     },
 ///     GridPart::Chart {
 ///         target: "load",
 ///         min: Some(0.0),
@@ -228,12 +262,14 @@ fn default_value_width(unit: Option<&str>) -> u16 {
 ///         gradient: None,
 ///         width: None,
 ///         flex: Some(2),
+///         min_width: Some(0),
 ///     },
 ///     GridPart::Value {
 ///         target: "load",
 ///         options: PanelOptions { unit: Some("percent"), ..Default::default() },
 ///         width: None,
 ///         flex: None,
+///         min_width: None,
 ///     },
 /// ];
 /// let theme = Theme::default();
@@ -351,6 +387,9 @@ struct Slot {
     fixed: Option<u16>,
     /// The share of the room that stays. A fixed part ignores this field.
     weight: u16,
+    /// The smallest width of a flex part. The part can take no cell when this
+    /// field is 0. A fixed part ignores this field.
+    smallest: u16,
     /// States whether the part is a chart. A narrow cell drops its charts.
     chart: bool,
 }
@@ -361,15 +400,17 @@ impl Slot {
         Self {
             fixed: Some(width.max(1)),
             weight: 1,
+            smallest: SMALLEST_FLEX,
             chart,
         }
     }
 
     /// Returns the slot of a part that takes a share of the room that stays.
-    fn flex(weight: u16, chart: bool) -> Self {
+    fn flex(weight: u16, smallest: u16, chart: bool) -> Self {
         Self {
             fixed: None,
             weight: weight.max(1),
+            smallest,
             chart,
         }
     }
@@ -381,24 +422,35 @@ fn kept(slots: &[Slot], charts: bool) -> impl Iterator<Item = &Slot> {
     slots.iter().filter(move |slot| charts || !slot.chart)
 }
 
+/// Returns the smallest width of each flex part among the kept parts.
+fn smallest_widths(slots: &[Slot], charts: bool) -> Vec<usize> {
+    kept(slots, charts)
+        .map(|slot| usize::from(slot.smallest))
+        .collect()
+}
+
 /// Returns the width of a cell that holds each part at its smallest width.
 ///
 /// The rule is the rule of the columns of a table: a fixed part needs its
-/// width, a flex part needs the smallest width of a column, and each pair of
-/// parts needs one gap. The width counts the charts only when `charts` is true.
+/// width, a flex part needs its smallest width, and each pair of parts needs
+/// one gap. A flex part with the smallest width 0 needs no cell and no gap, so
+/// it adds nothing. The width counts the charts only when `charts` is true.
 fn needed_width(slots: &[Slot], charts: bool) -> u16 {
     let fixed: Vec<Option<usize>> = kept(slots, charts)
         .map(|slot| slot.fixed.map(usize::from))
         .collect();
-    u16::try_from(room_needed(&fixed)).unwrap_or(u16::MAX)
+    let smallest = smallest_widths(slots, charts);
+    u16::try_from(room_needed_with(&fixed, &smallest)).unwrap_or(u16::MAX)
 }
 
 /// Returns the width of each part in a cell of `cell` cells.
 ///
 /// The widths follow the rule of the columns of a table, as
-/// [`share_weighted`] states. A fixed part takes exactly its width. The flex
-/// parts share the rest in the ratio of their weights. A part that the cell
-/// drops has the width `None`.
+/// [`share_with_minimums`] states. A fixed part takes exactly its width. The
+/// flex parts share the rest in the ratio of their weights, and each takes its
+/// smallest width at the least. A part that the cell drops has the width
+/// `None`. A part that takes no cell has the width `None` as well, and it takes
+/// no gap.
 fn spread_widths(slots: &[Slot], charts: bool, cell: u16) -> Vec<Option<u16>> {
     let fixed: Vec<Option<usize>> = kept(slots, charts)
         .map(|slot| slot.fixed.map(usize::from))
@@ -406,13 +458,16 @@ fn spread_widths(slots: &[Slot], charts: bool, cell: u16) -> Vec<Option<u16>> {
     let weights: Vec<usize> = kept(slots, charts)
         .map(|slot| usize::from(slot.weight))
         .collect();
-    let mut widths = share_weighted(&fixed, &weights, usize::from(cell)).into_iter();
+    let smallest = smallest_widths(slots, charts);
+    let mut widths =
+        share_with_minimums(&fixed, &weights, &smallest, usize::from(cell)).into_iter();
     slots
         .iter()
         .map(|slot| {
             if charts || !slot.chart {
                 widths
                     .next()
+                    .filter(|width| *width > 0)
                     .map(|width| u16::try_from(width).unwrap_or(u16::MAX))
             } else {
                 None
@@ -529,11 +584,13 @@ impl Texts {
             .collect();
         for (index, part) in parts.iter().enumerate() {
             let (width, flex) = part.sizes();
-            // A width wins over a flex. The dashboard file allows one of the
-            // two, and a program that embeds the panel can state both.
+            let smallest = part.min_width().unwrap_or(SMALLEST_FLEX);
+            // A width wins over a flex and over a smallest width. The
+            // dashboard file allows one of the three, and a program that
+            // embeds the panel can state all of them.
             let stated = match (width, flex) {
                 (Some(width), _) => Some(Slot::fixed(width, false)),
-                (None, Some(flex)) => Some(Slot::flex(flex, false)),
+                (None, Some(flex)) => Some(Slot::flex(flex, smallest, false)),
                 (None, None) => None,
             };
             let slot = match part {
@@ -554,7 +611,7 @@ impl Texts {
                 }
                 GridPart::Chart { .. } => {
                     labels.push(Vec::new());
-                    let mut slot = stated.unwrap_or(Slot::flex(1, true));
+                    let mut slot = stated.unwrap_or(Slot::flex(1, smallest, true));
                     slot.chart = true;
                     slot
                 }
@@ -841,6 +898,7 @@ mod tests {
                 pattern: "C{{core}}",
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Chart {
                 target: "load",
@@ -850,6 +908,7 @@ mod tests {
                 gradient: None,
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Value {
                 target: "load",
@@ -861,6 +920,7 @@ mod tests {
                 },
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Chart {
                 target: "heat",
@@ -870,6 +930,7 @@ mod tests {
                 gradient: None,
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Value {
                 target: "heat",
@@ -879,6 +940,7 @@ mod tests {
                 },
                 width: None,
                 flex: None,
+                min_width: None,
             },
         ]
     }
@@ -1140,12 +1202,14 @@ mod tests {
                 pattern: "C{{core}}",
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Value {
                 target: "load",
                 options: PanelOptions::default(),
                 width: Some(30),
                 flex: None,
+                min_width: None,
             },
         ];
         let theme = Theme::default();
@@ -1249,6 +1313,7 @@ mod tests {
                 pattern: "C{{core}}",
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Chart {
                 target: "load",
@@ -1258,6 +1323,7 @@ mod tests {
                 gradient: None,
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Chart {
                 target: "heat",
@@ -1267,6 +1333,7 @@ mod tests {
                 gradient: None,
                 width: None,
                 flex: None,
+                min_width: None,
             },
         ];
         let theme = Theme::default();
@@ -1318,6 +1385,7 @@ mod tests {
             pattern: "core {{core}}",
             width: None,
             flex: None,
+            min_width: None,
         }];
         let theme = Theme::default();
         let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
@@ -1335,12 +1403,14 @@ mod tests {
                 pattern: "Core {{core}}!",
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Value {
                 target: "load",
                 options: PanelOptions::default(),
                 width: None,
                 flex: None,
+                min_width: None,
             },
         ];
         let theme = Theme::default();
@@ -1360,12 +1430,14 @@ mod tests {
                 pattern: "{{nothing}}",
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Value {
                 target: "load",
                 options: PanelOptions::default(),
                 width: None,
                 flex: None,
+                min_width: None,
             },
         ];
         let theme = Theme::default();
@@ -1426,6 +1498,7 @@ mod tests {
                 pattern: "C{{core}}",
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Value {
                 target: "load",
@@ -1435,11 +1508,13 @@ mod tests {
                 },
                 width: Some(8),
                 flex: None,
+                min_width: None,
             },
             GridPart::Label {
                 pattern: "|",
                 width: None,
                 flex: None,
+                min_width: None,
             },
         ];
         let theme = Theme::default();
@@ -1464,6 +1539,7 @@ mod tests {
             },
             width: None,
             flex: None,
+            min_width: None,
         }];
         let theme = Theme::default();
         let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
@@ -1483,6 +1559,7 @@ mod tests {
             options: PanelOptions::default(),
             width: Some(3),
             flex: None,
+            min_width: None,
         }];
         let theme = Theme::default();
         let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
@@ -1512,11 +1589,13 @@ mod tests {
                 options: PanelOptions::default(),
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Label {
                 pattern: "|",
                 width: None,
                 flex: None,
+                min_width: None,
             },
         ];
         let theme = Theme::default();
@@ -1835,6 +1914,7 @@ mod tests {
             },
             width: None,
             flex: None,
+            min_width: None,
         }];
         let theme = Theme::default();
         let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
@@ -1868,6 +1948,7 @@ mod tests {
             },
             width: None,
             flex: None,
+            min_width: None,
         }];
         let theme = Theme::default();
         let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
@@ -1894,6 +1975,7 @@ mod tests {
             bits: None,
             width: None,
             flex: None,
+            min_width: None,
             thresholds: Vec::new(),
         };
         let label = Part {
@@ -1906,6 +1988,7 @@ mod tests {
                 pattern: "C{{core}}",
                 width: None,
                 flex: None,
+                min_width: None,
             }
         );
         let warning = Threshold {
@@ -1930,6 +2013,7 @@ mod tests {
                 gradient: None,
                 width: None,
                 flex: None,
+                min_width: None,
             }
         );
         let value = Part {
@@ -1953,6 +2037,7 @@ mod tests {
                 },
                 width: Some(7),
                 flex: None,
+                min_width: None,
             }
         );
     }
@@ -1999,12 +2084,14 @@ mod tests {
             gradient: None,
             width,
             flex,
+            min_width: None,
         };
         vec![
             GridPart::Label {
                 pattern: "C{{core}}",
                 width: None,
                 flex: None,
+                min_width: None,
             },
             chart("load", first),
             chart("heat", second),
@@ -2016,6 +2103,7 @@ mod tests {
                 },
                 width: None,
                 flex: None,
+                min_width: None,
             },
         ]
     }
@@ -2079,6 +2167,7 @@ mod tests {
                 pattern: "C{{core}}",
                 width: Some(6),
                 flex: None,
+                min_width: None,
             },
             GridPart::Value {
                 target: "load",
@@ -2088,6 +2177,7 @@ mod tests {
                 },
                 width: None,
                 flex: Some(1),
+                min_width: None,
             },
         ];
         let (_, row) = chart_widths(&parts, 20);
@@ -2143,6 +2233,7 @@ mod tests {
                 pattern: "C{{core}}",
                 width: Some(6),
                 flex: None,
+                min_width: None,
             },
             two_charts((None, None), (None, None)).remove(1),
         ];
@@ -2154,6 +2245,7 @@ mod tests {
                 pattern: "C{{core}}",
                 width: None,
                 flex: Some(1),
+                min_width: None,
             },
             two_charts((None, None), (None, None)).remove(1),
         ];
@@ -2201,6 +2293,7 @@ mod tests {
                 pattern: "C{{core}}",
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Chart {
                 target: "load",
@@ -2210,6 +2303,7 @@ mod tests {
                 gradient,
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Value {
                 target: "load",
@@ -2223,6 +2317,7 @@ mod tests {
                 },
                 width: None,
                 flex: None,
+                min_width: None,
             },
         ]
     }
@@ -2369,12 +2464,14 @@ mod tests {
                 gradient: Some(&gradient),
                 width: None,
                 flex: None,
+                min_width: None,
             };
             let parts = [
                 GridPart::Label {
                     pattern: "C{{core}}",
                     width: None,
                     flex: None,
+                    min_width: None,
                 },
                 chart(first),
                 chart(second),
@@ -2427,6 +2524,7 @@ mod tests {
                 pattern: "C{{core}}",
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Chart {
                 target: "load",
@@ -2436,6 +2534,7 @@ mod tests {
                 gradient: Some(&gradient),
                 width: None,
                 flex: None,
+                min_width: None,
             },
         ];
         let frames = vec![frame_of(&[0], |_| 90.0)];
@@ -2475,6 +2574,7 @@ mod tests {
             bits: None,
             width: None,
             flex: None,
+            min_width: None,
             thresholds: Vec::new(),
         }
     }
@@ -2588,6 +2688,7 @@ mod tests {
                 pattern: "C{{core}}",
                 width: None,
                 flex: None,
+                min_width: None,
             },
             GridPart::Chart {
                 target: "load",
@@ -2597,6 +2698,7 @@ mod tests {
                 gradient: None,
                 width: None,
                 flex: None,
+                min_width: None,
             },
         ];
         let (colours, _) = chart_colours(rise_frame(5.0), &parts, Marker::Braille);
@@ -2720,5 +2822,242 @@ mod tests {
                 assert_eq!(*colour, default_colour(at as f64 * 4.0), "Bar {i}.");
             }
         }
+    }
+
+    /// Returns a label, two charts, and a value of the unit `percent`. Each
+    /// chart states the flex and the smallest width that the arguments give.
+    fn charts_with_minimums(
+        first: (Option<u16>, Option<u16>),
+        second: (Option<u16>, Option<u16>),
+    ) -> Vec<GridPart<'static>> {
+        let chart = |target, (flex, min_width)| GridPart::Chart {
+            target,
+            min: Some(0.0),
+            max: Some(100.0),
+            thresholds: &[],
+            gradient: None,
+            width: None,
+            flex,
+            min_width,
+        };
+        let mut parts = two_charts((None, None), (None, None));
+        parts[1] = chart("load", first);
+        parts[2] = chart("heat", second);
+        parts
+    }
+
+    #[test]
+    fn a_chart_with_the_smallest_width_0_leaves_its_room_to_the_other_chart_as_the_cell_narrows() {
+        // The label takes 2 cells and the value takes 4. The first chart has
+        // flex 3 and the smallest width 4. The second chart has flex 1 and the
+        // smallest width 0.
+        let parts = charts_with_minimums((Some(3), Some(4)), (Some(1), Some(0)));
+        let expected: [(u16, &[usize]); 11] = [
+            // Three gaps and 6 cells leave 40 cells, shared 30 and 10.
+            (49, &[30, 10]),
+            (29, &[15, 5]),
+            (21, &[9, 3]),
+            (17, &[6, 2]),
+            // The cell narrows. The second chart shrinks to one cell.
+            (16, &[6, 1]),
+            (15, &[5, 1]),
+            // The first chart takes its smallest width, and the second chart
+            // takes the one cell that remains.
+            (14, &[4, 1]),
+            // The room holds no gap for the second chart, so it leaves, and
+            // the gap leaves with it. The first chart takes the room.
+            (13, &[5]),
+            (12, &[4]),
+            // The room holds no chart at the smallest width, so the cell drops
+            // its charts.
+            (11, &[]),
+            (7, &[]),
+        ];
+        for (inner, widths) in expected {
+            let (seen, row) = chart_widths(&parts, inner);
+            assert_eq!(seen, widths, "{inner} {row}");
+            assert!(row.contains("C0"), "{inner} {row}");
+            assert!(row.contains("8%"), "{inner} {row}");
+        }
+    }
+
+    #[test]
+    fn a_part_of_the_width_0_draws_nothing_and_takes_no_gap() {
+        let with = charts_with_minimums((Some(3), Some(4)), (Some(1), Some(0)));
+        let mut without = with.clone();
+        without.remove(2);
+        let frames = vec![
+            frame_of(&[0], |c| 10.0 * c as f64 + 8.0),
+            frame_of(&[0], |c| 40.0 + c as f64),
+        ];
+        let theme = Theme::default();
+        for inner in [12_u16, 13] {
+            let a = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+                .by("core")
+                .parts(&with)
+                .targets(&TARGETS);
+            let b = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+                .by("core")
+                .parts(&without)
+                .targets(&TARGETS);
+            assert_eq!(
+                rows(&draw(&a, inner + 2, 3)),
+                rows(&draw(&b, inner + 2, 3)),
+                "{inner}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_part_that_states_no_smallest_width_takes_the_smallest_width_4() {
+        for flexes in [
+            ((None, None), (None, None)),
+            ((Some(5), None), (Some(1), None)),
+            ((Some(1), None), (Some(2), None)),
+        ] {
+            let plain = charts_with_minimums(flexes.0, flexes.1);
+            let four = charts_with_minimums((flexes.0.0, Some(4)), (flexes.1.0, Some(4)));
+            for inner in 10..70_u16 {
+                let (plain_widths, plain_row) = chart_widths(&plain, inner);
+                let (four_widths, four_row) = chart_widths(&four, inner);
+                assert_eq!(plain_widths, four_widths, "{inner} {plain_row}");
+                assert_eq!(plain_row, four_row, "{inner}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_chart_that_states_a_smallest_width_above_4_keeps_that_width() {
+        let parts = charts_with_minimums((Some(1), Some(10)), (Some(9), None));
+        // The smallest cell is 2 + 10 + 4 + 4 + 3 gaps = 23 cells.
+        let (widths, row) = chart_widths(&parts, 23);
+        assert_eq!(widths, vec![10, 4], "{row}");
+        // The shares of 1 to 9 give 3 cells and 27 cells. The first chart
+        // takes 10, and the second chart takes the rest.
+        let (widths, row) = chart_widths(&parts, 39);
+        assert_eq!(widths, vec![10, 20], "{row}");
+        let (widths, row) = chart_widths(&parts, 22);
+        assert!(widths.is_empty(), "{row}");
+    }
+
+    #[test]
+    fn a_width_wins_over_a_smallest_width_on_the_same_part() {
+        let fixed = |min_width| GridPart::Chart {
+            target: "load",
+            min: Some(0.0),
+            max: Some(100.0),
+            thresholds: &[],
+            gradient: None,
+            width: Some(6),
+            flex: None,
+            min_width,
+        };
+        let (widths, row) = chart_widths(&[fixed(Some(0))], 20);
+        assert_eq!(widths, vec![6], "{row}");
+        assert_eq!(chart_widths(&[fixed(None)], 20), (widths, row));
+    }
+
+    #[test]
+    fn a_part_with_the_smallest_width_0_adds_nothing_to_the_smallest_cell() {
+        let flex = |smallest, chart| Slot::flex(1, smallest, chart);
+        let slots = [
+            Slot::fixed(2, false),
+            flex(4, true),
+            flex(0, true),
+            Slot::fixed(4, false),
+        ];
+        // The cell needs 2 + 4 + 4 cells, and two gaps.
+        assert_eq!(needed_width(&slots, true), 12);
+        let slots = [
+            Slot::fixed(2, false),
+            flex(4, true),
+            flex(4, true),
+            Slot::fixed(4, false),
+        ];
+        assert_eq!(needed_width(&slots, true), 17);
+        // A cell that drops its charts needs the label and the value alone.
+        assert_eq!(needed_width(&slots, false), 2 + 4 + 1);
+    }
+
+    #[test]
+    fn the_smallest_cell_lets_the_grid_show_every_cell_on_a_narrower_panel() {
+        let frames = cores_frames(2);
+        let theme = Theme::default();
+        let draw_row = |parts: &[GridPart<'_>]| {
+            let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+                .by("core")
+                .parts(parts)
+                .targets(&TARGETS);
+            // The panel has one row, so the cells stand side by side. Two
+            // cells and the gap between them need 26 cells with the smallest
+            // width 0, and 36 cells with the smallest width 4.
+            rows(&draw(&panel, 30, 3))[1].clone()
+        };
+        let narrow = charts_with_minimums((Some(3), Some(4)), (Some(1), Some(0)));
+        let row = draw_row(&narrow);
+        assert!(row.contains("C0") && row.contains("C1"), "{row}");
+        let wide = charts_with_minimums((Some(3), None), (Some(1), None));
+        let row = draw_row(&wide);
+        assert!(row.contains("C0") && !row.contains("C1"), "{row}");
+    }
+
+    #[test]
+    fn a_label_and_a_value_with_a_flex_and_the_smallest_width_0_leave_the_cell_first() {
+        let parts = [
+            GridPart::Label {
+                pattern: "C{{core}}",
+                width: None,
+                flex: Some(1),
+                min_width: Some(0),
+            },
+            GridPart::Value {
+                target: "load",
+                options: PanelOptions {
+                    unit: Some("percent"),
+                    ..PanelOptions::default()
+                },
+                width: None,
+                flex: None,
+                min_width: None,
+            },
+        ];
+        // The value needs 4 cells, so the label can take no cell at 4 cells.
+        let (_, row) = chart_widths(&parts, 4);
+        assert!(!row.contains("C0") && row.contains("8%"), "{row}");
+        let (_, row) = chart_widths(&parts, 10);
+        assert!(row.starts_with("│C0") && row.ends_with("8%│"), "{row}");
+    }
+
+    #[test]
+    fn from_part_reads_the_smallest_width_of_a_part() {
+        let chart = Part {
+            kind: PartKind::Chart,
+            target: Some("heat".into()),
+            flex: Some(1),
+            min_width: Some(0),
+            ..blank_part()
+        };
+        assert!(matches!(
+            GridPart::from_part(&chart),
+            GridPart::Chart {
+                flex: Some(1),
+                min_width: Some(0),
+                ..
+            }
+        ));
+        let label = Part {
+            kind: PartKind::Label,
+            text: Some("x".into()),
+            flex: Some(2),
+            min_width: Some(3),
+            ..blank_part()
+        };
+        assert!(matches!(
+            GridPart::from_part(&label),
+            GridPart::Label {
+                min_width: Some(3),
+                ..
+            }
+        ));
     }
 }

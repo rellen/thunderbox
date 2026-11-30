@@ -150,14 +150,17 @@ impl Dashboard {
     /// - a grid panel states a `min` above the `max` for `columns` or `rows`;
     /// - a grid panel holds no part;
     /// - a part states a field that its kind does not read. A label reads
-    ///   `text`, `width`, and `flex`. A chart reads `target`, `min`, `max`,
-    ///   `threshold`, `gradient`, `width`, and `flex`. A value reads `target`,
-    ///   `min`, `max`, `unit`, `decimals`, `scale`, `short`, `bits`,
-    ///   `threshold`, `gradient`, `width`, and `flex`;
+    ///   `text`, `width`, `flex`, and `min_width`. A chart reads `target`, `min`,
+    ///   `max`, `threshold`, `gradient`, `width`, `flex`, and `min_width`. A
+    ///   value reads `target`, `min`, `max`, `unit`, `decimals`, `scale`,
+    ///   `short`, `bits`, `threshold`, `gradient`, `width`, `flex`, and
+    ///   `min_width`;
     /// - a chart part or a value part states a gradient that
     ///   [`Gradient::check`] rejects;
     /// - a chart part or a value part states a gradient and a threshold;
     /// - a part states both `width` and `flex`;
+    /// - a part states both `width` and `min_width`;
+    /// - a label part or a value part states `min_width` and no `flex`;
     /// - a part states the width 0, or the flex 0;
     /// - a label part states no text, or an empty text;
     /// - a chart part or a value part states no target, or states a target
@@ -633,7 +636,7 @@ impl Dashboard {
             let place = format!("part {} of panel {:?}", index + 1, panel.title);
             let kind = part.kind.name();
             let used: &[&str] = match part.kind {
-                PartKind::Label => &["text", "width", "flex"],
+                PartKind::Label => &["text", "width", "flex", "min_width"],
                 PartKind::Chart => &[
                     "target",
                     "min",
@@ -642,6 +645,7 @@ impl Dashboard {
                     "gradient",
                     "width",
                     "flex",
+                    "min_width",
                 ],
                 PartKind::Value => &[
                     "target",
@@ -656,6 +660,7 @@ impl Dashboard {
                     "gradient",
                     "width",
                     "flex",
+                    "min_width",
                 ],
             };
             for (field, stated) in [
@@ -670,6 +675,7 @@ impl Dashboard {
                 ("bits", part.bits.is_some()),
                 ("width", part.width.is_some()),
                 ("flex", part.flex.is_some()),
+                ("min_width", part.min_width.is_some()),
                 ("threshold", !part.thresholds.is_empty()),
                 ("gradient", part.gradient.is_some()),
             ] {
@@ -683,6 +689,18 @@ impl Dashboard {
             if part.width.is_some() && part.flex.is_some() {
                 return Err(Error::Dashboard(format!(
                     "{place} states both width and flex. A part states one of the two"
+                )));
+            }
+            if part.width.is_some() && part.min_width.is_some() {
+                return Err(Error::Dashboard(format!(
+                    "{place} states both width and min_width. A part with a fixed width \
+                     does not shrink"
+                )));
+            }
+            if part.kind != PartKind::Chart && part.min_width.is_some() && part.flex.is_none() {
+                return Err(Error::Dashboard(format!(
+                    "{place} is a {kind} and states min_width and no flex. A {kind} that \
+                     states no flex takes a fixed width, so it does not shrink"
                 )));
             }
             if part.width == Some(0) {
@@ -1293,14 +1311,14 @@ impl<'de> Deserialize<'de> for Limit {
 #[serde(rename_all = "lowercase")]
 pub enum PartKind {
     /// A text that names the cell. The part reads the fields `text`, `width`,
-    /// and `flex`.
+    /// `flex`, and `min_width`.
     Label,
     /// A small chart of one row. The part reads the fields `target`, `min`,
-    /// `max`, `threshold`, `width`, and `flex`.
+    /// `max`, `threshold`, `width`, `flex`, and `min_width`.
     Chart,
     /// The last number of a series, as text. The part reads the fields
     /// `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `threshold`,
-    /// `width`, and `flex`.
+    /// `width`, `flex`, and `min_width`.
     Value,
 }
 
@@ -1382,6 +1400,20 @@ pub struct Part {
     /// part that states `flex = 1`. The number must be 1 or more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flex: Option<u16>,
+    /// The smallest width of a part that has a flex, in cells. The field is a
+    /// whole number of 0 or more. A part whose share of the room is below this
+    /// number takes this number, and the other flex parts share the rest. A
+    /// part that states `min_width = 0` can shrink to nothing. It then draws
+    /// nothing and takes no gap, and it leaves its room to the other flex
+    /// parts.
+    ///
+    /// A part that states no `min_width` takes 4. A chart part can state this
+    /// field with no `flex`, because a chart takes `flex = 1`. A label part or a
+    /// value part must state a `flex` with it. A part must not state both
+    /// `width` and `min_width`, because a fixed part does not shrink. ADR 0118
+    /// in `docs/contributor/adr` records the rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_width: Option<u16>,
     /// The thresholds that change the colour of a chart part or of a value
     /// part.
     #[serde(default, rename = "threshold", skip_serializing_if = "Vec::is_empty")]
@@ -4109,6 +4141,72 @@ expr = "temperature.cores"
             error_of("", parts),
             is("part 1 of panel \"cores\" states the width 0. A width must be 1 or more")
         );
+    }
+
+    #[test]
+    fn a_part_reads_a_min_width_and_writes_it_back() {
+        let parts = "[[panel.part]]\nkind = \"label\"\ntext = \"a\"\nflex = 1\nmin_width = 3\n\
+                     [[panel.part]]\nkind = \"chart\"\ntarget = \"load\"\nflex = 3\nmin_width = 4\n\
+                     [[panel.part]]\nkind = \"chart\"\ntarget = \"heat\"\nmin_width = 0\n\
+                     [[panel.part]]\nkind = \"value\"\ntarget = \"load\"\nflex = 1\nmin_width = 0\n\
+                     [[panel.part]]\nkind = \"chart\"\ntarget = \"load\"\n";
+        let dashboard = Dashboard::from_toml(&grid_text("", parts)).unwrap();
+        let seen: Vec<Option<u16>> = dashboard.panels[0]
+            .parts
+            .iter()
+            .map(|p| p.min_width)
+            .collect();
+        assert_eq!(seen, vec![Some(3), Some(4), Some(0), Some(0), None]);
+        let text = dashboard.to_toml().unwrap();
+        assert_eq!(text.matches("min_width").count(), 4, "{text}");
+        assert!(text.contains("min_width = 0"), "{text}");
+        let again = Dashboard::from_toml(&text).unwrap();
+        assert_eq!(again, dashboard);
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_part_that_states_width_and_min_width() {
+        for kind in [
+            "label\"\ntext = \"a",
+            "chart\"\ntarget = \"load",
+            "value\"\ntarget = \"load",
+        ] {
+            let parts = format!("[[panel.part]]\nkind = \"{kind}\"\nwidth = 4\nmin_width = 0\n");
+            assert_eq!(
+                error_of("", &parts),
+                is(
+                    "part 1 of panel \"cores\" states both width and min_width. A part with a fixed \
+                     width does not shrink"
+                ),
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_label_or_a_value_with_a_min_width_and_no_flex() {
+        for (kind, lines) in [("label", "text = \"a\""), ("value", "target = \"load\"")] {
+            let parts = format!("[[panel.part]]\nkind = \"{kind}\"\n{lines}\nmin_width = 2\n");
+            assert_eq!(
+                error_of("", &parts),
+                is(&format!(
+                    "part 1 of panel \"cores\" is a {kind} and states min_width and no flex. A \
+                     {kind} that states no flex takes a fixed width, so it does not shrink"
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_min_width_that_is_not_a_whole_number_of_0_or_more() {
+        for bad in ["-1", "2.5", "\"4\"", "70000"] {
+            let parts =
+                format!("[[panel.part]]\nkind = \"chart\"\ntarget = \"load\"\nmin_width = {bad}\n");
+            assert!(
+                Dashboard::from_toml(&grid_text("", &parts)).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

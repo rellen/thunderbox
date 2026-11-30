@@ -86,9 +86,9 @@ grid.
 
 | kind | what the part draws | the keys that it reads |
 |---|---|---|
-| `label` | The text of the pattern `text`. Every label of the grid takes the width of the widest label. | `text`, `width`, `flex` |
-| `chart` | The series of a target, as a chart that is one cell tall. | `target`, `min`, `max`, `[[panel.part.threshold]]`, `gradient`, `width`, `flex` |
-| `value` | The last number of the series of a target, as text. | `target`, `min`, `max`, `unit`, `decimals`, `scale`, `short`, `bits`, `[[panel.part.threshold]]`, `gradient`, `width`, `flex` |
+| `label` | The text of the pattern `text`. Every label of the grid takes the width of the widest label. | `text`, `width`, `flex`, `min_width` |
+| `chart` | The series of a target, as a chart that is one cell tall. | `target`, `min`, `max`, `[[panel.part.threshold]]`, `gradient`, `width`, `flex`, `min_width` |
+| `value` | The last number of the series of a target, as text. | `target`, `min`, `max`, `unit`, `decimals`, `scale`, `short`, `bits`, `[[panel.part.threshold]]`, `gradient`, `width`, `flex`, `min_width` |
 
 The program rejects a key that the kind of the part does not read.
 
@@ -170,9 +170,10 @@ key has three forms: `true`, `false`, or a table with the keys `colors`,
 
 ## The width of a part
 
-The keys `width` and `flex` give the width of a part. A part states one of the
-two keys, or neither. The program rejects a part that states both. Both keys
-take a whole number of 1 or more.
+The keys `width`, `flex`, and `min_width` give the width of a part. A part
+states `width` or `flex`, or neither. The program rejects a part that states
+both. The keys `width` and `flex` take a whole number of 1 or more. The key
+`min_width` takes a whole number of 0 or more.
 
 | the part states | the width of the part |
 |---|---|
@@ -181,12 +182,15 @@ take a whole number of 1 or more.
 | neither key, a label | The width of the widest text of the labels of the grid. |
 | neither key, a value | The width of its unit: 4, 5, or 6 cells. |
 | neither key, a chart | `flex = 1`. |
+| `min_width = N` with a flex | The share of the flex, but not less than N cells. The key `min_width = 0` lets the part take no cell. |
 
 - The rule is the rule of the columns of a table. A fixed part takes exactly its
   width. The flex parts share the rest. When the share does not divide, the
   parts from the left take the cell that remains.
-- A part with a flex takes 4 cells or more, whatever its number. A part whose
-  share is under 4 cells takes 4 cells, and the other flex parts share the rest.
+- A part with a flex takes its smallest width or more, whatever its number.
+  The key `min_width` states that width. A part that states no `min_width`
+  takes the smallest width 4. A part whose share is under its smallest width
+  takes that width, and the other flex parts share the rest again.
 - The widths depend on the keys and on the width of the cell alone. The text of
   a number never changes a width. A number that changes its count of digits
   moves no part.
@@ -194,7 +198,7 @@ take a whole number of 1 or more.
   drops its charts, as the section
   [The panel at a small size](#the-panel-at-a-small-size) states.
 
-Example. A cell of 39 cells holds a label of 2 cells, a value of 4 cells, and
+Example of the shares. A cell of 39 cells holds a label of 2 cells, a value of 4 cells, and
 three gaps. The two charts share the 30 cells that remain. The key `flex = 2` on
 the first chart and `flex = 1` on the second chart give 20 cells and 10 cells.
 
@@ -209,10 +213,67 @@ target = "heat"
 flex = 1
 ```
 
+### The smallest width of a part
+
+The key `min_width` is the smallest number of cells that a part with a flex
+takes. A chart can state it with no `flex`, because a chart takes `flex = 1`. A
+label or a value must state a `flex` with it. The program rejects a part that
+states both `width` and `min_width`, because a fixed part does not shrink.
+
+The key `min_width = 0` lets the part take no cell. A part that takes no cell
+draws nothing, and it takes no gap. The gap is the one empty cell between two
+parts that draw. The other flex parts take the room of that part.
+
+A cell can be narrower than the room that its parts need. The parts then lose
+room in this order:
+
+1. Each flex part loses room, down to its smallest width.
+2. A part with `min_width = 0` has no room left, so it leaves the cell. The part
+   with the lowest flex leaves first. Of two parts with the same flex, the part
+   at the right leaves first. The gap of that part leaves with it.
+3. Each cell drops its charts, when the room is less than the parts that cannot
+   take 0 cells need. The section
+   [The panel at a small size](#the-panel-at-a-small-size) states this rule.
+
+The smallest cell counts a part with `min_width = 0` as 0 cells and no gap. The
+grid can therefore take more columns, or show every cell on a narrower panel,
+than the same parts with the smallest width 4.
+
+Example. A cell holds a label of 2 cells and a value of 4 cells. It holds two
+charts, and the first chart is before the second chart. The first chart states
+`flex = 3`. The second chart states `flex = 1` and `min_width = 0`.
+
+```toml
+[[panel.part]]
+kind = "chart"
+target = "load"
+flex = 3
+[[panel.part]]
+kind = "chart"
+target = "heat"
+flex = 1
+min_width = 0
+```
+
+| the width of the cell | the first chart | the second chart |
+|---|---|---|
+| 49 | 30 | 10 |
+| 29 | 15 | 5 |
+| 17 | 6 | 2 |
+| 16 | 6 | 1 |
+| 14 | 4 | 1 |
+| 13 | 5 | 0 |
+| 12 | 4 | 0 |
+| 11 | none | none |
+
+The built-in dashboard states these keys for the panel `core charts`. On a
+machine that reports one temperature for every core, the chart of the
+temperature is a flat line. It then leaves its room to the chart of the load.
+
 ## Arrangement of the cells
 
 - Every cell has the same size. The smallest cell holds each part at its
-  smallest width.
+  smallest width. A part with `min_width = 0` adds nothing to it.
 - A count of columns is possible when it lies inside the limits of the field
   `columns`. A cell of that count must not be narrower than the smallest cell.
 - The panel can use the rows of its area. It uses no more rows than the largest

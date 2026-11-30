@@ -57,7 +57,7 @@ on `thunderbox-core`.
 | `StatPanel` | The panel of the kind `stat`. |
 | `GaugePanel` | The panel of the kind `gauge`. |
 | `BarGaugePanel` | The panel of the kind `bargauge`. |
-| `GridPanel` | The panel that draws one cell of small parts for each value of a label. A program that embeds it lists the parts with `GridPart`, which states the `width` and the `flex` of each part. It states the order with `GridOrder`, and the limits of the columns and of the rows with `GridLimit`. `GridPart::from_part` reads a `Part` of a dashboard, and the field `target` of each frame gives the name of its target. |
+| `GridPanel` | The panel that draws one cell of small parts for each value of a label. A program that embeds it lists the parts with `GridPart`, which states the `width`, the `flex`, and the `min_width` of each part. It states the order with `GridOrder`, and the limits of the columns and of the rows with `GridLimit`. `GridPart::from_part` reads a `Part` of a dashboard, and the field `target` of each frame gives the name of its target. |
 | `TablePanel` | The panel of the kind `table`. |
 | `TopPanel` | The panel of the kind `top`. |
 | `RowPanel` | The line of a row panel. |

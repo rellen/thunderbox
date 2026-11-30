@@ -364,7 +364,9 @@ and it builds the parts from the field `Panel::parts` with `GridPart::from_part`
 The panel asks the planner for the place of each cell, in the order of rows or in the
 order of columns. The widths of the parts follow the rule of the columns of a table:
 `share_weighted` of `table.rs` gives a fixed part its width. It gives the flex
-parts a share of the rest, in the ratio of their weights. [ADR 0106](adr/0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md)
+parts a share of the rest, in the ratio of their weights. Each flex part
+takes its `min_width` at the least. A part with `min_width = 0` can take no
+cell, and it then takes no gap ([ADR 0118](adr/0118-a-part-of-a-grid-can-state-its-smallest-width.md)). [ADR 0106](adr/0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md)
 states the rules.
 
 [ADR 0007](adr/0007-the-settings-of-a-panel-win-over-the-column.md) states how

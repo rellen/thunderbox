@@ -410,7 +410,8 @@ not read.
 | `short` | true or false | `false` | `value` | The short form of a count of bytes. |
 | `bits` | true or false | `false` | `value` | The form in bits of a count of bytes. |
 | `width` | whole number | by the kind | every kind | The fixed width of the part, in cells. The value must be 1 or more. A part must not state both `width` and `flex`. A label that states neither takes the width of its widest text. A value that states neither takes 4 cells for `percent`, 5 for `celsius`, and 6 for each other unit. A chart that states neither takes `flex = 1`. |
-| `flex` | whole number | by the kind | every kind | The share of the cells that remain, after the fixed parts and the gaps. The value must be 1 or more. A part with `flex = 2` takes twice the width of a part with `flex = 1`. A part with a flex takes 4 cells or more. |
+| `flex` | whole number | by the kind | every kind | The share of the cells that remain, after the fixed parts and the gaps. The value must be 1 or more. A part with `flex = 2` takes twice the width of a part with `flex = 1`. A part with a flex takes its `min_width` or more. |
+| `min_width` | whole number | `4` | every kind | The smallest width of a part that has a flex, in cells. The value is 0 or more. A part whose share is under this number takes this number, and the other flex parts share the rest. The value `0` lets the part take no cell. The part then draws nothing and takes no gap. A chart can state the key with no `flex`. A label or a value must state a `flex` with it. A part must not state both `width` and `min_width`. |
 | `[[panel.part.threshold]]` | array of tables | none | `chart`, `value` | One bound, and the colour of a chart or a value that reaches it. The table has the fields of `[[panel.threshold]]`. A part states a threshold or a gradient, and not both. |
 | `gradient` | true or false, or a table | `false` | `chart`, `value` | The gradient that colours the part. A value takes the colour at its last number. A chart takes the colour at the value of each character. The value `true` gives the default gradient, and a table has the keys of [Field `gradient`](#field-gradient). The range is the `min` and the `max` of the part. A part that states none takes the smallest and the largest last number of all the cells. A label cannot state this key. |
 
@@ -586,6 +587,8 @@ table `[time]`. Both texts name the same moment.
 | A target states an `input`, and its panel states the unit `percent`, the unit `seconds`, or the unit `celsius`. | `panel "NAME" states the unit UNIT, and a target of it states the input unit "TEXT". An input unit gives a count of bytes` |
 | A part states a key that its kind does not read. | `part N of panel "NAME" is a KIND and states the field FIELD. A KIND does not read that field` |
 | A part states both `width` and `flex`. | `part N of panel "NAME" states both width and flex. A part states one of the two` |
+| A part states both `width` and `min_width`. | `part N of panel "NAME" states both width and min_width. A part with a fixed width does not shrink` |
+| A label part or a value part states `min_width` and no `flex`. | `part N of panel "NAME" is a KIND and states min_width and no flex. A KIND that states no flex takes a fixed width, so it does not shrink` |
 | A part states the width 0. | `part N of panel "NAME" states the width 0. A width must be 1 or more` |
 | A part states the flex 0. | `part N of panel "NAME" states the flex 0. A flex must be 1 or more` |
 | A label part states no `text`. | `part N of panel "NAME" is a label and states no text. A label needs the field text` |
