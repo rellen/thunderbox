@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Error, INPUT_UNITS, InputUnit, Query, Reduce, Result, Scale, Threshold, TimeRange, variable,
+    Error, Gradient, INPUT_UNITS, InputUnit, Query, Reduce, Result, Scale, Threshold, TimeRange,
+    variable,
 };
 
 /// The width of the layout grid, in grid columns.
@@ -122,6 +123,9 @@ impl Dashboard {
     /// - a panel states the width 0 for a column;
     /// - a panel that is not a time series panel states the field
     ///   `value_labels`;
+    /// - a panel that is not a time series panel states the field `gradient`;
+    /// - a panel states a gradient that [`Gradient::check`] rejects. That
+    ///   method lists the five conditions;
     /// - a row panel does not span the whole width of the grid with one row;
     /// - a row panel holds a target;
     /// - a panel that is not a row panel states the field `collapsed`;
@@ -296,6 +300,22 @@ impl Dashboard {
                      timeseries reads that field",
                     panel.title
                 )));
+            }
+            // A panel of another kind draws no chart of a series against time.
+            if let Some(gradient) = &panel.gradient {
+                if panel.kind != PanelKind::TimeSeries {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field gradient. Only a panel of the kind \
+                         timeseries reads that field",
+                        panel.title
+                    )));
+                }
+                if let Err(fault) = gradient.check() {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states {fault}",
+                        panel.title
+                    )));
+                }
             }
             for target in &panel.targets {
                 if !self.sources.is_empty() && !self.sources.contains_key(&target.source) {
@@ -633,6 +653,26 @@ pub struct Panel {
     /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_labels: Option<LabelAlign>,
+    /// The gradient that colours a chart by the height of each cell.
+    ///
+    /// The field accepts `true`, `false`, or a table. The value `true` gives
+    /// the default gradient: `green`, `yellow`, and `red`, in equal parts of
+    /// the axis of values. A table states the colours, the levels, and the
+    /// blend, and [`Gradient`] describes each of them. The value `false` gives
+    /// no gradient, as a panel that states no field does.
+    ///
+    /// A chart that draws exactly one series uses the gradient. A chart that
+    /// draws two series or more keeps the colour of each series. ADR 0102 in
+    /// `docs/contributor/adr` states the rule.
+    ///
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    #[serde(
+        default,
+        deserialize_with = "crate::gradient::read_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub gradient: Option<Gradient>,
     /// The place of the panel on the grid.
     pub grid: GridPos,
     /// The thresholds that change the colour of a value.
@@ -1182,6 +1222,170 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
                 "The dashboard is not correct. panel \"processes\" states the field \
                  value_labels. Only a panel of the kind timeseries reads that field",
                 "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_time_series_panel_reads_the_value_true_as_the_default_gradient() {
+        let dash = Dashboard::from_toml(&one_panel("timeseries", "gradient = true"))
+            .expect("The reader must accept the field gradient.");
+        assert_eq!(dash.panels[0].gradient, Some(Gradient::default()));
+        let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
+        assert_eq!(round, dash, "The field must survive a round trip.");
+    }
+
+    #[test]
+    fn the_value_false_and_no_field_both_give_no_gradient() {
+        for line in ["gradient = false", ""] {
+            let dash = Dashboard::from_toml(&one_panel("timeseries", line)).unwrap();
+            assert_eq!(dash.panels[0].gradient, None, "{line:?}");
+            let written = dash.to_toml().unwrap();
+            assert!(
+                !written.contains("gradient"),
+                "The writer leaves out a gradient that the panel does not use. {written}"
+            );
+        }
+    }
+
+    /// Returns a dashboard of one time series panel that ends with a table
+    /// `[panel.gradient]`.
+    fn gradient_table(lines: &str) -> String {
+        format!(
+            r#"
+title = "x"
+[[panel]]
+title = "cpu"
+kind = "timeseries"
+grid = {{ x = 0, y = 0, w = 12, h = 8 }}
+[panel.gradient]
+{lines}
+"#
+        )
+    }
+
+    #[test]
+    fn a_gradient_table_reads_each_key() {
+        let dash = Dashboard::from_toml(&gradient_table(
+            "colors = [\"blue\", \"#ff8800\"]\nlevels = [60]\nblend = true",
+        ))
+        .expect("The reader must accept the table.");
+        assert_eq!(
+            dash.panels[0].gradient,
+            Some(Gradient {
+                colors: vec!["blue".into(), "#ff8800".into()],
+                levels: vec![60.0],
+                blend: true,
+            })
+        );
+        let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
+        assert_eq!(round, dash, "The table must survive a round trip.");
+    }
+
+    #[test]
+    fn a_gradient_table_gives_each_key_that_it_leaves_out_the_default() {
+        for (lines, want) in [
+            ("", Gradient::default()),
+            (
+                "blend = true",
+                Gradient {
+                    blend: true,
+                    ..Gradient::default()
+                },
+            ),
+            (
+                "levels = [60, 85]",
+                Gradient {
+                    levels: vec![60.0, 85.0],
+                    ..Gradient::default()
+                },
+            ),
+            (
+                "colors = [\"cyan\", \"white\"]",
+                Gradient {
+                    colors: vec!["cyan".into(), "white".into()],
+                    ..Gradient::default()
+                },
+            ),
+        ] {
+            let dash = Dashboard::from_toml(&gradient_table(lines)).unwrap();
+            assert_eq!(dash.panels[0].gradient, Some(want), "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn the_reader_rejects_a_key_of_a_gradient_table_that_no_rule_knows() {
+        let err = Dashboard::from_toml(&gradient_table("colours = [\"cyan\", \"white\"]"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("colours") && err.contains("colors"),
+            "The message must name the key and the known keys. {err}"
+        );
+    }
+
+    #[test]
+    fn the_reader_rejects_a_gradient_that_is_not_a_switch_and_not_a_table() {
+        let err = Dashboard::from_toml(&one_panel("timeseries", "gradient = \"on\""))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("true, false, or a table that states a gradient"),
+            "The message must name the three forms. {err}"
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_gradient_on_a_panel_that_is_not_a_time_series() {
+        for kind in ["table", "top", "stat", "gauge", "bargauge"] {
+            let err = Dashboard::from_toml(&one_panel(kind, "gradient = true"))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                err,
+                "The dashboard is not correct. panel \"processes\" states the field \
+                 gradient. Only a panel of the kind timeseries reads that field",
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_each_error_of_a_gradient_with_the_title_of_the_panel() {
+        for (lines, want) in [
+            (
+                "colors = [\"green\"]",
+                "a gradient with fewer than 2 colours. A gradient needs 2 colours or more",
+            ),
+            (
+                "colors = [\"green\", \"orange\"]",
+                "the gradient colour \"orange\". The known colours are black, red, green, \
+                 yellow, blue, magenta, cyan, gray, darkgray, lightred, lightgreen, \
+                 lightyellow, lightblue, lightmagenta, lightcyan, white, and a text of the \
+                 form #rrggbb",
+            ),
+            (
+                "levels = [50]",
+                "a gradient of 3 colours, and the count of its levels is 1. The count must \
+                 be 2, or the list must be empty",
+            ),
+            (
+                "levels = [60, inf]",
+                "a gradient level that is not a finite number",
+            ),
+            (
+                "levels = [85, 60]",
+                "the gradient levels 85 and 60 in that order. Each level must be larger \
+                 than the level before it",
+            ),
+        ] {
+            let err = Dashboard::from_toml(&gradient_table(lines))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                err,
+                format!("The dashboard is not correct. panel \"cpu\" states {want}"),
+                "{lines:?}"
             );
         }
     }

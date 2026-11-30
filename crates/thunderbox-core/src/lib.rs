@@ -13,6 +13,7 @@
 mod dashboard;
 mod error;
 mod frame;
+mod gradient;
 mod input;
 pub mod legend;
 mod query;
@@ -27,6 +28,7 @@ pub use dashboard::{
 };
 pub use error::{Error, Result};
 pub use frame::{Field, FieldConfig, Frame, Threshold, Values};
+pub use gradient::{AxisGradient, COLOR_NAMES, Gradient, GradientColor};
 pub use input::{BITS_IN_A_BYTE, INPUT_UNITS, InputUnit};
 pub use query::{Query, QueryRequest, SourceUid, max_data_points};
 pub use reduce::Reduce;

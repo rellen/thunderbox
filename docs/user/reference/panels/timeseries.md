@@ -14,7 +14,9 @@ chooses one series for each cell, and it follows these rules:
   series that the legend lists later.
 - The legend, the axes, and the labels stay on top of the chart.
 
-A chart of one series keeps every dot of its fill.
+A chart of one series keeps every dot of its fill. Such a chart can also
+colour each cell by its height. The section [Gradient](#gradient) states that
+rule.
 
 The example below is a part of a dashboard file, and it does not load alone.
 The file also needs a `title`, and a table `[source.machine]` of the kind
@@ -69,7 +71,8 @@ each column holds one value for each row.
   default. Each label then ends at the axis, and the labels end in the same
   cell. The field `value_labels` chooses the side.
 - Each series takes the next colour of a fixed list of colours. The page
-  [The panels](README.md#colour-of-a-series) gives that list.
+  [The panels](README.md#colour-of-a-series) gives that list. A chart of one
+  series that states a gradient takes the colours of the gradient.
 - The panel shows a legend in its top right corner only when each of these
   conditions holds:
   - the panel holds two series or more;
@@ -79,6 +82,63 @@ each column holds one value for each row.
 - The glyph of the chart follows the key `m`. The guide
   [Change the glyph of a chart](../../how-to/change-the-glyph-of-a-chart.md)
   describes each glyph.
+
+## Gradient
+
+A gradient is a list of colours, from the colour of a low value to the colour
+of a high value. A panel that states the field `gradient` colours each cell of
+its chart by the height of that cell. Each colour therefore makes a band across
+the chart, and a tall peak shows each colour, one above the other.
+
+The example below is a part of a dashboard file, and it does not load alone.
+
+```toml
+[[panel]]
+title = "cpu"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+gradient = true
+grid = { x = 0, y = 0, w = 16, h = 8 }
+```
+
+The chart follows these rules:
+
+- The value `true` gives the default gradient. Its colours are `green`,
+  `yellow`, and `red`, and each colour takes one third of the axis of values.
+- A table `[panel.gradient]` states the colours, the levels, and the blend. The
+  page [The dashboard file](../dashboard-file.md#field-gradient) lists each
+  key.
+- A level is the value where one colour ends and the next colour starts. A
+  gradient that states no level divides the axis that the chart shows into
+  equal parts.
+- Each row of cells of the chart has one colour. The chart takes the value of
+  the axis at the middle of the row, and it finds the colour of that value. A
+  value that is at a level takes the colour above that level.
+- The gradient colours each cell that holds a point, a line, or a fill. It
+  changes no symbol of a cell. The border, the axes, and the labels keep their
+  colours.
+- The gradient colours a chart of exactly one series. A chart of two series or
+  more keeps the colour of each series, because a reader tells the series
+  apart by those colours.
+- The levels follow the axis. An axis that takes its ends from the data moves
+  the bands when the data changes. State `min` and `max` to keep each band at
+  one place.
+
+The key `blend = true` of the table removes the steps between the colours:
+
+- Each colour has an anchor, which is the value in the middle of its band. The
+  chart shows the colour alone at its anchor.
+- Between two anchors, each row shows a mix of the two colours.
+- Below the first anchor the chart shows the first colour, and above the last
+  anchor it shows the last colour.
+
+A colour of a gradient is one of the 16 colour names of a terminal, or a
+24-bit colour in the form `#rrggbb`. A terminal draws a name in the shade of
+its own theme. A blend always draws 24-bit colours, and it gives each name one
+fixed shade. A terminal that holds 16 colours alone can draw a 24-bit colour in
+another colour. This project did not measure such a terminal.
 
 ## Ends of the axis of values
 
@@ -121,6 +181,7 @@ explains the rule.
 | `min` | The panel puts this value at the bottom of the axis of values. The value counts bits when the panel states `bits = true`. |
 | `max` | The panel puts this value at the top of the axis of values. The value counts bits when the panel states `bits = true`. |
 | `value_labels` | The panel draws the labels of the axis of values at this side of their column. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. A panel that states no value uses `"right"`. |
+| `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. |
 | `[[panel.target]]` | The panel draws the answer of each target. |
 
 The panel ignores the field `reduce` and the thresholds.
@@ -164,3 +225,6 @@ The legend names each series. The page
   panel can choose the side.
 - [Architecture decision record 0069](../../../contributor/adr/0069-a-chart-cuts-its-line-at-each-hole.md)
   states why the line stops at each hole.
+- [Architecture decision record 0102](../../../contributor/adr/0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md)
+  states why a gradient follows the height of a cell, and why it colours one
+  series alone.

@@ -176,6 +176,7 @@ kind.
 | `left` | array of text | empty | `table`, `top` | The headers of the columns that stand at the left. Each name is the text that the header of a column shows. |
 | `widths` | table of whole numbers | empty | `table`, `top` | The number of cells of each named column. Each key is the text that the header of a column shows. Each value is 1 or more. The columns that state no width share the rest of the panel in equal parts. |
 | `value_labels` | `"left"` or `"right"` | `"right"` | `timeseries` | The side of the label column where the labels of the axis of values stand. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. |
+| `gradient` | true or false, or a table | `false` | `timeseries` | The gradient that colours a chart of one series by the height of each cell. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
 | `collapsed` | true or false | `false` | `row` | The state that a row panel starts in. |
 | `[[panel.threshold]]` | array of tables | none | `stat`, `gauge`, `bargauge`, `table`, `top` | One bound, and the colour of a value that reaches it. The bound counts bits when the panel states `bits = true`. |
 | `[[panel.target]]` | array of tables | none | every kind except `row` | One query of the panel. |
@@ -198,12 +199,12 @@ These rules apply to the fields of a panel:
   in bytes.
 - A data source can attach a width to a column. The field `widths` of the panel
   replaces that width for each column that it names.
-- A panel ignores a field that its kind does not read, with six exceptions.
+- A panel ignores a field that its kind does not read, with seven exceptions.
   The program rejects `sort` on a panel that is not a top panel. It rejects
   `left` and `widths` on a panel that is not a table panel or a top panel. It rejects
-  `value_labels` on a panel that is not a time series panel. It rejects
-  `collapsed` on a panel that is not a row panel. It rejects a target on a row
-  panel.
+  `value_labels` and `gradient` on a panel that is not a time series panel. It
+  rejects `collapsed` on a panel that is not a row panel. It rejects a target
+  on a row panel.
 - The program rejects a `min` that is not smaller than the `max` of the same
   panel, on every kind of panel.
 
@@ -227,6 +228,48 @@ The page for each kind states how the panel reads each field.
 - A row panel takes one line of the terminal, whatever the height of the
   terminal. The renderer scales the other rows onto the lines that remain.
 - The program does not check whether two panels overlap.
+
+#### Field `gradient`
+
+The field accepts `true`, `false`, or a table. The value `true` equals a table
+that states no key. The value `false` equals a panel that states no field.
+
+The example below is a part of a dashboard file, and it does not load alone.
+
+```toml
+[[panel]]
+title = "cpu"
+kind = "timeseries"
+grid = { x = 0, y = 0, w = 16, h = 8 }
+
+[panel.gradient]
+colors = ["green", "yellow", "red"]
+levels = [60, 85]
+blend = true
+```
+
+Write the table `[panel.gradient]` after the plain fields of its panel. TOML
+gives each line below the name of a table to that table.
+
+| key | type | default | what it states |
+|---|---|---|---|
+| `colors` | list of texts | `["green", "yellow", "red"]` | The colours, from the colour of a low value to the colour of a high value. The list holds 2 colours or more. |
+| `levels` | list of numbers | empty | The values where one colour ends and the next colour starts, in the unit of the axis of values. The list holds one level less than `colors`, and each level is larger than the level before it. An empty list divides the axis into equal parts. |
+| `blend` | true or false | `false` | The value `true` mixes each colour into the next colour. The value `false` draws each band in one colour. |
+
+A colour is one of these texts:
+
+- one of the 16 names `black`, `red`, `green`, `yellow`, `blue`, `magenta`,
+  `cyan`, `gray`, `darkgray`, `lightred`, `lightgreen`, `lightyellow`,
+  `lightblue`, `lightmagenta`, `lightcyan`, and `white`;
+- a 24-bit colour in the form `#rrggbb`, which is the sign `#` and six
+  hexadecimal digits. The text `#ff8800` is an example.
+
+The match of a name is exact, so `Green` is a fault. The program also rejects
+a key of the table that it does not know.
+
+The page [Time series panel](panels/timeseries.md#gradient) states how the
+chart uses each key.
 
 #### Table `[[panel.threshold]]`
 
@@ -351,6 +394,12 @@ table `[time]`. Both texts name the same moment.
 | A panel states a width for a column that has an empty name. | `panel "NAME" states a width for a column with an empty name` |
 | A panel states the width 0 for a column. | `panel "NAME" states the width 0 for the column "COLUMN". A width must be 1 or more` |
 | A panel that is not a time series panel states the field `value_labels`. | `panel "NAME" states the field value_labels. Only a panel of the kind timeseries reads that field` |
+| A panel that is not a time series panel states a gradient. | `panel "NAME" states the field gradient. Only a panel of the kind timeseries reads that field` |
+| A gradient holds fewer than 2 colours. | `panel "NAME" states a gradient with fewer than 2 colours. A gradient needs 2 colours or more` |
+| A colour of a gradient is not a known name, and it does not have the form `#rrggbb`. | `panel "NAME" states the gradient colour "TEXT". The known colours are black, red, green, yellow, blue, magenta, cyan, gray, darkgray, lightred, lightgreen, lightyellow, lightblue, lightmagenta, lightcyan, white, and a text of the form #rrggbb` |
+| A gradient states levels, and their count is not the count of the colours minus 1. | `panel "NAME" states a gradient of N colours, and the count of its levels is M. The count must be K, or the list must be empty` |
+| A level of a gradient is not a finite number. | `panel "NAME" states a gradient level that is not a finite number` |
+| A level of a gradient is not larger than the level before it. | `panel "NAME" states the gradient levels A and B in that order. Each level must be larger than the level before it` |
 | A row panel does not span the whole width of the grid with one row. | `row "NAME" must span the whole grid with one row, as in grid = { x = 0, y = Y, w = 24, h = 1 }` |
 | A row panel holds a target. | `row "NAME" holds a target. A row panel shows no data` |
 | A panel that is not a row panel states the field `collapsed`. | `panel "NAME" states the field collapsed. Only a panel of the kind row reads that field` |

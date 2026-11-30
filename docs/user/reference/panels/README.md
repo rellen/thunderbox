@@ -82,6 +82,10 @@ yellow, blue, and light red. The seventh series takes cyan again. A threshold
 that a value reaches gives that value the colour of the threshold. The page
 [Numbers and units](../numbers-and-units.md#thresholds) states that rule.
 
+A time series panel of one series can state a gradient. The chart then takes
+the colours of the gradient, and not a colour of this list. The page
+[Time series panel](timeseries.md#gradient) states that rule.
+
 ### Name of a series
 
 A panel names each series with the name that the `legend` field of its target

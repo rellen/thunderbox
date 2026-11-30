@@ -144,6 +144,8 @@ cargo run -p thunderbox-dashboard --example full_embed
 | `Reduce` | The step that reduces a column of numbers to one number. |
 | `Scale` | The scale that writes a count of bytes: `Iec` or `Si`. |
 | `BITS_IN_A_BYTE` | The number of bits in one byte: 8. The input unit and the form in bits use it. |
+| `Gradient`, `AxisGradient` | The gradient of a chart: the colours, the levels, and the blend. `AxisGradient` is a gradient that knows the two ends of its axis, and it returns the colour of one value. |
+| `GradientColor`, `COLOR_NAMES` | One colour of a gradient, and the list of the 16 names that a gradient can state. |
 | `InputUnit`, `INPUT_UNITS` | The input unit of a target, with its factor, and the list of the twenty texts that a target can state. |
 | `TimeRange`, `RelativeTime`, `TimeWindow`, `Timestamp` | The time range, a moment, a window, and a count of milliseconds after the Unix epoch. |
 | `MIN_SPAN_MS`, `MAX_SPAN_MS` | The narrowest and the widest time range that the keys give, and that `TimeRange::validate` accepts. |

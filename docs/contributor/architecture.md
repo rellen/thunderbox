@@ -291,10 +291,16 @@ such part a sub-cell.
 | `HalfBlock` | 1 across, 2 down | Every font holds these characters. |
 | `Block` | 1 across, 1 down | For a plain terminal. |
 
-A gradient of colour along a chart is work for later. A `Dataset` of ratatui
-holds one style for all of its points, so a point cannot take a colour of its own.
-Two methods give that result: a `Canvas` with one batch of points for each band
-of colour, or a change of the colour of each cell after the chart draws.
+A chart of one series can colour each cell by its height. The field `gradient`
+of a panel states the colours, the levels, and the blend. A `Dataset` of ratatui
+holds one style for all of its points, so a point cannot take a colour of its
+own. The panel therefore draws the chart through ratatui, and it then changes
+the colour of each data cell. It finds the data cells in scratch buffers, as the
+chart of several series does. `thunderbox-core` holds the rule that selects the
+colour of one value, in `AxisGradient::color_at`, and it holds no type of a
+terminal.
+[ADR 0102](adr/0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md)
+states the rule.
 
 ## 7. The layout of the grid
 
@@ -435,6 +441,7 @@ documents of each feature that exists.
 | the dashboard file | [reference](../user/reference/dashboard-file.md), [tutorial](../user/tutorials/write-your-first-dashboard.md) | 0014, 0041, 0073, 0074, 0080 |
 | the program that runs alone | [tutorial](../user/tutorials/watch-this-machine.md), [reference](../user/reference/command-line.md) | 0010, 0071, 0072, 0094, 0101 |
 | the time series panel | [reference](../user/reference/panels/timeseries.md) | 0007, 0008, 0036, 0069, 0091, 0096 |
+| the field `gradient` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [time series panel](../user/reference/panels/timeseries.md#gradient), [how-to](../user/how-to/colour-a-chart-by-its-height.md) | 0102 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
 | the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065 |
 | the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087 |

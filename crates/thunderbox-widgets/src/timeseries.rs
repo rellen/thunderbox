@@ -9,7 +9,9 @@ use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
 use ratatui_widgets::block::Block;
 use ratatui_widgets::chart::{Axis, Chart, Dataset, GraphType};
-use thunderbox_core::{FieldConfig, Frame, LabelAlign, TimeWindow, Timestamp};
+use thunderbox_core::{
+    AxisGradient, FieldConfig, Frame, Gradient, GradientColor, LabelAlign, TimeWindow, Timestamp,
+};
 
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
 use crate::{
@@ -53,6 +55,7 @@ pub struct TimeSeriesPanel<'a> {
     label_width: Option<u16>,
     value_labels: LabelAlign,
     time_labels: TimeLabels,
+    gradient: Option<&'a Gradient>,
 }
 
 impl<'a> TimeSeriesPanel<'a> {
@@ -71,7 +74,43 @@ impl<'a> TimeSeriesPanel<'a> {
             label_width: None,
             value_labels: LabelAlign::default(),
             time_labels: TimeLabels::default(),
+            gradient: None,
         }
+    }
+
+    /// States the gradient that colours the chart by the height of each cell.
+    ///
+    /// A gradient is a list of colours, from the colour of a low value to the
+    /// colour of a high value. Each row of cells of the chart has one value of
+    /// the axis of values. Each data cell of that row takes the colour of that
+    /// value. A tall peak therefore shows each colour, one above the other.
+    /// [`thunderbox_core::AxisGradient::color_at`] holds the rule that selects
+    /// the colour.
+    ///
+    /// The gradient colours a chart that draws exactly one series. A chart
+    /// that draws two series or more keeps the colour of each series, because
+    /// a reader tells the series apart by those colours. The gradient changes
+    /// the colour of a data cell alone. The border, the axes, and the labels
+    /// keep their cells.
+    ///
+    /// A panel that states `None` draws no gradient, and that is the default.
+    /// The panel also draws no gradient for a value that
+    /// [`thunderbox_core::Gradient::check`] rejects. ADR 0102 in
+    /// `docs/contributor/adr` states the rule.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use thunderbox_core::Gradient;
+    /// # use thunderbox_widgets::{PanelData, Theme, TimeSeriesPanel};
+    /// # let (frames, theme) = (vec![], Theme::default());
+    /// let gradient = Gradient::default();
+    /// let panel = TimeSeriesPanel::new("cpu", PanelData::Frames(&frames), &theme)
+    ///     .gradient(Some(&gradient));
+    /// ```
+    pub fn gradient(mut self, gradient: Option<&'a Gradient>) -> Self {
+        self.gradient = gradient;
+        self
     }
 
     /// States the window that the panel draws.
@@ -323,11 +362,7 @@ impl<'a> TimeSeriesPanel<'a> {
     /// - the blank frame;
     /// - the real frame.
     fn render_composed(&self, parts: &ChartParts<'a>, plot: &Plot, area: Rect, buf: &mut Buffer) {
-        let draw = |datasets: Vec<Dataset<'_>>| {
-            let mut scratch = Buffer::empty(area);
-            parts.chart(datasets).render(area, &mut scratch);
-            scratch
-        };
+        let draw = |datasets: Vec<Dataset<'_>>| parts.scratch(datasets, area);
         let count = plot.series.len();
         // The legend datasets hold the name and the colour of a series and no
         // point. The frame chart then draws the border, the axes, the labels,
@@ -353,6 +388,71 @@ impl<'a> TimeSeriesPanel<'a> {
         };
         parts.chart(legend()).render(area, buf);
         drawn.paint_owners(buf, area);
+    }
+
+    /// Returns the gradient of this chart on its axis of values, or `None`
+    /// when the chart draws no gradient.
+    ///
+    /// A chart draws no gradient in each of these three conditions:
+    ///
+    /// - the caller stated no gradient;
+    /// - the chart draws two series or more, so each series keeps its colour;
+    /// - [`Gradient::check`] rejects the gradient.
+    fn gradient_of(&self, plot: &Plot) -> Option<AxisGradient> {
+        if plot.series.len() != 1 {
+            return None;
+        }
+        self.gradient?.on_axis(plot.y_bounds)
+    }
+
+    /// Draws a chart of one series, and colours each data cell by its height.
+    ///
+    /// The method draws the chart into the real buffer as a chart with no
+    /// gradient does, so each symbol stays the same. It then changes the
+    /// colour of each data cell. A data cell is a cell that the chart with the
+    /// series draws in another way than the chart with no dataset. The method
+    /// finds those cells in two scratch buffers, as the chart of several
+    /// series does (ADR 0096 in docs/contributor/adr). The border, the axes,
+    /// and the labels hold no data cell, so they keep their colours. A chart
+    /// of one series draws no legend, so no cell of a legend is in the way.
+    ///
+    /// The draw holds 4 charts: the reference, the rows of the plot, the
+    /// scratch chart of the series, and the real chart. ADR 0102 in
+    /// docs/contributor/adr states the rule.
+    fn render_gradient(
+        &self,
+        parts: &ChartParts<'a>,
+        plot: &Plot,
+        layer: Layer,
+        gradient: &AxisGradient,
+        area: Rect,
+        buf: &mut Buffer,
+    ) {
+        let datasets = || self.datasets(plot, 0..plot.series.len(), layer, true);
+        let empty = parts.scratch(Vec::new(), area);
+        let drawn = parts.scratch(datasets(), area);
+        parts.chart(datasets()).render(area, buf);
+        let Some(rows) = plot_rows(parts, plot, &empty, area) else {
+            return;
+        };
+        for y in rows.clone() {
+            let colour = terminal_color(gradient.color_at(row_value(y, &rows, plot.y_bounds)));
+            for x in area.left()..area.right() {
+                let at = empty.index_of(x, y);
+                let (data, plain) = (&drawn.content()[at], &empty.content()[at]);
+                // A data cell holds a colour that the chart with no dataset
+                // does not hold. A marker of half blocks holds the upper half
+                // of a cell in the foreground, and the lower half in the
+                // background. The gradient colours each part that the series
+                // changed, and it leaves every other cell as it is.
+                if data.fg != plain.fg {
+                    buf[(x, y)].set_fg(colour);
+                }
+                if data.bg != plain.bg {
+                    buf[(x, y)].set_bg(colour);
+                }
+            }
+        }
     }
 
     /// Returns the points to draw, and the present moment.
@@ -709,8 +809,89 @@ impl Widget for &TimeSeriesPanel<'_> {
             } else {
                 Layer::Line
             };
-            let datasets = self.datasets(&plot, 0..plot.series.len(), layer, true);
-            parts.chart(datasets).render(area, buf);
+            match self.gradient_of(&plot) {
+                Some(gradient) => self.render_gradient(&parts, &plot, layer, &gradient, area, buf),
+                None => {
+                    let datasets = self.datasets(&plot, 0..plot.series.len(), layer, true);
+                    parts.chart(datasets).render(area, buf);
+                }
+            }
+        }
+    }
+}
+
+/// Returns the rows of the buffer that hold the plot of a chart.
+///
+/// The plot is the part of a chart that holds the data. ratatui selects that
+/// part, and it tells no caller where the part lies. The function therefore
+/// draws a probe: a chart with one line of blocks from the lower end of the
+/// axis of values to the upper end. The rows where that chart differs from
+/// `empty` are the rows of the plot.
+///
+/// The function returns `None` for a chart that has no room for a plot.
+fn plot_rows(
+    parts: &ChartParts<'_>,
+    plot: &Plot,
+    empty: &Buffer,
+    area: Rect,
+) -> Option<Range<u16>> {
+    let x = plot.x_bounds[0];
+    let ends = [(x, plot.y_bounds[0]), (x, plot.y_bounds[1])];
+    let probe = parts.scratch(
+        vec![
+            Dataset::default()
+                .data(&ends)
+                .marker(Marker::Block.into())
+                .graph_type(GraphType::Line),
+        ],
+        area,
+    );
+    let differs = |y: u16| {
+        (area.left()..area.right()).any(|x| {
+            let at = empty.index_of(x, y);
+            probe.content()[at] != empty.content()[at]
+        })
+    };
+    let top = (area.top()..area.bottom()).find(|&y| differs(y))?;
+    let bottom = (area.top()..area.bottom()).rev().find(|&y| differs(y))?;
+    Some(top..bottom + 1)
+}
+
+/// Returns the value of the axis of values at the middle of one row of cells.
+///
+/// The `rows` argument holds the rows of the plot. The top of the first row is
+/// the upper end of the axis, and the bottom of the last row is the lower end.
+fn row_value(y: u16, rows: &Range<u16>, bounds: [f64; 2]) -> f64 {
+    let count = f64::from(rows.end.saturating_sub(rows.start).max(1));
+    let from_top = f64::from(y.saturating_sub(rows.start)) + 0.5;
+    bounds[1] - from_top * (bounds[1] - bounds[0]) / count
+}
+
+/// Returns the colour that a terminal draws for one colour of a gradient.
+///
+/// A name stays the colour of that name, so the theme of the terminal decides
+/// its shade. Every other colour is a 24-bit colour.
+fn terminal_color(color: GradientColor) -> Color {
+    match color.name() {
+        Some("black") => Color::Black,
+        Some("red") => Color::Red,
+        Some("green") => Color::Green,
+        Some("yellow") => Color::Yellow,
+        Some("blue") => Color::Blue,
+        Some("magenta") => Color::Magenta,
+        Some("cyan") => Color::Cyan,
+        Some("gray") => Color::Gray,
+        Some("darkgray") => Color::DarkGray,
+        Some("lightred") => Color::LightRed,
+        Some("lightgreen") => Color::LightGreen,
+        Some("lightyellow") => Color::LightYellow,
+        Some("lightblue") => Color::LightBlue,
+        Some("lightmagenta") => Color::LightMagenta,
+        Some("lightcyan") => Color::LightCyan,
+        Some("white") => Color::White,
+        _ => {
+            let (red, green, blue) = color.rgb();
+            Color::Rgb(red, green, blue)
         }
     }
 }
@@ -754,6 +935,17 @@ impl<'a> ChartParts<'a> {
         } else {
             chart
         }
+    }
+
+    /// Draws a chart of the datasets into a scratch buffer, and returns that
+    /// buffer.
+    ///
+    /// A scratch buffer is a buffer that the panel draws into and does not
+    /// show. It starts blank, so it holds no cell of the real buffer.
+    fn scratch(&self, datasets: Vec<Dataset<'_>>, area: Rect) -> Buffer {
+        let mut scratch = Buffer::empty(area);
+        self.chart(datasets).render(area, &mut scratch);
+        scratch
     }
 }
 
@@ -2697,6 +2889,317 @@ ________________________________________________________________________________
                 }
             }
         }
+    }
+
+    // The tests below hold the rule of ADR 0102 in docs/contributor/adr. A
+    // chart of one series can colour its cells by their height.
+
+    /// Returns one series of 60 values that rises from 0 to 90.
+    fn a_rise_from_0_to_90() -> Vec<Frame> {
+        let values = (0..60).map(|i| Some(f64::from(i) * 90.0 / 59.0)).collect();
+        frame_of(&[("load", values)])
+    }
+
+    /// The options of a chart whose axis of values runs from 0 to 90.
+    fn from_0_to_90() -> PanelOptions<'static> {
+        PanelOptions {
+            min: Some(0.0),
+            max: Some(90.0),
+            ..PanelOptions::default()
+        }
+    }
+
+    /// Draws the rise from 0 to 90 on an axis from 0 to 90. The chart of 60 by
+    /// 13 cells holds 9 rows of plot, so each third of the axis holds 3 rows.
+    fn rise(gradient: Option<&Gradient>, filled: bool, marker: Marker) -> Buffer {
+        let f = a_rise_from_0_to_90();
+        let theme = Theme::default();
+        let p = TimeSeriesPanel::new("Load", PanelData::Frames(&f), &theme)
+            .options(from_0_to_90())
+            .filled(filled)
+            .marker(marker)
+            .gradient(gradient);
+        render(&p, 60, 13)
+    }
+
+    /// Returns each colour that the data cells of one row of the plot hold.
+    /// A marker of half blocks holds a colour in the background too.
+    fn row_colours(buf: &Buffer, y: u16) -> Vec<Color> {
+        let mut colours = Vec::new();
+        for x in plot_columns(buf) {
+            let cell = &buf[(x, y)];
+            if cell.symbol() != " " {
+                colours.push(cell.fg);
+            }
+            if cell.bg != Color::Reset {
+                colours.push(cell.bg);
+            }
+        }
+        colours.sort_by_key(|c| format!("{c:?}"));
+        colours.dedup();
+        colours
+    }
+
+    #[test]
+    fn the_rows_of_the_plot_lie_between_the_top_border_and_the_axis_of_time() {
+        let f = a_rise_from_0_to_90();
+        let theme = Theme::default();
+        for (w, h) in [(60, 13), (40, 8), (110, 32), (30, 6)] {
+            let p = TimeSeriesPanel::new("Load", PanelData::Frames(&f), &theme);
+            let area = Rect::new(0, 0, w, h);
+            let (plot, now) = p.plot().expect("The panel holds data.");
+            let block = panel_block("Load", &theme, false);
+            let parts = p.chart_parts(&plot, now, area, block);
+            let empty = parts.scratch(Vec::new(), area);
+            let (_, axis_y) = corner(&render(&p, w, h));
+            assert_eq!(
+                plot_rows(&parts, &plot, &empty, area),
+                Some(1..axis_y),
+                "A chart of {w} by {h} cells."
+            );
+        }
+    }
+
+    #[test]
+    fn the_value_of_a_row_is_the_value_at_the_middle_of_that_row() {
+        let rows = 1..10;
+        assert_eq!(row_value(1, &rows, [0.0, 90.0]), 85.0);
+        assert_eq!(row_value(5, &rows, [0.0, 90.0]), 45.0);
+        assert_eq!(row_value(9, &rows, [0.0, 90.0]), 5.0);
+        assert_eq!(row_value(1, &(1..3), [-10.0, 10.0]), 5.0);
+    }
+
+    #[test]
+    fn a_name_of_a_gradient_stays_the_colour_of_that_name_in_the_terminal() {
+        let want = [
+            Color::Black,
+            Color::Red,
+            Color::Green,
+            Color::Yellow,
+            Color::Blue,
+            Color::Magenta,
+            Color::Cyan,
+            Color::Gray,
+            Color::DarkGray,
+            Color::LightRed,
+            Color::LightGreen,
+            Color::LightYellow,
+            Color::LightBlue,
+            Color::LightMagenta,
+            Color::LightCyan,
+            Color::White,
+        ];
+        for (name, colour) in thunderbox_core::COLOR_NAMES.iter().zip(want) {
+            let read = GradientColor::parse(name).expect("The text is a name.");
+            assert_eq!(terminal_color(read), colour, "{name}");
+        }
+        assert_eq!(
+            terminal_color(GradientColor::from_rgb(255, 136, 0)),
+            Color::Rgb(255, 136, 0)
+        );
+    }
+
+    #[test]
+    fn a_chart_of_one_series_shows_each_colour_of_the_gradient_in_a_band() {
+        let gradient = Gradient::default();
+        for marker in MARKERS {
+            for filled in [true, false] {
+                let buf = rise(Some(&gradient), filled, marker);
+                let (_, axis_y) = corner(&buf);
+                assert_eq!(axis_y, 10, "The chart holds 9 rows of plot.");
+                for (rows, colour) in [
+                    (1..4, Color::Red),
+                    (4..7, Color::Yellow),
+                    (7..10, Color::Green),
+                ] {
+                    for y in rows {
+                        assert_eq!(
+                            row_colours(&buf, y),
+                            vec![colour],
+                            "Row {y}, the marker {marker:?}, filled {filled}.\n{}",
+                            text(&buf)
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_gradient_changes_the_colour_of_a_cell_and_not_its_symbol() {
+        let gradient = Gradient::default();
+        for marker in MARKERS {
+            for filled in [true, false] {
+                assert_eq!(
+                    text(&rise(Some(&gradient), filled, marker)),
+                    text(&rise(None, filled, marker)),
+                    "The marker {marker:?}, filled {filled}."
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_gradient_changes_no_cell_of_the_border_the_axes_and_the_labels() {
+        let gradient = Gradient::default();
+        for marker in MARKERS {
+            let with = rise(Some(&gradient), true, marker);
+            let without = rise(None, true, marker);
+            let (_, axis_y) = corner(&with);
+            let columns = plot_columns(&with);
+            let mut changed = 0;
+            for y in 0..with.area.height {
+                for x in 0..with.area.width {
+                    if with[(x, y)] == without[(x, y)] {
+                        continue;
+                    }
+                    changed += 1;
+                    assert!(
+                        (1..axis_y).contains(&y) && columns.contains(&x),
+                        "The cell at column {x}, row {y} lies outside the plot. {marker:?}"
+                    );
+                    assert_ne!(
+                        without[(x, y)].symbol(),
+                        " ",
+                        "The cell at column {x}, row {y} holds no data. {marker:?}"
+                    );
+                }
+            }
+            assert!(changed > 0, "The gradient changed no cell. {marker:?}");
+        }
+    }
+
+    #[test]
+    fn a_gradient_leaves_a_chart_of_two_series_as_it_is() {
+        let f = a_lower_and_a_higher_series(true);
+        let theme = Theme::default();
+        let gradient = Gradient::default();
+        for filled in [true, false] {
+            let plain = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme).filled(filled);
+            let with = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme)
+                .filled(filled)
+                .gradient(Some(&gradient));
+            assert_eq!(
+                render(&with, 90, 20),
+                render(&plain, 90, 20),
+                "A chart of two series keeps the colour of each series. Filled {filled}."
+            );
+        }
+    }
+
+    #[test]
+    fn a_chart_with_stated_levels_starts_each_colour_at_its_level() {
+        // The chart of 60 by 14 cells holds 10 rows of plot. The values at the
+        // middle of the rows are 95, 85, 75, and so on down to 5.
+        let f = frame_of(&[(
+            "load",
+            (0..60).map(|i| Some(f64::from(i) * 100.0 / 59.0)).collect(),
+        )]);
+        let theme = Theme::default();
+        let gradient = Gradient {
+            levels: vec![60.0, 85.0],
+            ..Gradient::default()
+        };
+        let p = TimeSeriesPanel::new("Load", PanelData::Frames(&f), &theme)
+            .options(PanelOptions {
+                min: Some(0.0),
+                max: Some(100.0),
+                ..PanelOptions::default()
+            })
+            .gradient(Some(&gradient));
+        let buf = render(&p, 60, 14);
+        let colours: Vec<Vec<Color>> = (1..11).map(|y| row_colours(&buf, y)).collect();
+        let mut want = vec![vec![Color::Red]; 2];
+        want.extend(vec![vec![Color::Yellow]; 2]);
+        want.extend(vec![vec![Color::Green]; 6]);
+        assert_eq!(colours, want, "{}", text(&buf));
+    }
+
+    #[test]
+    fn a_blend_writes_a_different_colour_in_two_rows_of_one_band() {
+        let gradient = Gradient {
+            blend: true,
+            ..Gradient::default()
+        };
+        let buf = rise(Some(&gradient), true, Marker::Braille);
+        // Rows 4, 5, and 6 are the band of the second colour. Row 5 holds the
+        // anchor of that colour, and the rows beside it hold a mix.
+        let band: Vec<Vec<Color>> = (4..7).map(|y| row_colours(&buf, y)).collect();
+        for row in &band {
+            assert!(
+                matches!(row.as_slice(), [Color::Rgb(..)]),
+                "Each row of a blend holds one 24-bit colour. {row:?}"
+            );
+        }
+        assert_ne!(band[0], band[1]);
+        assert_ne!(band[1], band[2]);
+        assert_eq!(
+            band[1],
+            vec![Color::Rgb(205, 205, 0)],
+            "Row 5 is the anchor."
+        );
+        // The top row and the bottom row hold the anchors of the two end
+        // colours.
+        assert_eq!(row_colours(&buf, 2), vec![Color::Rgb(205, 0, 0)]);
+        assert_eq!(row_colours(&buf, 8), vec![Color::Rgb(0, 205, 0)]);
+    }
+
+    #[test]
+    fn a_gradient_that_is_not_correct_draws_the_chart_with_no_gradient() {
+        for gradient in [
+            Gradient {
+                colors: vec!["green".into()],
+                ..Gradient::default()
+            },
+            Gradient {
+                colors: vec!["green".into(), "orange".into()],
+                ..Gradient::default()
+            },
+            Gradient {
+                levels: vec![50.0],
+                ..Gradient::default()
+            },
+        ] {
+            assert_eq!(
+                rise(Some(&gradient), true, Marker::Braille),
+                rise(None, true, Marker::Braille),
+                "{gradient:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_gradient_chart_drawn_twice_into_one_buffer_draws_the_cells_of_one_draw() {
+        let f = a_rise_from_0_to_90();
+        let theme = Theme::default();
+        let gradient = Gradient::default();
+        for marker in MARKERS {
+            let p = TimeSeriesPanel::new("Load", PanelData::Frames(&f), &theme)
+                .options(from_0_to_90())
+                .marker(marker)
+                .gradient(Some(&gradient));
+            let once = render(&p, 60, 13);
+            let mut twice = once.clone();
+            p.render(Rect::new(0, 0, 60, 13), &mut twice);
+            assert_eq!(once, twice, "The marker {marker:?}.");
+        }
+    }
+
+    #[test]
+    fn a_series_that_stays_low_shows_the_first_colour_of_the_gradient_alone() {
+        let f = frame_of(&[("load", flat(5.0, 60))]);
+        let theme = Theme::default();
+        let gradient = Gradient::default();
+        let p = TimeSeriesPanel::new("Load", PanelData::Frames(&f), &theme)
+            .options(from_0_to_90())
+            .gradient(Some(&gradient));
+        let buf = render(&p, 60, 13);
+        let all: Vec<Color> = (1..10).flat_map(|y| row_colours(&buf, y)).collect();
+        assert!(!all.is_empty(), "The chart holds data.");
+        assert!(
+            all.iter().all(|c| *c == Color::Green),
+            "A low value shows the first colour alone. {all:?}"
+        );
     }
 }
 

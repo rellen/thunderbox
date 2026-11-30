@@ -1,0 +1,101 @@
+# Colour a chart by its height
+
+This guide gives a chart a gradient. A gradient is a list of colours, from the
+colour of a low value to the colour of a high value. The chart then draws each
+cell in the colour of its height, so a high value shows a warm colour.
+
+## Use the default gradient
+
+1. Find the panel of the kind `timeseries` in your dashboard file. The chart
+   must draw one series, because a chart of two series or more keeps the
+   colour of each series.
+2. Add the field `gradient = true` to the panel.
+3. Add the fields `min` and `max`. The gradient divides the axis that the
+   chart shows, so two fixed ends keep each band at one place.
+4. Run the program with your dashboard file.
+
+This dashboard file reads the test data, so it needs no server:
+
+```toml
+title = "gradient"
+refresh = "1s"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "load"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+gradient = true
+grid = { x = 0, y = 0, w = 24, h = 8 }
+
+[[panel.target]]
+source = "test"
+expr = "sine"
+```
+
+The chart draws the lowest third of the axis in green, the middle third in
+yellow, and the highest third in red.
+
+## State the colours, the levels, and the blend
+
+1. Replace the field `gradient = true` with a table `[panel.gradient]`. Write
+   the table below the plain fields of the panel, because each line below the
+   name of a table belongs to that table.
+2. Write the colours in the key `colors`, from the colour of a low value to
+   the colour of a high value. A colour is one of the 16 colour names of a
+   terminal, or a 24-bit colour such as `#ff8800`.
+3. Write the values where one colour ends and the next colour starts in the
+   key `levels`. Write one level less than the number of colours. Leave the
+   key out to divide the axis into equal parts.
+4. Write `blend = true` to mix each colour into the next colour.
+
+This dashboard file states all three keys:
+
+```toml
+title = "gradient"
+refresh = "1s"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "load"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+grid = { x = 0, y = 0, w = 24, h = 8 }
+
+[panel.gradient]
+colors = ["blue", "cyan", "#ff8800", "red"]
+levels = [40, 60, 85]
+blend = true
+
+[[panel.target]]
+source = "test"
+expr = "sine"
+```
+
+A blend shows each colour alone in the middle of its band. Between two such
+places, each row of cells shows a mix of the two colours.
+
+## When the chart shows one colour
+
+- The chart draws two series or more. The gradient colours a chart of one
+  series alone.
+- The values stay inside one band. A wave between 5 and 20 on an axis from 0
+  to 100 stays in the first third, so the chart shows the first colour alone.
+
+## Pages for the facts and the reasons
+
+- [Time series panel](../reference/panels/timeseries.md#gradient) states each
+  rule of a gradient.
+- [The dashboard file](../reference/dashboard-file.md#field-gradient) lists
+  the keys of the table, the colour names, and each fault that the program
+  rejects.
+- [Architecture decision record 0102](../../contributor/adr/0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md)
+  states why the colour follows the height of a cell.

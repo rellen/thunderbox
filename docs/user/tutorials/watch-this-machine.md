@@ -55,6 +55,9 @@ The top row holds two panels:
 - The panel `cpu` draws the share of the processor that is in use, across every
   core. The chart shows the last 2 minutes. The program holds no value from
   before it started, so the line starts at the right edge and grows to the left.
+  The chart colours each cell by its height. The lowest third of the axis is
+  green, the middle third is yellow, and the highest third is red. The axis
+  runs from 0 to 100, so red means a share of about 67 percent or more.
 - The panel `cpu now` shows the same share as one large number. The number is
   yellow at 60 or more, and it is red at 85 or more.
 

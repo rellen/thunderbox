@@ -36,6 +36,7 @@ the need of the reader. A person who contributes to thunderbox reads
 | [Convert an input unit into bytes](how-to/convert-an-input-unit-into-bytes.md) | Add the field `input` to a target. |
 | [Show a rate in bits](how-to/show-a-rate-in-bits.md) | Write a count of bytes in bits, with the field `bits`. |
 | [Colour a value that reaches a bound](how-to/colour-a-value-that-reaches-a-bound.md) | Add thresholds to a panel. |
+| [Colour a chart by its height](how-to/colour-a-chart-by-its-height.md) | Add a gradient to a time series panel. |
 | [Show an earlier window](how-to/show-an-earlier-window.md) | Move and scale the time range with the keys. |
 | [Start each chart of a stack at the same cell](how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | Use the rule `align = "column"`. |
 | [Show two data sources on one dashboard](how-to/show-two-data-sources-on-one-dashboard.md) | Declare two data sources, and read both. |

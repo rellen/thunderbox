@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use thunderbox_core::{Dashboard, Field, Values};
+use thunderbox_core::{Dashboard, Field, Gradient, Values};
 use thunderbox_dashboard::{DashboardRuntime, PanelState, Snapshot};
 use thunderbox_source::Registry;
 use thunderbox_source_sysinfo::SysinfoSource;
@@ -143,4 +143,20 @@ fn only_the_panel_of_the_network_states_the_short_form_of_a_count_of_bytes() {
         assert_eq!(panel.short, expected, "The panel {:?}.", panel.title);
         assert_eq!(panel.scale, None, "The panel {:?}.", panel.title);
     }
+}
+
+/// The panel `cpu` colours its chart by the height of each cell, with the
+/// default gradient. Its axis runs from 0 to 100, so the last colour means a
+/// load near 100 percent. No other panel states a gradient.
+#[test]
+fn only_the_panel_of_the_processor_states_a_gradient_and_its_axis_runs_from_0_to_100() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    for panel in &dashboard.panels {
+        let expected = (panel.title == "cpu").then(Gradient::default);
+        assert_eq!(panel.gradient, expected, "The panel {:?}.", panel.title);
+    }
+    let cpu = &dashboard.panels[0];
+    assert_eq!(cpu.title, "cpu");
+    assert_eq!((cpu.min, cpu.max), (Some(0.0), Some(100.0)));
 }
