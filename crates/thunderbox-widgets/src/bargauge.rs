@@ -6,6 +6,8 @@ use ratatui_core::style::Style;
 use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
 
+use thunderbox_core::BarHeight;
+
 use crate::panel::{
     NO_DATA, Reduced, dropped_text, frames_or_message, panel_block, reduce_frames, render_message,
     spread,
@@ -24,6 +26,66 @@ const EIGHTHS: [char; 8] = ['▏', '▎', '▍', '▌', '▋', '▊', '▉', '�
 /// A reader sees the whole range, and not the bar alone. This character also
 /// keeps the two parts apart on a terminal that shows no colour.
 const TRACK: char = '░';
+
+/// The two characters that draw a thin bar.
+///
+/// A thin bar stands in the middle of the height of its row. It ends on one
+/// half of a cell. Each thin form therefore holds two characters: one for a
+/// whole cell, and one for the left half of a cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Thin {
+    /// The character of a whole cell. The track also uses this character, in
+    /// the muted style.
+    fill: char,
+    /// The character of the left half of a cell. It ends a bar in the first
+    /// half of a cell, and that cell holds no track.
+    end: char,
+}
+
+/// The form `half`: a bar of exactly half the height of a cell.
+///
+/// `fill` is U+1CD33, BLOCK OCTANT-3456. It sets the two middle rows of the
+/// four rows of a cell, in both columns. `end` is U+1FBE6, MIDDLE LEFT ONE
+/// QUARTER BLOCK. It sets the same two rows in the left column alone. The
+/// table `OCTANTS` of `ratatui-core` holds both at the index of their bit
+/// pattern: 60 and 20. Unicode 16 added octants.
+const HALF: Thin = Thin {
+    fill: '\u{1CD33}',
+    end: '\u{1FBE6}',
+};
+
+/// The form `third`: a bar of one third of the height of a cell.
+///
+/// `fill` is U+1FB0B, BLOCK SEXTANT-34. It sets the middle row of the three
+/// rows of a cell, in both columns. `end` is U+1FB03, BLOCK SEXTANT-3. It sets
+/// that row in the left column alone. Unicode 13 added sextants.
+const THIRD: Thin = Thin {
+    fill: '\u{1FB0B}',
+    end: '\u{1FB03}',
+};
+
+/// The form `line`: a heavy horizontal line, thinner than a third of a cell.
+///
+/// `fill` is U+2501, a heavy horizontal line. `end` is U+2578, the left half of
+/// that line. Both belong to the Unicode block U+2500 to U+257F, and every font
+/// that holds that block draws them.
+const LINE: Thin = Thin {
+    fill: '\u{2501}',
+    end: '\u{2578}',
+};
+
+/// Returns the characters of a thin form, or `None` for the full bar.
+///
+/// This table is the only place that holds the characters of the thin forms.
+/// One function serves all three of them.
+fn thin_of(height: BarHeight) -> Option<Thin> {
+    match height {
+        BarHeight::Full => None,
+        BarHeight::Half => Some(HALF),
+        BarHeight::Third => Some(THIRD),
+        BarHeight::Line => Some(LINE),
+    }
+}
 
 /// The narrowest bar that the panel draws.
 ///
@@ -67,6 +129,7 @@ pub struct BarGaugePanel<'a> {
     options: PanelOptions<'a>,
     focused: bool,
     show_values: bool,
+    height: BarHeight,
 }
 
 impl<'a> BarGaugePanel<'a> {
@@ -79,6 +142,7 @@ impl<'a> BarGaugePanel<'a> {
             options: PanelOptions::default(),
             focused: false,
             show_values: true,
+            height: BarHeight::default(),
         }
     }
 
@@ -86,6 +150,18 @@ impl<'a> BarGaugePanel<'a> {
     /// gradient.
     pub fn options(mut self, options: PanelOptions<'a>) -> Self {
         self.options = options;
+        self
+    }
+
+    /// Sets the height of each bar.
+    ///
+    /// [`BarHeight::Full`] fills the whole height of a row, and a bar then
+    /// ends on one eighth of a cell. [`BarHeight::Half`],
+    /// [`BarHeight::Third`], and [`BarHeight::Line`] draw a thinner bar in the
+    /// middle of the row, and a bar then ends on one half of a cell. The panel
+    /// uses [`BarHeight::Full`] until a caller states another height.
+    pub fn bar(mut self, height: BarHeight) -> Self {
+        self.height = height;
         self
     }
 
@@ -190,6 +266,27 @@ fn bar_text(ratio: f64, width: usize) -> String {
     let mut out = EIGHTHS[7].to_string().repeat(full);
     if rest > 0 && full < width {
         out.push(EIGHTHS[rest - 1]);
+    }
+    out
+}
+
+/// Returns the text of a thin bar.
+///
+/// The `ratio` argument states how much of `width` the bar fills. The function
+/// draws `thin.fill` for each whole cell of the bar. It then draws `thin.end`
+/// when the bar ends on the first half of a cell. The ratio rounds to the
+/// nearest half cell. A ratio that rounds to no half cell gives an empty text,
+/// as it does in [`bar_text`]. The function returns an empty text for a width
+/// of zero, and for a ratio that is not finite.
+fn thin_bar_text(ratio: f64, width: usize, thin: Thin) -> String {
+    if width == 0 || !ratio.is_finite() {
+        return String::new();
+    }
+    let halves = (ratio.clamp(0.0, 1.0) * (width * 2) as f64).round() as usize;
+    // The ratio is at most 1.0, so `halves` is at most twice the width.
+    let mut out = thin.fill.to_string().repeat(halves / 2);
+    if halves % 2 == 1 {
+        out.push(thin.end);
     }
     out
 }
@@ -339,8 +436,12 @@ impl Widget for &BarGaugePanel<'_> {
 
         for (i, s) in series[..shown].iter().enumerate() {
             let (min, max) = self.options.bounds_for(s.config, range);
-            let filled = bar_text(ratio_of(s.value, min, max), parts.bar);
-            let track = TRACK
+            let ratio = ratio_of(s.value, min, max);
+            let (filled, track_char) = match thin_of(self.height) {
+                None => (bar_text(ratio, parts.bar), TRACK),
+                Some(thin) => (thin_bar_text(ratio, parts.bar, thin), thin.fill),
+            };
+            let track = track_char
                 .to_string()
                 .repeat(parts.bar.saturating_sub(filled.chars().count()));
             let color = self.options.color_for(
@@ -1290,5 +1391,436 @@ mod tests {
         let buf = render(&p, 40, 5);
         assert_eq!(crate::panel::colour_of(&buf, "10"), theme.text.fg);
         assert_eq!(crate::panel::colour_of(&buf, "90"), theme.text.fg);
+    }
+
+    /// The three thin forms, by name.
+    const THIN_FORMS: [(BarHeight, Thin); 3] = [
+        (BarHeight::Half, HALF),
+        (BarHeight::Third, THIRD),
+        (BarHeight::Line, LINE),
+    ];
+
+    /// Returns the cells of a row that hold one character of a thin bar, and
+    /// the colour of each.
+    fn thin_cells(buf: &Buffer, y: u16, thin: Thin) -> Vec<(char, Option<Color>)> {
+        (0..buf.area.width)
+            .map(|x| &buf[(x, y)])
+            .filter_map(|cell| {
+                let c = cell.symbol().chars().next()?;
+                [thin.fill, thin.end, TRACK]
+                    .contains(&c)
+                    .then_some((c, Some(cell.fg)))
+            })
+            .collect()
+    }
+
+    /// Returns the options of a range of 0 to 100.
+    fn range() -> PanelOptions<'static> {
+        PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            ..Default::default()
+        }
+    }
+
+    /// Returns the index of a character in `table`. The index is the bit
+    /// pattern of the cells that the character sets. The bit 0 is the top left
+    /// cell, and the bits follow the rows from the top, each row from the left.
+    fn index_in(table: &[char], c: char) -> usize {
+        table.iter().position(|t| *t == c).expect("In the table.")
+    }
+
+    #[test]
+    fn the_form_half_sets_the_two_middle_rows_of_four_in_the_octant_table() {
+        // Rows 1 and 2 of 4, both columns, are the bits 2, 3, 4, and 5.
+        assert_eq!(
+            index_in(&ratatui_core::symbols::pixel::OCTANTS, HALF.fill),
+            0b111100
+        );
+        // The same rows in the left column alone are the bits 2 and 4.
+        assert_eq!(
+            index_in(&ratatui_core::symbols::pixel::OCTANTS, HALF.end),
+            0b10100
+        );
+        assert_eq!(u32::from(HALF.fill), 0x1CD33);
+        assert_eq!(u32::from(HALF.end), 0x1FBE6);
+    }
+
+    #[test]
+    fn the_form_third_sets_the_middle_row_of_three_in_the_sextant_table() {
+        // Row 1 of 3, both columns, are the bits 2 and 3.
+        assert_eq!(
+            index_in(&ratatui_core::symbols::pixel::SEXTANTS, THIRD.fill),
+            0b1100
+        );
+        // The same row in the left column alone is the bit 2.
+        assert_eq!(
+            index_in(&ratatui_core::symbols::pixel::SEXTANTS, THIRD.end),
+            0b100
+        );
+        assert_eq!(u32::from(THIRD.fill), 0x1FB0B);
+        assert_eq!(u32::from(THIRD.end), 0x1FB03);
+    }
+
+    #[test]
+    fn the_form_line_is_the_heavy_line_and_its_left_half() {
+        assert_eq!(u32::from(LINE.fill), 0x2501);
+        assert_eq!(u32::from(LINE.end), 0x2578);
+    }
+
+    #[test]
+    fn thin_of_returns_no_characters_for_the_full_bar_and_a_table_row_for_each_other_form() {
+        assert_eq!(thin_of(BarHeight::Full), None);
+        for (height, thin) in THIN_FORMS {
+            assert_eq!(thin_of(height), Some(thin), "{height:?}");
+        }
+    }
+
+    #[test]
+    fn the_thin_forms_draw_each_cell_in_one_terminal_cell() {
+        for (height, thin) in THIN_FORMS {
+            assert_eq!(cells_of(thin.fill), 1, "{height:?} fill");
+            assert_eq!(cells_of(thin.end), 1, "{height:?} end");
+        }
+    }
+
+    #[test]
+    fn thin_bar_text_draws_nothing_for_a_ratio_of_zero() {
+        for (_, t) in THIN_FORMS {
+            assert_eq!(thin_bar_text(0.0, 4, t), "");
+        }
+    }
+
+    #[test]
+    fn thin_bar_text_fills_every_cell_for_a_ratio_of_one() {
+        for (_, t) in THIN_FORMS {
+            assert_eq!(thin_bar_text(1.0, 4, t), t.fill.to_string().repeat(4));
+        }
+    }
+
+    #[test]
+    fn thin_bar_text_draws_a_whole_cell_for_each_whole_cell_of_the_bar() {
+        for (_, t) in THIN_FORMS {
+            assert_eq!(thin_bar_text(0.5, 8, t), t.fill.to_string().repeat(4));
+            assert_eq!(thin_bar_text(0.25, 8, t), t.fill.to_string().repeat(2));
+        }
+    }
+
+    #[test]
+    fn thin_bar_text_ends_a_bar_on_one_half_of_a_cell() {
+        for (_, t) in THIN_FORMS {
+            let (f, e) = (t.fill, t.end);
+            assert_eq!(thin_bar_text(0.5, 3, t), format!("{f}{e}"));
+            assert_eq!(thin_bar_text(0.125, 4, t), e.to_string());
+            assert_eq!(thin_bar_text(0.625, 8, t), f.to_string().repeat(5));
+            assert_eq!(
+                thin_bar_text(0.6875, 8, t),
+                format!("{}{e}", f.to_string().repeat(5))
+            );
+        }
+    }
+
+    #[test]
+    fn thin_bar_text_rounds_the_length_to_the_nearest_half_cell() {
+        for (_, t) in THIN_FORMS {
+            // The width 4 holds 8 halves. The ratio 0.19 gives 1.52 halves.
+            assert_eq!(thin_bar_text(0.19, 4, t), t.fill.to_string());
+            // The ratio 0.18 gives 1.44 halves.
+            assert_eq!(thin_bar_text(0.18, 4, t), t.end.to_string());
+        }
+    }
+
+    #[test]
+    fn thin_bar_text_draws_nothing_for_a_value_above_zero_that_rounds_to_nothing() {
+        for (_, t) in THIN_FORMS {
+            assert_eq!(thin_bar_text(0.01, 4, t), "");
+        }
+        assert_eq!(
+            bar_text(0.001, 4),
+            "",
+            "The full bar follows the same rule."
+        );
+    }
+
+    #[test]
+    fn thin_bar_text_draws_nothing_in_a_width_of_zero() {
+        for (_, t) in THIN_FORMS {
+            assert_eq!(thin_bar_text(0.0, 0, t), "");
+            assert_eq!(thin_bar_text(1.0, 0, t), "");
+        }
+    }
+
+    #[test]
+    fn thin_bar_text_draws_nothing_for_a_ratio_that_is_not_finite() {
+        for (_, t) in THIN_FORMS {
+            assert_eq!(thin_bar_text(f64::NAN, 4, t), "");
+            assert_eq!(thin_bar_text(f64::INFINITY, 4, t), "");
+            assert_eq!(thin_bar_text(f64::NEG_INFINITY, 4, t), "");
+        }
+    }
+
+    #[test]
+    fn thin_bar_text_holds_a_ratio_inside_the_range() {
+        for (_, t) in THIN_FORMS {
+            assert_eq!(thin_bar_text(4.0, 3, t), t.fill.to_string().repeat(3));
+            assert_eq!(thin_bar_text(-2.0, 3, t), "");
+        }
+    }
+
+    #[test]
+    fn thin_bar_text_never_draws_more_cells_than_the_width() {
+        for (_, t) in THIN_FORMS {
+            for width in 0..12 {
+                for step in 0..=40 {
+                    let out = thin_bar_text(f64::from(step) / 20.0, width, t);
+                    assert!(
+                        out.chars().count() <= width,
+                        "The bar holds {} cells in a width of {width}. {out}",
+                        out.chars().count()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn thin_bar_text_draws_at_most_one_character_that_ends_the_bar_and_draws_it_last() {
+        for (_, t) in THIN_FORMS {
+            for width in 0..12 {
+                for step in 0..=40 {
+                    let out = thin_bar_text(f64::from(step) / 40.0, width, t);
+                    assert!(out.chars().filter(|c| *c == t.end).count() <= 1, "{out}");
+                    let body: Vec<char> = out.chars().collect();
+                    if let Some((_, front)) = body.split_last() {
+                        assert!(front.iter().all(|c| *c == t.fill), "{out}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_thin_bar_draws_the_bar_in_its_colour_then_the_track_in_the_muted_style() {
+        for (height, t) in THIN_FORMS {
+            let f = frames(&[("a", 50.0)]);
+            let theme = Theme::default();
+            let p = BarGaugePanel::new("load", PanelData::Frames(&f), &theme)
+                .options(range())
+                .bar(height)
+                .show_values(false);
+            let buf = render(&p, 14, 3);
+            let cells = thin_cells(&buf, 1, t);
+            let bar = Some(theme.series_color(0));
+            // The bar area holds 10 cells after the name. The bar fills 5 whole cells.
+            let mut want = vec![(t.fill, bar); 5];
+            want.extend(vec![(t.fill, theme.muted.fg); 5]);
+            assert_eq!(cells, want, "{height:?}\n{}", text(&buf));
+        }
+    }
+
+    #[test]
+    fn a_thin_bar_that_ends_in_a_cell_draws_one_end_and_no_track_in_that_cell() {
+        for (height, t) in THIN_FORMS {
+            let f = frames(&[("a", 25.0)]);
+            let theme = Theme::default();
+            let p = BarGaugePanel::new("load", PanelData::Frames(&f), &theme)
+                .options(range())
+                .bar(height)
+                .show_values(false);
+            let buf = render(&p, 14, 3);
+            let cells = thin_cells(&buf, 1, t);
+            // The bar area holds 10 cells after the name. The bar holds 2.5 cells.
+            let bar = Some(theme.series_color(0));
+            assert_eq!(cells.len(), 10, "{height:?}\n{}", text(&buf));
+            assert_eq!(cells[..2], [(t.fill, bar), (t.fill, bar)]);
+            assert_eq!(cells[2], (t.end, bar));
+            assert!(
+                cells[3..].iter().all(|c| *c == (t.fill, theme.muted.fg)),
+                "{height:?}\n{}",
+                text(&buf)
+            );
+        }
+    }
+
+    #[test]
+    fn a_thin_bar_draws_no_block_character_and_no_light_shade() {
+        for (height, _) in THIN_FORMS {
+            let f = frames(&[("a", 10.0), ("b", 60.0), ("c", 100.0)]);
+            let theme = Theme::default();
+            let p = BarGaugePanel::new("load", PanelData::Frames(&f), &theme)
+                .options(range())
+                .bar(height);
+            let out = text(&render(&p, 30, 6));
+            for c in EIGHTHS.iter().chain(&[TRACK]) {
+                assert!(!out.contains(*c), "{height:?} drew {c}. {out}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_default_height_draws_the_cells_of_the_full_bar() {
+        let f = frames(&[("a", 10.0), ("b", 63.0), ("c", 100.0), ("d", 0.0)]);
+        let theme = Theme::default();
+        let plain = BarGaugePanel::new("load", PanelData::Frames(&f), &theme).options(range());
+        let full = BarGaugePanel::new("load", PanelData::Frames(&f), &theme)
+            .options(range())
+            .bar(BarHeight::Full);
+        assert_eq!(render(&plain, 30, 6), render(&full, 30, 6));
+        let out = text(&render(&plain, 30, 6));
+        assert!(out.contains('█') && out.contains(TRACK), "{out}");
+    }
+
+    #[test]
+    fn the_number_of_a_bar_keeps_its_place_and_its_colour_in_every_form() {
+        let f = frames(&[("a", 10.0), ("b", 90.0)]);
+        let theme = Theme::default();
+        for height in [
+            BarHeight::Full,
+            BarHeight::Half,
+            BarHeight::Third,
+            BarHeight::Line,
+        ] {
+            let p = BarGaugePanel::new("load", PanelData::Frames(&f), &theme)
+                .options(range())
+                .bar(height);
+            let buf = render(&p, 30, 5);
+            for (y, number) in [(1, "10"), (2, "90")] {
+                let row = row(&buf, y);
+                assert!(
+                    row.trim_end_matches('│').trim_end().ends_with(number),
+                    "{height:?} {row}"
+                );
+            }
+            assert_eq!(crate::panel::colour_of(&buf, "10"), theme.text.fg);
+            assert_eq!(crate::panel::colour_of(&buf, "90"), theme.text.fg);
+        }
+    }
+
+    #[test]
+    fn the_forms_give_the_name_and_the_number_the_same_width() {
+        let f = frames(&[("alpha", 10.0), ("b", 90.0)]);
+        let theme = Theme::default();
+        let draw = |height| {
+            render(
+                &BarGaugePanel::new("load", PanelData::Frames(&f), &theme)
+                    .options(range())
+                    .bar(height),
+                30,
+                5,
+            )
+        };
+        let full = draw(BarHeight::Full);
+        for (height, t) in THIN_FORMS {
+            let thin = draw(height);
+            for y in 1..=2 {
+                let non_bar = |buf: &Buffer| -> String {
+                    row(buf, y)
+                        .chars()
+                        .map(|c| {
+                            if [t.fill, t.end].contains(&c) || EIGHTHS.contains(&c) || c == TRACK {
+                                '#'
+                            } else {
+                                c
+                            }
+                        })
+                        .collect()
+                };
+                assert_eq!(non_bar(&full), non_bar(&thin), "{height:?} row {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_threshold_colours_a_thin_bar() {
+        for (height, t) in THIN_FORMS {
+            let f = frames(&[("a", 90.0)]);
+            let theme = Theme::default();
+            let list = [Threshold {
+                value: 80.0,
+                color: "critical".into(),
+            }];
+            let options = PanelOptions {
+                thresholds: &list,
+                ..range()
+            };
+            let hot = BarGaugePanel::new("load", PanelData::Frames(&f), &theme)
+                .options(options)
+                .bar(height);
+            let buf = render(&hot, 40, 5);
+            assert_eq!(
+                thin_cells(&buf, 1, t)[0].1,
+                Some(theme.critical),
+                "{height:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_gradient_colours_a_thin_bar_and_its_number() {
+        for (height, t) in THIN_FORMS {
+            let f = frames(&[("a", 10.0), ("b", 50.0), ("c", 90.0)]);
+            let theme = Theme::default();
+            let gradient = thunderbox_core::Gradient::default();
+            let options = PanelOptions {
+                gradient: Some(&gradient),
+                ..range()
+            };
+            let p = BarGaugePanel::new("load", PanelData::Frames(&f), &theme)
+                .options(options)
+                .bar(height);
+            let buf = render(&p, 40, 5);
+            for (y, want) in [(1, Color::Green), (2, Color::Yellow), (3, Color::Red)] {
+                assert_eq!(
+                    thin_cells(&buf, y, t)[0].1,
+                    Some(want),
+                    "{height:?} row {y}"
+                );
+            }
+            assert_eq!(crate::panel::colour_of(&buf, "90"), Some(Color::Red));
+        }
+    }
+
+    #[test]
+    fn a_thin_bar_follows_the_rules_of_the_panel_for_a_message_and_for_a_note() {
+        let theme = Theme::default();
+        for (height, _) in THIN_FORMS {
+            let loading = BarGaugePanel::new("load", PanelData::Loading, &theme).bar(height);
+            assert!(text(&render(&loading, 30, 8)).contains("loading"));
+            let empty: Vec<Frame> = vec![];
+            let none = BarGaugePanel::new("load", PanelData::Frames(&empty), &theme).bar(height);
+            assert!(text(&render(&none, 30, 8)).contains("no data"));
+            let broken = BarGaugePanel::new("load", PanelData::Error("upstream refused"), &theme)
+                .bar(height);
+            assert!(text(&render(&broken, 40, 8)).contains("upstream refused"));
+            let f = frames(&[("a", 1.0), ("b", 2.0), ("c", 3.0), ("d", 4.0)]);
+            let many = BarGaugePanel::new("load", PanelData::Frames(&f), &theme).bar(height);
+            let out = text(&render(&many, 30, 4));
+            assert!(out.contains("3 series do not fit."), "{height:?} {out}");
+        }
+    }
+
+    #[test]
+    fn a_thin_bar_that_the_value_does_not_reach_draws_the_track_alone() {
+        for (height, t) in THIN_FORMS {
+            let f = frames(&[("a", 0.0), ("b", 100.0)]);
+            let theme = Theme::default();
+            let p = BarGaugePanel::new("load", PanelData::Frames(&f), &theme)
+                .options(range())
+                .bar(height)
+                .show_values(false);
+            let buf = render(&p, 12, 4);
+            assert!(
+                thin_cells(&buf, 1, t).iter().all(|c| c.1 == theme.muted.fg),
+                "{height:?}\n{}",
+                text(&buf)
+            );
+            assert!(
+                thin_cells(&buf, 2, t)
+                    .iter()
+                    .all(|c| c.1 == Some(theme.series_color(1))),
+                "{height:?}\n{}",
+                text(&buf)
+            );
+        }
     }
 }

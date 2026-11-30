@@ -52,7 +52,8 @@ A row holds these parts, from the left to the right:
    the same column.
 2. The bar. The bar fills one whole cell for each whole cell of its length. It
    then draws one part of a cell, in eighths of a cell. A light shade, `░`,
-   fills the rest of the range.
+   fills the rest of the range. The field `bar` can change this form. The
+   section [Height of a bar](#height-of-a-bar) states how.
 3. One space, and the text of the number. Every number ends in the same column.
 
 - The bar takes the colour of the threshold that the number reaches. A number
@@ -65,6 +66,41 @@ A row holds these parts, from the left to the right:
 - A number below the range gives an empty bar. A number above the range gives a
   full bar.
 - The panel shows the name for one series as well.
+
+## Height of a bar
+
+The field `bar` chooses the height of each bar:
+
+| value | what the panel draws |
+|---|---|
+| `"full"` | A bar of the whole height of its row. The bar ends on one eighth of a cell. The light shade `░` fills the rest of the range. Two bars in two rows touch. This value is the default. |
+| `"half"` | A bar of exactly half the height of its row, in the middle of that height. The octant U+1CD33 draws a whole cell. |
+| `"third"` | A bar of one third of the height of its row, in the middle of that height. The sextant U+1FB0B draws a whole cell. |
+| `"line"` | A heavy line in the middle of its row. The line is thinner than a third of the row. The character `━` draws a whole cell. |
+
+Each value except `"full"` leaves empty space above the bar and below it, so
+two bars in two rows do not touch. A thin bar holds these parts, from the left
+to the right:
+
+1. The whole character of the form for each whole cell of the bar. It takes the
+   colour of the bar.
+2. One character for the left half of a cell, when the bar ends on the first
+   half of a cell. A bar therefore ends on one half of a cell. That cell holds
+   no track. The form `"half"` uses the octant U+1FBE6. The form `"third"`
+   uses the sextant U+1FB03. The form `"line"` uses the character `╸`.
+3. The whole character of the form in the muted style, from the end of the bar
+   to the end of the row.
+
+The panel rounds the length of a thin bar to the nearest half cell. A number
+that rounds to no half cell draws no bar, as it does in a full bar. The name,
+the number, the colour, the range, and the note for the series that do not fit
+follow the same rules in every form.
+
+A sextant needs Unicode 13, and an octant needs Unicode 16. A font or a
+terminal that does not know a character draws a box in place of it. Select
+`"third"` or `"line"` there. The page
+[Draw thin bars with space between them](../../how-to/draw-thin-bars-with-space-between-them.md)
+shows each form.
 
 ## Range of a bar
 
@@ -108,6 +144,7 @@ The panel finds each end of the range with the first rule that applies:
 | `max` | The panel puts this value at the right end of each bar. The value counts bits when the panel states `bits = true`. |
 | `reduce` | The panel reduces each series to one number with this step. |
 | `[[panel.threshold]]` | The panel colours each bar with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
+| `bar` | The panel draws each bar with this height. The value is `"full"`, `"half"`, `"third"`, or `"line"`. The default value is `"full"`. |
 | `gradient` | The panel colours each bar, and the text of its number, with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
 | `[[panel.target]]` | The panel shows one row for each series of the answer of each target. |
 
@@ -135,5 +172,7 @@ The panel finds each end of the range with the first rule that applies:
   adds a gradient to a panel.
 - [Architecture decision record 0108](../../../contributor/adr/0108-a-gradient-can-colour-a-number-by-its-value.md)
   states why a gradient and a threshold do not stand in one panel.
+- [Draw thin bars with space between them](../../how-to/draw-thin-bars-with-space-between-them.md)
+  gives each bar a height below the height of its row.
 - [Name each series](../../how-to/name-each-series.md) writes the pattern of
   the `legend` field.

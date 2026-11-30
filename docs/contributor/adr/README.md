@@ -156,3 +156,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0111](0111-a-chart-can-draw-some-series-below-a-zero-line.md) | A chart can draw some series below a zero line | Accepted | new |
 | [0112](0112-the-title-of-a-panel-can-have-padding-on-each-side.md) | The title of a panel can have padding on each side | Accepted | new |
 | [0114](0114-a-refresh-follows-a-fixed-clock.md) | A refresh follows a fixed clock | Accepted | new |
+| [0115](0115-a-bar-gauge-can-draw-thin-bars-in-the-middle-of-its-row.md) | A bar gauge can draw thin bars in the middle of its row | Accepted | [ADR 0108](0108-a-gradient-can-colour-a-number-by-its-value.md) |

@@ -363,6 +363,7 @@ impl DashboardView {
                 .render(area, buf),
             PanelKind::BarGauge => BarGaugePanel::new(title, data, &self.theme)
                 .options(options)
+                .bar(panel.bar.unwrap_or_default())
                 .focused(selected)
                 .render(area, buf),
             PanelKind::Table => TablePanel::new(title, data, &self.theme)

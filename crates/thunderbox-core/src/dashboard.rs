@@ -132,6 +132,7 @@ impl Dashboard {
     /// - a panel states the width 0 for a column;
     /// - a panel that is not a time series panel states the field
     ///   `value_labels`;
+    /// - a panel that is not a bar gauge panel states the field `bar`;
     /// - a row panel states the field `gradient`;
     /// - a panel states a gradient that [`Gradient::check`] rejects. That
     ///   method lists the five conditions;
@@ -351,6 +352,16 @@ impl Dashboard {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field value_labels. Only a panel of the kind \
                      timeseries reads that field",
+                    panel.title
+                )));
+            }
+            // A panel of another kind draws no bar. A person who writes the
+            // field on such a panel expects a change that the panel never
+            // draws.
+            if panel.bar.is_some() && panel.kind != PanelKind::BarGauge {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the field bar. Only a panel of the kind bargauge \
+                     reads that field",
                     panel.title
                 )));
             }
@@ -1069,6 +1080,16 @@ pub struct Panel {
     /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_labels: Option<LabelAlign>,
+    /// States the height of the bars of a bar gauge panel.
+    ///
+    /// The value `full` fills the whole height of each row. The values `half`,
+    /// `third`, and `line` draw a thinner bar in the middle of the row. A panel
+    /// that states no value uses [`BarHeight::Full`].
+    ///
+    /// Only a panel of the kind [`PanelKind::BarGauge`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bar: Option<BarHeight>,
     /// The gradient that colours a chart by the height of each cell, or a
     /// number by its value.
     ///
@@ -1716,6 +1737,30 @@ pub enum LabelAlign {
     Right,
 }
 
+/// The height of a bar that a bar gauge panel draws.
+///
+/// A full bar fills the whole height of its row, so two bars in two rows touch.
+/// Each other form stands in the middle of the height of its row. Empty space
+/// then separates two bars in two rows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BarHeight {
+    /// The bar fills the whole height of its row. This value is the default
+    /// value.
+    #[default]
+    Full,
+    /// The bar has exactly half the height of its row. An octant character
+    /// draws it, and that character needs Unicode 16.
+    Half,
+    /// The bar has one third of the height of its row. A sextant character
+    /// draws it, and that character needs Unicode 13.
+    Third,
+    /// The bar is a heavy line, which is thinner than a third of the height of
+    /// its row. A line character of the Unicode block U+2500 to U+257F draws
+    /// it. Every font that holds that block draws it.
+    Line,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 /// The type of a panel. The type selects the renderer.
@@ -2109,6 +2154,61 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
                 "{kind}"
             );
         }
+    }
+
+    #[test]
+    fn a_bar_gauge_panel_reads_the_field_bar() {
+        for (text, want) in [
+            ("full", BarHeight::Full),
+            ("half", BarHeight::Half),
+            ("third", BarHeight::Third),
+            ("line", BarHeight::Line),
+        ] {
+            let dash = Dashboard::from_toml(&one_panel("bargauge", &format!("bar = \"{text}\"")))
+                .expect("The reader must accept the field bar.");
+            assert_eq!(dash.panels[0].bar, Some(want));
+            let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
+            assert_eq!(round, dash, "The field must survive a round trip.");
+        }
+    }
+
+    #[test]
+    fn a_panel_that_states_no_bar_writes_no_field() {
+        let dash = Dashboard::from_toml(&one_panel("bargauge", "")).unwrap();
+        assert_eq!(dash.panels[0].bar, None);
+        let written = dash.to_toml().unwrap();
+        assert!(
+            !written.contains("bar ="),
+            "The writer leaves out a field that the panel does not state. {written}"
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_bar_on_a_panel_that_is_not_a_bar_gauge() {
+        for kind in ["timeseries", "stat", "gauge", "table", "top"] {
+            let err = Dashboard::from_toml(&one_panel(kind, "bar = \"half\""))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                err,
+                "The dashboard is not correct. panel \"processes\" states the field bar. \
+                 Only a panel of the kind bargauge reads that field",
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_reader_rejects_a_value_of_bar_that_is_not_full_half_third_or_line() {
+        let err = Dashboard::from_toml(&one_panel("bargauge", "bar = \"thick\""))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            ["thick", "full", "half", "third", "line"]
+                .iter()
+                .all(|name| err.contains(name)),
+            "The message must name the value and the four choices. {err}"
+        );
     }
 
     #[test]

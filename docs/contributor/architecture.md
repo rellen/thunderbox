@@ -569,6 +569,7 @@ documents of each feature that exists.
 | the field `below` of a target, and the diverging chart | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [time series panel](../user/reference/panels/timeseries.md#diverging-chart), [how-to](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) | 0096, 0111 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
 | the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065 |
+| the field `bar` of a bar gauge panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [bar gauge panel](../user/reference/panels/bargauge.md), [how-to](../user/how-to/draw-thin-bars-with-space-between-them.md) | 0115 |
 | the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087 |
 | the top panel | [how-to](../user/how-to/show-the-busiest-processes.md), [reference](../user/reference/panels/top.md) | 0046, 0047, 0048, 0049, 0063, 0065, 0083, 0084, 0085, 0086, 0087 |
 | the field `left` of a table panel and a top panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-the-busiest-processes.md) | 0085 |
