@@ -100,6 +100,11 @@ A time series panel of one series can state a gradient. The chart then takes
 the colours of the gradient, and not a colour of this list. The page
 [Time series panel](timeseries.md#gradient) states that rule.
 
+A time series panel can also draw a diverging chart. Such a chart holds a zero
+line in its middle, and a target states the side of its series. Each series
+keeps its colour of this list. The page
+[Time series panel](timeseries.md#diverging-chart) states that rule.
+
 A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` can state a
 gradient too. Each number then takes the colour of the gradient at its value,
 and the panel reads no threshold. The page

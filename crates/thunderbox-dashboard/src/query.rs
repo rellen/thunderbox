@@ -255,8 +255,10 @@ where
 /// frames of another target. It calls [`convert_input`] on that answer alone
 /// for the same reason. The input unit of a target therefore never reaches the
 /// numbers of another target. It calls [`name_frames`] in the same way, so the
-/// name of a target never reaches the frames of another target. The conversion
-/// runs before the pattern. A target
+/// name of a target never reaches the frames of another target. It calls
+/// [`mark_below`] on that answer alone too, so the field `below` of a target
+/// never reaches the series of another target. The conversion runs before the
+/// pattern. A target
 /// that states an input unit that a column contradicts gives the panel an error.
 ///
 /// The function holds each query to a limit. [`answer_limit`] states that
@@ -318,6 +320,9 @@ async fn run_panel(
                 }
                 legend::apply(target.legend.as_deref(), &mut answer);
                 name_frames(target.name.as_deref(), &mut answer);
+                if target.below == Some(true) {
+                    mark_below(&mut answer);
+                }
                 frames.append(&mut answer);
             }
             Err(error) => return PanelState::Error(error.to_string()),
@@ -339,6 +344,26 @@ fn name_frames(name: Option<&str>, answer: &mut [Frame]) {
     };
     for frame in answer {
         frame.target = Some(name.to_string());
+    }
+}
+
+/// Marks each series of an answer as a series that a diverging chart draws
+/// below its zero line.
+///
+/// A target states the field `below`. The function writes that fact into
+/// [`thunderbox_core::FieldConfig::below`] of each series, and a time series
+/// panel reads it there. The function changes no number: the chart mirrors the
+/// series, so a number of the answer keeps its sign. ADR 0111 in
+/// `docs/contributor/adr` states the rule.
+///
+/// The function changes a series alone. [`thunderbox_core::Field::is_numeric`]
+/// decides what a series is. The function skips an identifier, a time column, a
+/// column of text, and a column of true and false values.
+fn mark_below(answer: &mut [Frame]) {
+    for frame in answer {
+        for field in frame.fields.iter_mut().filter(|f| f.is_numeric()) {
+            field.config.below = Some(true);
+        }
     }
 }
 
@@ -556,7 +581,7 @@ fn plural(count: u128, unit: &str) -> String {
 mod tests {
     use super::*;
     use async_trait::async_trait;
-    use thunderbox_core::{Field, RelativeTime, Result, Values};
+    use thunderbox_core::{Field, FieldConfig, RelativeTime, Result, Values};
     use thunderbox_source::{DataSource, SourceDescriptor};
     use tokio::sync::Barrier;
 
@@ -851,6 +876,7 @@ mod tests {
             name: None,
             legend: pattern.map(str::to_string),
             input: None,
+            below: None,
         }
     }
 
@@ -967,6 +993,7 @@ mod tests {
             name: None,
             legend: None,
             input: None,
+            below: None,
         };
         let panels = vec![vec![silent], vec![target("up", None)]];
         let snapshot = run_all(
@@ -1017,6 +1044,90 @@ mod tests {
             .as_f64()
             .expect("The column holds numbers.")
             .to_vec()
+    }
+
+    /// Returns a target of the data source `s` that draws below the zero line.
+    fn target_below(below: Option<bool>) -> Target {
+        Target {
+            below,
+            ..target("up", None)
+        }
+    }
+
+    /// Returns a frame of one time column, two series, one identifier, and
+    /// one column of text.
+    fn frame_of_each_kind_of_column() -> Frame {
+        Frame::new(vec![
+            Field::time("time", vec![0, 1000]),
+            Field::f64("tx", vec![Some(2.0), None]),
+            Field::f64("tx2", vec![Some(-3.0), Some(4.0)]),
+            Field::f64("pid", vec![Some(7.0), Some(8.0)]).with_config(FieldConfig {
+                identifier: true,
+                ..FieldConfig::default()
+            }),
+            Field {
+                name: "name".into(),
+                values: Values::Str(vec![Some("a".into()), Some("b".into())]),
+                ..Field::f64("name", Vec::new())
+            },
+        ])
+    }
+
+    #[tokio::test]
+    async fn a_target_that_draws_below_the_zero_line_marks_each_series_and_keeps_each_number() {
+        let frames = answered(
+            run_fixed(
+                vec![
+                    frame_of_each_kind_of_column(),
+                    frame_of_each_kind_of_column(),
+                ],
+                target_below(Some(true)),
+            )
+            .await,
+        );
+        assert_eq!(frames.len(), 2);
+        for frame in &frames {
+            let below: Vec<Option<bool>> = frame.fields.iter().map(|f| f.config.below).collect();
+            assert_eq!(
+                below,
+                vec![None, Some(true), Some(true), None, None],
+                "Only a series takes the mark. The time column, the identifier, and the \
+                 column of text stay as they are."
+            );
+            assert_eq!(
+                numbers(&frame.fields[1]),
+                vec![Some(2.0), None],
+                "The runtime mirrors no number. The chart does."
+            );
+            assert_eq!(numbers(&frame.fields[2]), vec![Some(-3.0), Some(4.0)]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_target_that_does_not_draw_below_the_zero_line_marks_no_series() {
+        for below in [None, Some(false)] {
+            let frames = answered(
+                run_fixed(vec![frame_of_each_kind_of_column()], target_below(below)).await,
+            );
+            assert!(
+                frames[0].fields.iter().all(|f| f.config.below.is_none()),
+                "The target states {below:?}."
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_mark_of_one_target_does_not_reach_the_series_of_another_target() {
+        let frame = Frame::new(vec![
+            Field::time("time", vec![0]),
+            Field::f64("v", vec![Some(1.0)]),
+        ]);
+        let sources = Registry::new().with("s", Arc::new(Fixed(vec![frame])));
+        let targets = [target_below(None), target_below(Some(true))];
+        let frames =
+            answered(run_panel(&sources, &targets, &range(), 10, 1_000_000, &no_values()).await);
+        let marks: Vec<Option<bool>> = frames.iter().map(|f| f.fields[1].config.below).collect();
+        assert_eq!(marks, vec![None, Some(true)]);
     }
 
     #[tokio::test]
@@ -1422,6 +1533,7 @@ mod tests {
             name: None,
             legend: None,
             input: None,
+            below: None,
         };
         let panels = vec![vec![panics], vec![target("up", None)]];
         let snapshot = run_all(

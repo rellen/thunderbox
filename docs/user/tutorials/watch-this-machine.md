@@ -72,8 +72,11 @@ The middle row holds three panels:
   and one name for each other core. The colour of a bar follows its share. A
   bar is green in the lowest third of the range from 0 to 100, yellow in the
   middle third, and red in the highest third.
-- The panel `network` draws two lines. One line shows the bytes that the network
-  cards received in each second. The other line shows the bytes that they sent.
+- The panel `network` draws a diverging chart, which holds a zero line in its
+  middle. The chart above that line shows the bytes that the network cards
+  received in each second. The chart below that line shows the bytes that they
+  sent. Each side has a scale of its own, and the labels state the largest
+  value of each side.
 
 ## Step 5: Read the row of the table
 

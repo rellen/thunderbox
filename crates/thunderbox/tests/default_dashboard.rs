@@ -145,6 +145,38 @@ fn only_the_panel_of_the_network_states_the_short_form_of_a_count_of_bytes() {
     }
 }
 
+/// The panel `network` draws a diverging chart. The download draws above the
+/// zero line, and the upload draws below it. No other panel diverges. ADR
+/// 0111 in `docs/contributor/adr` records the decision.
+#[test]
+fn only_the_panel_of_the_network_diverges_with_the_upload_below_the_zero_line() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    for panel in &dashboard.panels {
+        assert_eq!(
+            panel.diverges(),
+            panel.title == "network",
+            "The panel {:?}.",
+            panel.title
+        );
+    }
+    let network = dashboard
+        .panels
+        .iter()
+        .find(|panel| panel.title == "network")
+        .expect("The default dashboard must hold the panel of the network.");
+    let sides: Vec<(&str, Option<bool>)> = network
+        .targets
+        .iter()
+        .map(|target| (target.expr.as_str(), target.below))
+        .collect();
+    assert_eq!(
+        sides,
+        vec![("network.rx", None), ("network.tx", Some(true))],
+        "The download stays above the line, and the upload draws below it."
+    );
+}
+
 /// Three panels state the default gradient. The panel `cpu` colours its chart
 /// by the height of each cell. The bar gauge `cores` and the table of the
 /// cores colour each number by its value. Each of the three states the range 0

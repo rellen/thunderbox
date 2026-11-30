@@ -71,6 +71,19 @@ ALLOWED_ING = {
 # following list", is the -ing form of a verb, and the script reports it.
 FOLLOWING_NOUNS = {"range", "ranges", "window", "windows", "mode", "sentence"}
 
+# The words "diverging chart" are the technical name of a chart that holds a
+# zero line inside its plot. ADR 0111 in docs/contributor/adr defines the
+# name. Only the noun "chart" can come after the word. The word in another
+# place, such as "two diverging lines", is the -ing form of a verb, and the
+# script reports it.
+DIVERGING_NOUNS = {"chart", "charts"}
+
+# Each word of this table is a technical name only before one of its nouns.
+NAMES_BEFORE_A_NOUN = {
+    "following": FOLLOWING_NOUNS,
+    "diverging": DIVERGING_NOUNS,
+}
+
 # direnv is a program that loads the shell of the flake for a directory. It
 # writes `.direnv`, and that directory can hold a link to the source of nixpkgs.
 # The source of nixpkgs holds many files of other projects.
@@ -132,17 +145,20 @@ def prose_lines(path):
     return out
 
 
-def names_a_mode(lines, index, end):
-    """Return True when the word before `end` names a mode of a time range.
+def names_a_thing(lines, index, end, nouns):
+    """Return True when the word before `end` is part of a technical name.
 
-    The next word of the text decides. That word can start the next line.
+    The next word of the text decides: it must be one of `nouns`. That word
+    can start the next line. A hyphen or an underscore can join the two
+    words, as in the anchor `#diverging-chart` of a link and in the file name
+    `diverging_chart.gif`.
     """
     rest = lines[index][1][end:]
     while not rest.strip() and index + 1 < len(lines):
         index += 1
         rest = lines[index][1]
-    match = re.match(r"\s*([A-Za-z]+)", rest)
-    return bool(match) and match.group(1).lower() in FOLLOWING_NOUNS
+    match = re.match(r"\s*[-_]?\s*([A-Za-z]+)", rest)
+    return bool(match) and match.group(1).lower() in nouns
 
 
 def find_faults(path):
@@ -160,7 +176,8 @@ def find_faults(path):
                 faults.append((number, message))
         for match in re.finditer(r"\b([A-Za-z]{4,}ing)\b", text):
             word = match.group(1).lower()
-            if word == "following" and names_a_mode(lines, index, match.end()):
+            nouns = NAMES_BEFORE_A_NOUN.get(word)
+            if nouns and names_a_thing(lines, index, match.end(), nouns):
                 continue
             if word not in ALLOWED_ING:
                 faults.append(
@@ -256,6 +273,20 @@ def selftest():
             print("ok   the checker reports the following list")
         else:
             print("FAIL the checker accepted the following list")
+            failures += 1
+        # The words "diverging chart" are a technical name, and the word
+        # "diverging" before another word is not.
+        path.write_text("//! A diverging chart holds a zero line.\n")
+        if find_faults(path):
+            print("FAIL the checker read a diverging chart as a fault")
+            failures += 1
+        else:
+            print("ok   the checker accepts a diverging chart")
+        path.write_text("//! The chart draws two diverging lines.\n")
+        if find_faults(path):
+            print("ok   the checker reports two diverging lines")
+        else:
+            print("FAIL the checker accepted two diverging lines")
             failures += 1
         # A span between two back quotes must not raise a fault.
         path = Path(directory) / "case.rs"

@@ -189,7 +189,13 @@ impl Dashboard {
     /// - a target states an input unit that [`INPUT_UNITS`] does not hold, with
     ///   or without the suffix `/s`;
     /// - a target states an input unit, and its panel states the unit `percent`
-    ///   or the unit `seconds`. An input unit gives a count of bytes.
+    ///   or the unit `seconds`. An input unit gives a count of bytes;
+    /// - a target of a panel that is not a time series panel states the field
+    ///   `below` as `true`;
+    /// - a panel states the field `min`, and one of its targets draws below
+    ///   the zero line;
+    /// - a panel states a gradient, and one of its targets draws below the
+    ///   zero line.
     ///
     /// Both checks read the data sources that the dashboard declares. This
     /// method therefore accepts any name in a dashboard that declares no data
@@ -394,6 +400,38 @@ impl Dashboard {
                 }
             }
             Self::validate_grid_fields(panel)?;
+            // A diverging chart is a time series panel. Each other kind of
+            // panel draws no zero line, so it would ignore the field. ADR
+            // 0111 in docs/contributor/adr records the three checks.
+            if panel.diverges() {
+                if panel.kind != PanelKind::TimeSeries {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field below for a target. Only a panel of \
+                         the kind timeseries draws a series below a zero line",
+                        panel.title
+                    )));
+                }
+                // The zero line is the lower end of each side, so the chart
+                // can use no other lower end.
+                if panel.min.is_some() {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field min, and a target of it draws below \
+                         the zero line. Each side of that chart starts at the zero line",
+                        panel.title
+                    )));
+                }
+                // A gradient colours a chart of one series by the height of
+                // each row. The two sides of a diverging chart grow in two
+                // directions, and a reader tells the series apart by their
+                // colours.
+                if panel.gradient.is_some() {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states a gradient, and a target of it draws below the \
+                         zero line. That chart keeps the colour of each series",
+                        panel.title
+                    )));
+                }
+            }
             // A panel finds the frames of a target by its name. An empty name
             // and a name that two targets share would give no answer to that
             // search.
@@ -1346,6 +1384,38 @@ pub struct Part {
     pub gradient: Option<Gradient>,
 }
 
+impl Panel {
+    /// Returns `true` when one target of the panel draws below the zero line.
+    ///
+    /// A panel that returns `true` here draws a diverging chart. ADR 0111 in
+    /// `docs/contributor/adr` states the rule.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use thunderbox_core::Dashboard;
+    /// let text = r#"
+    /// title = "board"
+    /// [[panel]]
+    /// title = "network"
+    /// kind = "timeseries"
+    /// grid = { x = 0, y = 0, w = 12, h = 8 }
+    /// [[panel.target]]
+    /// source = "machine"
+    /// expr = "network.rx"
+    /// [[panel.target]]
+    /// source = "machine"
+    /// expr = "network.tx"
+    /// below = true
+    /// "#;
+    /// let dashboard = Dashboard::from_toml(text).unwrap();
+    /// assert!(dashboard.panels[0].diverges());
+    /// ```
+    pub fn diverges(&self) -> bool {
+        self.targets.iter().any(|target| target.below == Some(true))
+    }
+}
+
 /// One query that belongs to a panel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1383,6 +1453,18 @@ pub struct Target {
     /// them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
+    /// States whether a chart draws each series of this target below its zero
+    /// line.
+    ///
+    /// A diverging chart holds a zero line inside its plot. Some series grow
+    /// up from that line, and the others grow down from it. A time series
+    /// panel diverges when one of its targets states `true` here. The chart
+    /// mirrors the series, and the numbers stay as the data source gave them.
+    /// The runtime writes this value into [`crate::FieldConfig::below`] of
+    /// each series of the answer. A target that states no value draws above
+    /// the line. ADR 0111 in `docs/contributor/adr` states the rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub below: Option<bool>,
 }
 
 impl Target {
@@ -2966,6 +3048,125 @@ expr = "q"
         }
     }
 
+    /// Returns a dashboard of one panel of the stated kind. The panel holds
+    /// the stated lines, and then two targets. The second target holds the
+    /// stated line.
+    fn two_targets_below(kind: &str, panel_lines: &str, target_line: &str) -> String {
+        format!(
+            "title = \"x\"\n[[panel]]\ntitle = \"net\"\nkind = \"{kind}\"\n\
+             grid = {{ x = 0, y = 0, w = 6, h = 4 }}\n{panel_lines}\n\
+             [[panel.target]]\nsource = \"s\"\nexpr = \"rx\"\n\
+             [[panel.target]]\nsource = \"s\"\nexpr = \"tx\"\n{target_line}\n"
+        )
+    }
+
+    #[test]
+    fn from_toml_reads_the_field_below_of_a_target() {
+        let dash =
+            Dashboard::from_toml(&two_targets_below("timeseries", "", "below = true")).unwrap();
+        let targets = &dash.panels[0].targets;
+        assert_eq!((targets[0].below, targets[1].below), (None, Some(true)));
+        let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
+        assert_eq!(round, dash);
+        let plain = Dashboard::from_toml(&two_targets_below("timeseries", "", "")).unwrap();
+        assert!(
+            !plain.to_toml().unwrap().contains("below"),
+            "The writer leaves out a field that the target does not state."
+        );
+    }
+
+    #[test]
+    fn a_panel_diverges_when_one_of_its_targets_draws_below_the_zero_line() {
+        let diverges = |line: &str| {
+            Dashboard::from_toml(&two_targets_below("timeseries", "", line))
+                .unwrap()
+                .panels[0]
+                .diverges()
+        };
+        assert!(diverges("below = true"));
+        assert!(!diverges("below = false"));
+        assert!(!diverges(""));
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_target_below_the_zero_line_on_a_panel_that_is_not_a_chart() {
+        for kind in ["stat", "gauge", "bargauge", "table", "top"] {
+            let error = Dashboard::from_toml(&two_targets_below(kind, "", "below = true"))
+                .expect_err("Only a time series panel holds a zero line.")
+                .to_string();
+            assert_eq!(
+                error,
+                "The dashboard is not correct. panel \"net\" states the field below for a \
+                 target. Only a panel of the kind timeseries draws a series below a zero line",
+                "The kind {kind}."
+            );
+        }
+    }
+
+    #[test]
+    fn validate_accepts_a_target_that_states_below_as_false_on_each_kind_of_panel() {
+        for kind in ["timeseries", "stat", "gauge", "bargauge", "table", "top"] {
+            assert!(
+                Dashboard::from_toml(&two_targets_below(kind, "", "below = false")).is_ok(),
+                "The kind {kind} draws no series below a zero line, and it states none."
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_min_on_a_panel_that_diverges() {
+        let error = Dashboard::from_toml(&two_targets_below(
+            "timeseries",
+            "min = 5.0",
+            "below = true",
+        ))
+        .expect_err("The zero line is the lower end of each side.")
+        .to_string();
+        assert_eq!(
+            error,
+            "The dashboard is not correct. panel \"net\" states the field min, and a target \
+             of it draws below the zero line. Each side of that chart starts at the zero line"
+        );
+        assert!(
+            Dashboard::from_toml(&two_targets_below("timeseries", "min = 5.0", "")).is_ok(),
+            "A chart that does not diverge keeps its field min."
+        );
+        assert!(
+            Dashboard::from_toml(&two_targets_below(
+                "timeseries",
+                "max = 5.0",
+                "below = true"
+            ))
+            .is_ok(),
+            "The field max states the end of each side."
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_gradient_on_a_panel_that_diverges() {
+        let error = Dashboard::from_toml(&two_targets_below(
+            "timeseries",
+            "gradient = true",
+            "below = true",
+        ))
+        .expect_err("A chart that diverges keeps the colour of each series.")
+        .to_string();
+        assert_eq!(
+            error,
+            "The dashboard is not correct. panel \"net\" states a gradient, and a target of \
+             it draws below the zero line. That chart keeps the colour of each series"
+        );
+        assert!(
+            Dashboard::from_toml(&two_targets_below(
+                "timeseries",
+                "gradient = false",
+                "below = true"
+            ))
+            .is_ok(),
+            "A gradient that is off draws no gradient."
+        );
+    }
+
     #[test]
     fn a_source_keeps_the_options_that_its_own_type_reads() {
         let toml = r#"
@@ -3037,6 +3238,7 @@ expr = "up{job=\"$job\"}"
             name: None,
             legend: None,
             input: None,
+            below: None,
         };
         let mut values = BTreeMap::new();
         values.insert("job".to_string(), "web".to_string());
@@ -3413,6 +3615,20 @@ expr = "temperature.cores"
 
     /// The parts of a correct grid panel.
     const PARTS: &str = "[[panel.part]]\nkind = \"label\"\ntext = \"C{{core}}\"\n";
+
+    #[test]
+    fn validate_returns_an_error_for_a_target_below_the_zero_line_on_a_grid_panel() {
+        let text = grid_text("", PARTS)
+            .replace("expr = \"cpu.cores\"", "expr = \"cpu.cores\"\nbelow = true");
+        let error = Dashboard::from_toml(&text)
+            .expect_err("A grid panel draws no zero line.")
+            .to_string();
+        assert_eq!(
+            error,
+            "The dashboard is not correct. panel \"cores\" states the field below for a \
+             target. Only a panel of the kind timeseries draws a series below a zero line"
+        );
+    }
 
     /// Returns the message of the error for a dashboard of one grid panel.
     fn error_of(panel: &str, parts: &str) -> String {

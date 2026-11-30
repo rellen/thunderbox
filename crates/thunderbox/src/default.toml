@@ -73,6 +73,12 @@ legend = "C{{core}}"
 
 # The panel states the short form of a count of bytes. A label of the axis then
 # reads `12.3Mi/s`, and it fits a narrow chart.
+#
+# The panel draws a diverging chart, which holds a zero line in the middle of
+# its plot. The download fills up from that line. The second target states
+# `below = true`, so the upload fills down from that line. Each side has a
+# scale of its own, and each label reads the size of a value with no minus
+# sign.
 [[panel]]
 title = "network"
 kind = "timeseries"
@@ -85,6 +91,7 @@ expr = "network.rx"
 [[panel.target]]
 source = "machine"
 expr = "network.tx"
+below = true
 
 # The gradient colours each number of the table by its value. The fields min
 # and max give the range of the gradient, as they do for the bar gauge above.

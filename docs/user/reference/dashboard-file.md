@@ -265,7 +265,10 @@ These rules apply to the fields of a panel:
   `gradient` on a row panel and on a grid panel. It rejects `collapsed` on a
   panel that is not a row panel. It rejects `by`, `order`, `columns`, `rows`,
   and `[[panel.part]]` on a panel that is not a grid panel. It rejects a target
-  on a row panel.
+  on a row panel. It rejects a target that states `below = true` on a panel that
+  is not a time series panel.
+- A time series panel whose target states `below = true` draws a diverging
+  chart. Such a panel cannot state `min`, and it cannot state a gradient.
 - A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a
   gradient or a threshold, and not both. One of the two decides the colour of
   a number.
@@ -410,6 +413,7 @@ The page [Grid panel](panels/grid.md) states how each part draws.
 | `expr` | text | required | The text of the query. Only the data source reads this text. The text can hold a reference to a variable. |
 | `legend` | text | none | The pattern that names each series of the answer. The page [Legend patterns](legend-patterns.md) states the form. |
 | `input` | text | none | The unit that the tool behind the query reports. The runtime multiplies each number of the answer, so that it holds bytes, or bytes for each second. The tool can report bytes or bits. The values for bytes are `B`, `kB`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB`, and `TiB`. The values for bits are `bit`, `kbit`, `Kbit`, `Mbit`, `Gbit`, `Tbit`, `Kibit`, `Mibit`, `Gibit`, and `Tibit`. Each value can end in `/s`. The page [Numbers and units](numbers-and-units.md#input-unit) states the rule. |
+| `below` | true or false | `false` | The side of a diverging chart. The value `true` draws each series of this target below the zero line of a time series panel, and the chart mirrors those series. The numbers do not change. The page [Time series panel](panels/timeseries.md#diverging-chart) states the rule. |
 
 - A panel that holds several targets joins the answers of all of them.
 - The panel runs its targets in order. It stops at the first target that
@@ -419,6 +423,9 @@ The page [Grid panel](panels/grid.md) states how each part draws.
 - A target that states `input` converts the numbers of its own answer alone.
   A column that holds a unit already gives the panel an error. A panel that
   states the unit `percent`, the unit `seconds`, or the unit `celsius` cannot hold such a target.
+- A target that states `below = true` moves the series of its own answer
+  alone. Only a time series panel reads the field. A panel with such a target
+  draws a diverging chart, and it cannot state the field `min` or a gradient.
 - The page [Variables](variables.md#form-of-a-reference) states the form of
   a reference to a variable.
 
@@ -543,6 +550,9 @@ table `[time]`. Both texts name the same moment.
 | A grid panel states a `min` or a `max` of 0 in a table for `columns` or `rows`. | `panel "NAME" states columns.min = 0. A grid needs 1 column or more`, and the same sentence for `max`, and for `rows` |
 | A grid panel states a `min` that is above the `max`. | `panel "NAME" states columns.min = 5 and columns.max = 3. The min must not be above the max`, and the same sentence for `rows` |
 | A grid panel holds no part. | `panel "NAME" is a grid and holds no part. A grid needs at least one part, as in [[panel.part]]` |
+| A target of a panel that is not a time series panel states `below = true`. | `panel "NAME" states the field below for a target. Only a panel of the kind timeseries draws a series below a zero line` |
+| A panel states the field `min`, and one of its targets states `below = true`. | `panel "NAME" states the field min, and a target of it draws below the zero line. Each side of that chart starts at the zero line` |
+| A panel states a gradient, and one of its targets states `below = true`. | `panel "NAME" states a gradient, and a target of it draws below the zero line. That chart keeps the colour of each series` |
 | A row panel does not span the whole width of the grid with one row. | `row "NAME" must span the whole grid with one row, as in grid = { x = 0, y = Y, w = 24, h = 1 }` |
 | A row panel holds a target. | `row "NAME" holds a target. A row panel shows no data` |
 | A panel that is not a row panel states the field `collapsed`. | `panel "NAME" states the field collapsed. Only a panel of the kind row reads that field` |
@@ -609,5 +619,8 @@ kind, and the text of each error.
   states why a duration that does not fit returns an error.
 - [Architecture decision record 0074](../../contributor/adr/0074-validate-checks-the-time-range.md)
   states why the program checks the width of the time range.
+- [Architecture decision record 0111](../../contributor/adr/0111-a-chart-can-draw-some-series-below-a-zero-line.md)
+  states why a target states the side of its series, and why a diverging chart
+  states no `min` and no gradient.
 - [Row panels and the place of a panel](../explanation/row-panels-and-the-place-of-a-panel.md)
   explains why no panel crosses the line of a row panel.

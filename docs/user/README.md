@@ -39,6 +39,7 @@ the need of the reader. A person who contributes to thunderbox reads
 | [Colour a value that reaches a bound](how-to/colour-a-value-that-reaches-a-bound.md) | Add thresholds to a panel. |
 | [Colour a chart by its height](how-to/colour-a-chart-by-its-height.md) | Add a gradient to a time series panel. |
 | [Colour a number by its value](how-to/colour-a-number-by-its-value.md) | Add a gradient to a panel of numbers. |
+| [Draw the download above and the upload below one line](how-to/draw-the-download-above-and-the-upload-below-one-line.md) | Add the field `below` to a target of a time series panel. |
 | [Show an earlier window](how-to/show-an-earlier-window.md) | Move and scale the time range with the keys. |
 | [Start each chart of a stack at the same cell](how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | Use the rule `align = "column"`. |
 | [Put a space or a corner beside each panel title](how-to/put-a-space-or-a-corner-beside-each-panel-title.md) | Add the field `title_padding` to the dashboard. |

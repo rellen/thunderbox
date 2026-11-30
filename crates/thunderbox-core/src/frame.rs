@@ -259,6 +259,18 @@ pub struct FieldConfig {
     /// when it writes the number.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bits: Option<bool>,
+    /// States whether a diverging chart draws this column below its zero
+    /// line.
+    ///
+    /// A diverging chart holds a zero line inside its plot. A column that
+    /// states `true` here grows down from that line, and each other column
+    /// grows up from it. The numbers of the column do not change. The runtime
+    /// of a dashboard writes this value from the field `below` of a target. A
+    /// program that gives frames to a time series panel directly can state
+    /// it too. Every other kind of panel ignores this field. ADR 0111 in
+    /// `docs/contributor/adr` states the rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub below: Option<bool>,
     /// The smallest value that an axis shows.
     pub min: Option<f64>,
     /// The largest value that an axis shows.
@@ -561,6 +573,20 @@ mod tests {
         assert!(text.contains("bits = true"), "{text}");
         let back: FieldConfig = toml::from_str(&text).unwrap();
         assert_eq!(back, config);
+    }
+
+    #[test]
+    fn the_field_below_survives_a_round_trip_and_an_ordinary_configuration_writes_no_such_key() {
+        let config = FieldConfig {
+            below: Some(true),
+            ..Default::default()
+        };
+        let text = toml::to_string(&config).unwrap();
+        assert!(text.contains("below = true"), "{text}");
+        let back: FieldConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back, config);
+        let plain = toml::to_string(&FieldConfig::default()).unwrap();
+        assert!(!plain.contains("below"), "The form changed. {plain}");
     }
 
     #[test]

@@ -52,7 +52,7 @@ on `thunderbox-core`.
 
 | item | what it is |
 |---|---|
-| `TimeSeriesPanel` | The panel of the kind `timeseries`. |
+| `TimeSeriesPanel` | The panel of the kind `timeseries`. Its method `diverging` states that the chart holds a zero line, and a column that states `FieldConfig::below` draws below that line. |
 | `TimeLabels` | The choice of the labels of the axis of time of a `TimeSeriesPanel`: the distance from the present moment, or the clock time of each place. |
 | `StatPanel` | The panel of the kind `stat`. |
 | `GaugePanel` | The panel of the kind `gauge`. |
@@ -142,10 +142,10 @@ cargo run -p thunderbox-dashboard --example full_embed
 | item | what it is |
 |---|---|
 | `Dashboard` | The dashboard document. `Dashboard::from_toml` reads it, and `Dashboard::validate` checks it. |
-| `Panel`, `PanelKind`, `GridPos`, `Target`, `Variable`, `SourceDecl`, `Align` | The parts of a dashboard. |
+| `Panel`, `PanelKind`, `GridPos`, `Target`, `Variable`, `SourceDecl`, `Align` | The parts of a dashboard. `Target::below` states that a chart draws the series of a target below its zero line, and `Panel::diverges` tells if a panel holds such a target. |
 | `Part`, `PartKind`, `GridOrder`, `Limit` | The parts of a cell of a grid panel, the order in which the cells fill the panel, and the smallest and the largest count of columns or of rows. A `Panel` holds its parts in the field `parts`. |
 | `GRID_COLUMNS` | The width of the grid: 24 columns. |
-| `Frame`, `Field`, `FieldConfig`, `Values`, `Threshold` | The answer of a data source, and the configuration of a column. A `Frame` holds the field `target`, which the runtime sets to the name of the target that the frame answers. A data source never sets that field. `FieldConfig` holds the unit, the decimal places, the scale, the short form, the form in bits, the range, and the thresholds of a column. |
+| `Frame`, `Field`, `FieldConfig`, `Values`, `Threshold` | The answer of a data source, and the configuration of a column. A `Frame` holds the field `target`, which the runtime sets to the name of the target that the frame answers. A data source never sets that field. `FieldConfig` holds the unit, the decimal places, the scale, the short form, the form in bits, the range, and the thresholds of a column. `FieldConfig::below` states that a diverging chart draws the column below its zero line. |
 | `Query`, `QueryRequest`, `SourceUid` | A query, and the context that a data source needs to answer it. |
 | `max_data_points` | The function that returns the point limit of a panel. |
 | `Reduce` | The step that reduces a column of numbers to one number. |

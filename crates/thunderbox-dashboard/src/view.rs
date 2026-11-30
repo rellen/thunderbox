@@ -296,6 +296,12 @@ impl DashboardView {
         .options(PanelOptions::from_panel(panel))
         .value_labels(panel.value_labels.unwrap_or_default())
         .gradient(panel.gradient.as_ref())
+        // A panel diverges when one of its targets draws below the zero
+        // line. The chart also reads that fact from each series. The panel
+        // states it here too, so the zero line keeps its place while such a
+        // target holds no series. ADR 0111 in docs/contributor/adr records
+        // the rule.
+        .diverging(panel.diverges())
         .focused(selected);
         // The panel draws the window that a person asked for, and not the
         // window that the data happens to cover. A snapshot that holds no

@@ -18,6 +18,9 @@ A chart of one series keeps every dot of its fill. Such a chart can also
 colour each cell by its height. The section [Gradient](#gradient) states that
 rule.
 
+A chart can also draw some series above a zero line and the others below it.
+The section [Diverging chart](#diverging-chart) states that rule.
+
 The example below is a part of a dashboard file, and it does not load alone.
 The file also needs a `title`, and a table `[source.machine]` of the kind
 `sysinfo`.
@@ -66,7 +69,8 @@ each column holds one value for each row.
   [Time ranges](../time-ranges.md#labels-of-the-axis-of-time) states both
   forms.
 - The axis of values holds three labels: the value at the bottom, the value in
-  the middle, and the value at the top.
+  the middle, and the value at the top. A diverging chart holds the end of
+  each side and the value 0 in their place.
 - The labels of the axis of values stand at the right of their column by
   default. Each label then ends at the axis, and the labels end in the same
   cell. The field `value_labels` chooses the side.
@@ -155,6 +159,79 @@ gradient too. Such a panel colours a number by its value. The page
 [Numbers and units](../numbers-and-units.md#gradient-of-a-number) states that
 rule.
 
+## Diverging chart
+
+A diverging chart holds a zero line in the middle of its plot. The plot is the
+part of the chart between the axes. Some series grow up from the zero line,
+and the others grow down from it. A reader then sees two directions in one
+panel, such as the download and the upload of a network.
+
+A target that states `below = true` draws its series below the zero line. Each
+other target draws its series above that line. A panel diverges when one of
+its targets states `below = true`.
+
+The example below is a part of a dashboard file, and it does not load alone.
+
+```toml
+[[panel]]
+title = "network"
+kind = "timeseries"
+unit = "bytes/s"
+grid = { x = 0, y = 0, w = 12, h = 8 }
+
+[[panel.target]]
+source = "machine"
+expr = "network.rx"
+
+[[panel.target]]
+source = "machine"
+expr = "network.tx"
+below = true
+```
+
+The side above the zero line is the upper side, and the side below the line is
+the lower side. The chart follows these rules:
+
+- The chart mirrors each series of the lower side. The numbers stay as the data
+  source gave them, so another panel of the same query shows the same numbers.
+- The zero line lies in the middle of the plot. A plot with an odd count of
+  rows gives the row in the middle to the upper side.
+- A plot of one row holds the upper side alone. It draws no series of the lower
+  side.
+- The zero line keeps its place while one side holds no series. A target that
+  returns no data is an example.
+- The chart fills each series from the zero line to its line. The fill goes up
+  on the upper side, and it goes down on the lower side.
+- The two sides share no cell. Each side holds a row of dots of its own for
+  the value 0, next to the zero line.
+- Each side has a scale of its own. Each side ends at the largest value of its
+  own series, so a small upload keeps its shape beside a large download. The
+  labels state the two ends.
+- The field `max` of the panel gives both sides one end. The heights of the
+  two sides then compare.
+- The axis of values holds three labels. The top row holds the end of the upper
+  side. The last row of the upper side holds the value 0. The bottom row holds
+  the end of the lower side.
+- Each label states the size of a value, so no label holds a minus sign. An
+  upload of `1.2Mi/s` reads `1.2Mi/s`. The unit, the scale, the short form,
+  and the form in bits apply as they do for each other chart.
+- A side that holds no series has no end, and its label stays empty. A plot of
+  two rows shows the two ends, and it shows no label for the value 0.
+- A number below 0 has no size on such a chart. The chart draws it on the zero
+  line of its side.
+- Several series of one side follow the rules of a chart of several series.
+  The lower side applies those rules as a mirror shows them. Each series there
+  shows its fill from its line up to the next line above it.
+- The legend, the colour of each series, the glyph, and a hole in the data
+  follow the rules of each other chart.
+- Such a panel cannot state the field `min`, because each side starts at the
+  zero line. It cannot state a gradient, because it keeps the colour of each
+  series. The page [The dashboard file](../dashboard-file.md#second-step-dashboardvalidate)
+  gives the text of each error.
+
+The end of a side follows the rules of the next section, with one change: the
+lower end of each side is the zero line.
+
 ## Ends of the axis of values
 
 The panel finds each end of the axis with the first rule that applies:
@@ -193,11 +270,11 @@ explains the rule.
 | `scale` | The panel writes the labels of the axis of values on this scale, when the labels hold a count of bytes. A panel that states no scale takes the scale of the first series, and then the IEC scale. |
 | `short` | The panel writes the labels of the axis of values with no letter `B` when the value is `true`. A panel that states no value takes the form of the first series, and then the long form. |
 | `bits` | The panel writes the labels of the axis of values in bits when the value is `true`. A panel that states no value takes the form of the first series, and then bytes. |
-| `min` | The panel puts this value at the bottom of the axis of values. The value counts bits when the panel states `bits = true`. |
-| `max` | The panel puts this value at the top of the axis of values. The value counts bits when the panel states `bits = true`. |
+| `min` | The panel puts this value at the bottom of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart cannot state this field. |
+| `max` | The panel puts this value at the top of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart puts this value at the end of each side. |
 | `value_labels` | The panel draws the labels of the axis of values at this side of their column. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. A panel that states no value uses `"right"`. |
-| `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. |
-| `[[panel.target]]` | The panel draws the answer of each target. |
+| `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. A diverging chart cannot state this field. |
+| `[[panel.target]]` | The panel draws the answer of each target. A target that states `below = true` draws its series below the zero line of a diverging chart. The section [Diverging chart](#diverging-chart) states the rule. |
 
 The panel ignores the field `reduce` and the thresholds.
 
@@ -245,3 +322,6 @@ The legend names each series. The page
   series alone.
 - [Architecture decision record 0109](../../../contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
   states why a chart with few rows keeps the hot colours.
+- [Architecture decision record 0111](../../../contributor/adr/0111-a-chart-can-draw-some-series-below-a-zero-line.md)
+  states why a diverging chart mirrors a series, and why each side has a scale
+  of its own.

@@ -409,6 +409,20 @@ of `timeseries.rs` selects between the two rules.
 [ADR 0109](adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
 states the rule.
 
+A diverging chart holds a zero line in the middle of its plot. A target of the
+dashboard file states `below = true`, and the runtime writes that fact into
+`FieldConfig::below` of each series of the answer (`mark_below` in
+`query.rs`). The runtime changes no number. The time series panel mirrors each
+such series, and it draws the chart through the same code as each other chart.
+The module `diverging.rs` of `thunderbox-widgets` holds the arithmetic, and it
+draws nothing: the rows of each side, the end of each side, the place of a
+value, and the text of each label. The axis of such a chart counts in rows of
+dots. Each side holds a row of dots of its own for the value 0, so the two
+sides share no cell. The chart needs the count of the rows of its plot first,
+so it draws two charts more than a chart with no zero line.
+[ADR 0111](adr/0111-a-chart-can-draw-some-series-below-a-zero-line.md) states
+the rules.
+
 ## 7. The layout of the grid
 
 A dashboard places each panel on a grid of 24 columns. The rows of the grid
@@ -552,6 +566,7 @@ documents of each feature that exists.
 | the time series panel | [reference](../user/reference/panels/timeseries.md) | 0007, 0008, 0036, 0069, 0091, 0096 |
 | the field `gradient` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [time series panel](../user/reference/panels/timeseries.md#gradient), [how-to](../user/how-to/colour-a-chart-by-its-height.md) | 0102, 0109 |
 | the field `gradient` of a panel of numbers | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [numbers and units](../user/reference/numbers-and-units.md#gradient-of-a-number), [how-to](../user/how-to/colour-a-number-by-its-value.md) | 0108 |
+| the field `below` of a target, and the diverging chart | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [time series panel](../user/reference/panels/timeseries.md#diverging-chart), [how-to](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) | 0096, 0111 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
 | the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065 |
 | the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087 |

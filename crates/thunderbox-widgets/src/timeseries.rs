@@ -13,6 +13,7 @@ use thunderbox_core::{
     AxisGradient, FieldConfig, Frame, Gradient, GradientColor, LabelAlign, TimeWindow, Timestamp,
 };
 
+use crate::diverging::{self, DotAxis, LOWER_BASE, UPPER_BASE};
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
 use crate::theme::terminal_color;
 use crate::{
@@ -57,6 +58,7 @@ pub struct TimeSeriesPanel<'a> {
     value_labels: LabelAlign,
     time_labels: TimeLabels,
     gradient: Option<&'a Gradient>,
+    diverging: bool,
 }
 
 impl<'a> TimeSeriesPanel<'a> {
@@ -76,7 +78,47 @@ impl<'a> TimeSeriesPanel<'a> {
             value_labels: LabelAlign::default(),
             time_labels: TimeLabels::default(),
             gradient: None,
+            diverging: false,
         }
+    }
+
+    /// States whether the chart is a diverging chart.
+    ///
+    /// A diverging chart holds a zero line in the middle of its plot. A
+    /// series whose column states [`FieldConfig::below`] grows down from that
+    /// line, and each other series grows up from it. The chart mirrors the
+    /// series, and it reads each number as the data source gave it. Each side
+    /// has a scale of its own, and the field `max` of the [`PanelOptions`]
+    /// gives both sides one end. A label of the axis of values names the end
+    /// of each side and the zero line, with no minus sign. ADR 0111 in
+    /// `docs/contributor/adr` states each rule.
+    ///
+    /// The default is `false`. A chart also diverges when one of its series
+    /// states [`FieldConfig::below`]. A caller needs this method only to keep
+    /// the zero line in its place while no such series holds a value. A
+    /// diverging chart draws no gradient.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use thunderbox_core::{Field, FieldConfig, Frame};
+    /// # use thunderbox_widgets::{PanelData, Theme, TimeSeriesPanel};
+    /// # let theme = Theme::default();
+    /// let upload = Field::f64("tx", vec![Some(2.0), Some(3.0)]).with_config(FieldConfig {
+    ///     below: Some(true),
+    ///     ..FieldConfig::default()
+    /// });
+    /// let frames = vec![Frame::new(vec![
+    ///     Field::time("time", vec![0, 1000]),
+    ///     Field::f64("rx", vec![Some(5.0), Some(8.0)]),
+    ///     upload,
+    /// ])];
+    /// let panel = TimeSeriesPanel::new("network", PanelData::Frames(&frames), &theme)
+    ///     .diverging(true);
+    /// ```
+    pub fn diverging(mut self, diverging: bool) -> Self {
+        self.diverging = diverging;
+        self
     }
 
     /// States the gradient that colours the chart by the height of each cell.
@@ -247,22 +289,80 @@ impl<'a> TimeSeriesPanel<'a> {
         let Some((plot, now)) = self.plot() else {
             return 0;
         };
-        needed_label_width(
-            &plot,
-            self.time_labels,
-            now,
-            self.options.format_for(&plot.config),
+        let values = if self.diverges(&plot) {
+            let (upper, zero, lower) = self.side_labels(&plot, &self.ends_of(&plot));
+            [upper, Some(zero), lower]
+                .into_iter()
+                .flatten()
+                .map(|text| Line::from(text).width())
+                .max()
+                .unwrap_or(0) as u16
+        } else {
+            let format = self.options.format_for(&plot.config);
+            widest(&y_labels(plot.y_bounds, format, Style::default()))
+        };
+        needed_label_width(&plot, self.time_labels, now, values)
+    }
+
+    /// Returns `true` when the chart of this plot is a diverging chart.
+    ///
+    /// The chart diverges when the caller states it with
+    /// [`TimeSeriesPanel::diverging`], and when one series of the plot draws
+    /// below the zero line.
+    fn diverges(&self, plot: &Plot) -> bool {
+        self.diverging || plot.series.iter().any(|series| series.below)
+    }
+
+    /// Returns the end of each side of a diverging chart.
+    ///
+    /// The field `max` of the panel is the end of both sides. A panel that
+    /// shows bits states that field in bits, and
+    /// [`PanelOptions::limits_of_panel`] holds that rule. A diverging chart
+    /// reads no field `min`, because each side starts at the zero line.
+    fn ends_of(&self, plot: &Plot) -> Ends {
+        let (_, max) = self.options.limits_of_panel(&plot.config);
+        Ends::of(plot, max)
+    }
+
+    /// Returns the text of the end of the upper side, of the zero line, and
+    /// of the end of the lower side.
+    ///
+    /// Each text is the size of a value, so no text holds a minus sign. The
+    /// format is the format of each other label of this panel.
+    fn side_labels(&self, plot: &Plot, ends: &Ends) -> (Option<String>, String, Option<String>) {
+        let format = self.options.format_for(&plot.config);
+        (
+            ends.upper.map(|end| format.text(end)),
+            format.text(0.0),
+            ends.lower.map(|end| format.text(end)),
         )
     }
 
     /// Returns the block, the axes, and the labels that every chart of the
-    /// panel shares.
+    /// panel shares. The axis of values holds a label at its lower end, at its
+    /// middle, and at its upper end.
     fn chart_parts(&self, plot: &Plot, now: f64, area: Rect, block: Block<'a>) -> ChartParts<'a> {
-        let mut value_labels = y_labels(
+        let labels = y_labels(
             plot.y_bounds,
             self.options.format_for(&plot.config),
             self.theme.muted,
         );
+        self.parts_with_labels(plot, now, area, block, labels)
+    }
+
+    /// Returns the block, the axes, and the labels that every chart of the
+    /// panel shares.
+    ///
+    /// The list `value_labels` holds the labels of the axis of values, from
+    /// the lower end of the axis to the upper end.
+    fn parts_with_labels(
+        &self,
+        plot: &Plot,
+        now: f64,
+        area: Rect,
+        block: Block<'a>,
+        mut value_labels: Vec<Line<'static>>,
+    ) -> ChartParts<'a> {
         // A caller that draws a stack of panels states one width for the whole
         // stack. Every chart of the stack then starts at the same cell.
         if let Some(width) = self.label_width {
@@ -318,13 +418,13 @@ impl<'a> TimeSeriesPanel<'a> {
         layer: Layer,
         named: bool,
     ) -> Vec<Dataset<'p>> {
-        let floor = plot.y_bounds[0];
         plot.series
             .iter()
             .enumerate()
             .skip(series.start)
             .take(series.len())
             .flat_map(|(i, s)| {
+                let floor = plot.base_of(s);
                 let color = match layer {
                     Layer::Identified => series_id(i),
                     Layer::Line | Layer::Area => self.theme.series_color(i),
@@ -341,7 +441,9 @@ impl<'a> TimeSeriesPanel<'a> {
                         ds
                     };
                     match layer {
-                        // Fill the area down to the bottom of the axis.
+                        // Fill the area from the line to the base of the
+                        // series. The base is the bottom of the axis, or the
+                        // zero line of a diverging chart.
                         Layer::Area => ds.graph_type(GraphType::Area).fill_to_y(floor),
                         Layer::Line | Layer::Identified => ds.graph_type(GraphType::Line),
                     }
@@ -369,7 +471,19 @@ impl<'a> TimeSeriesPanel<'a> {
     /// - one chart of all the lines;
     /// - the blank frame;
     /// - the real frame.
-    fn render_composed(&self, parts: &ChartParts<'a>, plot: &Plot, area: Rect, buf: &mut Buffer) {
+    ///
+    /// The argument `lower_from` holds the first row of the lower side of a
+    /// diverging chart, and `None` for each other chart. A fill below the
+    /// zero line grows down, so [`Drawn::paint_owners`] reads the rows of that
+    /// side as a mirror shows them.
+    fn render_composed(
+        &self,
+        parts: &ChartParts<'a>,
+        plot: &Plot,
+        lower_from: Option<u16>,
+        area: Rect,
+        buf: &mut Buffer,
+    ) {
         let draw = |datasets: Vec<Dataset<'_>>| parts.scratch(datasets, area);
         let count = plot.series.len();
         // The legend datasets hold the name and the colour of a series and no
@@ -393,6 +507,7 @@ impl<'a> TimeSeriesPanel<'a> {
                 .map(|k| draw(self.datasets(plot, k..k + 1, Layer::Area, false)))
                 .collect(),
             lines: draw(self.datasets(plot, 0..count, Layer::Identified, false)),
+            lower_from,
         };
         parts.chart(legend()).render(area, buf);
         drawn.paint_owners(buf, area);
@@ -469,6 +584,69 @@ impl<'a> TimeSeriesPanel<'a> {
         }
     }
 
+    /// Draws a diverging chart.
+    ///
+    /// The method needs the count of the rows of the plot before it can put
+    /// the zero line in the middle. ratatui selects the plot, so the method
+    /// first draws the chart of today into scratch buffers and reads the rows
+    /// there ([`plot_rows`]). It then mirrors the series that draw below the
+    /// line ([`diverge`]), and it draws the chart through the same code as
+    /// each other chart. ADR 0111 in docs/contributor/adr states the rules.
+    ///
+    /// The draw holds 2 charts more than the same chart with no zero line:
+    /// the reference and the probe of the rows.
+    fn render_diverging(
+        &self,
+        plot: &Plot,
+        now: f64,
+        block: Block<'a>,
+        area: Rect,
+        buf: &mut Buffer,
+    ) {
+        let style = self.theme.muted;
+        let ends = self.ends_of(plot);
+        let (upper, zero, lower) = self.side_labels(plot, &ends);
+        let lines = |texts: Vec<String>| -> Vec<Line<'static>> {
+            texts
+                .into_iter()
+                .map(|text| Line::from(Span::styled(text, style)))
+                .collect()
+        };
+        // The chart takes the width of its label column from its widest
+        // label. The first chart holds the same three texts as the last
+        // chart, so both give the plot the same cells.
+        let first = lines(diverging::label_rows(
+            3,
+            upper.clone(),
+            zero.clone(),
+            lower.clone(),
+        ));
+        let probe = self.parts_with_labels(plot, now, area, block.clone(), first);
+        let empty = probe.scratch(Vec::new(), area);
+        let Some(rows) = plot_rows(&probe, plot, &empty, area) else {
+            // The area holds no row for a plot, so the chart draws its frame
+            // alone.
+            return probe.chart(Vec::new()).render(area, buf);
+        };
+        let count = rows.end - rows.start;
+        let axis = DotAxis::new(count, self.marker.vertical_subcells());
+        let diverged = diverge(plot, &ends, &axis);
+        let labels = lines(diverging::label_rows(count, upper, zero, lower));
+        let parts = self.parts_with_labels(&diverged, now, area, block, labels);
+        if self.filled && diverged.series.len() >= 2 {
+            let (above, _) = diverging::side_rows(count);
+            self.render_composed(&parts, &diverged, Some(rows.start + above), area, buf);
+        } else {
+            let layer = if self.filled {
+                Layer::Area
+            } else {
+                Layer::Line
+            };
+            let datasets = self.datasets(&diverged, 0..diverged.series.len(), layer, true);
+            parts.chart(datasets).render(area, buf);
+        }
+    }
+
     /// Returns the points to draw, and the present moment.
     ///
     /// The method returns `None` when the panel draws no chart. A panel draws
@@ -510,6 +688,24 @@ struct Plot {
     /// values takes its unit, its decimal places, its scale, and its form from
     /// this value. The panel wins where it states a field.
     config: FieldConfig,
+    /// States whether the points stand on the axis of a diverging chart.
+    /// [`diverge`] returns such a plot.
+    diverged: bool,
+}
+
+impl Plot {
+    /// Returns the place on the axis of values where the fill of a series
+    /// starts.
+    ///
+    /// The fill of a chart starts at the bottom of the axis. The fill of a
+    /// diverging chart starts at the zero line of the side of the series.
+    fn base_of(&self, series: &Series) -> f64 {
+        match (self.diverged, series.below) {
+            (false, _) => self.y_bounds[0],
+            (true, false) => UPPER_BASE,
+            (true, true) => LOWER_BASE,
+        }
+    }
 }
 
 /// One series of the chart.
@@ -519,6 +715,11 @@ struct Series {
     points: Vec<(f64, f64)>,
     /// The runs of the series. Each run is a range of `points`.
     runs: Vec<Range<usize>>,
+    /// States whether a diverging chart draws the series below its zero line.
+    /// The column states it in [`FieldConfig::below`].
+    below: bool,
+    /// The largest value that the data source declares for the column.
+    declared_max: Option<f64>,
 }
 
 /// Reads the frames and returns the points to draw.
@@ -596,6 +797,8 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
                     name: field.display_name(),
                     points,
                     runs,
+                    below: field.config.below == Some(true),
+                    declared_max: field.config.max,
                 });
             }
         }
@@ -637,7 +840,92 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
         x_bounds: [x0, x1],
         y_bounds: [y0, y1],
         config,
+        diverged: false,
     })
+}
+
+/// The largest value that each side of a diverging chart shows.
+///
+/// A side that holds no value has no end.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Ends {
+    /// The end of the side above the zero line.
+    upper: Option<f64>,
+    /// The end of the side below the zero line.
+    lower: Option<f64>,
+}
+
+impl Ends {
+    /// Returns the end of each side of a plot.
+    ///
+    /// Each side has a scale of its own. The argument `max` holds the field
+    /// `max` of the panel, which is the end of both sides.
+    /// [`diverging::side_end`] holds the rule of one side. A value below 0
+    /// has no size, so it counts as 0.
+    fn of(plot: &Plot, max: Option<f64>) -> Self {
+        let end = |below: bool| {
+            let side = || plot.series.iter().filter(move |s| s.below == below);
+            let largest = side()
+                .flat_map(|s| s.points.iter().map(|(_, v)| v.max(0.0)))
+                .reduce(f64::max);
+            let declared = side().filter_map(|s| s.declared_max).reduce(f64::max);
+            diverging::side_end(largest, declared, max)
+        };
+        Self {
+            upper: end(false),
+            lower: end(true),
+        }
+    }
+}
+
+/// Returns the plot of a diverging chart.
+///
+/// The function mirrors each series that draws below the zero line. It puts
+/// each value on the axis of `axis`, which counts in rows of dots, so the two
+/// sides share no cell. [`DotAxis`] states that axis. The numbers of the
+/// frames do not change.
+///
+/// A plot of one row holds no lower side. A series that draws below the line
+/// then keeps its name and loses its points.
+fn diverge(plot: &Plot, ends: &Ends, axis: &DotAxis) -> Plot {
+    let series = plot
+        .series
+        .iter()
+        .map(|s| {
+            let end = if s.below { ends.lower } else { ends.upper };
+            let place = |value: f64| match (s.below, end) {
+                (false, Some(end)) => Some(axis.upper(value, end)),
+                (true, Some(end)) => axis.lower(value, end),
+                (_, None) => None,
+            };
+            let points: Vec<(f64, f64)> = s
+                .points
+                .iter()
+                .filter_map(|&(time, value)| Some((time, place(value)?)))
+                .collect();
+            // Each point of a side that has a row keeps its place in the
+            // list, so each run keeps its range.
+            let runs = if points.len() == s.points.len() {
+                s.runs.clone()
+            } else {
+                Vec::new()
+            };
+            Series {
+                name: s.name.clone(),
+                points,
+                runs,
+                below: s.below,
+                declared_max: s.declared_max,
+            }
+        })
+        .collect();
+    Plot {
+        series,
+        x_bounds: plot.x_bounds,
+        y_bounds: axis.bounds(),
+        config: plot.config.clone(),
+        diverged: true,
+    }
 }
 
 /// Returns the labels of the axis that holds time.
@@ -725,21 +1013,19 @@ fn y_labels(bounds: [f64; 2], format: NumberFormat<'_>, style: Style) -> Vec<Lin
 /// below that column. The chart puts the last character of that time label
 /// below the axis of values. That label therefore needs one cell less than its
 /// own width.
-fn needed_label_width(
-    plot: &Plot,
-    time_labels: TimeLabels,
-    now: f64,
-    format: NumberFormat<'_>,
-) -> u16 {
-    let values = y_labels(plot.y_bounds, format, Style::default())
-        .iter()
-        .map(Line::width)
-        .max()
-        .unwrap_or(0) as u16;
+///
+/// The argument `values` holds the width of the widest label of the axis of
+/// values.
+fn needed_label_width(plot: &Plot, time_labels: TimeLabels, now: f64, values: u16) -> u16 {
     let first_time = axis_labels(time_labels, plot.x_bounds, now, Style::default())
         .first()
         .map_or(0, Line::width) as u16;
     values.max(first_time.saturating_sub(1))
+}
+
+/// Returns the width of the widest label of a list.
+fn widest(labels: &[Line<'_>]) -> u16 {
+    labels.iter().map(Line::width).max().unwrap_or(0) as u16
 }
 
 /// Returns the widest column of labels that a chart of this area accepts.
@@ -813,10 +1099,14 @@ impl Widget for &TimeSeriesPanel<'_> {
             return render_message(block, NO_DATA, self.theme.muted, area, buf);
         };
 
+        if self.diverges(&plot) {
+            return self.render_diverging(&plot, now, block, area, buf);
+        }
+
         let parts = self.chart_parts(&plot, now, area, block);
         let several = plot.series.len() >= 2;
         if self.filled && several {
-            self.render_composed(&parts, &plot, area, buf);
+            self.render_composed(&parts, &plot, None, area, buf);
         } else {
             let layer = if self.filled {
                 Layer::Area
@@ -1015,6 +1305,9 @@ struct Drawn {
     /// The `Line` datasets of all series. The colour of a cell names the
     /// series that owns the cell (`series_id`).
     lines: Buffer,
+    /// The first row of the lower side of a diverging chart, or `None` for
+    /// each other chart.
+    lower_from: Option<u16>,
 }
 
 impl Drawn {
@@ -1038,10 +1331,17 @@ impl Drawn {
         let count = self.areas.len();
         let mut has_area = vec![false; count];
         let mut area_top = vec![None; count];
+        // The fill of the lower side of a diverging chart grows down from the
+        // zero line. A mirror at that line turns it into a fill that grows
+        // up, and `owner` then applies its rule with no change. The mirror of
+        // a row is the distance from the last row of the area.
+        let mut mirror_top = vec![None; count];
+        let mirror = |y: u16| area.bottom().saturating_sub(1).saturating_sub(y);
         for x in area.left()..area.right() {
-            for (k, top) in area_top.iter_mut().enumerate() {
-                *top =
-                    (area.top()..area.bottom()).find(|&y| area_cells[k][self.empty.index_of(x, y)]);
+            for k in 0..count {
+                let holds = |y: &u16| area_cells[k][self.empty.index_of(x, *y)];
+                area_top[k] = (area.top()..area.bottom()).find(holds);
+                mirror_top[k] = (area.top()..area.bottom()).rev().find(holds).map(mirror);
             }
             for y in area.top()..area.bottom() {
                 let at = self.empty.index_of(x, y);
@@ -1052,7 +1352,13 @@ impl Drawn {
                 for (k, has) in has_area.iter_mut().enumerate() {
                     *has = area_cells[k][at];
                 }
-                if let Some(k) = owner(line, &has_area, &area_top) {
+                let below_the_line = self.lower_from.is_some_and(|from| y >= from);
+                let tops = if below_the_line {
+                    &mirror_top
+                } else {
+                    &area_top
+                };
+                if let Some(k) = owner(line, &has_area, tops) {
                     buf[(x, y)] = self.areas[k].content()[at].clone();
                 }
             }
@@ -3524,6 +3830,637 @@ ________________________________________________________________________________
                 "Row {y}."
             );
         }
+    }
+
+    // The tests below hold the rules of a diverging chart. ADR 0111 in
+    // docs/contributor/adr records the decisions.
+
+    /// Returns a column that a diverging chart draws below its zero line.
+    fn below(name: &str, values: Vec<Option<f64>>) -> Field {
+        Field::f64(name, values).with_config(FieldConfig {
+            below: Some(true),
+            ..FieldConfig::default()
+        })
+    }
+
+    /// Returns one frame of the stated columns, with one moment for each
+    /// second.
+    fn frame_with(fields: Vec<Field>) -> Vec<Frame> {
+        let stamps: Vec<i64> = (0..fields[0].len() as i64).map(|i| i * 1000).collect();
+        let mut all = vec![Field::time("time", stamps)];
+        all.extend(fields);
+        vec![Frame::named("net", all)]
+    }
+
+    /// Returns a download above the zero line and an upload below it.
+    fn down_and_up(rx: Vec<Option<f64>>, tx: Vec<Option<f64>>) -> Vec<Frame> {
+        frame_with(vec![Field::f64("rx", rx), below("tx", tx)])
+    }
+
+    /// Returns values that rise in equal steps from 0 to `top`.
+    fn rise_to(top: f64, len: usize) -> Vec<Option<f64>> {
+        (0..len)
+            .map(|i| Some(top * i as f64 / (len - 1) as f64))
+            .collect()
+    }
+
+    /// Returns the options of a panel that states the field `max`.
+    fn max_of(max: f64) -> PanelOptions<'static> {
+        PanelOptions {
+            max: Some(max),
+            ..PanelOptions::default()
+        }
+    }
+
+    /// Draws a filled chart with no legend and the stated options.
+    fn chart_with(f: &[Frame], options: PanelOptions<'_>, w: u16, h: u16) -> Buffer {
+        let theme = Theme::default();
+        let p = TimeSeriesPanel::new("Net", PanelData::Frames(f), &theme)
+            .options(options)
+            .show_legend(false);
+        render(&p, w, h)
+    }
+
+    /// Returns the rows of the upper side and the rows of the lower side of a
+    /// diverging chart.
+    fn sides(buf: &Buffer) -> (Range<u16>, Range<u16>) {
+        let (_, axis_y) = corner(buf);
+        let (above, _) = crate::diverging::side_rows(axis_y - 1);
+        (1..1 + above, 1 + above..axis_y)
+    }
+
+    /// Returns each colour that a mark of the stated rows holds.
+    fn colours_of(buf: &Buffer, rows: Range<u16>) -> Vec<Color> {
+        let mut colours = Vec::new();
+        for y in rows {
+            for x in plot_columns(buf) {
+                if let Some(colour) = mark_colour(buf, x, y)
+                    && !colours.contains(&colour)
+                {
+                    colours.push(colour);
+                }
+            }
+        }
+        colours
+    }
+
+    /// Returns the rows of one column that hold a mark.
+    fn marked_rows(buf: &Buffer, x: u16, rows: Range<u16>) -> Vec<u16> {
+        rows.filter(|&y| mark_colour(buf, x, y).is_some()).collect()
+    }
+
+    /// Returns the text of the label column in one row, with no space at its
+    /// ends.
+    fn label_at(buf: &Buffer, y: u16) -> String {
+        let (axis_x, _) = corner(buf);
+        (1..axis_x)
+            .map(|x| buf[(x, y)].symbol().to_string())
+            .collect::<String>()
+            .trim()
+            .to_string()
+    }
+
+    #[test]
+    fn a_diverging_chart_draws_the_download_above_the_zero_line_and_the_upload_below_it() {
+        let f = down_and_up(flat(50.0, 60), flat(50.0, 60));
+        let theme = Theme::default();
+        let buf = chart_with(&f, PanelOptions::default(), 60, 12);
+        let (upper, lower) = sides(&buf);
+        assert_eq!(
+            colours_of(&buf, upper),
+            vec![theme.series_color(0)],
+            "The upper side must hold the first series alone.\n{}",
+            text(&buf)
+        );
+        assert_eq!(
+            colours_of(&buf, lower),
+            vec![theme.series_color(1)],
+            "The lower side must hold the second series alone.\n{}",
+            text(&buf)
+        );
+    }
+
+    #[test]
+    fn a_larger_value_below_the_zero_line_reaches_further_down() {
+        let f = down_and_up(flat(10.0, 60), rise_to(100.0, 60));
+        let buf = chart_with(&f, PanelOptions::default(), 60, 12);
+        let (_, lower) = sides(&buf);
+        let columns = plot_columns(&buf);
+        let deepest = |x: u16| marked_rows(&buf, x, lower.clone()).into_iter().max();
+        let (first, last) = (deepest(columns.start + 1), deepest(columns.end - 2));
+        assert_eq!(
+            first,
+            Some(lower.start),
+            "A value near 0 stays in the first row below the line.\n{}",
+            text(&buf)
+        );
+        assert_eq!(
+            last,
+            Some(lower.end - 1),
+            "The largest value reaches the bottom row.\n{}",
+            text(&buf)
+        );
+    }
+
+    #[test]
+    fn the_fill_of_each_side_goes_from_the_zero_line_outward() {
+        let f = down_and_up(flat(40.0, 60), flat(40.0, 60));
+        let buf = chart_with(&f, max_of(100.0), 60, 12);
+        let (upper, lower) = sides(&buf);
+        let x = middle_column(&buf);
+        // Each side holds 4 rows of cells, so 16 rows of dots. The side ends
+        // at 100, so a value of 40 lies on the 7th row of dots from the zero
+        // line. It fills the 2 rows of cells next to that line.
+        assert_eq!(
+            marked_rows(&buf, x, upper.clone()),
+            vec![upper.end - 2, upper.end - 1],
+            "The fill above the line must end at the zero line.\n{}",
+            text(&buf)
+        );
+        assert_eq!(
+            marked_rows(&buf, x, lower.clone()),
+            vec![lower.start, lower.start + 1],
+            "The fill below the line must start at the zero line.\n{}",
+            text(&buf)
+        );
+    }
+
+    #[test]
+    fn the_labels_of_a_diverging_chart_name_the_two_ends_and_the_zero_line_with_no_minus_sign() {
+        let mebi = 1024.0 * 1024.0;
+        let rx = Field::f64("rx", flat(mebi, 60)).with_config(FieldConfig {
+            max: Some(4.0 * mebi),
+            ..FieldConfig::default()
+        });
+        let tx = Field::f64("tx", flat(mebi / 2.0, 60)).with_config(FieldConfig {
+            below: Some(true),
+            max: Some(mebi),
+            ..FieldConfig::default()
+        });
+        let f = frame_with(vec![rx, tx]);
+        let options = PanelOptions {
+            unit: Some("bytes/s"),
+            short: Some(true),
+            ..PanelOptions::default()
+        };
+        let buf = chart_with(&f, options, 60, 12);
+        let (upper, lower) = sides(&buf);
+        assert_eq!(label_at(&buf, upper.start), "4Mi/s", "{}", text(&buf));
+        assert_eq!(label_at(&buf, upper.end - 1), "0/s", "{}", text(&buf));
+        assert_eq!(label_at(&buf, lower.end - 1), "1Mi/s", "{}", text(&buf));
+        for y in upper.start..lower.end {
+            assert!(
+                !label_at(&buf, y).contains('-'),
+                "A label of a diverging chart holds no minus sign.\n{}",
+                text(&buf)
+            );
+        }
+        let between: Vec<String> = (upper.start + 1..upper.end - 1)
+            .chain(lower.start..lower.end - 1)
+            .map(|y| label_at(&buf, y))
+            .collect();
+        assert!(
+            between.iter().all(String::is_empty),
+            "Each other row holds no label. {between:?}"
+        );
+    }
+
+    #[test]
+    fn each_side_of_a_diverging_chart_has_a_scale_of_its_own() {
+        let f = down_and_up(rise_to(1000.0, 60), rise_to(10.0, 60));
+        let theme = Theme::default();
+        let buf = chart_with(&f, PanelOptions::default(), 60, 12);
+        let (upper, lower) = sides(&buf);
+        assert_eq!(
+            colours_of(&buf, upper.start..upper.start + 1),
+            vec![theme.series_color(0)],
+            "The large series must reach the top row.\n{}",
+            text(&buf)
+        );
+        assert_eq!(
+            colours_of(&buf, lower.end - 1..lower.end),
+            vec![theme.series_color(1)],
+            "The small series must reach the bottom row.\n{}",
+            text(&buf)
+        );
+        assert_eq!(
+            colours_of(&buf, lower.start..lower.start + 1),
+            vec![theme.series_color(1)],
+            "The first row below the line holds the small series alone.\n{}",
+            text(&buf)
+        );
+    }
+
+    #[test]
+    fn the_max_of_the_panel_gives_both_sides_of_a_diverging_chart_one_scale() {
+        let f = down_and_up(rise_to(1000.0, 60), rise_to(10.0, 60));
+        let buf = chart_with(&f, max_of(1000.0), 60, 12);
+        let (upper, lower) = sides(&buf);
+        assert!(
+            !colours_of(&buf, upper.start..upper.start + 1).is_empty(),
+            "The large series must reach the top row.\n{}",
+            text(&buf)
+        );
+        assert!(
+            colours_of(&buf, lower.start + 1..lower.end).is_empty(),
+            "The small series must stay in the first row below the line.\n{}",
+            text(&buf)
+        );
+        assert!(!colours_of(&buf, lower.start..lower.start + 1).is_empty());
+    }
+
+    #[test]
+    fn the_two_sides_of_a_diverging_chart_share_no_cell_when_both_series_hold_0() {
+        let f = down_and_up(flat(0.0, 60), flat(0.0, 60));
+        let theme = Theme::default();
+        for marker in [
+            Marker::Braille,
+            Marker::Octant,
+            Marker::HalfBlock,
+            Marker::Block,
+        ] {
+            let p = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme)
+                .options(max_of(100.0))
+                .show_legend(false)
+                .marker(marker);
+            let buf = render(&p, 60, 12);
+            let (upper, lower) = sides(&buf);
+            assert_eq!(
+                colours_of(&buf, upper.clone()),
+                vec![theme.series_color(0)],
+                "The marker {marker:?}.\n{}",
+                text(&buf)
+            );
+            assert_eq!(
+                colours_of(&buf, lower.clone()),
+                vec![theme.series_color(1)],
+                "The marker {marker:?}.\n{}",
+                text(&buf)
+            );
+            assert_eq!(
+                marks_in_row(&buf, upper.end - 1),
+                marks_in_row(&buf, lower.start),
+                "Each side draws the value 0 in the row next to the zero line.\n{}",
+                text(&buf)
+            );
+            assert_eq!(marks_in_row(&buf, upper.start), 0);
+            assert_eq!(marks_in_row(&buf, lower.end - 1), 0);
+        }
+    }
+
+    #[test]
+    fn every_marker_draws_each_side_of_a_diverging_chart_in_its_own_rows() {
+        let f = down_and_up(rise_to(100.0, 60), rise_to(100.0, 60));
+        let theme = Theme::default();
+        for marker in [
+            Marker::Braille,
+            Marker::Octant,
+            Marker::HalfBlock,
+            Marker::Block,
+        ] {
+            for filled in [true, false] {
+                let p = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme)
+                    .filled(filled)
+                    .show_legend(false)
+                    .marker(marker);
+                let buf = render(&p, 60, 12);
+                let (upper, lower) = sides(&buf);
+                assert_eq!(
+                    colours_of(&buf, upper),
+                    vec![theme.series_color(0)],
+                    "The marker {marker:?}, filled {filled}.\n{}",
+                    text(&buf)
+                );
+                assert_eq!(
+                    colours_of(&buf, lower),
+                    vec![theme.series_color(1)],
+                    "The marker {marker:?}, filled {filled}.\n{}",
+                    text(&buf)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_diverging_chart_of_an_odd_count_of_rows_gives_the_row_in_the_middle_to_the_upper_side() {
+        let f = down_and_up(flat(100.0, 60), flat(100.0, 60));
+        let theme = Theme::default();
+        // A panel of 7 rows holds a plot of 3 rows.
+        let buf = chart_with(&f, max_of(100.0), 60, 7);
+        let x = middle_column(&buf);
+        assert_eq!(
+            column_colours(&buf, x),
+            vec![
+                Some(theme.series_color(0)),
+                Some(theme.series_color(0)),
+                Some(theme.series_color(1)),
+            ],
+            "{}",
+            text(&buf)
+        );
+    }
+
+    #[test]
+    fn a_diverging_chart_of_two_rows_gives_each_side_one_row() {
+        let f = down_and_up(flat(100.0, 60), flat(100.0, 60));
+        let theme = Theme::default();
+        let buf = chart_with(&f, max_of(100.0), 60, 6);
+        assert_eq!(
+            column_colours(&buf, middle_column(&buf)),
+            vec![Some(theme.series_color(0)), Some(theme.series_color(1))],
+            "{}",
+            text(&buf)
+        );
+    }
+
+    #[test]
+    fn a_diverging_chart_of_one_row_draws_the_upper_side_alone() {
+        let f = down_and_up(flat(100.0, 60), flat(100.0, 60));
+        let theme = Theme::default();
+        for marker in [Marker::Braille, Marker::HalfBlock, Marker::Block] {
+            let p = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme)
+                .options(max_of(100.0))
+                .show_legend(false)
+                .marker(marker);
+            let buf = render(&p, 60, 5);
+            assert_eq!(
+                column_colours(&buf, middle_column(&buf)),
+                vec![Some(theme.series_color(0))],
+                "The marker {marker:?}.\n{}",
+                text(&buf)
+            );
+        }
+    }
+
+    /// Returns a chart of one series above the line and two series below it.
+    /// The series `near` holds 60 and the series `far` holds 100, so the line
+    /// of `near` is nearer to the zero line.
+    fn two_series_below(near_first: bool) -> Vec<Frame> {
+        let near = below("near", flat(60.0, 60));
+        let far = below("far", flat(100.0, 60));
+        let rx = Field::f64("rx", flat(50.0, 60));
+        frame_with(if near_first {
+            vec![rx, near, far]
+        } else {
+            vec![rx, far, near]
+        })
+    }
+
+    #[test]
+    fn below_the_zero_line_the_fill_of_the_series_whose_line_is_nearer_to_that_line_is_in_front() {
+        let theme = Theme::default();
+        for near_first in [true, false] {
+            let f = two_series_below(near_first);
+            let buf = chart_with(&f, max_of(100.0), 60, 12);
+            let (_, lower) = sides(&buf);
+            let (near, far) = if near_first {
+                (theme.series_color(1), theme.series_color(2))
+            } else {
+                (theme.series_color(2), theme.series_color(1))
+            };
+            let column: Vec<Option<Color>> = lower
+                .clone()
+                .map(|y| mark_colour(&buf, middle_column(&buf), y))
+                .collect();
+            // The lower side holds 4 rows of 4 rows of dots. The line of
+            // `near` lies in the third row, and the line of `far` in the
+            // fourth row.
+            assert_eq!(
+                column,
+                vec![Some(near), Some(near), Some(near), Some(far)],
+                "The series near comes first: {near_first}.\n{}",
+                text(&buf)
+            );
+        }
+    }
+
+    #[test]
+    fn above_the_zero_line_the_fill_of_the_series_whose_line_is_nearer_to_that_line_is_in_front() {
+        let theme = Theme::default();
+        for near_first in [true, false] {
+            let near = Field::f64("near", flat(60.0, 60));
+            let far = Field::f64("far", flat(100.0, 60));
+            let tx = below("tx", flat(50.0, 60));
+            let f = frame_with(if near_first {
+                vec![near, far, tx]
+            } else {
+                vec![far, near, tx]
+            });
+            let buf = chart_with(&f, max_of(100.0), 60, 12);
+            let (upper, _) = sides(&buf);
+            let (near, far) = if near_first {
+                (theme.series_color(0), theme.series_color(1))
+            } else {
+                (theme.series_color(1), theme.series_color(0))
+            };
+            let column: Vec<Option<Color>> = upper
+                .clone()
+                .map(|y| mark_colour(&buf, middle_column(&buf), y))
+                .collect();
+            // The upper side holds 4 rows of 4 rows of dots. The line of `far`
+            // lies in the top row, and the line of `near` in the second row.
+            // The mirror of the lower side must not reach these rows.
+            assert_eq!(
+                column,
+                vec![Some(far), Some(near), Some(near), Some(near)],
+                "The series near comes first: {near_first}.\n{}",
+                text(&buf)
+            );
+        }
+    }
+
+    #[test]
+    fn a_number_below_0_draws_on_the_zero_line_of_its_side() {
+        let f = frame_with(vec![Field::f64("rx", flat(-50.0, 60))]);
+        let theme = Theme::default();
+        let p = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme)
+            .options(max_of(100.0))
+            .diverging(true);
+        let buf = render(&p, 60, 12);
+        let (upper, lower) = sides(&buf);
+        let x = middle_column(&buf);
+        assert_eq!(
+            marked_rows(&buf, x, upper.clone()),
+            vec![upper.end - 1],
+            "{}",
+            text(&buf)
+        );
+        assert!(colours_of(&buf, lower).is_empty(), "{}", text(&buf));
+    }
+
+    #[test]
+    fn a_number_below_0_does_not_move_the_end_of_its_side() {
+        let mut rx = flat(10.0, 60);
+        for value in rx.iter_mut().take(5) {
+            *value = Some(-500.0);
+        }
+        let f = frame_with(vec![Field::f64("rx", rx)]);
+        let theme = Theme::default();
+        let p = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme)
+            .options(PanelOptions {
+                decimals: Some(1),
+                ..PanelOptions::default()
+            })
+            .diverging(true);
+        let buf = render(&p, 60, 12);
+        let (upper, _) = sides(&buf);
+        // The largest value is 10, so the side ends 5 percent above it. The
+        // number -500 counts as 0.
+        assert_eq!(label_at(&buf, upper.start), "10.5", "{}", text(&buf));
+        assert!(
+            mark_colour(&buf, middle_column(&buf), upper.start).is_some(),
+            "The value 10 must reach the top row.\n{}",
+            text(&buf)
+        );
+    }
+
+    #[test]
+    fn a_diverging_chart_with_no_series_below_the_line_keeps_the_zero_line_in_the_middle() {
+        let f = frame_with(vec![Field::f64("rx", flat(100.0, 60))]);
+        let theme = Theme::default();
+        let p = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme)
+            .options(max_of(100.0))
+            .diverging(true);
+        let buf = render(&p, 60, 12);
+        let (upper, lower) = sides(&buf);
+        let x = middle_column(&buf);
+        assert_eq!(
+            marked_rows(&buf, x, upper.clone()),
+            upper.clone().collect::<Vec<_>>(),
+            "The series fills the upper side.\n{}",
+            text(&buf)
+        );
+        assert!(
+            colours_of(&buf, lower.clone()).is_empty(),
+            "The lower side stays empty.\n{}",
+            text(&buf)
+        );
+        assert_eq!(label_at(&buf, upper.start), "100");
+        assert_eq!(label_at(&buf, upper.end - 1), "0");
+        assert_eq!(
+            label_at(&buf, lower.end - 1),
+            "",
+            "An empty side has no end."
+        );
+    }
+
+    #[test]
+    fn a_diverging_chart_of_one_series_below_the_line_fills_down_from_the_zero_line() {
+        let f = frame_with(vec![below("tx", flat(40.0, 60))]);
+        let theme = Theme::default();
+        let p = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme).options(max_of(100.0));
+        let buf = render(&p, 60, 12);
+        let (upper, lower) = sides(&buf);
+        let x = middle_column(&buf);
+        assert!(colours_of(&buf, upper.clone()).is_empty(), "{}", text(&buf));
+        assert_eq!(
+            marked_rows(&buf, x, lower.clone()),
+            vec![lower.start, lower.start + 1],
+            "{}",
+            text(&buf)
+        );
+        assert_eq!(label_at(&buf, upper.start), "", "An empty side has no end.");
+        assert_eq!(label_at(&buf, lower.end - 1), "100");
+    }
+
+    #[test]
+    fn a_hole_of_a_series_below_the_zero_line_leaves_its_columns_empty() {
+        let mut tx = flat(50.0, 60);
+        for value in tx.iter_mut().take(40).skip(20) {
+            *value = None;
+        }
+        let f = down_and_up(flat(50.0, 60), tx);
+        let buf = chart_with(&f, max_of(100.0), 60, 12);
+        let (upper, lower) = sides(&buf);
+        let x = middle_column(&buf);
+        assert!(
+            marked_rows(&buf, x, lower.clone()).is_empty(),
+            "The lower side must hold no mark over the hole.\n{}",
+            text(&buf)
+        );
+        assert!(
+            !marked_rows(&buf, x, upper).is_empty(),
+            "The upper side holds no hole.\n{}",
+            text(&buf)
+        );
+        assert!(!marked_rows(&buf, plot_columns(&buf).start + 2, lower).is_empty());
+    }
+
+    #[test]
+    fn a_diverging_chart_draws_no_gradient() {
+        let f = frame_with(vec![Field::f64("rx", rise_to(100.0, 60))]);
+        let theme = Theme::default();
+        let gradient = Gradient::default();
+        let p = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme)
+            .options(max_of(100.0))
+            .gradient(Some(&gradient))
+            .diverging(true);
+        let buf = render(&p, 60, 12);
+        let (upper, _) = sides(&buf);
+        assert_eq!(
+            colours_of(&buf, upper),
+            vec![theme.series_color(0)],
+            "The chart keeps the colour of its series.\n{}",
+            text(&buf)
+        );
+    }
+
+    #[test]
+    fn the_legend_of_a_diverging_chart_names_each_series_in_its_colour() {
+        let f = down_and_up(flat(50.0, 60), flat(50.0, 60));
+        let theme = Theme::default();
+        let p = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme);
+        let buf = render(&p, 90, 26);
+        for (k, name) in ["rx", "tx"].into_iter().enumerate() {
+            let (x, y) = find_text(&buf, name);
+            assert_eq!(
+                buf[(x, y)].fg,
+                theme.series_color(k),
+                "The name {name} must hold the colour of series {k}.\n{}",
+                text(&buf)
+            );
+        }
+    }
+
+    #[test]
+    fn the_label_width_of_a_diverging_chart_covers_the_end_of_each_side() {
+        let wide = Field::f64("tx", flat(123_456.0, 60)).with_config(FieldConfig {
+            below: Some(true),
+            max: Some(123_456_789.0),
+            ..FieldConfig::default()
+        });
+        let f = frame_with(vec![Field::f64("rx", flat(1.0, 60)), wide]);
+        let theme = Theme::default();
+        let p = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme).options(PanelOptions {
+            unit: Some("bytes/s"),
+            ..PanelOptions::default()
+        });
+        // The end of the lower side reads `118MiB/s`, which holds 8 cells. The
+        // end of the upper side reads `1B/s`, and the zero line reads `0B/s`.
+        assert_eq!(p.measure_label_width(), 8);
+        let buf = render(&p, 60, 12);
+        let (upper, lower) = sides(&buf);
+        assert_eq!(label_at(&buf, lower.end - 1), "118MiB/s", "{}", text(&buf));
+        assert_eq!(label_at(&buf, upper.start), "1B/s", "{}", text(&buf));
+    }
+
+    #[test]
+    fn a_chart_that_states_diverging_as_false_and_holds_no_series_below_draws_the_chart_of_today() {
+        let f = rx_and_tx();
+        let theme = Theme::default();
+        let plain = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme);
+        let stated = TimeSeriesPanel::new("Net", PanelData::Frames(&f), &theme).diverging(false);
+        assert_eq!(render(&plain, 70, 12), render(&stated, 70, 12));
+        // The reference test of the composed chart holds the cells of today.
+        // This check holds that the chart did not start to diverge.
+        let buf = render(&plain, 70, 12);
+        let (_, axis_y) = corner(&buf);
+        assert_eq!(
+            mark_colour(&buf, plot_columns(&buf).start + 3, axis_y - 1),
+            Some(theme.series_color(1)),
+            "Both series start at the bottom of the axis.\n{}",
+            text(&buf)
+        );
     }
 }
 
