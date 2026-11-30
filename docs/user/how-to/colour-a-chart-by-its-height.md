@@ -4,7 +4,7 @@ This guide gives a chart a gradient. A gradient is a list of colours, from the
 colour of a low value to the colour of a high value. The chart then draws each
 cell in the colour of its height, so a high value shows a warm colour.
 
-![Three charts of one wave. The left chart shows a green band, a yellow band, and a red band. The right chart changes from green through yellow to red without a step. The low chart at the left holds two rows of cells, and it shows a yellow row below a red row. The low chart at the right holds one row of cells, and it shows green, yellow, and red characters along the wave.](../../media/gradient.gif)
+![Four charts of one wave. The top left chart shows a green band, a yellow band, and a red band. The top right chart changes from green through yellow to red without a step. The low chart at the left holds two rows of cells, and it shows a yellow row below a red row. The low chart at the right holds one row of cells, and it shows green, yellow, and red characters along the wave.](../../media/gradient.gif)
 
 The left chart states `gradient = true`, and it draws three bands. The right
 chart states a blend, and each row of it has a colour of its own. The low chart
