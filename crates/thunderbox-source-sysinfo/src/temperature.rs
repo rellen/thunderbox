@@ -28,6 +28,8 @@
 
 use std::path::Path;
 
+use thunderbox_core::Timestamp;
+
 use sysinfo::Components;
 
 /// One sensor of the machine, as a name and a number.
@@ -127,10 +129,56 @@ fn processor_average(sensors: &[Sensor]) -> Option<f64> {
 ///
 /// The reader costs 61 ms for one read on the machine that measured it. The
 /// sampler therefore creates a reader only after a query asked for a
-/// temperature.
+/// temperature. The reader then reads the sensors one time each
+/// [`SENSOR_INTERVAL_MS`].
 pub struct SensorReader {
     components: Components,
     physical: Vec<Option<u32>>,
+    held: HeldRead,
+}
+
+/// The time between two reads of the sensors, in milliseconds.
+///
+/// One read costs 61 ms on the machine that measured it. A refresh of 1
+/// second would spend 6 percent of one core on the sensors. Nobody asked to
+/// set this number, so no field of the dashboard file holds it.
+pub const SENSOR_INTERVAL_MS: Timestamp = 5_000;
+
+/// Returns true when the reader must read the sensors at the moment `now`.
+///
+/// The argument `last` is the moment of the last read, or `None` when the
+/// reader has not read yet. The first read comes at once. A moment that is
+/// earlier than `last` also asks for a read, because the clock went back.
+pub fn read_is_due(last: Option<Timestamp>, now: Timestamp) -> bool {
+    match last {
+        None => true,
+        Some(last) => {
+            let passed = i128::from(now) - i128::from(last);
+            !(0..i128::from(SENSOR_INTERVAL_MS)).contains(&passed)
+        }
+    }
+}
+
+/// The last read of the sensors, and the moment of that read.
+#[derive(Debug, Default)]
+struct HeldRead {
+    at: Option<Timestamp>,
+    values: Vec<Option<f64>>,
+}
+
+impl HeldRead {
+    /// Returns the temperatures at the moment `now`.
+    ///
+    /// The method calls `read` when [`read_is_due`] says so. Between two reads
+    /// it returns the temperatures of the last read again, so the history
+    /// holds a number for each sample.
+    fn at(&mut self, now: Timestamp, read: impl FnOnce() -> Vec<Option<f64>>) -> &[Option<f64>] {
+        if read_is_due(self.at, now) {
+            self.values = read();
+            self.at = Some(now);
+        }
+        &self.values
+    }
 }
 
 impl SensorReader {
@@ -146,14 +194,30 @@ impl SensorReader {
                 .iter()
                 .map(|n| physical_core(Path::new(CPU_FOLDER), *n))
                 .collect(),
+            held: HeldRead::default(),
         }
     }
 
-    /// Reads the sensors again, and returns the temperature of each core.
-    pub fn read(&mut self) -> Vec<Option<f64>> {
-        self.components.refresh(true);
-        let sensors: Vec<Sensor> = self
-            .components
+    /// Returns the temperature of each core at the moment `now`.
+    ///
+    /// The reader reads the sensors only when [`SENSOR_INTERVAL_MS`] passed
+    /// since the last read. It returns the last numbers between two reads.
+    pub fn read(&mut self, now: Timestamp) -> Vec<Option<f64>> {
+        let Self {
+            components,
+            physical,
+            held,
+        } = self;
+        held.at(now, || read_sensors(components, physical)).to_vec()
+    }
+}
+
+/// Reads the sensors of the machine again, and returns the temperature of each
+/// core.
+fn read_sensors(components: &mut Components, physical: &[Option<u32>]) -> Vec<Option<f64>> {
+    {
+        components.refresh(true);
+        let sensors: Vec<Sensor> = components
             .list()
             .iter()
             .filter_map(|component| {
@@ -163,7 +227,7 @@ impl SensorReader {
                     .then(|| Sensor::new(component.label(), celsius))
             })
             .collect();
-        core_temperatures(&sensors, &self.physical)
+        core_temperatures(&sensors, physical)
     }
 }
 
@@ -187,6 +251,50 @@ fn read_number(path: &Path) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_read_comes_at_once() {
+        assert!(read_is_due(None, 0));
+        assert!(read_is_due(None, 1_000_000));
+    }
+
+    #[test]
+    fn no_read_comes_before_the_interval_has_passed() {
+        assert!(!read_is_due(Some(10_000), 10_000));
+        assert!(!read_is_due(Some(10_000), 10_000 + SENSOR_INTERVAL_MS - 1));
+    }
+
+    #[test]
+    fn a_read_comes_when_the_interval_has_passed() {
+        assert!(read_is_due(Some(10_000), 10_000 + SENSOR_INTERVAL_MS));
+        assert!(read_is_due(Some(10_000), 10_000 + 3 * SENSOR_INTERVAL_MS));
+    }
+
+    #[test]
+    fn a_read_comes_when_the_clock_went_back() {
+        assert!(read_is_due(Some(10_000), 9_999));
+        assert!(read_is_due(Some(i64::MAX), i64::MIN));
+        assert!(read_is_due(Some(i64::MIN), i64::MAX));
+    }
+
+    #[test]
+    fn the_numbers_of_the_last_read_repeat_between_two_reads() {
+        let mut held = HeldRead::default();
+        let mut reads = 0;
+        let mut at = |now: Timestamp, value: f64| {
+            held.at(now, || {
+                reads += 1;
+                vec![Some(value)]
+            })
+            .to_vec()
+        };
+        assert_eq!(at(0, 40.0), vec![Some(40.0)]);
+        assert_eq!(at(1_000, 99.0), vec![Some(40.0)], "No read before 5 s.");
+        assert_eq!(at(4_999, 99.0), vec![Some(40.0)], "No read before 5 s.");
+        assert_eq!(at(5_000, 50.0), vec![Some(50.0)], "A read at 5 s.");
+        assert_eq!(at(6_000, 99.0), vec![Some(50.0)]);
+        assert_eq!(reads, 2, "Ten samples need two reads.");
+    }
 
     fn sensors(list: &[(&str, f64)]) -> Vec<Sensor> {
         list.iter().map(|(l, c)| Sensor::new(l, *c)).collect()

@@ -6,7 +6,7 @@
 | Recorded | 2026-11-30 |
 | Source | new |
 | Code | `crates/thunderbox-source-sysinfo/src/temperature.rs`, `crates/thunderbox-source-sysinfo/src/sample.rs`, `crates/thunderbox-source-sysinfo/src/lib.rs`, `crates/thunderbox-source-testdata/src/lib.rs` |
-| Tests | `each_core_takes_the_sensor_of_its_physical_core`, `a_machine_with_cluster_sensors_gives_each_core_their_average`, `a_machine_with_die_sensors_alone_gives_each_core_their_average`, `a_machine_with_a_driver_sensor_gives_each_core_that_number`, `a_machine_with_no_processor_sensor_gives_each_core_no_number`, `a_core_with_no_sensor_of_its_own_takes_the_average`, `a_sampler_reads_no_sensor_until_a_query_asks_for_one`, `a_query_of_the_cpu_reads_no_sensor`, `a_query_of_the_temperature_reads_the_sensors_and_answers_at_once`, `a_number_that_is_not_a_number_becomes_a_hole_of_the_answer`, `the_physical_core_comes_from_the_file_core_id_of_the_logical_core`, `the_temperature_of_the_cores_has_the_label_and_the_unit_of_a_core`, `the_temperature_of_a_core_moves_slowly` |
+| Tests | `each_core_takes_the_sensor_of_its_physical_core`, `a_machine_with_cluster_sensors_gives_each_core_their_average`, `a_machine_with_die_sensors_alone_gives_each_core_their_average`, `a_machine_with_a_driver_sensor_gives_each_core_that_number`, `a_machine_with_no_processor_sensor_gives_each_core_no_number`, `a_core_with_no_sensor_of_its_own_takes_the_average`, `a_sampler_reads_no_sensor_until_a_query_asks_for_one`, `a_query_of_the_cpu_reads_no_sensor`, `a_query_of_the_temperature_reads_the_sensors_and_answers_at_once`, `a_number_that_is_not_a_number_becomes_a_hole_of_the_answer`, `the_physical_core_comes_from_the_file_core_id_of_the_logical_core`, `the_first_read_comes_at_once`, `no_read_comes_before_the_interval_has_passed`, `a_read_comes_when_the_interval_has_passed`, `a_read_comes_when_the_clock_went_back`, `the_numbers_of_the_last_read_repeat_between_two_reads`, `the_sampler_writes_the_last_temperature_again_between_two_reads`, `the_temperature_of_the_cores_has_the_label_and_the_unit_of_a_core`, `the_temperature_of_a_core_moves_slowly` |
 | Related | [ADR 0103](0103-a-temperature-has-the-unit-celsius-and-a-panel-writes-it-as-49c.md) |
 
 ## Context
@@ -52,9 +52,13 @@ one average temperature of the processor, and each core takes that number.
 4. The store holds a hole as `f64::NAN`. The query turns each such value into a
    hole of the answer.
 5. The sampler reads the sensors only after a query asked for
-   `temperature.cores`. It then reads them at each sample. The first such query
-   forces a sample, so that its answer holds a point. A dashboard with no
-   temperature query never reads a sensor.
+   `temperature.cores`. It then reads them one time each 5 seconds. The constant
+   `SENSOR_INTERVAL_MS` holds the interval, and no field of the dashboard file
+   sets it. A sample in between writes the last temperature again, so the
+   history holds a number for each sample. The function `read_is_due` decides
+   from the moment of the last read. It also asks for a read when the clock went
+   back. The first such query forces a sample and a read, so that its answer
+   holds a point. A dashboard with no temperature query never reads a sensor.
 6. The data source `testdata` gains the query `temperature.cores`, with the
    label `core`, the unit `celsius`, and values that move slowly between 35 and
    95. The option `series` sets the number of cores. The query `cpu.cores` does
@@ -84,9 +88,13 @@ or of a document found it, and no machine measured it.
 
 - On the Mac that measured the rule, each core shows the same number, about
   55 degrees under load, from the average of the 11 `PMU tdie` sensors.
-- One sample that includes the sensors took 61 ms on that Mac, against less than
-  1 ms without them (release build). A dashboard that asks for a temperature
-  therefore refreshes more slowly than one that does not.
+- One read of the sensors took 61 ms on that Mac, against less than 1 ms for a
+  sample without it (release build). The mean of 10 samples at a refresh of 1
+  second, with 2 reads, fell from 68 ms to between 14 ms and 22 ms.
+- A temperature can be 5 seconds old. A chart of it moves in steps.
+- The Linux rule ships as it is, marked as not measured. The reference page of
+  the data source asks a person with a Linux machine to report the labels of
+  the sensors.
 - A machine that reports no processor sensor gives a hole for each core. The
   grid then shows the symbol `—` for each core.
 - A person who owns a Linux machine can correct the INFERRED facts. Each
@@ -98,5 +106,9 @@ or of a document found it, and no machine measured it.
   sensors for 10 cores, and nothing says which sensor sits on which core.
 - **A hole on a machine with no core sensor.** The user chose the
   method of btop, and the average shows a number that a person can read.
+- **A read at each sample.** One read costs 61 ms. A refresh of 1 second would
+  then spend 6 percent of one core on the sensors.
+- **A field of the dashboard file for the interval.** Nobody asked for it.
+  A constant holds the 5 seconds, and a later change can add a field.
 - **A grid of sensors.** One cell for each sensor shows 28 cells on this Mac,
   and most of them are not cores. The user asked for a cell for each core.

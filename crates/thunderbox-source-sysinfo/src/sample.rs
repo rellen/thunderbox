@@ -251,13 +251,16 @@ impl Sampler {
         }
     }
 
-    /// Returns true when the sampler reads the sensors at each sample.
+    /// Returns true when the sampler reads the sensors.
     #[cfg(test)]
     pub fn reads_sensors(&self) -> bool {
         self.sensors.is_some()
     }
 
-    /// Makes the sampler read the sensors at each sample from now on.
+    /// Makes the sampler read the sensors from now on.
+    ///
+    /// The reader reads them one time each [`crate::temperature::SENSOR_INTERVAL_MS`], and each
+    /// sample writes the last numbers again.
     ///
     /// The method returns true when this call started the reads, and false
     /// when the sampler already read the sensors.
@@ -292,7 +295,7 @@ impl Sampler {
         }
 
         if let Some(sensors) = self.sensors.as_mut() {
-            for (index, celsius) in sensors.read().into_iter().enumerate() {
+            for (index, celsius) in sensors.read(at).into_iter().enumerate() {
                 // The store holds a hole as a number that is not a number.
                 history.push(
                     &format!("{TEMPERATURE_PREFIX}{index}"),
@@ -431,6 +434,27 @@ mod tests {
             cores,
             "The store must hold one series for each core."
         );
+    }
+
+    #[test]
+    fn the_sampler_writes_the_last_temperature_again_between_two_reads() {
+        let mut sampler = Sampler::new();
+        let mut history = History::new();
+        sampler.start_sensors();
+        // Four samples, one second apart, fall inside one interval of 5 s.
+        for second in 0..4 {
+            sampler.sample(&mut history, second * 1_000);
+        }
+        let name = format!("{TEMPERATURE_PREFIX}0");
+        let points = history.range(&name, i64::MIN, i64::MAX, u32::MAX);
+        assert_eq!(points.len(), 4, "Each sample must write a number.");
+        for point in &points {
+            assert_eq!(
+                point.1.to_bits(),
+                points[0].1.to_bits(),
+                "Between two reads the number must not change. {points:?}"
+            );
+        }
     }
 
     #[test]

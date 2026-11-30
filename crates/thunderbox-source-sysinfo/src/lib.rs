@@ -39,7 +39,8 @@
 //! temperature is in the module `temperature`, and ADR 0104 in
 //! `docs/contributor/adr` records it. One read of the sensors costs 61 ms on the
 //! machine that measured it. This data source therefore reads them only after a
-//! query asked for a temperature.
+//! query asked for a temperature. It then reads them one time each 5 seconds,
+//! and each sample in between writes the last numbers again.
 //!
 //! Every other signal returns one series, so no property separates one series
 //! of that signal from another. Those signals therefore carry no label.

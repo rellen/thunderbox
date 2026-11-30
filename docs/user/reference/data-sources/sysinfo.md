@@ -98,15 +98,27 @@ means that nobody measured them:
 - each label of the list in step 2 that starts with `k10temp`, `zenpower`,
   `cpu_thermal`, or `coretemp Package`.
 
+No Linux machine measured the rule of step 1. The rule ships as it is, and the
+project marks it as not measured. A person who owns a Linux machine can help.
+Report the label of each sensor that your machine holds, and the file
+`topology/core_id` of each core, in an issue of the project.
+
 [Architecture decision record 0104](../../../contributor/adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md)
 states the reason for each step.
 
 The sensors cost time. One read took 61 ms on the Mac above, and one sample
 without the sensors took less than 1 ms. The data source therefore reads the
 sensors only after a query of `temperature.cores` asked for them. A dashboard
-with no such query never reads a sensor. The data source then reads the sensors
-at each sample. A sample that the data source takes for a refresh is as slow as
-one read of the sensors.
+with no such query never reads a sensor.
+
+After the first query, the data source reads the sensors one time each 5
+seconds. A sample in between writes the last temperature again, so the history
+holds a number for each sample and a chart has no hole. The first query gets an
+answer at once. No field of the dashboard file sets the interval of 5 seconds.
+The reason is cost. A read at each sample of a refresh of 1 second would spend
+6 percent of one core. On the Mac above, a sample took 61 ms with a read, and
+less than 1 ms without one. The mean of 10 samples at a refresh of 1 second
+fell from 68 ms to between 14 ms and 22 ms.
 
 ## Store of samples
 
