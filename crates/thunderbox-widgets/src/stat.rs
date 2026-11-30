@@ -8,10 +8,8 @@
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::{Alignment, Rect};
 use ratatui_core::style::{Color, Style};
-use ratatui_core::symbols;
 use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
-use ratatui_widgets::sparkline::{RenderDirection, Sparkline};
 use thunderbox_core::{Frame, Reduce};
 
 use crate::cells;
@@ -19,6 +17,7 @@ use crate::panel::{
     NO_DATA, Reduced, cells_of, clip, dropped_text, frames_or_message, panel_block, reduce_frames,
     render_message,
 };
+use crate::smallchart::{bounds_of, draw_bars};
 use crate::{MISSING, Marker, PanelData, PanelOptions, Theme, draws_a_panel};
 
 /// The number of rows that one large character holds.
@@ -50,12 +49,6 @@ const CHART_ROWS: u16 = 3;
 
 /// The largest height of the small chart, in cells.
 const CHART_MAX_ROWS: u16 = 4;
-
-/// The largest bar height that the panel gives to the small chart.
-///
-/// The chart takes a whole number for each bar. The panel therefore maps the
-/// range of the series onto the numbers from 0 to this one.
-const CHART_SCALE: u64 = 10_000;
 
 /// The large form of each character that a number holds.
 ///
@@ -317,50 +310,6 @@ fn plan_large(text: &str, width: u16, height: u16) -> Option<Large<'_>> {
     })
 }
 
-/// Returns the smallest and the largest number in a column.
-///
-/// The function ignores a hole in the data, and it ignores a value that is not
-/// finite. It returns `None` for a column that holds no number.
-pub(crate) fn bounds_of(points: &[Option<f64>]) -> Option<(f64, f64)> {
-    points
-        .iter()
-        .flatten()
-        .copied()
-        .filter(|v| v.is_finite())
-        .fold(None, |acc, v| match acc {
-            None => Some((v, v)),
-            Some((low, high)) => Some((low.min(v), high.max(v))),
-        })
-}
-
-/// Returns the height of one bar of the small chart.
-///
-/// The function returns `None` for a hole in the data, and for a value that is
-/// not finite. The chart then draws the symbol of an absent value in place of a
-/// bar. A hole therefore stays a hole.
-fn scale_point(value: Option<f64>, min: f64, max: f64) -> Option<u64> {
-    let value = value?;
-    if !value.is_finite() {
-        return None;
-    }
-    let span = max - min;
-    if !span.is_finite() || span <= 0.0 {
-        return Some(0);
-    }
-    let ratio = ((value - min) / span).clamp(0.0, 1.0);
-    Some((ratio * CHART_SCALE as f64) as u64)
-}
-
-/// Returns the set of bar characters that the marker asks for.
-fn bar_set(marker: Marker) -> symbols::bar::Set<'static> {
-    match marker {
-        // A plain terminal holds the half block character and the full block
-        // character only.
-        Marker::Block => symbols::bar::THREE_LEVELS,
-        _ => symbols::bar::NINE_LEVELS,
-    }
-}
-
 /// Returns the column of numbers of each series that the panel draws.
 ///
 /// The function walks the frames in the order that `reduce_frames` walks them,
@@ -584,23 +533,15 @@ impl StatPanel<'_> {
             return;
         }
         let (min, max) = self.options.bounds_for(series.config, bounds_of(points));
-        let first = points.len().saturating_sub(usize::from(area.width));
-        // The chart draws the most recent point at the right edge, as the time
-        // series panel does. The most recent point therefore comes first.
-        let data: Vec<Option<u64>> = points[first..]
-            .iter()
-            .rev()
-            .map(|v| scale_point(*v, min, max))
-            .collect();
-        Sparkline::default()
-            .data(data)
-            .direction(RenderDirection::RightToLeft)
-            .max(CHART_SCALE)
-            .style(Style::default().fg(color))
-            .absent_value_style(self.theme.muted)
-            .absent_value_symbol(symbols::shade::LIGHT)
-            .bar_set(bar_set(self.marker))
-            .render(area, buf);
+        draw_bars(
+            area,
+            points,
+            (min, max),
+            color,
+            self.theme.muted,
+            self.marker,
+            buf,
+        );
     }
 }
 
@@ -1183,41 +1124,6 @@ mod tests {
     }
 
     #[test]
-    fn bounds_of_ignores_a_hole_and_a_value_that_is_not_finite() {
-        assert_eq!(
-            bounds_of(&[Some(3.0), None, Some(f64::NAN), Some(1.0)]),
-            Some((1.0, 3.0))
-        );
-        assert_eq!(bounds_of(&[None, None]), None);
-        assert_eq!(bounds_of(&[]), None);
-    }
-
-    #[test]
-    fn scale_point_keeps_a_hole_as_a_hole() {
-        assert_eq!(scale_point(None, 0.0, 10.0), None);
-        assert_eq!(scale_point(Some(f64::NAN), 0.0, 10.0), None);
-        assert_eq!(scale_point(Some(f64::INFINITY), 0.0, 10.0), None);
-    }
-
-    #[test]
-    fn scale_point_maps_the_range_onto_the_scale() {
-        assert_eq!(scale_point(Some(0.0), 0.0, 10.0), Some(0));
-        assert_eq!(scale_point(Some(5.0), 0.0, 10.0), Some(CHART_SCALE / 2));
-        assert_eq!(scale_point(Some(10.0), 0.0, 10.0), Some(CHART_SCALE));
-    }
-
-    #[test]
-    fn scale_point_holds_a_value_inside_the_range() {
-        assert_eq!(scale_point(Some(-5.0), 0.0, 10.0), Some(0));
-        assert_eq!(scale_point(Some(99.0), 0.0, 10.0), Some(CHART_SCALE));
-        assert_eq!(
-            scale_point(Some(4.0), 5.0, 5.0),
-            Some(0),
-            "A range of no width must not divide by zero."
-        );
-    }
-
-    #[test]
     fn series_points_returns_one_column_for_each_series() {
         let f = many_frames(&["alpha", "beta"]);
         let points = series_points(&f, Reduce::Last);
@@ -1243,12 +1149,6 @@ mod tests {
         assert_eq!(series.len(), 1);
         assert_eq!(series[0].name, "usage");
         assert_eq!(points[0], &[Some(1.0), Some(2.0)]);
-    }
-
-    #[test]
-    fn bar_set_reads_the_marker() {
-        assert_eq!(bar_set(Marker::Block), symbols::bar::THREE_LEVELS);
-        assert_eq!(bar_set(Marker::Braille), symbols::bar::NINE_LEVELS);
     }
 
     #[test]

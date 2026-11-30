@@ -49,6 +49,7 @@ mod gauge;
 mod marker;
 mod panel;
 mod row;
+mod smallchart;
 mod stat;
 mod table;
 mod theme;

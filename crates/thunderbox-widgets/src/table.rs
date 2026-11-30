@@ -26,7 +26,7 @@ use ratatui_widgets::table::{Cell, Row, Table};
 use thunderbox_core::{Field, Frame, Values};
 
 use crate::panel::{NO_DATA, clip, frames_or_message, panel_block, render_message};
-use crate::stat::bounds_of;
+use crate::smallchart::bounds_of;
 use crate::{MISSING, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel, format_time};
 
 /// The smallest width that the panel gives to a column.

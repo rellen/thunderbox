@@ -285,6 +285,14 @@ the planner for the shape of its grid. The stat panel keeps its own rule for the
 size of a tile: it shares each spare cell across the tiles, so the tiles cover
 the whole area and differ by one cell. The planner gives every cell the same
 size, so the stat panel does not use the rectangles of the planner.
+`crates/thunderbox-widgets/src/smallchart.rs` holds the small chart, which is
+the wrapper of ADR 0008 for one series. The chart has no axis, no label, and no
+legend, so the plot fills the whole area, and the area can be one row high. It
+takes the points, optional limits, a colour, and a marker. It draws the most
+recent points that fit the width, and a hole in the data draws no dot. The
+marker `Block` holds one level in a row, so a chart of one row with that marker
+draws the bar characters. The stat panel draws its own small chart with the same
+bar code. The grid panel will use the wrapper.
 
 [ADR 0007](adr/0007-the-settings-of-a-panel-win-over-the-column.md) states how
 the settings of a panel and the configuration of a column combine.
