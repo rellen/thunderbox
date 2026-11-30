@@ -32,6 +32,7 @@ ignores the spaces around the name.
 |---|---|---|---|---|
 | `cpu` | The share of the processor in use, across every core. | `percent` | 0 to 100 | none |
 | `cpu.cores` | The share of each core in use. The data source returns one series for each core that the machine reports. | `percent` | 0 to 100 | `core` |
+| `temperature.cores` | The temperature of each core. The section "The temperature of a core" below states the rule. The data source returns one series for each core that `cpu.cores` returns. | `celsius` | 0 to 100 | `core` |
 | `memory` | The share of the memory in use. | `percent` | 0 to 100 | none |
 | `memory.bytes` | The memory in use. | `bytes` | 0 and more | none |
 | `swap` | The share of the swap area in use. | `percent` | 0 to 100 | none |
@@ -42,7 +43,7 @@ ignores the spaces around the name.
 A query of another name gives this error in the panel:
 
 ```
-The data source returned an error. The sysinfo data source does not hold a signal named "NAME". It holds cpu, cpu.cores, memory, memory.bytes, swap, network.rx, network.tx, processes.
+The data source returned an error. The sysinfo data source does not hold a signal named "NAME". It holds cpu, cpu.cores, temperature.cores, memory, memory.bytes, swap, network.rx, network.tx, processes.
 ```
 
 ## Answer of a signal
@@ -59,10 +60,53 @@ frame:
   `1`, `2`, and so on. Each such column carries the label `core`, and the label
   holds the same position.
 - The series of `cpu.cores` come in the order of that position.
+- The signal `temperature.cores` names each column and each label in the same
+  way. A target of `temperature.cores` and a target of `cpu.cores` therefore
+  hold the same values of the label `core`.
 
 The machine decides what the list of the cores holds. It reports one entry for
 each stream of instructions that it can run. A machine that runs two streams on
 one piece of hardware therefore reports two entries for that piece.
+
+## The temperature of a core
+
+The query `temperature.cores` gives each core one number. The rule has three
+steps. A core takes the first step that gives it a number.
+
+1. **The sensor of the core.** On Linux, a sensor with the label
+   `coretemp Core N` belongs to physical core `N`. A core that sits on that
+   physical core takes the sensor. Two cores of one physical core share one
+   sensor.
+2. **The average of the processor sensors.** A core with no sensor of its own
+   takes the average of the processor sensors. These are the sensors with a
+   label that starts with `pACC` or `eACC`. When no such sensor exists, they
+   are the sensors with a label that starts with `PMU tdie`. When no such
+   sensor exists, they are the sensors with a label that starts with `k10temp`,
+   `zenpower`, `cpu_thermal`, or `coretemp Package`. Every such core then shows
+   the same number.
+3. **No number.** A core that no step covers gets a hole in its series. A panel
+   shows the symbol `—` for a hole.
+
+Only one machine measured the rule: a Mac with an M1 Max processor. It has 10
+cores and 28 sensors, and no label names a core. Its sensors `PMU tdie0` to
+`PMU tdie10` give each core the average. The other facts are INFERRED, which
+means that nobody measured them:
+
+- the label `coretemp Core N`, and the file that holds the number of the
+  physical core;
+- the names `pACC` and `eACC`;
+- each label of the list in step 2 that starts with `k10temp`, `zenpower`,
+  `cpu_thermal`, or `coretemp Package`.
+
+[Architecture decision record 0104](../../../contributor/adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md)
+states the reason for each step.
+
+The sensors cost time. One read took 61 ms on the Mac above, and one sample
+without the sensors took less than 1 ms. The data source therefore reads the
+sensors only after a query of `temperature.cores` asked for them. A dashboard
+with no such query never reads a sensor. The data source then reads the sensors
+at each sample. A sample that the data source takes for a refresh is as slow as
+one read of the sensors.
 
 ## Store of samples
 
@@ -164,5 +208,8 @@ The data source states no longest wait. thunderbox therefore waits 60 seconds.
   states why the list of the processes keeps no past.
 - [Architecture decision record 0049](../../../contributor/adr/0049-the-number-of-a-process-is-text.md)
   states why the number of a process was text. Record 0083 replaced it.
+- [Architecture decision record 0104](../../../contributor/adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md)
+  states why a core takes its own sensor or the average of the processor
+  sensors.
 - [Architecture decision record 0083](../../../contributor/adr/0083-a-column-can-hold-identifiers.md)
   states why the number of a process is an identifier.

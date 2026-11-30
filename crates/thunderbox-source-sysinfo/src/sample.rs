@@ -5,6 +5,7 @@ use thunderbox_core::{Error, Result, Timestamp};
 
 use crate::history::History;
 use crate::process::PROCESSES;
+use crate::temperature::SensorReader;
 
 /// The name of the label that separates one core from another.
 ///
@@ -21,6 +22,10 @@ pub const CORE_LABEL: &str = "core";
 /// The first part of the name that the store gives to one core.
 const CORE_PREFIX: &str = "cpu.core.";
 
+/// The first part of the name that the store gives to the temperature of one
+/// core.
+const TEMPERATURE_PREFIX: &str = "temperature.core.";
+
 /// The signals that this data source can draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Signal {
@@ -28,6 +33,11 @@ pub enum Signal {
     Cpu,
     /// The share of each core in use. One series for each core.
     CpuCores,
+    /// The temperature of each core. One series for each core.
+    ///
+    /// The store holds `f64::NAN` for a core that has no temperature. The
+    /// query turns each such value into a hole.
+    TemperatureCores,
     /// The share of the memory in use.
     Memory,
     /// The memory in use, in bytes.
@@ -46,6 +56,7 @@ impl Signal {
         &[
             "cpu",
             "cpu.cores",
+            "temperature.cores",
             "memory",
             "memory.bytes",
             "swap",
@@ -63,6 +74,7 @@ impl Signal {
         match expr.trim() {
             "cpu" => Ok(Self::Cpu),
             "cpu.cores" => Ok(Self::CpuCores),
+            "temperature.cores" => Ok(Self::TemperatureCores),
             "memory" => Ok(Self::Memory),
             "memory.bytes" => Ok(Self::MemoryBytes),
             "swap" => Ok(Self::Swap),
@@ -83,9 +95,10 @@ impl Signal {
     /// of their position, so this method orders them by that number.
     pub fn series_names(self, history: &History) -> Vec<String> {
         match self {
-            Self::CpuCores => {
-                let mut names = history.names_with_prefix(CORE_PREFIX);
-                names.sort_by_key(|name| core_position(name));
+            Self::CpuCores | Self::TemperatureCores => {
+                let prefix = self.key();
+                let mut names = history.names_with_prefix(prefix);
+                names.sort_by_key(|name| core_position(name, prefix));
                 names
             }
             other => vec![other.key().to_string()],
@@ -95,15 +108,17 @@ impl Signal {
     /// Returns the labels of one series of this signal.
     ///
     /// A label states one property that separates one series of a signal from
-    /// another series of the same signal. The signal `cpu.cores` is the only
-    /// signal that returns more than one series, so every other signal returns
-    /// an empty list.
+    /// another series of the same signal. The signals `cpu.cores` and
+    /// `temperature.cores` return more than one series, so every other signal
+    /// returns an empty list.
     ///
     /// The value of the label [`CORE_LABEL`] is the position of the core in the
     /// list that the machine reported.
     pub fn series_labels(self, series: &str) -> Vec<(&'static str, String)> {
         match self {
-            Self::CpuCores => vec![(CORE_LABEL, self.field_name(series))],
+            Self::CpuCores | Self::TemperatureCores => {
+                vec![(CORE_LABEL, self.field_name(series))]
+            }
             _ => Vec::new(),
         }
     }
@@ -113,6 +128,7 @@ impl Signal {
         match self {
             Self::Cpu => "cpu",
             Self::CpuCores => CORE_PREFIX,
+            Self::TemperatureCores => TEMPERATURE_PREFIX,
             Self::Memory => "memory",
             Self::MemoryBytes => "memory.bytes",
             Self::Swap => "swap",
@@ -124,7 +140,9 @@ impl Signal {
     /// Returns the name of the column that this signal draws for one series.
     pub fn field_name(self, series: &str) -> String {
         match self {
-            Self::CpuCores => series.trim_start_matches(CORE_PREFIX).to_string(),
+            Self::CpuCores | Self::TemperatureCores => {
+                series.trim_start_matches(self.key()).to_string()
+            }
             _ => series.to_string(),
         }
     }
@@ -133,6 +151,7 @@ impl Signal {
     pub fn unit(self) -> &'static str {
         match self {
             Self::Cpu | Self::CpuCores | Self::Memory | Self::Swap => "percent",
+            Self::TemperatureCores => "celsius",
             Self::MemoryBytes => "bytes",
             Self::NetworkRx | Self::NetworkTx => "bytes/s",
         }
@@ -145,11 +164,14 @@ impl Signal {
 
     /// Returns the largest value that an axis shows.
     ///
-    /// A share of use always reaches 100. A count of bytes has no fixed limit,
-    /// so the panel takes its limit from the data.
+    /// A share of use always reaches 100, and a temperature that a person
+    /// reads stays below 100 degrees. A count of bytes has no fixed limit, so
+    /// the panel takes its limit from the data.
     pub fn max(self) -> Option<f64> {
         match self {
-            Self::Cpu | Self::CpuCores | Self::Memory | Self::Swap => Some(100.0),
+            Self::Cpu | Self::CpuCores | Self::TemperatureCores | Self::Memory | Self::Swap => {
+                Some(100.0)
+            }
             _ => None,
         }
     }
@@ -171,11 +193,19 @@ pub fn query_names() -> Vec<&'static str> {
 /// The store names a series `cpu.core.7`, and this function then returns 7.
 /// The function returns `u32::MAX` when the name holds no position, so such a
 /// name comes last.
-fn core_position(series: &str) -> u32 {
+fn core_position(series: &str, prefix: &str) -> u32 {
     series
-        .trim_start_matches(CORE_PREFIX)
+        .trim_start_matches(prefix)
         .parse()
         .unwrap_or(u32::MAX)
+}
+
+/// Returns the number that the operating system gives to a core, from its name.
+///
+/// A machine with Linux names a core `cpu3`, and this function then returns 3.
+/// The function returns `None` for a name of another form.
+fn logical_number(name: &str) -> Option<u32> {
+    name.strip_prefix("cpu").unwrap_or(name).parse().ok()
 }
 
 /// The reader that takes one sample of the machine.
@@ -185,6 +215,10 @@ pub struct Sampler {
     /// The totals of the last sample, so that the next one can report a rate.
     last: Option<NetworkTotals>,
     last_at: Option<Timestamp>,
+    /// The reader of the sensors. It stays `None` until a query asks for a
+    /// temperature, because a read of the sensors costs 61 ms on the machine
+    /// that measured it.
+    sensors: Option<SensorReader>,
 }
 
 /// The bytes that every network card had carried at one moment.
@@ -213,7 +247,33 @@ impl Sampler {
             networks: Networks::new_with_refreshed_list(),
             last: None,
             last_at: None,
+            sensors: None,
         }
+    }
+
+    /// Returns true when the sampler reads the sensors at each sample.
+    #[cfg(test)]
+    pub fn reads_sensors(&self) -> bool {
+        self.sensors.is_some()
+    }
+
+    /// Makes the sampler read the sensors at each sample from now on.
+    ///
+    /// The method returns true when this call started the reads, and false
+    /// when the sampler already read the sensors.
+    pub fn start_sensors(&mut self) -> bool {
+        if self.sensors.is_some() {
+            return false;
+        }
+        let logical: Vec<u32> = self
+            .system
+            .cpus()
+            .iter()
+            .enumerate()
+            .map(|(index, cpu)| logical_number(cpu.name()).unwrap_or(index as u32))
+            .collect();
+        self.sensors = Some(SensorReader::new(&logical));
+        true
     }
 
     /// Reads the machine once and adds a sample to each series.
@@ -229,6 +289,17 @@ impl Sampler {
                 at,
                 f64::from(cpu.cpu_usage()),
             );
+        }
+
+        if let Some(sensors) = self.sensors.as_mut() {
+            for (index, celsius) in sensors.read().into_iter().enumerate() {
+                // The store holds a hole as a number that is not a number.
+                history.push(
+                    &format!("{TEMPERATURE_PREFIX}{index}"),
+                    at,
+                    celsius.unwrap_or(f64::NAN),
+                );
+            }
         }
 
         let total = self.system.total_memory() as f64;
@@ -305,6 +376,60 @@ mod tests {
             positions,
             vec!["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"],
             "A person reads the cores in the order of their position."
+        );
+    }
+
+    #[test]
+    fn each_series_of_the_temperature_signal_carries_the_position_of_its_core() {
+        let labels = Signal::TemperatureCores.series_labels("temperature.core.7");
+        assert_eq!(
+            labels,
+            vec![(CORE_LABEL, "7".to_string())],
+            "The label must have the same values as the label of cpu.cores."
+        );
+        assert_eq!(Signal::TemperatureCores.unit(), "celsius");
+    }
+
+    #[test]
+    fn the_temperatures_come_in_the_order_of_their_position() {
+        let mut history = History::new();
+        for index in [10, 2, 1] {
+            history.push(&format!("{TEMPERATURE_PREFIX}{index}"), 1_000, 1.0);
+        }
+        let positions: Vec<String> = Signal::TemperatureCores
+            .series_names(&history)
+            .iter()
+            .map(|name| Signal::TemperatureCores.field_name(name))
+            .collect();
+        assert_eq!(positions, vec!["1", "2", "10"]);
+    }
+
+    #[test]
+    fn a_core_name_of_linux_gives_its_number() {
+        assert_eq!(logical_number("cpu3"), Some(3));
+        assert_eq!(logical_number("7"), Some(7));
+        assert_eq!(logical_number("cpu"), None);
+    }
+
+    #[test]
+    fn a_sampler_reads_no_sensor_until_a_query_asks_for_one() {
+        let mut sampler = Sampler::new();
+        let mut history = History::new();
+        sampler.sample(&mut history, 1_000);
+        assert!(!sampler.reads_sensors());
+        assert!(
+            history.names_with_prefix(TEMPERATURE_PREFIX).is_empty(),
+            "A dashboard with no temperature query must not pay for the sensors."
+        );
+        assert!(sampler.start_sensors());
+        assert!(!sampler.start_sensors(), "The second call starts nothing.");
+        sampler.sample(&mut history, 2_000);
+        assert!(sampler.reads_sensors());
+        let cores = sampler.system.cpus().len();
+        assert_eq!(
+            history.names_with_prefix(TEMPERATURE_PREFIX).len(),
+            cores,
+            "The store must hold one series for each core."
         );
     }
 

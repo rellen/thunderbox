@@ -33,6 +33,14 @@
 //! The series come in the order of that position, and not in the order of the
 //! text of their names.
 //!
+//! The signal `temperature.cores` returns one series for each core, with the
+//! same label and the same values of that label. The unit is `celsius`. A core
+//! that has no temperature gets a hole. The rule that gives a core its
+//! temperature is in the module `temperature`, and ADR 0104 in
+//! `docs/contributor/adr` records it. One read of the sensors costs 61 ms on the
+//! machine that measured it. This data source therefore reads them only after a
+//! query asked for a temperature.
+//!
 //! Every other signal returns one series, so no property separates one series
 //! of that signal from another. Those signals therefore carry no label.
 //!
@@ -69,6 +77,7 @@
 mod history;
 mod process;
 mod sample;
+mod temperature;
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -161,6 +170,17 @@ impl SysinfoSource {
     }
 }
 
+/// Returns the values of the points, with a hole for each number that is not a
+/// number.
+///
+/// The store holds a core that has no temperature as `f64::NAN`.
+fn values_of(points: &[(Timestamp, f64)]) -> Vec<Option<f64>> {
+    points
+        .iter()
+        .map(|(_, value)| (!value.is_nan()).then_some(*value))
+        .collect()
+}
+
 #[async_trait]
 impl DataSource for SysinfoSource {
     fn descriptor(&self) -> SourceDescriptor {
@@ -195,6 +215,12 @@ impl DataSource for SysinfoSource {
         // never the end of the range. This data source would otherwise stamp
         // every sample with an old moment while a person studies the past. The
         // store would then hold its samples out of order.
+        // The sensors cost more than the other signals. The sampler reads
+        // them only after a query asked for a temperature. The first such
+        // query forces a sample, so that its answer holds a point.
+        if matches!(signal, Signal::TemperatureCores) && inner.sampler.start_sensors() {
+            inner.last_sample = None;
+        }
         Self::sample_if_due(&mut inner, req.now);
 
         let names = signal.series_names(&inner.history);
@@ -210,7 +236,7 @@ impl DataSource for SysinfoSource {
             }
             // Every series of one signal shares one sample time, so the values
             // line up with the times of the first series.
-            let values = points.iter().map(|(_, value)| Some(*value)).collect();
+            let values = values_of(&points);
             let mut column = Field::f64(signal.field_name(name), values).with_config(FieldConfig {
                 unit: Some(signal.unit().to_string()),
                 min: signal.min(),
@@ -292,7 +318,13 @@ mod tests {
     #[test]
     fn a_request_at_the_limits_of_the_number_gets_an_answer() {
         let source = SysinfoSource::new();
-        for expr in ["cpu", "memory", "network.rx", PROCESSES] {
+        for expr in [
+            "cpu",
+            "memory",
+            "network.rx",
+            "temperature.cores",
+            PROCESSES,
+        ] {
             for now in [i64::MAX, i64::MIN, 0] {
                 for (from, to) in [(i64::MIN, i64::MAX), (i64::MAX, i64::MIN), (0, 0)] {
                     let request = QueryRequest {
@@ -373,6 +405,53 @@ mod tests {
         assert!(
             frames[0].is_empty(),
             "This data source holds nothing from that window."
+        );
+    }
+
+    #[test]
+    fn a_query_of_the_cpu_reads_no_sensor() {
+        let source = SysinfoSource::new();
+        ask(&source, "cpu.cores", 1_000_000).expect("The query must answer.");
+        ask(&source, "cpu", 1_000_300).expect("The query must answer.");
+        let inner = source.inner.lock().unwrap();
+        assert!(
+            !inner.sampler.reads_sensors(),
+            "A dashboard with no temperature query must not read the sensors."
+        );
+        assert!(
+            inner
+                .history
+                .names_with_prefix("temperature.core.")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_query_of_the_temperature_reads_the_sensors_and_answers_at_once() {
+        let source = SysinfoSource::new();
+        // A first query of the cpu takes a sample with no sensor read. The
+        // query of the temperature must still get a point at once.
+        ask(&source, "cpu.cores", 1_000_000).expect("The query must answer.");
+        let frames = ask(&source, "temperature.cores", 1_000_001).expect("The query must answer.");
+        assert!(source.inner.lock().unwrap().sampler.reads_sensors());
+        let cores = ask(&source, "cpu.cores", 1_000_002).unwrap();
+        let (_, cpu) = cores[0].time_series().unwrap();
+        let (times, heat) = frames[0].time_series().unwrap();
+        assert_eq!(heat.len(), cpu.len(), "One series for each core.");
+        assert_eq!(times.len(), 1, "The answer must hold one point.");
+        for (core, (cpu, heat)) in cpu.iter().zip(&heat).enumerate() {
+            assert_eq!(heat.config.unit.as_deref(), Some("celsius"));
+            assert_eq!(heat.labels, cpu.labels, "Core {core}: the labels differ.");
+        }
+    }
+
+    #[test]
+    fn a_number_that_is_not_a_number_becomes_a_hole_of_the_answer() {
+        let points = [(1_000, 5.0), (2_000, f64::NAN), (3_000, 7.0)];
+        assert_eq!(
+            values_of(&points),
+            vec![Some(5.0), None, Some(7.0)],
+            "The store holds a hole as a number that is not a number."
         );
     }
 

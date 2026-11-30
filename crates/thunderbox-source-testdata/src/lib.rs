@@ -45,6 +45,11 @@ enum Shape {
     /// A signal that moves slowly, and that has holes in the data. This signal
     /// tests how a panel shows a hole.
     Gappy,
+    /// The temperature of each core, in degrees Celsius. The signal moves
+    /// slowly between 35 and 95. It has the label `core` and the unit
+    /// `celsius`, as the query `temperature.cores` of the sysinfo data source
+    /// has.
+    Temperature,
 }
 
 impl Shape {
@@ -59,9 +64,10 @@ impl Shape {
             "sine" => Ok(Self::Sine),
             "ramp" => Ok(Self::Ramp),
             "gappy" => Ok(Self::Gappy),
+            "temperature.cores" => Ok(Self::Temperature),
             other => Err(Error::Query(format!(
                 "The data source testdata knows no query {other:?}. The known queries are \
-                 random_walk, sine, ramp, gappy, and {PROCESSES}."
+                 random_walk, sine, ramp, gappy, temperature.cores, and {PROCESSES}."
             ))),
         }
     }
@@ -332,6 +338,11 @@ impl TestData {
                 let secs = t_ms as f64 / 1000.0;
                 50.0 + 45.0 * (secs * std::f64::consts::TAU / 30.0 + phase).sin()
             }
+            Shape::Temperature => {
+                // The series number moves by 10 000, so that a core does not
+                // follow the signal `random_walk` of the same number.
+                35.0 + 60.0 * drift(self.seed, 10_000 + series, t_ms)
+            }
             Shape::Ramp => {
                 let (from, to) = range;
                 // A range of the widest span would overflow a plain
@@ -369,11 +380,17 @@ impl DataSource for TestData {
                 .iter()
                 .map(|t| self.value_at(shape, s, *t, range))
                 .collect();
+            // The temperature of a core has the label and the unit of the
+            // sysinfo data source. Every other signal has the label `series`.
+            let (label, unit) = match shape {
+                Shape::Temperature => ("core", "celsius"),
+                _ => ("series", "percent"),
+            };
             fields.push(
                 Field::f64(req.query.expr.clone(), values)
-                    .with_label("series", s.to_string())
+                    .with_label(label, s.to_string())
                     .with_config(FieldConfig {
-                        unit: Some("percent".into()),
+                        unit: Some(unit.into()),
                         min: Some(0.0),
                         max: Some(100.0),
                         ..Default::default()
@@ -499,6 +516,48 @@ mod tests {
             peaks(240),
             "The period must not depend on the number of points."
         );
+    }
+
+    #[test]
+    fn the_temperature_of_the_cores_has_the_label_and_the_unit_of_a_core() {
+        let src = TestData::new().with_series(3);
+        let frames = run(&src, "temperature.cores", 50).unwrap();
+        let (_, numeric) = frames[0].time_series().unwrap();
+        assert_eq!(numeric.len(), 3, "One series for each core.");
+        for (core, field) in numeric.iter().enumerate() {
+            assert_eq!(field.config.unit.as_deref(), Some("celsius"));
+            assert_eq!(
+                field.labels.get("core").map(String::as_str),
+                Some(core.to_string().as_str()),
+                "The label must be core, with the number of the core."
+            );
+            for v in field.values.as_f64().unwrap().iter().flatten() {
+                assert!(
+                    (35.0..=95.0).contains(v),
+                    "A temperature must stay between 35 and 95. {v}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_temperature_of_a_core_moves_slowly() {
+        let src = TestData::new();
+        let frames = run(&src, "temperature.cores", 60).unwrap();
+        let (_, numeric) = frames[0].time_series().unwrap();
+        let v: Vec<f64> = numeric[0]
+            .values
+            .as_f64()
+            .unwrap()
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        let step = v
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f64::max);
+        assert!(step < 5.0, "Two points one second apart differ by {step}.");
     }
 
     #[test]
