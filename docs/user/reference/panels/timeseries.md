@@ -172,6 +172,12 @@ dashboard file selects a glyph.
 | `line` | `─` | `│` | `╯` | `╭` | `╮` | `╰` |
 | `heavy line` | `━` | `┃` | `┛` | `┏` | `┓` | `┗` |
 
+![Two time series panels draw their lines with box drawing characters. The panel one series colours each cell of its line by the height of its row. The panel two series draws two lines, and the later line wins each cell that both lines share. The first key press selects the arc line, and the second key press selects the heavy line.](../../../media/line_markers.gif)
+
+The panel on the left draws one series with a gradient, and the panel on the
+right draws two series. Look at the corners of each line, and at the cells that
+the two lines share.
+
 - A column of cells holds one point of each series, and a row of cells holds
   one level. The chart rounds each value to a row of the plot.
 - A column keeps the row of its value, and it draws one character for each row

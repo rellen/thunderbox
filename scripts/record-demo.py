@@ -522,6 +522,52 @@ expr = "sine"
 """
 
 
+# The dashboard of the line_markers scene.
+#
+# The first panel draws one series with a gradient, so each cell of the line
+# takes the colour of its row. The second panel draws two series. The later
+# series wins each cell that the two series share (ADR 0123). Both panels fix
+# the ends of the axis, so the lines keep their rows.
+LINE_MARKERS_DASHBOARD = """
+title = "line markers"
+refresh = "1s"
+
+[time]
+from = "now-1m"
+to = "now"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "one series"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+gradient = true
+grid = { x = 0, y = 0, w = 12, h = 10 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "two series"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+grid = { x = 12, y = 0, w = 12, h = 10 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+legend = "sine"
+[[panel.target]]
+source = "test"
+expr = "random_walk"
+legend = "walk"
+"""
+
 # Each scene names a program, a size of terminal, and a list of steps. Each step
 # holds a pause in seconds, and then the keys to send. An empty text means that
 # the script only waits, and lets the program draw by itself.
@@ -538,10 +584,13 @@ expr = "sine"
 # directory, and it gives the program the bare file name. A message of the
 # program then names that file name, and it names no temporary path.
 #
-# No scene changes the marker. The octant marker needs a font that holds the
-# characters of Unicode 16, and few fonts hold them. A recorder that has no such
-# font draws a box in place of each octant. Every scene therefore keeps the
-# braille marker, which almost every font holds.
+# One scene changes the marker: `line_markers`. It presses the key `m` four
+# times in one step, so the program never draws the octant marker. The octant
+# marker needs a font that holds the characters of Unicode 16, and few fonts
+# hold them. A recorder that has no such font draws a box in place of each
+# octant. Every other scene therefore keeps the braille marker, which almost
+# every font holds. The line markers draw box drawing characters, and Unifont
+# holds them.
 SCENES = {
     "app": {
         "program": "target/debug/thunderbox",
@@ -762,6 +811,26 @@ SCENES = {
             # The testdata data source builds the points of the whole window at
             # once, so each chart is full from the first frame.
             (4.0, ""),
+            (0.4, "q"),  # Stop the program.
+        ],
+    },
+    # This scene records the two markers that draw a line of box drawing
+    # characters. The first step presses the key `m` four times at once, so the
+    # program goes from braille to the arc line and draws no octant. The second
+    # key then selects the heavy line.
+    "line_markers": {
+        "program": "target/debug/thunderbox",
+        "dashboard": LINE_MARKERS_DASHBOARD,
+        "cols": 80,
+        "rows": 16,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so each chart is full from the first frame.
+            (1.5, ""),
+            (0.4, "mmmm"),  # Braille, octant, half block, block, and then the arc line.
+            (3.0, ""),
+            (0.4, "m"),  # The heavy line.
+            (3.0, ""),
             (0.4, "q"),  # Stop the program.
         ],
     },
