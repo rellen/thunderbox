@@ -142,8 +142,9 @@ def stack_dashboard(align):
 
 # The dashboard of the app scene. It is the dashboard inside the program, with
 # the data source testdata in place of sysinfo. The source `cores` holds four
-# series, so the panels of the cores show four rows. The source `grid` holds
-# eight series, so the grid of the cores shows two columns. The grid takes the
+# series, so the table of the cores shows four rows. The source `grid` holds
+# eight series. The grid `core charts` and the grid `cores` both name their
+# target `load`, so both read that source and show two columns. A grid takes the
 # fewest columns that show every cell, and four cells would stand in one column.
 # testdata answers the queries `cpu.cores` and `temperature.cores` with one
 # series for each core, and it names each series with the label `core`, as

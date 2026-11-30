@@ -7,7 +7,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use thunderbox_core::{Dashboard, Field, Gradient, PartKind, Values};
+use thunderbox_core::GridOrder;
+use thunderbox_core::{Dashboard, Field, Gradient, Limit, PanelKind, PartKind, Values};
 use thunderbox_dashboard::{DashboardRuntime, PanelState, Snapshot};
 use thunderbox_source::Registry;
 use thunderbox_source_sysinfo::SysinfoSource;
@@ -59,15 +60,18 @@ async fn answer() -> Arc<Snapshot> {
 }
 
 /// The sysinfo data source attaches a label to each series of the signal
-/// `cpu.cores`. Both panels of the cores name each series with the pattern
-/// `C{{core}}`, so the names read `C0`, `C1`, and one name for each other core.
-/// A short name leaves more width to the numbers.
+/// `cpu.cores`. The table of the cores names each series with the pattern
+/// `C{{core}}`, so its names read `C0`, `C1`, and one name for each other core.
+/// The grid `cores` states no pattern on its target. Its names are the short
+/// names `0`, `1`, and one name for each other core. Its label part builds the
+/// text `C0`, `C1`, and the like from the label `core`.
 ///
 /// The store of that data source orders its names by the text, so a machine of
 /// ten cores or more once drew `C0, C1, C10, C11, C2`. It now draws the cores in
-/// the order of their position, and this test reads that order back.
+/// the order of their position, and this test reads that order back for both
+/// panels. The grid takes the order of its cells from this order.
 ///
-/// Both panels of the cores state a pattern, and a pattern overwrites the name
+/// The table of the cores states a pattern, and a pattern overwrites the name
 /// of a column. This test therefore covers a target that states one. The test
 /// `a_target_of_the_sysinfo_data_source_that_states_no_pattern_keeps_the_short_name`
 /// in `thunderbox-dashboard` covers a target that states none.
@@ -86,16 +90,16 @@ async fn the_default_dashboard_names_each_core_by_its_position() {
         "The panel of the network draws one series for each direction."
     );
 
-    for panel in [3, 5] {
+    for (panel, prefix) in [(3, ""), (5, "C")] {
         let cores = names(&snapshot, panel);
         assert!(
             !cores.is_empty(),
             "The machine must report at least one core."
         );
-        let expected: Vec<String> = (0..cores.len()).map(|n| format!("C{n}")).collect();
+        let expected: Vec<String> = (0..cores.len()).map(|n| format!("{prefix}{n}")).collect();
         assert_eq!(
             cores, expected,
-            "The pattern of this panel names each series after its core. Panel {panel}."
+            "This panel names each series after its core, in the order of the position. Panel {panel}."
         );
     }
 }
@@ -177,16 +181,16 @@ fn only_the_panel_of_the_network_diverges_with_the_upload_below_the_zero_line() 
     );
 }
 
-/// Three panels state the default gradient. The panel `cpu` colours its chart
-/// by the height of each cell. The bar gauge `cores` and the table of the
-/// cores colour each number by its value. Each of the three states the range 0
-/// to 100, so the last colour means a load near 100 percent. No other panel
-/// states a gradient.
+/// Two panels state the default gradient. The panel `cpu` colours its chart
+/// by the height of each cell. The table of the cores colours each number by
+/// its value. Each of the two states the range 0 to 100, so the last colour
+/// means a load near 100 percent. No other panel states a gradient. The grid
+/// `cores` states its gradient in its parts, and the next test reads them.
 #[test]
 fn the_panels_of_the_processor_and_of_the_cores_state_a_gradient_over_0_to_100() {
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
-    let with_a_gradient = ["cpu", "cores", "the most recent rows for each core"];
+    let with_a_gradient = ["cpu", "the most recent rows for each core"];
     for panel in &dashboard.panels {
         let stated = with_a_gradient.contains(&panel.title.as_str());
         let expected = stated.then(Gradient::default);
@@ -257,6 +261,136 @@ async fn draw_with_cores_and_width(cores: usize, width: u16) -> Vec<String> {
                 .collect::<String>()
         })
         .collect()
+}
+
+/// Draws the grid `cores` of the default dashboard alone, over the data source
+/// testdata, in a terminal of `width` by `height` cells. The panel takes the
+/// whole terminal, so its border takes 2 rows and the grid has `height - 2`
+/// rows. The function returns the text of each row.
+async fn draw_the_grid_cores(cores: usize, width: u16, height: u16) -> Vec<String> {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use thunderbox_dashboard::DashboardView;
+    use thunderbox_source_testdata::TestData;
+
+    let text = DEFAULT_DASHBOARD.replace(
+        "[source.machine]\nkind = \"sysinfo\"",
+        "[source.machine]\nkind = \"testdata\"",
+    );
+    let mut dashboard = Dashboard::from_toml(&text).expect("The dashboard must be correct.");
+    dashboard.panels.retain(|p| p.title == "cores");
+    assert_eq!(
+        dashboard.panels.len(),
+        1,
+        "The dashboard holds one panel cores."
+    );
+    dashboard.panels[0].grid = thunderbox_core::GridPos {
+        x: 0,
+        y: 0,
+        w: 24,
+        h: 6,
+    };
+    let sources = Registry::new().with("machine", Arc::new(TestData::new().with_series(cores)));
+    let mut runtime = DashboardRuntime::new(
+        dashboard.clone(),
+        sources,
+        tokio::runtime::Handle::current(),
+    )
+    .expect("The runtime must start.");
+    runtime.set_panel_area(ratatui::layout::Size::new(width, height));
+    settle(&runtime).await;
+    let snapshot = runtime.snapshot();
+    let area = Rect::new(0, 0, width, height);
+    let mut buf = Buffer::empty(area);
+    DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
+    (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// Returns the labels `C0`, `C1`, and the like of one row, from the left.
+fn core_labels(row: &str) -> Vec<String> {
+    row.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| {
+            word.len() > 1 && word.starts_with('C') && word[1..].chars().all(|c| c.is_ascii_digit())
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+/// A machine of 10 cores in a grid of 5 rows shows two columns. The cells fill
+/// the first column from the top. `C0` to `C4` stand in the first column, and
+/// `C5` to `C9` stand in the second. The user asked for this shape.
+#[tokio::test]
+async fn ten_cores_in_a_grid_of_5_rows_give_two_columns_and_c5_at_the_top_of_the_second() {
+    let lines = draw_the_grid_cores(10, 60, 7).await;
+    let dump = lines.join("\n");
+    let rows: Vec<Vec<String>> = lines[1..6].iter().map(|l| core_labels(l)).collect();
+    let expected: Vec<Vec<String>> = (0..5)
+        .map(|r| vec![format!("C{r}"), format!("C{}", r + 5)])
+        .collect();
+    assert_eq!(rows, expected, "{dump}");
+    assert!(!dump.contains("do not fit"), "{dump}");
+}
+
+/// A machine of 16 cores in a grid of 5 rows shows three columns. The cells do
+/// not all fit, so the last row holds the note, and each column keeps 4 cells.
+/// The grid shows 12 cores, and the note counts the 4 cores that do not fit.
+#[tokio::test]
+async fn sixteen_cores_in_a_grid_of_5_rows_give_three_columns_and_a_note_for_4_cells() {
+    let lines = draw_the_grid_cores(16, 60, 7).await;
+    let dump = lines.join("\n");
+    let rows: Vec<Vec<String>> = lines[1..6].iter().map(|l| core_labels(l)).collect();
+    let expected: Vec<Vec<String>> = (0..4)
+        .map(|r| {
+            vec![
+                format!("C{r}"),
+                format!("C{}", r + 4),
+                format!("C{}", r + 8),
+            ]
+        })
+        .chain([vec![]])
+        .collect();
+    assert_eq!(rows, expected, "{dump}");
+    assert!(lines[5].contains("4 cells do not fit."), "{dump}");
+}
+
+/// A machine of 4 cores in a grid of 5 rows shows one column. The grid takes
+/// the fewest columns that show every cell.
+#[tokio::test]
+async fn four_cores_in_a_grid_of_5_rows_give_one_column() {
+    let lines = draw_the_grid_cores(4, 60, 7).await;
+    let dump = lines.join("\n");
+    let rows: Vec<Vec<String>> = lines[1..6].iter().map(|l| core_labels(l)).collect();
+    let expected: Vec<Vec<String>> = vec![
+        vec!["C0".into()],
+        vec!["C1".into()],
+        vec!["C2".into()],
+        vec!["C3".into()],
+        vec![],
+    ];
+    assert_eq!(rows, expected, "{dump}");
+}
+
+/// The bar of a cell of the grid `cores` is a bar of the bar gauge panel, and
+/// its number follows the bar. A row holds the label, the bar, and a number in
+/// percent.
+#[tokio::test]
+async fn a_cell_of_the_grid_cores_holds_a_label_a_bar_and_a_number_in_percent() {
+    let lines = draw_the_grid_cores(4, 60, 7).await;
+    let dump = lines.join("\n");
+    let row: Vec<char> = lines[1].chars().collect();
+    assert!(row[1..3].iter().collect::<String>() == "C0", "{dump}");
+    let bar = row.iter().filter(|c| "▏▎▍▌▋▊▉█░".contains(**c)).count();
+    assert!(bar >= 4, "The cell must hold a bar. {dump}");
+    assert!(
+        lines[1].trim_end_matches(['│', ' ']).ends_with('%'),
+        "{dump}"
+    );
 }
 
 /// The grid of the default dashboard shows each core of a machine that has 8 to
@@ -418,6 +552,54 @@ fn the_grid_of_the_cores_colours_each_part_with_a_gradient_over_its_own_range() 
     assert_eq!(grid.parts[2].unit.as_deref(), Some("percent"));
     assert_eq!(grid.parts[2].decimals, Some(0));
     assert_eq!(grid.parts[4].unit.as_deref(), Some("celsius"));
+}
+
+/// The grid `cores` draws one cell for each core. A cell holds a label, a bar,
+/// and a number. The bar and the number state the default gradient over the
+/// range 0 to 100, so a red bar means a load near 100 percent. The cells fill
+/// a column before they start the next column, and the grid takes up to three
+/// columns.
+#[test]
+fn the_grid_of_the_cores_holds_a_label_a_bar_and_a_number_that_state_a_gradient_over_0_to_100() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let grid = dashboard
+        .panels
+        .iter()
+        .find(|p| p.title == "cores")
+        .expect("The default dashboard must hold the grid cores.");
+    assert_eq!(grid.kind, PanelKind::Grid);
+    assert_eq!(grid.by.as_deref(), Some("core"));
+    assert_eq!(grid.order, Some(GridOrder::Columns));
+    assert_eq!(
+        grid.columns,
+        Some(Limit {
+            min: None,
+            max: Some(3)
+        })
+    );
+    assert_eq!(grid.targets.len(), 1);
+    assert_eq!(grid.targets[0].name.as_deref(), Some("load"));
+    assert_eq!(grid.targets[0].expr, "cpu.cores");
+    let kinds: Vec<PartKind> = grid.parts.iter().map(|p| p.kind).collect();
+    assert_eq!(kinds, vec![PartKind::Label, PartKind::Bar, PartKind::Value]);
+    assert_eq!(grid.parts[0].text.as_deref(), Some("C{{core}}"));
+    for index in [1, 2] {
+        let part = &grid.parts[index];
+        assert_eq!(part.target.as_deref(), Some("load"), "Part {index}.");
+        assert_eq!(part.gradient, Some(Gradient::default()), "Part {index}.");
+        assert_eq!(
+            (part.min, part.max),
+            (Some(0.0), Some(100.0)),
+            "Part {index}."
+        );
+        assert!(
+            part.thresholds.is_empty(),
+            "Part {index} states no threshold."
+        );
+    }
+    assert_eq!(grid.parts[2].unit.as_deref(), Some("percent"));
+    assert_eq!(grid.parts[2].decimals, Some(0));
 }
 
 /// The built-in dashboard states the form `corners`, so each panel draws a

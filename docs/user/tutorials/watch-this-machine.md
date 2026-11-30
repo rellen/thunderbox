@@ -77,10 +77,14 @@ The middle row holds three panels:
 - The panel `memory` is a meter from 0 to 100. It shows the share of the memory
   that is in use. The meter is yellow at 70 or more, and it is red at 90 or
   more.
-- The panel `cores` holds one bar for each core, with the names `C0`, `C1`,
-  and one name for each other core. The colour of a bar follows its share. A
-  bar is green in the lowest third of the range from 0 to 100, yellow in the
-  middle third, and red in the highest third.
+- The panel `cores` is a grid with one cell for each core. A cell holds the
+  name of the core, such as `C0`, a bar, and the share as a whole percent. The
+  colour of a bar and of its number follows the share. A bar is green in the
+  lowest third of the range from 0 to 100, yellow in the middle third, and red
+  in the highest third. The cells fill one column from the top before they start
+  the next column, and the panel takes up to three columns. A machine of 10
+  cores and a panel of 5 rows shows `C0` to `C4` in the first column and `C5`
+  to `C9` in the second column.
 - The panel `network` draws a diverging chart, which holds a zero line in its
   middle. The chart above that line shows the bytes that the network cards
   received in each second. The chart below that line shows the bytes that they

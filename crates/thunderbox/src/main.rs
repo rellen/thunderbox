@@ -1610,6 +1610,12 @@ mod tests {
     /// panel takes one line of a terminal, and the default dashboard must fit a
     /// small terminal. `dashboards/rows.toml` demonstrates the row panels
     /// instead.
+    ///
+    /// The list also leaves out the bar gauge panel. The panel `cores` was a bar
+    /// gauge panel. It is now a grid panel with a bar part (ADR 0121 in
+    /// `docs/contributor/adr`), so that its bars stand in up to three columns.
+    /// The scene `half_bars` and `dashboards/` demonstrate the bar gauge panel
+    /// instead.
     #[test]
     fn the_dashboard_inside_the_program_shows_every_type_of_panel() {
         let dash = load_dashboard(None).expect("The default dashboard must be correct.");
@@ -1617,7 +1623,6 @@ mod tests {
             PanelKind::TimeSeries,
             PanelKind::Stat,
             PanelKind::Gauge,
-            PanelKind::BarGauge,
             PanelKind::Table,
             PanelKind::Top,
             PanelKind::Grid,

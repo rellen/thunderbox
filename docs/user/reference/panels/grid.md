@@ -1,7 +1,7 @@
 # Grid panel
 
 The kind `grid` draws one cell for each value of a label. A cell is one row of
-small parts: a label, a chart that is one cell tall, and a value. A grid that
+small parts: a label, a chart that is one cell tall, a bar, and a value. A grid that
 shows each core of a processor is an example. It draws one cell for each core,
 and each cell shows the name of the core, the load, and the temperature.
 
@@ -76,7 +76,8 @@ adds this panel to a dashboard.
   cells is the order of the series of the first target that a part names.
 - A value of the label that only a later target holds makes no cell.
 - A part whose target holds no series for a value draws `—` for a value part.
-  It draws an empty space for a chart part.
+  It draws an empty space for a chart part, and it draws the track for a bar
+  part.
 
 ## The cell and its parts
 
@@ -88,6 +89,7 @@ grid.
 |---|---|---|
 | `label` | The text of the pattern `text`. Every label of the grid takes the width of the widest label. | `text`, `width`, `flex`, `min_width` |
 | `chart` | The series of a target, as a chart that is one cell tall. | `target`, `min`, `max`, `[[panel.part.threshold]]`, `gradient`, `width`, `flex`, `min_width` |
+| `bar` | The last number of the series of a target, as a bar of one row. | `target`, `min`, `max`, `bar`, `[[panel.part.threshold]]`, `gradient`, `width`, `flex`, `min_width` |
 | `value` | The last number of the series of a target, as text. | `target`, `min`, `max`, `unit`, `decimals`, `scale`, `short`, `bits`, `[[panel.part.threshold]]`, `gradient`, `width`, `flex`, `min_width` |
 
 The program rejects a key that the kind of the part does not read.
@@ -121,6 +123,38 @@ The program rejects a key that the kind of the part does not read.
   of each character. The section
   [The gradient of a part](#the-gradient-of-a-part) states the rule.
 
+### Bar
+
+- The bar draws the last number of the series of the target that the key
+  `target` names. The number is the last number that is not a hole. The bar
+  starts at the left of the part, and its track fills the rest of the part.
+  The track is the part of the range that the bar does not reach.
+- The key `bar` selects the form of the bar: `"full"`, `"half"`, `"third"`, or
+  `"line"`. A bar that states none takes `"full"`. The four forms are the forms
+  of a bar gauge panel. The two panels draw the same cells for the same number
+  and the same width. The page [Bar gauge panel](bargauge.md) states each form.
+- The keys `min` and `max` set the empty end and the full end of the bar. A bar
+  that states neither takes the smallest and the largest last number of its
+  series across all the cells. The range then includes 0, so a bar starts from
+  a fixed point. A number outside the range draws an empty bar or a full bar.
+- A bar that states no `width` and no `flex` takes `flex = 1`. The smallest
+  width of a bar is 4 cells, as for a chart. The section
+  [The width of a part](#the-width-of-a-part) states the rule.
+- A bar takes the colour of the gradient at the last number. A bar that states
+  a threshold takes the colour of the threshold that the last number reaches.
+  A bar that reaches neither takes the colour of series number `k` of the
+  theme. The number `k` is the place of the bar among the bars of the cell.
+  The first bar takes series colour 0. The track keeps the muted colour.
+- A series that holds no number, and a cell that has no series for the target,
+  draw the track alone.
+- A cell that is too narrow drops its bars with its charts, as the section
+  [The panel at a small size](#the-panel-at-a-small-size) states.
+
+The built-in panel `cores` is a grid with a label, a bar, and a value. The cells
+fill a column from the top before they start the next column, and the panel
+takes up to three columns. A machine of 10 cores in a panel of 5 rows shows
+`C0` to `C4` in the first column and `C5` to `C9` in the second column.
+
 ### Value
 
 - The value is the last number of the series that is not a hole. The text
@@ -142,14 +176,16 @@ The program rejects a key that the kind of the part does not read.
 
 ## The gradient of a part
 
-A chart part or a value part can state the key `gradient`, as a panel can. The
+A chart part, a bar part, or a value part can state the key `gradient`, as a
+panel can. The
 key has three forms: `true`, `false`, or a table with the keys `colors`,
 `levels`, and `blend`. The page
 [The dashboard file](../dashboard-file.md#field-gradient) states each key.
 
 - A value takes the colour of the gradient at its last number, the last number
   that is not a hole. The colour changes when the last number reaches another
-  band.
+  band. A bar takes the colour of the gradient at its last number in the same
+  way.
 - A chart takes the colour of the gradient at the value of each character. A
   hole draws no character, so it shows no colour. The number beside the chart
   keeps the colour of the last number, so it can show another colour than the
@@ -181,7 +217,7 @@ both. The keys `width` and `flex` take a whole number of 1 or more. The key
 | `flex = N` | A share of the cells that remain. The cells that remain are the cells that the fixed parts and the gaps leave. A part with `flex = 2` takes twice the share of a part with `flex = 1`. |
 | neither key, a label | The width of the widest text of the labels of the grid. |
 | neither key, a value | The width of its unit: 4, 5, or 6 cells. |
-| neither key, a chart | `flex = 1`. |
+| neither key, a chart or a bar | `flex = 1`. |
 | `min_width = N` with a flex | The share of the flex, but not less than N cells. The key `min_width = 0` lets the part take no cell. |
 
 - The rule is the rule of the columns of a table. A fixed part takes exactly its
@@ -195,7 +231,7 @@ both. The keys `width` and `flex` take a whole number of 1 or more. The key
   a number never changes a width. A number that changes its count of digits
   moves no part.
 - A cell can be too narrow for every part at its smallest width. Each cell then
-  drops its charts, as the section
+  drops its charts and its bars, as the section
   [The panel at a small size](#the-panel-at-a-small-size) states.
 
 Example of the shares. A cell of 39 cells holds a label of 2 cells, a value of 4 cells, and
@@ -216,8 +252,8 @@ flex = 1
 ### The smallest width of a part
 
 The key `min_width` is the smallest number of cells that a part with a flex
-takes. A chart can state it with no `flex`, because a chart takes `flex = 1`. A
-label or a value must state a `flex` with it. The program rejects a part that
+takes. A chart or a bar can state it with no `flex`, because each takes
+`flex = 1`. A label or a value must state a `flex` with it. The program rejects a part that
 states both `width` and `min_width`, because a fixed part does not shrink.
 
 The key `min_width = 0` lets the part take no cell. A part that takes no cell
@@ -231,7 +267,7 @@ room in this order:
 2. A part with `min_width = 0` has no room left, so it leaves the cell. The part
    with the lowest flex leaves first. Of two parts with the same flex, the part
    at the right leaves first. The gap of that part leaves with it.
-3. Each cell drops its charts, when the room is less than the parts that cannot
+3. Each cell drops its charts and its bars, when the room is less than the parts that cannot
    take 0 cells need. The section
    [The panel at a small size](#the-panel-at-a-small-size) states this rule.
 
@@ -349,8 +385,8 @@ part reads `reduce`, because a value part always shows the last number.
 
 - A panel under 3 cells wide or under 3 cells high draws nothing. The renderer,
   which is the part of thunderbox that draws the panels, drops it.
-- When not even one cell fits with its charts, each cell drops its charts. It
-  keeps the labels and the values.
+- When not even one cell fits with its charts and its bars, each cell drops
+  them. It keeps the labels and the values.
 - When not even one such cell fits, the panel draws the note alone, in the
   first row.
 - When some cells do not fit, the last row of the panel holds the note.

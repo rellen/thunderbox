@@ -155,19 +155,22 @@ impl Dashboard {
     ///   `max`, `threshold`, `gradient`, `width`, `flex`, and `min_width`. A
     ///   value reads `target`, `min`, `max`, `unit`, `decimals`, `scale`,
     ///   `short`, `bits`, `threshold`, `gradient`, `width`, `flex`, and
-    ///   `min_width`;
-    /// - a chart part or a value part states a gradient that
+    ///   `min_width`. A bar reads `target`, `min`, `max`, `bar`, `threshold`,
+    ///   `gradient`, `width`, `flex`, and `min_width`;
+    /// - a chart part, a bar part, or a value part states a gradient that
     ///   [`Gradient::check`] rejects;
-    /// - a chart part or a value part states a gradient and a threshold;
+    /// - a chart part, a bar part, or a value part states a gradient and a
+    ///   threshold;
     /// - a part states both `width` and `flex`;
     /// - a part states both `width` and `min_width`;
-    /// - a label part or a value part states `min_width` and no `flex`;
+    /// - a label part or a value part states `min_width` and no `flex`. A chart
+    ///   part and a bar part can state `min_width` with no `flex`;
     /// - a part states the width 0, or the flex 0;
     /// - a label part states no text, or an empty text;
-    /// - a chart part or a value part states no target, or states a target
-    ///   name that no target of the panel has;
-    /// - a chart part or a value part has a `min` that is not smaller than its
-    ///   `max`;
+    /// - a chart part, a bar part, or a value part states no target, or states
+    ///   a target name that no target of the panel has;
+    /// - a chart part, a bar part, or a value part has a `min` that is not
+    ///   smaller than its `max`;
     /// - a value part states a unit that [`UNITS`] does not hold;
     /// - a value part states `scale`, `short`, or `bits`, and its unit is not a
     ///   count of bytes;
@@ -657,6 +660,17 @@ impl Dashboard {
                     "flex",
                     "min_width",
                 ],
+                PartKind::Bar => &[
+                    "target",
+                    "min",
+                    "max",
+                    "bar",
+                    "threshold",
+                    "gradient",
+                    "width",
+                    "flex",
+                    "min_width",
+                ],
                 PartKind::Value => &[
                     "target",
                     "min",
@@ -678,6 +692,7 @@ impl Dashboard {
                 ("target", part.target.is_some()),
                 ("min", part.min.is_some()),
                 ("max", part.max.is_some()),
+                ("bar", part.bar.is_some()),
                 ("unit", part.unit.is_some()),
                 ("decimals", part.decimals.is_some()),
                 ("scale", part.scale.is_some()),
@@ -707,7 +722,10 @@ impl Dashboard {
                      does not shrink"
                 )));
             }
-            if part.kind != PartKind::Chart && part.min_width.is_some() && part.flex.is_none() {
+            if !matches!(part.kind, PartKind::Chart | PartKind::Bar)
+                && part.min_width.is_some()
+                && part.flex.is_none()
+            {
                 return Err(Error::Dashboard(format!(
                     "{place} is a {kind} and states min_width and no flex. A {kind} that \
                      states no flex takes a fixed width, so it does not shrink"
@@ -1337,8 +1355,13 @@ pub enum PartKind {
     /// `flex`, and `min_width`.
     Label,
     /// A small chart of one row. The part reads the fields `target`, `min`,
-    /// `max`, `threshold`, `width`, `flex`, and `min_width`.
+    /// `max`, `threshold`, `gradient`, `width`, `flex`, and `min_width`.
     Chart,
+    /// A bar of one row, for the newest number of a series. The part reads the
+    /// fields `target`, `min`, `max`, `bar`, `threshold`, `gradient`, `width`,
+    /// `flex`, and `min_width`. ADR 0121 in `docs/contributor/adr` records the
+    /// part.
+    Bar,
     /// The last number of a series, as text. The part reads the fields
     /// `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `threshold`,
     /// `width`, `flex`, and `min_width`.
@@ -1351,6 +1374,7 @@ impl PartKind {
         match self {
             Self::Label => "label",
             Self::Chart => "chart",
+            Self::Bar => "bar",
             Self::Value => "value",
         }
     }
@@ -1378,21 +1402,31 @@ pub struct Part {
     /// whole rule. A label part needs this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// The name of the target that gives the series of a chart part or of a
-    /// value part. The name is the field `name` of a target of the same panel.
-    /// A chart part and a value part need this field.
+    /// The name of the target that gives the series of a chart part, of a
+    /// bar part, or of a value part. The name is the field `name` of a target of
+    /// the same panel. A chart part, a bar part, and a value part need this
+    /// field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
-    /// The number at the bottom of a chart part. A chart that states no number
-    /// reads the lowest number of its series. A value part reads this field for
-    /// the range of its gradient alone.
+    /// The number at the bottom of a chart part, and the number at the empty
+    /// end of a bar part. A chart that states no number reads the lowest number
+    /// of its series. A bar that states no number reads the smallest last
+    /// number of all the cells. A value part reads this field for the range of
+    /// its gradient alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
-    /// The number at the top of a chart part. A chart that states no number
-    /// reads the highest number of its series. A value part reads this field
-    /// for the range of its gradient alone.
+    /// The number at the top of a chart part, and the number at the full end
+    /// of a bar part. A chart that states no number reads the highest number of
+    /// its series. A bar that states no number reads the largest last number
+    /// of all the cells. A value part reads this field for the range of its
+    /// gradient alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
+    /// The form of a bar part: `full`, `half`, `third`, or `line`. A bar that
+    /// states no form uses [`BarHeight::Full`]. The forms are the forms of the
+    /// field `bar` of a bar gauge panel. Only a bar part reads this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bar: Option<BarHeight>,
     /// The name of the unit of a value part. [`UNITS`] lists the names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
@@ -1414,7 +1448,7 @@ pub struct Part {
     ///
     /// A part that states neither field takes a width from its kind. A label
     /// takes the width of its widest text. A value takes the width that its
-    /// unit needs. A chart takes `flex = 1`.
+    /// unit needs. A chart and a bar take `flex = 1`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u16>,
     /// The share of the room that stays, as a whole number. The parts that
@@ -1430,24 +1464,27 @@ pub struct Part {
     /// nothing and takes no gap, and it leaves its room to the other flex
     /// parts.
     ///
-    /// A part that states no `min_width` takes 4. A chart part can state this
-    /// field with no `flex`, because a chart takes `flex = 1`. A label part or a
+    /// A part that states no `min_width` takes 4. A chart part and a bar part can
+    /// state this field with no `flex`, because each takes `flex = 1`. A label part or a
     /// value part must state a `flex` with it. A part must not state both
     /// `width` and `min_width`, because a fixed part does not shrink. ADR 0118
     /// in `docs/contributor/adr` records the rule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_width: Option<u16>,
-    /// The thresholds that change the colour of a chart part or of a value
-    /// part.
+    /// The thresholds that change the colour of a chart part, of a bar part, or
+    /// of a value part.
     #[serde(default, rename = "threshold", skip_serializing_if = "Vec::is_empty")]
     pub thresholds: Vec<Threshold>,
-    /// The gradient that colours a chart part or a value part by its number.
+    /// The gradient that colours a chart part, a bar part, or a value part by
+    /// its number.
     ///
     /// The field accepts the three forms of the field `gradient` of a panel:
     /// `true`, `false`, or a table that states the colours, the levels, and the
     /// blend. A value part takes the colour of the gradient at the last number
-    /// of its series. A chart part takes the colour of the gradient at the
-    /// value of each character (ADR 0117 in `docs/contributor/adr`). The range of the gradient is the `min` and the `max` of the part.
+    /// of its series, and so does a bar part. A chart part takes the colour of
+    /// the gradient at the value of each character (ADR 0117 in
+    /// `docs/contributor/adr`). The range of the gradient is the `min` and the
+    /// `max` of the part.
     /// A part that states no limit takes the smallest and the largest last
     /// number of all the cells. A part that states a gradient must not state a
     /// threshold. A label part cannot state this field. ADR 0106 in
@@ -4640,5 +4677,143 @@ expr = "temperature.cores"
         let dashboard = Dashboard::from_toml(&grid_text("", PARTS)).unwrap();
         let written = toml::to_string(&dashboard).unwrap();
         assert!(!written.contains("gradient"), "{written}");
+    }
+
+    #[test]
+    fn a_bar_part_reads_each_of_its_fields_and_writes_them_back() {
+        let parts = "[[panel.part]]\nkind = \"bar\"\ntarget = \"load\"\nmin = 0.0\nmax = 100.0\n\
+                     bar = \"third\"\ngradient = true\nflex = 2\nmin_width = 0\n\
+                     [[panel.part]]\nkind = \"bar\"\ntarget = \"heat\"\nwidth = 9\n\
+                     [[panel.part.threshold]]\nvalue = 60.0\ncolor = \"warning\"\n";
+        let dashboard = Dashboard::from_toml(&grid_text("", parts)).unwrap();
+        let bars = &dashboard.panels[0].parts;
+        assert_eq!(bars[0].kind, PartKind::Bar);
+        assert_eq!(bars[0].target.as_deref(), Some("load"));
+        assert_eq!((bars[0].min, bars[0].max), (Some(0.0), Some(100.0)));
+        assert_eq!(bars[0].bar, Some(BarHeight::Third));
+        assert_eq!(bars[0].gradient, Some(Gradient::default()));
+        assert_eq!((bars[0].flex, bars[0].min_width), (Some(2), Some(0)));
+        assert_eq!(bars[1].width, Some(9));
+        assert_eq!(bars[1].bar, None);
+        assert_eq!(bars[1].thresholds.len(), 1);
+        let text = dashboard.to_toml().unwrap();
+        assert!(text.contains("kind = \"bar\""), "{text}");
+        assert_eq!(text.matches("bar = ").count(), 1, "{text}");
+        assert_eq!(Dashboard::from_toml(&text).unwrap(), dashboard);
+    }
+
+    #[test]
+    fn a_bar_part_reads_each_form_of_a_bar() {
+        for (text, want) in [
+            ("full", BarHeight::Full),
+            ("half", BarHeight::Half),
+            ("third", BarHeight::Third),
+            ("line", BarHeight::Line),
+        ] {
+            let parts =
+                format!("[[panel.part]]\nkind = \"bar\"\ntarget = \"load\"\nbar = \"{text}\"\n");
+            let dashboard = Dashboard::from_toml(&grid_text("", &parts)).unwrap();
+            assert_eq!(dashboard.panels[0].parts[0].bar, Some(want), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_bar_part_can_state_a_min_width_with_no_flex() {
+        let parts = "[[panel.part]]\nkind = \"bar\"\ntarget = \"load\"\nmin_width = 2\n";
+        assert!(Dashboard::from_toml(&grid_text("", parts)).is_ok());
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_bar_part_with_no_target() {
+        assert_eq!(
+            error_of("", "[[panel.part]]\nkind = \"bar\"\n"),
+            is(
+                "part 1 of panel \"cores\" is a bar and states no target. A bar needs the name \
+                of a target of the panel"
+            )
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_bar_part_with_an_unknown_target() {
+        assert_eq!(
+            error_of("", "[[panel.part]]\nkind = \"bar\"\ntarget = \"cold\"\n"),
+            is(
+                "part 1 of panel \"cores\" names the target \"cold\", and no target of the panel \
+                has that name. The names of the targets are load, heat."
+            )
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_field_that_a_bar_part_does_not_read() {
+        for (field, line) in [
+            ("text", "text = \"a\""),
+            ("unit", "unit = \"percent\""),
+            ("decimals", "decimals = 1"),
+            ("scale", "scale = \"si\""),
+            ("short", "short = true"),
+            ("bits", "bits = true"),
+        ] {
+            let parts = format!("[[panel.part]]\nkind = \"bar\"\ntarget = \"load\"\n{line}\n");
+            assert_eq!(
+                error_of("", &parts),
+                is(&format!(
+                    "part 1 of panel \"cores\" is a bar and states the field {field}. A bar does \
+                     not read that field"
+                )),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_the_field_bar_on_a_part_that_is_not_a_bar() {
+        for (kind, lines) in [
+            ("label", "text = \"a\""),
+            ("chart", "target = \"load\""),
+            ("value", "target = \"load\""),
+        ] {
+            let parts = format!("[[panel.part]]\nkind = \"{kind}\"\n{lines}\nbar = \"half\"\n");
+            assert_eq!(
+                error_of("", &parts),
+                is(&format!(
+                    "part 1 of panel \"cores\" is a {kind} and states the field bar. A {kind} \
+                     does not read that field"
+                )),
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_bar_part_with_an_unknown_form() {
+        let parts = "[[panel.part]]\nkind = \"bar\"\ntarget = \"load\"\nbar = \"thick\"\n";
+        assert!(Dashboard::from_toml(&grid_text("", parts)).is_err());
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_bar_part_with_a_wrong_range_a_gradient_and_a_threshold() {
+        let parts = "[[panel.part]]\nkind = \"bar\"\ntarget = \"load\"\nmin = 5.0\nmax = 5.0\n";
+        assert_eq!(
+            error_of("", parts),
+            is("part 1 of panel \"cores\" has min 5 and max 5; min must be smaller than max")
+        );
+        let parts = "[[panel.part]]\nkind = \"bar\"\ntarget = \"load\"\ngradient = true\n\
+                     [[panel.part.threshold]]\nvalue = 1.0\ncolor = \"warning\"\n";
+        assert_eq!(
+            error_of("", parts),
+            is(
+                "part 1 of panel \"cores\" states a gradient and a threshold. One of the two \
+                decides the colour of a number"
+            )
+        );
+        let parts = "[[panel.part]]\nkind = \"bar\"\ntarget = \"load\"\nwidth = 4\nflex = 1\n";
+        assert_eq!(
+            error_of("", parts),
+            is(
+                "part 1 of panel \"cores\" states both width and flex. A part states one of the two"
+            )
+        );
     }
 }

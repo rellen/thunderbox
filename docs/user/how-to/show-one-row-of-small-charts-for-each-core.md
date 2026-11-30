@@ -184,6 +184,60 @@ the load only when the label, the values, and that chart do not fit. The section
 [The smallest width of a part](../reference/panels/grid.md#the-smallest-width-of-a-part)
 states the order.
 
+## Draw a bar in place of a chart
+
+A part of the kind `bar` draws the last number of a series as a bar of one row.
+The built-in panel `cores` is a grid of bars. You can write such a panel in a
+dashboard file:
+
+1. Add this panel to the dashboard file of step 1. It stands under the panel
+   `core charts`.
+
+   ```toml
+   [[panel]]
+   title = "cores"
+   kind = "grid"
+   by = "core"
+   order = "columns"
+   columns = { max = 3 }
+   grid = { x = 0, y = 6, w = 12, h = 6 }
+
+   [[panel.target]]
+   name = "load"
+   source = "machine"
+   expr = "cpu.cores"
+
+   [[panel.part]]
+   kind = "label"
+   text = "C{{core}}"
+   [[panel.part]]
+   kind = "bar"
+   target = "load"
+   min = 0.0
+   max = 100.0
+   gradient = true
+   [[panel.part]]
+   kind = "value"
+   target = "load"
+   unit = "percent"
+   decimals = 0
+   min = 0.0
+   max = 100.0
+   gradient = true
+   ```
+
+The panel shows one cell for each core. A cell holds the label, a bar that is
+green for a low load and red for a high load, and the load. The order
+`"columns"` fills a column from the top before it starts the next column. A
+panel of 5 rows inside the border and 10 cores gives two columns. The first
+column holds `C0` to `C4`, and the second column holds `C5` to `C9`. The field
+`columns = { max = 3 }` lets the panel take a third column for a machine of
+more cores.
+
+A bar takes the form `"full"` in the example. The key `bar` selects another
+form, as in `bar = "half"`. The page
+[Grid panel](../reference/panels/grid.md#bar) states the keys of a bar.
+
 ## A machine that has no temperature sensor
 
 The data source `sysinfo` reads the sensors of the machine. A core that has no

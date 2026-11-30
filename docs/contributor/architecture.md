@@ -360,6 +360,11 @@ the planner for the shape of its grid. The stat panel keeps its own rule for the
 size of a tile: it shares each spare cell across the tiles, so the tiles cover
 the whole area and differ by one cell. The planner gives every cell the same
 size, so the stat panel does not use the rectangles of the planner.
+`crates/thunderbox-widgets/src/bar.rs` holds the text of a bar in the four forms
+of [ADR 0115](adr/0115-a-bar-gauge-can-draw-thin-bars-in-the-middle-of-its-row.md),
+and the track. The bar gauge panel and the bar part of the grid panel both call
+these functions. The two panels therefore draw the same cells for the same
+number and the same width ([ADR 0121](adr/0121-a-part-of-a-grid-can-draw-a-bar-and-the-built-in-panel-cores-is-a-grid.md)).
 `crates/thunderbox-widgets/src/smallchart.rs` holds the small chart, which is
 the wrapper of ADR 0008 for one series. The chart has no axis, no label, and no
 legend, so the plot fills the whole area, and the area can be one row high. It
@@ -369,8 +374,8 @@ marker `Block` holds one level in a row, so a chart of one row with that marker
 draws the bar characters. The stat panel draws its own small chart with the same
 bar code. The grid panel uses the wrapper.
 `crates/thunderbox-widgets/src/grid.rs` holds the grid panel. It makes one cell
-for each value of one label. A cell is one row of parts: a label, a chart, and
-a value. The panel joins the series of several targets by that label. It
+for each value of one label. A cell is one row of parts: a label, a chart, a
+bar, and a value. The panel joins the series of several targets by that label. It
 takes the name of the target of each frame as a list beside the frames. The
 view of `thunderbox-dashboard` builds that list from the field `Frame::target`,
 and it builds the parts from the field `Panel::parts` with `GridPart::from_part`.
@@ -527,8 +532,9 @@ The program that runs alone is a dashboard over the data source `sysinfo`.
 [ADR 0010](adr/0010-the-program-that-runs-alone-is-a-dashboard-over-sysinfo.md)
 records that decision. `crates/thunderbox/src/default.toml` holds its
 dashboard, and `crates/thunderbox/src/main.rs` holds the loop. That dashboard
-holds eight panels. The last panel is a grid panel that draws one cell for each
-core, and it joins the load and the temperature of each core. That dashboard
+holds eight panels. The panel `cores` is a grid panel that draws a bar for each
+core, in up to three columns. The last panel is a grid panel that draws one cell
+for each core, and it joins the load and the temperature of each core. That dashboard
 states `title_padding = "corners"`, so each title stands between two round
 corners.
 
@@ -642,6 +648,7 @@ documents of each feature that exists.
 | the field `left` of a table panel and a top panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-the-busiest-processes.md) | 0085 |
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |
 | the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107 |
+| the part `bar` of a grid panel, and the built-in panel `cores` | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md#bar), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0121 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |
 | the title bar, which shows the title, the time range, the refresh rate, the load average and the usage of the program, and the time now | [reference](../user/reference/command-line.md#title-bar), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0119 |
 | the time range | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/time-ranges.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0035, 0036, 0037, 0038, 0073, 0074, 0075, 0076, 0077, 0091, 0092 |

@@ -1,7 +1,7 @@
 //! The panel that draws one cell of small parts for each value of a label.
 //!
 //! A cell is one row of text. It holds a list of parts: a label, a small chart,
-//! and a value. The panel makes one cell for each value of one label of the
+//! a bar, and a value. The panel makes one cell for each value of one label of the
 //! series, for example one cell for each core of a processor. A series that
 //! belongs to one target gives each part its data. The panel therefore joins
 //! the series of several targets by the label.
@@ -14,8 +14,9 @@ use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
 use ratatui_core::style::{Color, Style};
 use ratatui_core::widgets::Widget;
-use thunderbox_core::{Field, Frame, Gradient, Threshold, legend};
+use thunderbox_core::{BarHeight, Field, FieldConfig, Frame, Gradient, Threshold, legend};
 
+use crate::bar::{bar_and_track, ratio_of};
 use crate::cells;
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
 use crate::smallchart::SmallChart;
@@ -105,6 +106,43 @@ pub enum GridPart<'a> {
         /// room. A chart that states a `width` ignores the field.
         min_width: Option<u16>,
     },
+    /// A bar of one row, for the last number of a series that is not a hole.
+    /// The bar starts at the left of the part, and its track fills the rest of
+    /// the part. A series with no number gives the track alone. The bar takes
+    /// the colour of the gradient at the last number. A bar with no gradient
+    /// takes the colour of the threshold that the last number reaches. A bar
+    /// that reaches neither takes the series colour of its place among the
+    /// bars of the cell.
+    Bar {
+        /// The name of the target that gives the series.
+        target: &'a str,
+        /// The number at the empty end of the bar. The bar reads the smallest
+        /// last number of all the cells when the field is `None`, and it adds
+        /// zero to that range.
+        min: Option<f64>,
+        /// The number at the full end of the bar. The bar reads the largest
+        /// last number of all the cells when the field is `None`, and it adds
+        /// zero to that range.
+        max: Option<f64>,
+        /// The form of the bar. The forms are the forms of a bar gauge panel.
+        height: BarHeight,
+        /// The thresholds that change the colour of the bar. The bar reads no
+        /// threshold when it states a gradient.
+        thresholds: &'a [Threshold],
+        /// The gradient that colours the whole bar by its last number. The
+        /// field `None` gives no gradient.
+        gradient: Option<&'a Gradient>,
+        /// The fixed width of the bar, in cells. The field `None` leaves the
+        /// width to `flex`.
+        width: Option<u16>,
+        /// The share of the room that stays. A bar that states neither `width`
+        /// nor `flex` takes the share 1.
+        flex: Option<u16>,
+        /// The smallest width of a bar that has a `flex`, in cells. The field
+        /// `None` gives the smallest width 4. The smallest width 0 lets the bar
+        /// shrink to nothing. A bar that states a `width` ignores the field.
+        min_width: Option<u16>,
+    },
     /// The last number of a series, as text.
     Value {
         /// The name of the target that gives the series.
@@ -131,7 +169,7 @@ impl<'a> GridPart<'a> {
     /// [`thunderbox_core::Dashboard::validate`] returns an error for a part
     /// that lacks the field that its kind needs. A part that this method reads
     /// without that check takes the empty text for the field that it lacks. A
-    /// label then shows nothing, and a chart or a value finds no series.
+    /// label then shows nothing, and a chart, a bar, or a value finds no series.
     pub fn from_part(part: &'a thunderbox_core::Part) -> Self {
         let target = part.target.as_deref().unwrap_or("");
         match part.kind {
@@ -145,6 +183,17 @@ impl<'a> GridPart<'a> {
                 target,
                 min: part.min,
                 max: part.max,
+                thresholds: &part.thresholds,
+                gradient: part.gradient.as_ref(),
+                width: part.width,
+                flex: part.flex,
+                min_width: part.min_width,
+            },
+            thunderbox_core::PartKind::Bar => Self::Bar {
+                target,
+                min: part.min,
+                max: part.max,
+                height: part.bar.unwrap_or_default(),
                 thresholds: &part.thresholds,
                 gradient: part.gradient.as_ref(),
                 width: part.width,
@@ -177,6 +226,7 @@ impl<'a> GridPart<'a> {
         match *self {
             Self::Label { width, flex, .. }
             | Self::Chart { width, flex, .. }
+            | Self::Bar { width, flex, .. }
             | Self::Value { width, flex, .. } => (width, flex),
         }
     }
@@ -186,6 +236,7 @@ impl<'a> GridPart<'a> {
         match *self {
             Self::Label { min_width, .. }
             | Self::Chart { min_width, .. }
+            | Self::Bar { min_width, .. }
             | Self::Value { min_width, .. } => min_width,
         }
     }
@@ -194,7 +245,7 @@ impl<'a> GridPart<'a> {
     fn gradient(&self) -> Option<&'a Gradient> {
         match *self {
             Self::Label { .. } => None,
-            Self::Chart { gradient, .. } => gradient,
+            Self::Chart { gradient, .. } | Self::Bar { gradient, .. } => gradient,
             Self::Value { options, .. } => options.gradient,
         }
     }
@@ -203,7 +254,9 @@ impl<'a> GridPart<'a> {
     fn target(&self) -> Option<&'a str> {
         match *self {
             Self::Label { .. } => None,
-            Self::Chart { target, .. } | Self::Value { target, .. } => Some(target),
+            Self::Chart { target, .. } | Self::Bar { target, .. } | Self::Value { target, .. } => {
+                Some(target)
+            }
         }
     }
 }
@@ -232,7 +285,7 @@ fn default_value_width(unit: Option<&str>) -> u16 {
 /// use ratatui_core::buffer::Buffer;
 /// use ratatui_core::layout::Rect;
 /// use ratatui_core::widgets::Widget;
-/// use thunderbox_core::{Field, Frame};
+/// use thunderbox_core::{BarHeight, Field, Frame};
 /// use thunderbox_widgets::{
 ///     GridLimit, GridOrder, GridPanel, GridPart, PanelData, PanelOptions, Theme,
 /// };
@@ -264,6 +317,17 @@ fn default_value_width(unit: Option<&str>) -> u16 {
 ///         flex: Some(2),
 ///         min_width: Some(0),
 ///     },
+///     GridPart::Bar {
+///         target: "load",
+///         min: Some(0.0),
+///         max: Some(100.0),
+///         height: BarHeight::Full,
+///         thresholds: &[],
+///         gradient: None,
+///         width: Some(6),
+///         flex: None,
+///         min_width: None,
+///     },
 ///     GridPart::Value {
 ///         target: "load",
 ///         options: PanelOptions { unit: Some("percent"), ..Default::default() },
@@ -285,6 +349,7 @@ fn default_value_width(unit: Option<&str>) -> u16 {
 ///     .render(area, &mut buf);
 /// let text: String = (0..40).map(|x| buf[(x, 1)].symbol().to_string()).collect();
 /// assert!(text.contains("C0") && text.contains("C1"));
+/// assert!(text.contains('█'), "The bar draws the newest number.");
 /// ```
 pub struct GridPanel<'a> {
     title: &'a str,
@@ -557,7 +622,9 @@ struct Texts {
     slots: Vec<Slot>,
     /// For each part, the smallest and the largest last number of its series
     /// across all the cells. The field is `None` for a part that states no
-    /// gradient, and for a part whose series hold no number.
+    /// gradient and is not a bar, and for a part whose series hold no number. A
+    /// bar needs the range even when it states no gradient. The range gives the
+    /// ends of the bar that its `min` and `max` leave open.
     ranges: Vec<Option<(f64, f64)>>,
 }
 
@@ -570,15 +637,17 @@ impl Texts {
             .iter()
             .enumerate()
             .map(|(index, part)| {
-                part.gradient().and_then(|_| {
-                    let lasts = join.keys.iter().filter_map(|(key, _)| {
-                        let field = join.series[index].get(key)?;
-                        latest(field.values.as_f64().unwrap_or(&[]))
-                    });
-                    lasts.fold(None, |range, value| match range {
-                        None => Some((value, value)),
-                        Some((low, high)) => Some((low.min(value), high.max(value))),
-                    })
+                let reads_range = part.gradient().is_some() || matches!(part, GridPart::Bar { .. });
+                if !reads_range {
+                    return None;
+                }
+                let lasts = join.keys.iter().filter_map(|(key, _)| {
+                    let field = join.series[index].get(key)?;
+                    latest(field.values.as_f64().unwrap_or(&[]))
+                });
+                lasts.fold(None, |range, value| match range {
+                    None => Some((value, value)),
+                    Some((low, high)) => Some((low.min(value), high.max(value))),
                 })
             })
             .collect();
@@ -610,6 +679,12 @@ impl Texts {
                     ))
                 }
                 GridPart::Chart { .. } => {
+                    labels.push(Vec::new());
+                    let mut slot = stated.unwrap_or(Slot::flex(1, smallest, true));
+                    slot.chart = true;
+                    slot
+                }
+                GridPart::Bar { .. } => {
                     labels.push(Vec::new());
                     let mut slot = stated.unwrap_or(Slot::flex(1, smallest, true));
                     slot.chart = true;
@@ -650,6 +725,7 @@ impl GridPanel<'_> {
         let widths = spread_widths(&texts.slots, charts, cell.width);
         let mut x = cell.x;
         let mut chart_number = 0;
+        let mut bar_number = 0;
         for (part_index, (part, width)) in self.parts.iter().zip(widths).enumerate() {
             let Some(width) = width else {
                 continue;
@@ -683,6 +759,25 @@ impl GridPanel<'_> {
                     let range = texts.ranges[part_index];
                     self.draw_chart(field, &options, range, chart_number, area, buf);
                     chart_number += 1;
+                }
+                GridPart::Bar {
+                    min,
+                    max,
+                    height,
+                    thresholds,
+                    gradient,
+                    ..
+                } => {
+                    let options = PanelOptions {
+                        min: *min,
+                        max: *max,
+                        thresholds,
+                        gradient: *gradient,
+                        ..PanelOptions::default()
+                    };
+                    let range = texts.ranges[part_index];
+                    self.draw_bar(field, *height, &options, range, bar_number, area, buf);
+                    bar_number += 1;
                 }
                 GridPart::Value { options, .. } => {
                     self.draw_value(field, options, texts.ranges[part_index], area, buf);
@@ -734,6 +829,49 @@ impl GridPanel<'_> {
                 buf[(x, area.y)].set_fg(color);
             }
         }
+    }
+
+    /// Draws one bar, and its track, from the left of the area.
+    ///
+    /// The bar and its track come from [`bar_and_track`]. The cells are therefore
+    /// the cells that a bar gauge panel draws for the same number and the same
+    /// width. The ends of the bar come from [`PanelOptions::bounds_for`]. That
+    /// method reads the part and `range`, which holds the smallest and the
+    /// largest last number of all the cells. The bar takes the colour that [`PanelOptions::color_for`]
+    /// gives for the last number. A bar that reaches no colour takes the series
+    /// colour of `number`, which counts the bars of the cell from 0. A series
+    /// with no number, and a cell that holds no series of the target, draw the
+    /// track alone, in the muted style.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_bar(
+        &self,
+        field: Option<&Field>,
+        height: BarHeight,
+        options: &PanelOptions<'_>,
+        range: Option<(f64, f64)>,
+        number: usize,
+        area: Rect,
+        buf: &mut Buffer,
+    ) {
+        let none = FieldConfig::default();
+        let config = field.map_or(&none, |field| &field.config);
+        let last = field.and_then(|field| latest(field.values.as_f64().unwrap_or(&[])));
+        let (min, max) = options.bounds_for(config, range);
+        let ratio = last.map_or(f64::NAN, |value| ratio_of(value, min, max));
+        let (filled, track) = bar_and_track(ratio, usize::from(area.width), height);
+        let color = last.map_or(Color::Reset, |value| {
+            options.color_for(
+                value,
+                config,
+                range,
+                self.theme,
+                self.theme.series_color(number),
+            )
+        });
+        let width = usize::from(area.width);
+        let (x, y) = buf.set_stringn(area.x, area.y, &filled, width, Style::default().fg(color));
+        let used = usize::from(x - area.x);
+        buf.set_stringn(x, y, &track, width - used, self.theme.muted);
     }
 
     /// Draws one value at the right of its area. The symbol `MISSING` stands
@@ -1973,6 +2111,7 @@ mod tests {
             short: None,
             gradient: None,
             bits: None,
+            bar: None,
             width: None,
             flex: None,
             min_width: None,
@@ -2570,8 +2709,9 @@ mod tests {
             decimals: None,
             scale: None,
             short: None,
-            gradient: None,
             bits: None,
+            bar: None,
+            gradient: None,
             width: None,
             flex: None,
             min_width: None,
@@ -3056,6 +3196,498 @@ mod tests {
             GridPart::from_part(&label),
             GridPart::Label {
                 min_width: Some(3),
+                ..
+            }
+        ));
+    }
+
+    /// The fields of a bar part that a test states. A field that a test leaves
+    /// out takes its default.
+    #[derive(Default)]
+    struct BarSpec<'g> {
+        height: BarHeight,
+        min: Option<f64>,
+        max: Option<f64>,
+        thresholds: &'g [Threshold],
+        gradient: Option<&'g thunderbox_core::Gradient>,
+        width: Option<u16>,
+        flex: Option<u16>,
+        min_width: Option<u16>,
+    }
+
+    impl<'g> BarSpec<'g> {
+        /// Returns the bar part of the target `load` that the spec states.
+        fn part(self) -> GridPart<'g> {
+            GridPart::Bar {
+                target: "load",
+                min: self.min,
+                max: self.max,
+                height: self.height,
+                thresholds: self.thresholds,
+                gradient: self.gradient,
+                width: self.width,
+                flex: self.flex,
+                min_width: self.min_width,
+            }
+        }
+    }
+
+    /// Draws the cells of the frames with the parts, in a buffer of `w` cells
+    /// and 3 rows. The first row of cells stands in the row 1 of the buffer.
+    fn bar_buf(frames: &[Frame], parts: &[GridPart<'_>], w: u16) -> Buffer {
+        let theme = Theme::default();
+        let panel = GridPanel::new("cores", PanelData::Frames(frames), &theme)
+            .by("core")
+            .parts(parts)
+            .targets(&[Some("load")]);
+        draw(&panel, w, 3)
+    }
+
+    /// Returns the text of row 1 between the borders, with its cell colours.
+    fn bar_cells(buf: &Buffer) -> Vec<(String, Color)> {
+        (1..buf.area.width - 1)
+            .map(|x| (buf[(x, 1)].symbol().to_string(), buf[(x, 1)].fg))
+            .collect()
+    }
+
+    /// Returns the text of row 1 between the borders.
+    fn bar_text_of(buf: &Buffer) -> String {
+        bar_cells(buf).into_iter().map(|(s, _)| s).collect()
+    }
+
+    /// Returns one frame with one series, of the core 0, that ends at `last`.
+    fn one_load(last: f64) -> Vec<Frame> {
+        vec![frame_of(&[0], |_| last)]
+    }
+
+    #[test]
+    fn a_bar_part_draws_the_bar_of_the_newest_number_in_each_of_the_four_forms() {
+        for height in [
+            BarHeight::Full,
+            BarHeight::Half,
+            BarHeight::Third,
+            BarHeight::Line,
+        ] {
+            // The cell is 20 cells wide, and the bar takes all of them.
+            let parts = [BarSpec {
+                height,
+                min: Some(0.0),
+                max: Some(100.0),
+                ..BarSpec::default()
+            }
+            .part()];
+            let buf = bar_buf(&one_load(60.0), &parts, 22);
+            let (filled, track) = bar_and_track(0.6, 20, height);
+            assert_eq!(bar_text_of(&buf), format!("{filled}{track}"), "{height:?}");
+            assert!(!filled.is_empty() && !track.is_empty(), "{height:?}");
+        }
+    }
+
+    #[test]
+    fn a_bar_part_draws_the_newest_number_that_is_not_a_hole() {
+        let mut values: Vec<Option<f64>> = (0..24).map(|i| Some(f64::from(i))).collect();
+        values[23] = None;
+        values[22] = Some(50.0);
+        let frames = vec![Frame::new(vec![
+            Field::time("time", (0..24).map(|i| i * 1000).collect()),
+            Field::f64("cpu", values).with_label("core", "0"),
+        ])];
+        let parts = [BarSpec {
+            min: Some(0.0),
+            max: Some(100.0),
+            ..BarSpec::default()
+        }
+        .part()];
+        let buf = bar_buf(&frames, &parts, 22);
+        let (filled, track) = bar_and_track(0.5, 20, BarHeight::Full);
+        assert_eq!(bar_text_of(&buf), format!("{filled}{track}"));
+    }
+
+    #[test]
+    fn a_bar_part_draws_its_track_in_the_muted_style_after_the_bar() {
+        let theme = Theme::default();
+        let parts = [BarSpec {
+            min: Some(0.0),
+            max: Some(100.0),
+            ..BarSpec::default()
+        }
+        .part()];
+        let cells = bar_cells(&bar_buf(&one_load(50.0), &parts, 22));
+        assert_eq!(cells.len(), 20);
+        let (filled, _) = bar_and_track(0.5, 20, BarHeight::Full);
+        let bar = filled.chars().count();
+        assert_eq!(bar, 10);
+        for (index, (symbol, colour)) in cells.iter().enumerate() {
+            if index < bar {
+                assert_eq!(symbol, "█", "{index}");
+            } else {
+                assert_eq!(symbol, "░", "{index}");
+                assert_eq!(Some(*colour), theme.muted.fg, "{index}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bar_part_for_a_number_at_the_empty_end_draws_the_track_alone() {
+        let parts = [BarSpec {
+            min: Some(0.0),
+            max: Some(100.0),
+            ..BarSpec::default()
+        }
+        .part()];
+        let text = bar_text_of(&bar_buf(&one_load(0.0), &parts, 22));
+        assert_eq!(text, "░".repeat(20));
+    }
+
+    #[test]
+    fn a_bar_part_for_a_missing_number_draws_the_track_alone() {
+        let theme = Theme::default();
+        let parts = [BarSpec {
+            min: Some(0.0),
+            max: Some(100.0),
+            ..BarSpec::default()
+        }
+        .part()];
+        let holes = vec![Frame::new(vec![
+            Field::time("time", vec![0, 1000]),
+            Field::f64("cpu", vec![None, None]).with_label("core", "0"),
+        ])];
+        let cells = bar_cells(&bar_buf(&holes, &parts, 22));
+        assert_eq!(cells.len(), 20);
+        assert!(
+            cells
+                .iter()
+                .all(|(s, colour)| s == "░" && Some(*colour) == theme.muted.fg),
+            "{cells:?}"
+        );
+    }
+
+    #[test]
+    fn a_bar_part_for_a_cell_that_its_target_does_not_hold_draws_the_track_alone() {
+        // The second bar reads the target `heat`, and the frames hold the target
+        // `load` alone. The first bar names the cell, so the cell exists.
+        let parts = [
+            BarSpec {
+                min: Some(0.0),
+                max: Some(100.0),
+                ..BarSpec::default()
+            }
+            .part(),
+            GridPart::Bar {
+                target: "heat",
+                min: Some(0.0),
+                max: Some(100.0),
+                height: BarHeight::Full,
+                thresholds: &[],
+                gradient: None,
+                width: None,
+                flex: None,
+                min_width: None,
+            },
+        ];
+        let text = bar_text_of(&bar_buf(&one_load(60.0), &parts, 42));
+        let (filled, track) = bar_and_track(0.6, 20, BarHeight::Full);
+        assert_eq!(text, format!("{filled}{track} {}", "░".repeat(19)));
+    }
+
+    #[test]
+    fn a_bar_part_takes_the_colour_of_a_gradient_at_the_newest_number() {
+        let gradient = thunderbox_core::Gradient::default();
+        let parts = [BarSpec {
+            min: Some(0.0),
+            max: Some(100.0),
+            gradient: Some(&gradient),
+            ..BarSpec::default()
+        }
+        .part()];
+        for (last, colour) in [(5.0, Color::Green), (100.0, Color::Red)] {
+            let cells = bar_cells(&bar_buf(&one_load(last), &parts, 22));
+            assert_eq!(cells[0].1, colour, "{last}");
+        }
+    }
+
+    #[test]
+    fn a_bar_part_takes_the_colour_of_the_threshold_that_the_newest_number_reaches() {
+        let theme = Theme::default();
+        let thresholds = load_thresholds();
+        let parts = [BarSpec {
+            min: Some(0.0),
+            max: Some(100.0),
+            thresholds: &thresholds,
+            ..BarSpec::default()
+        }
+        .part()];
+        let reached = |last: f64| bar_cells(&bar_buf(&one_load(last), &parts, 22))[0].1;
+        assert_eq!(Some(reached(90.0)), theme.threshold_color("critical"));
+        assert_eq!(Some(reached(70.0)), theme.threshold_color("warning"));
+        assert_eq!(reached(30.0), theme.series_color(0));
+    }
+
+    #[test]
+    fn a_bar_part_with_no_gradient_and_no_threshold_takes_the_series_colour_of_its_place() {
+        let theme = Theme::default();
+        let parts = [
+            BarSpec {
+                min: Some(0.0),
+                max: Some(100.0),
+                ..BarSpec::default()
+            }
+            .part(),
+            BarSpec {
+                min: Some(0.0),
+                max: Some(100.0),
+                ..BarSpec::default()
+            }
+            .part(),
+        ];
+        let cells = bar_cells(&bar_buf(&one_load(100.0), &parts, 42));
+        assert_eq!(cells[0].1, theme.series_color(0));
+        assert_eq!(cells[21].1, theme.series_color(1));
+    }
+
+    #[test]
+    fn a_bar_part_reads_the_ends_that_it_states() {
+        let half_of = |min: f64, max: f64| {
+            let parts = [BarSpec {
+                min: Some(min),
+                max: Some(max),
+                ..BarSpec::default()
+            }
+            .part()];
+            bar_text_of(&bar_buf(&one_load(100.0), &parts, 22))
+        };
+        let want = |ratio: f64| {
+            let (filled, track) = bar_and_track(ratio, 20, BarHeight::Full);
+            format!("{filled}{track}")
+        };
+        assert_eq!(half_of(0.0, 200.0), want(0.5));
+        assert_eq!(half_of(50.0, 150.0), want(0.5));
+        assert_eq!(half_of(0.0, 400.0), want(0.25));
+        // A number above the full end draws a full bar.
+        assert_eq!(half_of(0.0, 50.0), "█".repeat(20));
+    }
+
+    #[test]
+    fn a_bar_part_with_no_limit_reads_the_range_of_the_newest_numbers_of_all_the_cells() {
+        // The range of 10 and 50 starts at 0, so 50 fills the bar and 10 fills
+        // a fifth of it. Each cell is 9 cells wide inside 22 cells.
+        let cores = [0, 1];
+        let frames = vec![frame_of(&cores, |c| [10.0, 50.0][c])];
+        let parts = [BarSpec::default().part()];
+        let buf = bar_buf(&frames, &parts, 22);
+        let (filled, track) = bar_and_track(0.2, 9, BarHeight::Full);
+        let (full, _) = bar_and_track(1.0, 9, BarHeight::Full);
+        assert_eq!(bar_text_of(&buf), format!("{filled}{track}  {full}"));
+    }
+
+    #[test]
+    fn a_bar_part_states_its_width_by_flex() {
+        // Free room: 41 cells less the gap of 1 cell.
+        let parts = [
+            BarSpec {
+                flex: Some(1),
+                ..BarSpec::default()
+            }
+            .part(),
+            BarSpec {
+                flex: Some(3),
+                ..BarSpec::default()
+            }
+            .part(),
+        ];
+        let (widths, row) = bar_widths(&parts, 41);
+        assert_eq!(widths, vec![10, 30], "{row}");
+    }
+
+    #[test]
+    fn a_bar_part_with_no_width_and_no_flex_takes_flex_1() {
+        let parts = [BarSpec::default().part(), BarSpec::default().part()];
+        let (widths, row) = bar_widths(&parts, 41);
+        assert_eq!(widths, vec![20, 20], "{row}");
+    }
+
+    #[test]
+    fn a_bar_part_that_states_a_width_takes_exactly_that_width() {
+        let parts = [
+            BarSpec {
+                width: Some(7),
+                ..BarSpec::default()
+            }
+            .part(),
+            BarSpec::default().part(),
+        ];
+        let (widths, row) = bar_widths(&parts, 41);
+        assert_eq!(widths, vec![7, 33], "{row}");
+    }
+
+    #[test]
+    fn a_bar_part_takes_at_least_four_cells_unless_it_states_a_smaller_width() {
+        let heavy = BarSpec {
+            flex: Some(100),
+            ..BarSpec::default()
+        };
+        let parts = [
+            BarSpec {
+                flex: Some(1),
+                ..BarSpec::default()
+            }
+            .part(),
+            heavy.part(),
+        ];
+        let (widths, row) = bar_widths(&parts, 40);
+        assert_eq!(widths, vec![4, 35], "{row}");
+        let parts = [
+            BarSpec {
+                flex: Some(1),
+                min_width: Some(0),
+                ..BarSpec::default()
+            }
+            .part(),
+            BarSpec {
+                flex: Some(100),
+                ..BarSpec::default()
+            }
+            .part(),
+        ];
+        let (widths, row) = bar_widths(&parts, 40);
+        // The share of the bar is 39 / 101 of a cell, and it takes one cell.
+        assert_eq!(widths, vec![1, 38], "{row}");
+        let parts = [
+            BarSpec {
+                flex: Some(1),
+                min_width: Some(7),
+                ..BarSpec::default()
+            }
+            .part(),
+            BarSpec {
+                flex: Some(100),
+                ..BarSpec::default()
+            }
+            .part(),
+        ];
+        let (widths, row) = bar_widths(&parts, 40);
+        assert_eq!(widths, vec![7, 32], "{row}");
+    }
+
+    /// Returns the widths of the runs of track characters in the first row of
+    /// cells, and the whole row. The newest number of each cell is the empty
+    /// end of its bar, so a bar draws its track alone.
+    fn bar_widths(parts: &[GridPart<'_>], inner: u16) -> (Vec<usize>, String) {
+        let parts: Vec<GridPart<'_>> = parts
+            .iter()
+            .map(|part| match *part {
+                GridPart::Bar {
+                    target,
+                    height,
+                    thresholds,
+                    gradient,
+                    width,
+                    flex,
+                    min_width,
+                    ..
+                } => GridPart::Bar {
+                    target,
+                    min: Some(0.0),
+                    max: Some(100.0),
+                    height,
+                    thresholds,
+                    gradient,
+                    width,
+                    flex,
+                    min_width,
+                },
+                other => other,
+            })
+            .collect();
+        let row = skeleton(&bar_buf(&one_load(0.0), &parts, inner + 2))[1].clone();
+        let widths = row
+            .split(|c| c != '#')
+            .filter(|run| !run.is_empty())
+            .map(str::len)
+            .collect();
+        (widths, row)
+    }
+
+    #[test]
+    fn a_narrow_cell_drops_its_bars_and_keeps_the_labels_and_the_values() {
+        let parts = [
+            GridPart::Label {
+                pattern: "C{{core}}",
+                width: None,
+                flex: None,
+                min_width: None,
+            },
+            BarSpec {
+                min: Some(0.0),
+                max: Some(100.0),
+                ..BarSpec::default()
+            }
+            .part(),
+            GridPart::Value {
+                target: "load",
+                options: PanelOptions {
+                    unit: Some("percent"),
+                    ..PanelOptions::default()
+                },
+                width: None,
+                flex: None,
+                min_width: None,
+            },
+        ];
+        // The cell needs 2 + 4 + 4 + 2 gaps = 12 cells with its bar.
+        let with = bar_text_of(&bar_buf(&one_load(60.0), &parts, 14));
+        assert!(
+            with.contains('█') && with.contains("C0") && with.contains("60%"),
+            "{with}"
+        );
+        let without = bar_text_of(&bar_buf(&one_load(60.0), &parts, 13));
+        assert!(
+            !without.contains('█') && !without.contains('░'),
+            "{without}"
+        );
+        assert!(
+            without.contains("C0") && without.contains("60%"),
+            "{without}"
+        );
+    }
+
+    #[test]
+    fn from_part_reads_each_field_of_a_bar_part() {
+        let gradient = thunderbox_core::Gradient::default();
+        let part = Part {
+            kind: PartKind::Bar,
+            target: Some("load".into()),
+            min: Some(1.0),
+            max: Some(9.0),
+            bar: Some(BarHeight::Half),
+            gradient: Some(gradient.clone()),
+            flex: Some(2),
+            min_width: Some(0),
+            ..blank_part()
+        };
+        assert_eq!(
+            GridPart::from_part(&part),
+            GridPart::Bar {
+                target: "load",
+                min: Some(1.0),
+                max: Some(9.0),
+                height: BarHeight::Half,
+                thresholds: &[],
+                gradient: Some(&gradient),
+                width: None,
+                flex: Some(2),
+                min_width: Some(0),
+            }
+        );
+        let plain = Part {
+            kind: PartKind::Bar,
+            target: Some("load".into()),
+            ..blank_part()
+        };
+        assert!(matches!(
+            GridPart::from_part(&plain),
+            GridPart::Bar {
+                height: BarHeight::Full,
                 ..
             }
         ));

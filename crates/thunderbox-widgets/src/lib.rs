@@ -45,6 +45,7 @@
 //! panel asks [`draws_a_panel`] about the intersection, and not about the area.
 //! ADR 0070 in `docs/contributor/adr` states this rule.
 
+mod bar;
 mod bargauge;
 mod cells;
 mod cellvalue;

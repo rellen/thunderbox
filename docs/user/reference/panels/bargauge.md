@@ -5,6 +5,9 @@ the series, a bar, and the number. A reader compares the rows and sees the
 largest series. The panel serves a large number of series. The
 [gauge panel](gauge.md) serves a small number.
 
+The panel draws one column of rows. A [grid panel](grid.md) with a part of the
+kind `bar` draws bars in several columns.
+
 The example below is a part of a dashboard file, and it does not load alone.
 The file also needs a `title`, and a table `[source.machine]` of the kind
 `sysinfo`.
