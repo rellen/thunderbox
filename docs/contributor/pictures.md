@@ -45,11 +45,11 @@ picture of that scene in place of `docs/media/demo.gif`.
 | `stack_column` | The same two charts, under the rule `align = "column"`. | [Start each chart of a stack at the same cell](../user/how-to/start-each-chart-of-a-stack-at-the-same-cell.md) |
 | `variables` | The row of the variables, and the panels that a choice changes. | [Let a person select a value](../user/how-to/let-a-person-select-a-value.md) |
 | `too_small` | A terminal that is too small for one panel of its dashboard. | [Read a dashboard on a small terminal](../user/how-to/read-a-dashboard-on-a-small-terminal.md) |
-| `grid` | The grid panel alone, over the data source testdata. The panel draws 10 cells in 2 columns. Each cell holds the name of a core, two small charts, and two numbers, and each chart and each number has the colour of its gradient. | [Grid panel](../user/reference/panels/grid.md), [Show one row of small charts for each core](../user/how-to/show-one-row-of-small-charts-for-each-core.md) |
+| `grid` | The grid panel alone, over the data source testdata. The panel draws 10 cells in 2 columns. Each cell holds the name of a core, two small charts, and two numbers, each number has the colour of its gradient, and each character of a chart has the colour of its own value. | [Grid panel](../user/reference/panels/grid.md), [Show one row of small charts for each core](../user/how-to/show-one-row-of-small-charts-for-each-core.md) |
 | `rows` | The row panels, which collapse and expand. | [Group panels under row panels](../user/how-to/group-panels-under-row-panels.md) |
 | `bits` | Two panels that draw one rate, the first in bytes and the second in bits. | [Show a rate in bits](../user/how-to/show-a-rate-in-bits.md) |
-| `gradient` | Three charts of one series that colour each cell by its height. The first chart draws three bands, and the second chart draws a blend. The third chart holds 2 rows of cells, and it draws the two hot colours. | [Colour a chart by its height](../user/how-to/colour-a-chart-by-its-height.md) |
 | `title_padding` | Three small panels. Each title stands between two square corners, under the rule `title_padding = "square"`. | [Put a space or a corner beside each panel title](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md) |
+| `gradient` | Four charts of one series that colour each cell by its height. The first chart draws three bands, and the second chart draws a blend. The third chart holds 2 rows of cells, and it draws the two hot colours. The fourth chart holds one row of cells, and it draws the colour of each value. | [Colour a chart by its height](../user/how-to/colour-a-chart-by-its-height.md) |
 | `diverging_chart` | One diverging chart. The download fills up from the zero line, and the upload fills down from it. | [Draw the download above and the upload below one line](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) |
 | `half_bars` | Four bar gauge panels that draw the same four series. The first panel draws full bars. The other three panels state `bar = "half"`, `bar = "third"`, and `bar = "line"`. | [Draw thin bars with space between them](../user/how-to/draw-thin-bars-with-space-between-them.md), [Bar gauge panel](../user/reference/panels/bargauge.md) |
 | `not_a_terminal` | The program with its standard output sent to a file. The program writes one message, and it draws no dashboard. | [The command line](../user/reference/command-line.md) |
@@ -65,7 +65,9 @@ The two dashboards differ in one line, which is the line that states the rule.
 The scene `gradient` also holds a dashboard of its own. Its first two panels
 draw the same wave on an axis from 0 to 100, so a reader compares the steps
 with the blend. Its third panel is low, so its chart holds 2 rows of cells for
-3 colours. A reader sees there which colours a chart with few rows keeps.
+3 colours. A reader sees there which colours a chart with few rows keeps. Its
+fourth panel holds one row of cells, and a reader sees there that each character
+takes the colour of its own value.
 
 The scene `not_a_terminal` holds the key `output` with the value `file`. The
 script then sends the standard output of the program to a temporary file, and
