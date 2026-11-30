@@ -132,22 +132,25 @@ impl Dashboard {
     /// - a grid panel states the field `gradient`. A grid panel draws no
     ///   gradient;
     /// - a panel that is not a grid panel states one of the fields `order`,
-    ///   `by`, `columns`, and `part`;
+    ///   `by`, `columns`, `rows`, and `part`;
     /// - a grid panel states one of the fields `unit`, `decimals`, `scale`,
     ///   `short`, `bits`, `min`, `max`, `reduce`, and `threshold`. A grid panel
     ///   reads these fields in its parts;
     /// - a grid panel states no `by`, or a `by` with an empty name;
-    /// - a grid panel states `columns = 0`;
+    /// - a grid panel states a limit of 0 for `columns` or `rows`;
+    /// - a grid panel states a `min` above the `max` for `columns` or `rows`;
     /// - a grid panel holds no part;
     /// - a part states a field that its kind does not read. A label reads
-    ///   `text`. A chart reads `target`, `min`, `max`, and `threshold`. A value
-    ///   reads `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `width`,
-    ///   and `threshold`;
+    ///   `text`, `width`, and `flex`. A chart reads `target`, `min`, `max`,
+    ///   `threshold`, `width`, and `flex`. A value reads `target`, `unit`,
+    ///   `decimals`, `scale`, `short`, `bits`, `threshold`, `width`, and
+    ///   `flex`;
+    /// - a part states both `width` and `flex`;
+    /// - a part states the width 0, or the flex 0;
     /// - a label part states no text, or an empty text;
     /// - a chart part or a value part states no target, or states a target
     ///   name that no target of the panel has;
     /// - a chart part has a `min` that is not smaller than its `max`;
-    /// - a value part states the width 0;
     /// - a value part states a unit that [`UNITS`] does not hold;
     /// - a value part states `scale`, `short`, or `bits`, and its unit is not a
     ///   count of bytes;
@@ -461,6 +464,7 @@ impl Dashboard {
                 ("order", panel.order.is_some()),
                 ("by", panel.by.is_some()),
                 ("columns", panel.columns.is_some()),
+                ("rows", panel.rows.is_some()),
                 ("part", !panel.parts.is_empty()),
             ] {
                 if stated {
@@ -508,11 +512,36 @@ impl Dashboard {
             }
             Some(_) => {}
         }
-        if panel.columns == Some(0) {
-            return Err(Error::Dashboard(format!(
-                "panel {:?} states columns = 0. A grid needs 1 column or more",
-                panel.title
-            )));
+        for (field, noun, limit) in [
+            ("columns", "column", panel.columns),
+            ("rows", "row", panel.rows),
+        ] {
+            let Some(limit) = limit else {
+                continue;
+            };
+            if limit.min == Some(0) && limit.max == Some(0) {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states {field} = 0. A grid needs 1 {noun} or more",
+                    panel.title
+                )));
+            }
+            for (key, value) in [("min", limit.min), ("max", limit.max)] {
+                if value == Some(0) {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states {field}.{key} = 0. A grid needs 1 {noun} or more",
+                        panel.title
+                    )));
+                }
+            }
+            if let (Some(min), Some(max)) = (limit.min, limit.max)
+                && min > max
+            {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states {field}.min = {min} and {field}.max = {max}. The \
+                     min must not be above the max",
+                    panel.title
+                )));
+            }
         }
         if panel.parts.is_empty() {
             return Err(Error::Dashboard(format!(
@@ -540,8 +569,8 @@ impl Dashboard {
             let place = format!("part {} of panel {:?}", index + 1, panel.title);
             let kind = part.kind.name();
             let used: &[&str] = match part.kind {
-                PartKind::Label => &["text"],
-                PartKind::Chart => &["target", "min", "max", "threshold"],
+                PartKind::Label => &["text", "width", "flex"],
+                PartKind::Chart => &["target", "min", "max", "threshold", "width", "flex"],
                 PartKind::Value => &[
                     "target",
                     "unit",
@@ -549,8 +578,9 @@ impl Dashboard {
                     "scale",
                     "short",
                     "bits",
-                    "width",
                     "threshold",
+                    "width",
+                    "flex",
                 ],
             };
             for (field, stated) in [
@@ -564,6 +594,7 @@ impl Dashboard {
                 ("short", part.short.is_some()),
                 ("bits", part.bits.is_some()),
                 ("width", part.width.is_some()),
+                ("flex", part.flex.is_some()),
                 ("threshold", !part.thresholds.is_empty()),
             ] {
                 if stated && !used.contains(&field) {
@@ -572,6 +603,21 @@ impl Dashboard {
                          not read that field"
                     )));
                 }
+            }
+            if part.width.is_some() && part.flex.is_some() {
+                return Err(Error::Dashboard(format!(
+                    "{place} states both width and flex. A part states one of the two"
+                )));
+            }
+            if part.width == Some(0) {
+                return Err(Error::Dashboard(format!(
+                    "{place} states the width 0. A width must be 1 or more"
+                )));
+            }
+            if part.flex == Some(0) {
+                return Err(Error::Dashboard(format!(
+                    "{place} states the flex 0. A flex must be 1 or more"
+                )));
             }
             if part.kind == PartKind::Label {
                 match part.text.as_deref() {
@@ -612,11 +658,6 @@ impl Dashboard {
             {
                 return Err(Error::Dashboard(format!(
                     "{place} has min {min} and max {max}; min must be smaller than max"
-                )));
-            }
-            if part.width == Some(0) {
-                return Err(Error::Dashboard(format!(
-                    "{place} states the width 0. A width must be 1 or more"
                 )));
             }
             let Some(unit) = part.unit.as_deref() else {
@@ -1000,15 +1041,29 @@ pub struct Panel {
     /// It also rejects a name that is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
-    /// The number of columns of a grid panel. The panel uses fewer columns when
-    /// this number does not fit. A grid panel that states no number uses as
-    /// many columns as fit.
+    /// The limits of the count of columns of a grid panel.
+    ///
+    /// A number states an exact count, as in `columns = 2`. A table states a
+    /// smallest count, a largest count, or both, as in
+    /// `columns = { min = 1, max = 4 }`. The panel takes the fewest columns
+    /// that show every cell, inside these limits. A grid panel that states no
+    /// limit takes any count that fits.
     ///
     /// Only a panel of the kind [`PanelKind::Grid`] reads this field.
     /// [`Dashboard::validate`] rejects the field on every other kind of panel.
-    /// It also rejects the number 0.
+    /// It also rejects a limit of 0, and a `min` that is above the `max`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub columns: Option<u16>,
+    pub columns: Option<Limit>,
+    /// The limits of the count of rows of a grid panel.
+    ///
+    /// The field takes the same forms as [`Panel::columns`]. The panel uses
+    /// the rows of its area, and not more rows than the largest count.
+    ///
+    /// Only a panel of the kind [`PanelKind::Grid`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// It also rejects a limit of 0, and a `min` that is above the `max`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<Limit>,
     /// The place of the panel on the grid.
     pub grid: GridPos,
     /// The thresholds that change the colour of a value.
@@ -1045,18 +1100,108 @@ pub enum GridOrder {
     Columns,
 }
 
+/// The smallest and the largest count of columns or of rows of a grid panel.
+///
+/// The dashboard file writes a limit in one of two forms. A number states an
+/// exact count: `columns = 2` stands for a `min` of 2 and a `max` of 2. A table
+/// states either key, or both: `columns = { min = 1, max = 4 }`. A key that the
+/// table omits states no limit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Limit {
+    /// The smallest count. A grid panel uses no fewer, when that many fit.
+    pub min: Option<u16>,
+    /// The largest count. A grid panel never uses more.
+    pub max: Option<u16>,
+}
+
+impl Limit {
+    /// Returns the limit that states one exact count.
+    pub fn exact(count: u16) -> Self {
+        Self {
+            min: Some(count),
+            max: Some(count),
+        }
+    }
+}
+
+/// The table form of a [`Limit`]. The type rejects a key that it does not
+/// know.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LimitTable {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    min: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max: Option<u16>,
+}
+
+impl Serialize for Limit {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        match (self.min, self.max) {
+            (Some(min), Some(max)) if min == max => serializer.serialize_u16(min),
+            (min, max) => LimitTable { min, max }.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Limit {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        struct Reader;
+
+        impl<'de> serde::de::Visitor<'de> for Reader {
+            type Value = Limit;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a count, or a table with the keys min and max")
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, value: u64) -> std::result::Result<Limit, E> {
+                u16::try_from(value)
+                    .map(Limit::exact)
+                    .map_err(|_| E::invalid_value(serde::de::Unexpected::Unsigned(value), &self))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, value: i64) -> std::result::Result<Limit, E> {
+                u16::try_from(value)
+                    .map(Limit::exact)
+                    .map_err(|_| E::invalid_value(serde::de::Unexpected::Signed(value), &self))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> std::result::Result<Limit, A::Error> {
+                let table =
+                    LimitTable::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
+                Ok(Limit {
+                    min: table.min,
+                    max: table.max,
+                })
+            }
+        }
+
+        deserializer.deserialize_any(Reader)
+    }
+}
+
 /// The type of a part of a cell of a grid panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PartKind {
-    /// A text that names the cell. The part reads the field `text`.
+    /// A text that names the cell. The part reads the fields `text`, `width`,
+    /// and `flex`.
     Label,
     /// A small chart of one row. The part reads the fields `target`, `min`,
-    /// `max`, and `threshold`.
+    /// `max`, `threshold`, `width`, and `flex`.
     Chart,
     /// The last number of a series, as text. The part reads the fields
-    /// `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `width`, and
-    /// `threshold`.
+    /// `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `threshold`,
+    /// `width`, and `flex`.
     Value,
 }
 
@@ -1121,10 +1266,21 @@ pub struct Part {
     /// States whether a value part writes a count of bytes in bits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bits: Option<bool>,
-    /// The width of a value part, in cells. A value part that states no width
-    /// takes the width that its unit needs. A width must be 1 or more.
+    /// The fixed width of a part, in cells. A part that states a width takes
+    /// exactly that width. A width must be 1 or more. A part must not state
+    /// both `width` and `flex`.
+    ///
+    /// A part that states neither field takes a width from its kind. A label
+    /// takes the width of its widest text. A value takes the width that its
+    /// unit needs. A chart takes `flex = 1`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u16>,
+    /// The share of the room that stays, as a whole number. The parts that
+    /// state a flex share the cells that the fixed parts leave, in the ratio of
+    /// their numbers. A part that states `flex = 2` takes twice the width of a
+    /// part that states `flex = 1`. The number must be 1 or more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flex: Option<u16>,
     /// The thresholds that change the colour of a chart part or of a value
     /// part.
     #[serde(default, rename = "threshold", skip_serializing_if = "Vec::is_empty")]
@@ -2915,7 +3071,7 @@ expr = "temperature.cores"
         assert_eq!(panel.kind, PanelKind::Grid);
         assert_eq!(panel.order, Some(GridOrder::Columns));
         assert_eq!(panel.by.as_deref(), Some("core"));
-        assert_eq!(panel.columns, Some(3));
+        assert_eq!(panel.columns, Some(Limit::exact(3)));
         assert_eq!(panel.parts.len(), 5);
         assert_eq!(panel.parts[0].kind, PartKind::Label);
         assert_eq!(panel.parts[0].text.as_deref(), Some("C{{core}}"));
@@ -2957,7 +3113,7 @@ expr = "temperature.cores"
     fn a_panel_that_states_no_grid_field_writes_none() {
         let dashboard = Dashboard::from_toml(&one_panel_of("stat")).unwrap();
         let text = dashboard.to_toml().unwrap();
-        for field in ["order", "by", "columns", "part"] {
+        for field in ["order", "by", "columns", "rows", "part", "flex"] {
             assert!(!text.contains(field), "The text holds {field}. {text}");
         }
     }
@@ -2992,6 +3148,7 @@ expr = "temperature.cores"
                 ("order = \"rows\"\n", "order"),
                 ("by = \"core\"\n", "by"),
                 ("columns = 2\n", "columns"),
+                ("rows = { max = 3 }\n", "rows"),
             ] {
                 let text = format!(
                     "title = \"x\"\n[[panel]]\ntitle = \"p\"\nkind = \"{kind}\"\n{line}\
@@ -3063,6 +3220,172 @@ expr = "temperature.cores"
     }
 
     #[test]
+    fn a_limit_reads_a_number_or_a_table_with_min_and_max() {
+        for (text, expected) in [
+            ("columns = 2", Limit::exact(2)),
+            (
+                "columns = { min = 1, max = 4 }",
+                Limit {
+                    min: Some(1),
+                    max: Some(4),
+                },
+            ),
+            (
+                "columns = { max = 4 }",
+                Limit {
+                    min: None,
+                    max: Some(4),
+                },
+            ),
+            (
+                "columns = { min = 2 }",
+                Limit {
+                    min: Some(2),
+                    max: None,
+                },
+            ),
+            ("columns = {}", Limit::default()),
+        ] {
+            let dashboard = Dashboard::from_toml(&grid_text(text, PARTS)).unwrap();
+            assert_eq!(dashboard.panels[0].columns, Some(expected), "{text}");
+            let again = Dashboard::from_toml(&dashboard.to_toml().unwrap()).unwrap();
+            assert_eq!(
+                again, dashboard,
+                "The limit must survive a round trip. {text}"
+            );
+        }
+        let rows = Dashboard::from_toml(&grid_text("rows = { max = 6 }", PARTS)).unwrap();
+        assert_eq!(
+            rows.panels[0].rows,
+            Some(Limit {
+                min: None,
+                max: Some(6)
+            })
+        );
+        assert_eq!(rows.panels[0].columns, None);
+    }
+
+    #[test]
+    fn a_limit_that_has_one_exact_count_writes_a_number() {
+        let dashboard =
+            Dashboard::from_toml(&grid_text("columns = { min = 2, max = 2 }", PARTS)).unwrap();
+        let text = dashboard.to_toml().unwrap();
+        assert!(text.contains("columns = 2"), "{text}");
+    }
+
+    #[test]
+    fn the_reader_rejects_a_key_of_a_limit_that_no_rule_knows() {
+        let err = error_of("rows = { least = 2 }", PARTS);
+        assert!(err.contains("least"), "{err}");
+    }
+
+    #[test]
+    fn the_reader_rejects_a_limit_that_is_not_a_count() {
+        for text in [
+            "columns = -1",
+            "columns = \"two\"",
+            "columns = 70000",
+            "columns = 1.5",
+        ] {
+            assert!(
+                Dashboard::from_toml(&grid_text(text, PARTS)).is_err(),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_limit_of_0() {
+        assert_eq!(
+            error_of("rows = 0", PARTS),
+            is("panel \"cores\" states rows = 0. A grid needs 1 row or more")
+        );
+        assert_eq!(
+            error_of("columns = { min = 0 }", PARTS),
+            is("panel \"cores\" states columns.min = 0. A grid needs 1 column or more")
+        );
+        assert_eq!(
+            error_of("rows = { min = 1, max = 0 }", PARTS),
+            is("panel \"cores\" states rows.max = 0. A grid needs 1 row or more")
+        );
+        assert!(Dashboard::from_toml(&grid_text("rows = { min = 1 }", PARTS)).is_ok());
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_min_that_is_above_the_max() {
+        assert_eq!(
+            error_of("columns = { min = 5, max = 3 }", PARTS),
+            is(
+                "panel \"cores\" states columns.min = 5 and columns.max = 3. The min \
+                 must not be above the max"
+            )
+        );
+        assert_eq!(
+            error_of("rows = { min = 2, max = 1 }", PARTS),
+            is(
+                "panel \"cores\" states rows.min = 2 and rows.max = 1. The min must \
+                 not be above the max"
+            )
+        );
+        assert!(Dashboard::from_toml(&grid_text("rows = { min = 3, max = 3 }", PARTS)).is_ok());
+    }
+
+    #[test]
+    fn a_part_of_each_kind_reads_a_width_or_a_flex() {
+        let parts = "[[panel.part]]\nkind = \"label\"\ntext = \"a\"\nwidth = 3\n\
+                     [[panel.part]]\nkind = \"chart\"\ntarget = \"load\"\nflex = 2\n\
+                     [[panel.part]]\nkind = \"chart\"\ntarget = \"load\"\nwidth = 8\n\
+                     [[panel.part]]\nkind = \"value\"\ntarget = \"load\"\nflex = 1\n";
+        let dashboard = Dashboard::from_toml(&grid_text("", parts)).unwrap();
+        let panel = &dashboard.panels[0];
+        let seen: Vec<(Option<u16>, Option<u16>)> =
+            panel.parts.iter().map(|p| (p.width, p.flex)).collect();
+        assert_eq!(
+            seen,
+            vec![
+                (Some(3), None),
+                (None, Some(2)),
+                (Some(8), None),
+                (None, Some(1))
+            ]
+        );
+        let again = Dashboard::from_toml(&dashboard.to_toml().unwrap()).unwrap();
+        assert_eq!(again, dashboard);
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_part_that_states_width_and_flex() {
+        for kind in [
+            "label\"\ntext = \"a",
+            "chart\"\ntarget = \"load",
+            "value\"\ntarget = \"load",
+        ] {
+            let parts = format!("[[panel.part]]\nkind = \"{kind}\"\nwidth = 4\nflex = 1\n");
+            assert_eq!(
+                error_of("", &parts),
+                is(
+                    "part 1 of panel \"cores\" states both width and flex. A part states one of the two"
+                ),
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_flex_of_0() {
+        let parts = "[[panel.part]]\nkind = \"chart\"\ntarget = \"load\"\nflex = 0\n";
+        assert_eq!(
+            error_of("", parts),
+            is("part 1 of panel \"cores\" states the flex 0. A flex must be 1 or more")
+        );
+        let parts = "[[panel.part]]\nkind = \"label\"\ntext = \"a\"\nwidth = 0\n";
+        assert_eq!(
+            error_of("", parts),
+            is("part 1 of panel \"cores\" states the width 0. A width must be 1 or more")
+        );
+    }
+
+    #[test]
     fn validate_returns_an_error_for_a_label_with_no_text() {
         assert_eq!(
             error_of("", "[[panel.part]]\nkind = \"label\"\n"),
@@ -3130,7 +3453,6 @@ expr = "temperature.cores"
                     "scale = \"si\"",
                     "short = true",
                     "bits = true",
-                    "width = 4",
                     "[[panel.part.threshold]]\nvalue = 1.0\ncolor = \"warning\"",
                 ],
             ),
@@ -3144,7 +3466,6 @@ expr = "temperature.cores"
                     "scale = \"si\"",
                     "short = true",
                     "bits = true",
-                    "width = 4",
                 ],
             ),
             (

@@ -88,24 +88,45 @@ The query `cpu.cores` and the query `temperature.cores` both give one series for
 each core, with the label `core`. The field `by = "core"` tells the panel to make
 one cell for each value of that label.
 
+## Choose the count of columns
+
+The panel takes the fewest columns that show every core. Each cell is then as
+wide as the panel allows. The panel adds a column only when the rows cannot hold every cell.
+A panel of 4 rows inside the border and 8 cores gives 2 columns. A panel of 2
+rows and 8 cores gives 4 columns.
+
 ## Fill the panel by columns
 
 1. Change the field `order` to `"columns"`.
 
 The panel now uses every row of the panel before it starts the next column. A
 panel of 4 rows inside the border and 8 cores gives two columns. The first
-column holds `C0` to `C3`, and the second column holds `C4` to `C7`.
+column holds `C0` to `C3`, and the second column holds `C4` to `C7`. The order
+`"rows"` gives the same two columns, with `C0 C1` in the first row.
 
-## Set the count of columns
+## Set limits for the columns and the rows
 
-1. Add the field `columns` after the field `by`:
+1. Add the fields `columns` and `rows` after the field `by`:
 
    ```toml
-   columns = 2
+   columns = { min = 1, max = 4 }
+   rows = { max = 6 }
    ```
 
-The panel uses 2 columns when they fit. It uses fewer columns when 2 columns do
-not fit.
+The panel uses 4 columns at the most, and 6 rows at the most. A number states an
+exact count, as in `columns = 2`. The panel draws a note in its last row when
+the limits leave no room for a core.
+
+## Give the parts a width or a flex
+
+A chart takes `flex = 1`, and the charts share the room that stays. A part can
+state a fixed width, or a share of that room:
+
+1. Add the key `flex = 2` to the chart of the load.
+2. Add the key `width = 6` to the label.
+
+The chart of the load now takes twice the room of the chart of the temperature.
+The label takes exactly 6 cells.
 
 ## A machine that has no temperature sensor
 

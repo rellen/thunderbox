@@ -38,7 +38,7 @@ use crate::{MISSING, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel
 const MIN_COLUMN: usize = 4;
 
 /// The number of cells that the panel leaves between two columns.
-const COLUMN_GAP: usize = 1;
+pub(crate) const COLUMN_GAP: usize = 1;
 
 /// A panel that draws every value of the frames, as a table of rows and
 /// columns.
@@ -423,24 +423,30 @@ fn collect(
     Some(Sheet { columns, rows })
 }
 
-/// Returns the width of each of `count` columns that share `room` cells.
+/// Returns the width of each column that shares `room` cells, in the ratio of
+/// the weights.
 ///
-/// Every column takes the same share of the room. The function takes one gap
-/// of [`COLUMN_GAP`] cells out of the room for each pair of columns, and it
-/// divides the rest by `count`. The division can leave a few cells over. The
-/// columns from the left take one more cell each, until no cell remains. The
-/// widths and the gaps therefore fill the room exactly.
+/// The function takes one gap of [`COLUMN_GAP`] cells out of the room for each
+/// pair of columns. It divides the rest in the ratio of `weights`, and it
+/// rounds each share down. A few cells can remain. The columns from the left
+/// take one more cell each, until no cell remains. The widths and the gaps
+/// therefore fill the room exactly. Equal weights give equal shares, and two
+/// shares then differ by one cell at the most.
 ///
-/// The function reads the number of columns and the room alone. It never reads
-/// the text of a cell or of a header. The list is empty when `count` is 0.
-fn equal_widths(count: usize, room: usize) -> Vec<usize> {
-    if count == 0 {
+/// The function reads the weights and the room alone. It never reads the text
+/// of a cell or of a header. The list is empty when `weights` is empty.
+fn weighted_widths(weights: &[usize], room: usize) -> Vec<usize> {
+    if weights.is_empty() {
         return Vec::new();
     }
-    let cells = room.saturating_sub((count - 1) * COLUMN_GAP);
-    let share = cells / count;
-    let extra = cells % count;
-    (0..count).map(|i| share + usize::from(i < extra)).collect()
+    let cells = room.saturating_sub((weights.len() - 1) * COLUMN_GAP);
+    let total: usize = weights.iter().sum::<usize>().max(1);
+    let mut widths: Vec<usize> = weights.iter().map(|w| cells * w / total).collect();
+    let extra = cells - widths.iter().sum::<usize>();
+    for width in widths.iter_mut().take(extra) {
+        *width += 1;
+    }
+    widths
 }
 
 /// Returns one cell of the table.
@@ -523,8 +529,9 @@ pub(crate) fn dropped_text(dropped: usize, width: usize, counted: Counted) -> St
 /// Returns the number of cells that the columns need at the least.
 ///
 /// A fixed column needs its width. A flex column needs [`MIN_COLUMN`] cells.
-/// Each pair of columns needs one gap.
-fn room_needed(fixed: &[Option<usize>]) -> usize {
+/// Each pair of columns needs one gap. The grid panel calls this function for
+/// the parts of its cells, so a table and a grid use one rule.
+pub(crate) fn room_needed(fixed: &[Option<usize>]) -> usize {
     let cells: usize = fixed.iter().map(|w| w.unwrap_or(MIN_COLUMN)).sum();
     cells + fixed.len().saturating_sub(1) * COLUMN_GAP
 }
@@ -532,16 +539,68 @@ fn room_needed(fixed: &[Option<usize>]) -> usize {
 /// Returns the width of each column that shares `room` cells.
 ///
 /// A fixed column takes exactly its width. The flex columns share the rest of
-/// the room in equal shares, as [`equal_widths`] states. The panel draws no
+/// the room in equal shares, as [`weighted_widths`] states. The panel draws no
 /// cell in the room that a list of fixed columns alone leaves over. That room
 /// stays empty at the right of the last column.
 fn share_widths(fixed: &[Option<usize>], room: usize) -> Vec<usize> {
-    let flex = fixed.iter().filter(|w| w.is_none()).count();
+    share_weighted(fixed, &[], room)
+}
+
+/// Returns the width of each column that shares `room` cells, in the ratio of
+/// the weights of the flex columns.
+///
+/// The list `weights` holds one entry for each column. A fixed column ignores
+/// its entry. A flex column with no entry takes the weight 1. The table panel
+/// gives no weight, so its flex columns share the room in equal parts. The grid
+/// panel gives the weight that a part states with `flex`.
+///
+/// No flex column takes fewer than [`MIN_COLUMN`] cells. A flex column whose
+/// share falls below that width takes exactly [`MIN_COLUMN`] cells. The other
+/// flex columns then share the rest, again in the ratio of their weights. A
+/// caller that gives at least [`room_needed`] cells never takes cells that the
+/// room does not hold.
+pub(crate) fn share_weighted(
+    fixed: &[Option<usize>],
+    weights: &[usize],
+    room: usize,
+) -> Vec<usize> {
     let taken: usize = fixed.iter().flatten().sum();
     let rest = room.saturating_sub(taken + fixed.len().saturating_sub(1) * COLUMN_GAP);
-    // The gaps are already out of `rest`. The call below adds them back, so it
-    // gives the flex columns the same cells that `rest` holds.
-    let mut shares = equal_widths(flex, rest + flex.saturating_sub(1) * COLUMN_GAP).into_iter();
+    let flex_weights: Vec<usize> = fixed
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| w.is_none())
+        .map(|(index, _)| weights.get(index).copied().unwrap_or(1))
+        .collect();
+    let mut shares: Vec<Option<usize>> = vec![None; flex_weights.len()];
+    loop {
+        let free: Vec<usize> = (0..shares.len()).filter(|i| shares[*i].is_none()).collect();
+        let frozen: usize = shares.iter().flatten().sum();
+        let cells = rest.saturating_sub(frozen);
+        let free_weights: Vec<usize> = free.iter().map(|i| flex_weights[*i]).collect();
+        // The gaps are already out of `cells`. The call below adds them back,
+        // so it gives the free columns the same cells that `cells` holds.
+        let parts = weighted_widths(
+            &free_weights,
+            cells + free.len().saturating_sub(1) * COLUMN_GAP,
+        );
+        let narrow: Vec<usize> = free
+            .iter()
+            .zip(&parts)
+            .filter(|(_, width)| **width < MIN_COLUMN)
+            .map(|(index, _)| *index)
+            .collect();
+        if narrow.is_empty() {
+            for (index, width) in free.into_iter().zip(parts) {
+                shares[index] = Some(width);
+            }
+            break;
+        }
+        for index in narrow {
+            shares[index] = Some(MIN_COLUMN);
+        }
+    }
+    let mut shares = shares.into_iter().flatten();
     fixed
         .iter()
         .map(|w| w.unwrap_or_else(|| shares.next().unwrap_or(0)))
@@ -1382,11 +1441,11 @@ mod tests {
     fn equal_widths_gives_each_column_an_equal_share_of_the_room() {
         // Four columns and three gaps share 40 cells. The 37 cells of the
         // columns divide into 9 for each column, and 1 cell remains.
-        assert_eq!(equal_widths(4, 40), vec![10, 9, 9, 9]);
+        assert_eq!(weighted_widths(&[1; 4], 40), vec![10, 9, 9, 9]);
         // Three columns and two gaps share 40 cells. The 38 cells of the
         // columns divide into 12 for each column, and 2 cells remain.
-        assert_eq!(equal_widths(3, 40), vec![13, 13, 12]);
-        assert_eq!(equal_widths(2, 21), vec![10, 10]);
+        assert_eq!(weighted_widths(&[1; 3], 40), vec![13, 13, 12]);
+        assert_eq!(weighted_widths(&[1; 2], 21), vec![10, 10]);
     }
 
     #[test]
@@ -1396,7 +1455,7 @@ mod tests {
                 if room_needed(&vec![None; count]) > room {
                     continue;
                 }
-                let out = equal_widths(count, room);
+                let out = weighted_widths(&vec![1; count], room);
                 assert_eq!(out.len(), count);
                 assert_eq!(
                     out.iter().sum::<usize>() + (count - 1) * COLUMN_GAP,
@@ -1412,7 +1471,7 @@ mod tests {
                 );
             }
         }
-        assert!(equal_widths(0, 40).is_empty());
+        assert!(weighted_widths(&[], 40).is_empty());
     }
 
     #[test]
@@ -1566,7 +1625,7 @@ mod tests {
                     continue;
                 }
                 if note.is_empty() && widths.len() > 1 {
-                    assert_eq!(widths, equal_widths(count, available));
+                    assert_eq!(widths, weighted_widths(&vec![1; count], available));
                 }
             }
         }
@@ -2335,6 +2394,64 @@ mod tests {
         let buf = render(&p, 40, 7);
         for cell in ["11", "55", "99"] {
             assert_eq!(crate::panel::colour_of(&buf, cell), theme.text.fg);
+        }
+    }
+
+    #[test]
+    fn share_weighted_gives_the_flex_columns_shares_in_the_ratio_of_their_weights() {
+        // Two gaps and 4 fixed cells leave 30 of 39 cells for the flex columns.
+        let fixed = [Some(2), None, None, Some(4)];
+        assert_eq!(
+            share_weighted(&fixed, &[1, 2, 1, 1], 2 + 4 + 3 + 30),
+            vec![2, 20, 10, 4]
+        );
+        // The column from the left takes the cell that does not divide.
+        assert_eq!(
+            share_weighted(&fixed, &[1, 2, 1, 1], 2 + 4 + 3 + 31),
+            vec![2, 21, 10, 4]
+        );
+    }
+
+    #[test]
+    fn share_weighted_gives_the_same_widths_as_share_widths_when_no_weight_is_stated() {
+        for room in 9..70_usize {
+            let fixed = [None, Some(5), None, None];
+            if room_needed(&fixed) > room {
+                continue;
+            }
+            assert_eq!(
+                share_weighted(&fixed, &[], room),
+                share_widths(&fixed, room)
+            );
+            assert_eq!(
+                share_weighted(&fixed, &[1, 1, 1, 1], room),
+                share_widths(&fixed, room)
+            );
+        }
+    }
+
+    #[test]
+    fn share_weighted_gives_a_fixed_column_exactly_its_width_whatever_its_weight() {
+        let widths = share_weighted(&[Some(6), None], &[9, 1], 20);
+        assert_eq!(widths, vec![6, 13]);
+    }
+
+    #[test]
+    fn share_weighted_never_gives_a_flex_column_less_than_the_smallest_width() {
+        // The shares of 5 to 1 give 7 cells and 1 cell. The second column
+        // takes the smallest width, and the first column takes the rest.
+        let widths = share_weighted(&[None, None], &[5, 1], 9);
+        assert_eq!(widths, vec![4, 4]);
+        let widths = share_weighted(&[None, None], &[5, 1], 12);
+        assert_eq!(widths, vec![7, 4]);
+        for room in room_needed(&[None; 3])..60 {
+            let widths = share_weighted(&[None; 3], &[8, 1, 1], room);
+            assert!(widths.iter().all(|w| *w >= MIN_COLUMN), "{room} {widths:?}");
+            assert_eq!(
+                widths.iter().sum::<usize>() + 2 * COLUMN_GAP,
+                room,
+                "The widths and the gaps fill the room."
+            );
         }
     }
 }

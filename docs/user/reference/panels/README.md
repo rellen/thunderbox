@@ -35,6 +35,7 @@ and `grid`.
 | `by` | | | | | | | x | |
 | `order` | | | | | | | x | |
 | `columns` | | | | | | | x | |
+| `rows` | | | | | | | x | |
 | `collapsed` | | | | | | | | x |
 | `[[panel.threshold]]` | | x | x | x | x | x | | |
 | `[[panel.part]]` | | | | | | | x | |

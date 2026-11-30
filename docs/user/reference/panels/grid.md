@@ -82,9 +82,9 @@ grid.
 
 | kind | what the part draws | the keys that it reads |
 |---|---|---|
-| `label` | The text of the pattern `text`. Every label of the grid takes the width of the widest label. | `text` |
-| `chart` | The series of a target, as a chart that is one cell tall. | `target`, `min`, `max`, `[[panel.part.threshold]]` |
-| `value` | The last number of the series of a target, as text. | `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `width`, `[[panel.part.threshold]]` |
+| `label` | The text of the pattern `text`. Every label of the grid takes the width of the widest label. | `text`, `width`, `flex` |
+| `chart` | The series of a target, as a chart that is one cell tall. | `target`, `min`, `max`, `[[panel.part.threshold]]`, `width`, `flex` |
+| `value` | The last number of the series of a target, as text. | `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `[[panel.part.threshold]]`, `width`, `flex` |
 
 The program rejects a key that the kind of the part does not read.
 
@@ -105,9 +105,8 @@ The program rejects a key that the kind of the part does not read.
 - The chart draws the most recent points that fit its width. A hole in the data
   draws no dot. The panel draws the chart with the marker of the program. The
   default marker is `braille`.
-- The charts of one cell share the cells that remain after the labels and the
-  values. Each chart takes 4 cells or more. A chart can be one cell wider than
-  another chart of the same cell.
+- A chart that states no `width` and no `flex` takes `flex = 1`. The section
+  [The width of a part](#the-width-of-a-part) states the rule.
 - A chart takes the colour of the threshold that its last number reaches.
 - A chart that reaches no threshold takes the colour of series number `k` of the
   theme. The number `k` is the place of the chart among the charts of the cell.
@@ -120,9 +119,10 @@ The program rejects a key that the kind of the part does not read.
 - The value is the last number of the series that is not a hole. The text
   follows the unit, as in the page [Numbers and units](../numbers-and-units.md).
   The text of the unit `celsius` is `49°C`.
-- A value has a fixed width, and it stands at the right of its cells. A number
-  that changes moves no other part. The width is the key `width`, or 4 for the
-  unit `percent`, 5 for the unit `celsius`, and 6 for each other unit.
+- A value has a fixed width, and its text stands at the right of its cells. A
+  number that changes moves no other part. A value that states neither
+  `width` nor `flex` takes 4 cells for the unit `percent`. It takes 5 cells for
+  the unit `celsius`, and 6 cells for each other unit.
 - A value takes the unit of the key `unit`. A value that states no unit takes
   the unit of the column that the data source sends.
 - The panel rounds a number to fit its width, as a cell of a table does. A
@@ -130,21 +130,94 @@ The program rejects a key that the kind of the part does not read.
 - A value takes the colour of the threshold that its number reaches. A value
   that reaches no threshold takes the colour of ordinary text.
 
+## The width of a part
+
+The keys `width` and `flex` give the width of a part. A part states one of the
+two keys, or neither. The program rejects a part that states both. Both keys
+take a whole number of 1 or more.
+
+| the part states | the width of the part |
+|---|---|
+| `width = N` | Exactly N cells. |
+| `flex = N` | A share of the cells that remain. The cells that remain are the cells that the fixed parts and the gaps leave. A part with `flex = 2` takes twice the share of a part with `flex = 1`. |
+| neither key, a label | The width of the widest text of the labels of the grid. |
+| neither key, a value | The width of its unit: 4, 5, or 6 cells. |
+| neither key, a chart | `flex = 1`. |
+
+- The rule is the rule of the columns of a table. A fixed part takes exactly its
+  width. The flex parts share the rest. When the share does not divide, the
+  parts from the left take the cell that remains.
+- A part with a flex takes 4 cells or more, whatever its number. A part whose
+  share is under 4 cells takes 4 cells, and the other flex parts share the rest.
+- The widths depend on the keys and on the width of the cell alone. The text of
+  a number never changes a width. A number that changes its count of digits
+  moves no part.
+- A cell can be too narrow for every part at its smallest width. Each cell then
+  drops its charts, as the section
+  [The panel at a small size](#the-panel-at-a-small-size) states.
+
+Example. A cell of 39 cells holds a label of 2 cells, a value of 4 cells, and
+three gaps. The two charts share the 30 cells that remain. The key `flex = 2` on
+the first chart and `flex = 1` on the second chart give 20 cells and 10 cells.
+
+```toml
+[[panel.part]]
+kind = "chart"
+target = "load"
+flex = 2
+[[panel.part]]
+kind = "chart"
+target = "heat"
+flex = 1
+```
+
 ## Arrangement of the cells
 
 - Every cell has the same size. The smallest cell holds each part at its
   smallest width.
-- The field `order` selects the shape:
-  - The value `"rows"` puts as many cells across as fit, and then as many rows
-    as the cells need. Cell `i` stands at column `i % columns`.
+- A count of columns is possible when it lies inside the limits of the field
+  `columns`. A cell of that count must not be narrower than the smallest cell.
+- The panel can use the rows of its area. It uses no more rows than the largest
+  count of the field `rows`.
+- The panel takes the fewest columns that show every cell. Each cell is then as
+  wide as possible. The panel adds a column only when the rows cannot hold every cell.
+- When no possible count of columns shows every cell, the panel takes the
+  largest possible count, because that count shows the most cells. The last row
+  of the panel then holds the note.
+- The field `order` decides the place of cell `i`:
+  - The value `"rows"` puts cell `i` at column `i % columns`.
   - The value `"columns"` uses every row of the panel before it starts the next
-    column. Cell `i` stands at row `i % rows`.
-- Take 8 cells in a panel of 4 rows. The order `"rows"` gives the cells `C0` to
-  `C3` in the first row, and `C4` to `C7` in the second row. The order
-  `"columns"` gives two columns, `C0` to `C3` and `C4` to `C7`.
-- The field `columns` sets the count of columns. The panel uses fewer columns
-  when the count does not fit. A panel that states no count uses as many columns
-  as fit.
+    column. It puts cell `i` at row `i % rows`.
+- Take 8 cells in a panel of 4 rows. Both orders give 2 columns. The order
+  `"rows"` gives `C0 C1`, `C2 C3`, `C4 C5`, and `C6 C7` in four rows. The order
+  `"columns"` gives `C0` to `C3` in the first column and `C4` to `C7` in the
+  second column.
+- Take the same 8 cells in a panel of 2 rows. Both orders give 4 columns. The
+  order `"rows"` gives `C0` to `C3` in the first row, and `C4` to `C7` in the
+  second row. The order `"columns"` gives `C0 C1`, `C2 C3`, `C4 C5`, and `C6 C7`
+  in four columns.
+
+### The limits of the columns and of the rows
+
+The fields `columns` and `rows` take a number, or a table with the keys `min`
+and `max`. Each key is optional.
+
+```toml
+columns = { min = 1, max = 4 }
+rows = { max = 6 }
+```
+
+- A number states an exact count. `columns = 2` stands for `min = 2` and
+  `max = 2`.
+- A limit must be 1 or more. The key `min` must not be above the key `max`.
+- A largest count always applies. A grid with `columns = { max = 2 }` never
+  draws a third column. It draws the note when the cells do not fit.
+- A smallest count of columns has no effect when it does not fit. The grid then
+  takes the largest count of columns that fits.
+- A smallest count of rows is a floor. The grid takes no count of columns that
+  needs fewer rows, when a smaller count of columns is possible. The fewest
+  columns already give the most rows, so the floor changes no screen.
+- A panel that states no limit takes any count that fits.
 
 ## Fields that the panel reads
 
@@ -152,7 +225,8 @@ The program rejects a key that the kind of the part does not read.
 |---|---|
 | `by` | The name of the label that makes the cells. The panel needs it. |
 | `order` | `"rows"` or `"columns"`. The default is `"rows"`. |
-| `columns` | The count of columns. The count must be 1 or more. |
+| `columns` | The limits of the count of columns: a number, or a table with `min` and `max`. |
+| `rows` | The limits of the count of rows: a number, or a table with `min` and `max`. |
 | `[[panel.part]]` | The parts of a cell. The panel needs one part or more. |
 | `[[panel.target]]` | The queries. A target that a part names needs the field `name`. |
 
@@ -186,9 +260,10 @@ part reads `reduce`, because a value part always shows the last number.
 
 - A panel with one row inside the border draws the cells that fit, and it draws
   no note. The note needs a row of its own.
-- The note never counts exactly one cell. The note takes one row, so at least
-  two cells drop. The singular sentence exists for the same rule that the other
-  panels use.
+- The note counts exactly one cell only when the field `rows` states a largest
+  count. A panel that states no such count drops at least two cells with its
+  note, because the note takes one row. The singular sentence follows the rule
+  that the other panels use.
 - A chart that is 4 cells wide shows 8 points with the marker `braille`. The
   runtime asks the data source for the points of the width of the whole panel
   (ADR 0023). A chart therefore shows the end of the window, and not the whole

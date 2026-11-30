@@ -57,7 +57,7 @@ on `thunderbox-core`.
 | `StatPanel` | The panel of the kind `stat`. |
 | `GaugePanel` | The panel of the kind `gauge`. |
 | `BarGaugePanel` | The panel of the kind `bargauge`. |
-| `GridPanel` | The panel that draws one cell of small parts for each value of a label. A program that embeds it lists the parts with `GridPart` and the order with `GridOrder`. `GridPart::from_part` reads a `Part` of a dashboard, and the field `target` of each frame gives the name of its target. |
+| `GridPanel` | The panel that draws one cell of small parts for each value of a label. A program that embeds it lists the parts with `GridPart`, which states the `width` and the `flex` of each part. It states the order with `GridOrder`, and the limits of the columns and of the rows with `GridLimit`. `GridPart::from_part` reads a `Part` of a dashboard, and the field `target` of each frame gives the name of its target. |
 | `TablePanel` | The panel of the kind `table`. |
 | `TopPanel` | The panel of the kind `top`. |
 | `RowPanel` | The line of a row panel. |
@@ -138,7 +138,7 @@ cargo run -p thunderbox-dashboard --example full_embed
 |---|---|
 | `Dashboard` | The dashboard document. `Dashboard::from_toml` reads it, and `Dashboard::validate` checks it. |
 | `Panel`, `PanelKind`, `GridPos`, `Target`, `Variable`, `SourceDecl`, `Align` | The parts of a dashboard. |
-| `Part`, `PartKind`, `GridOrder` | The parts of a cell of a grid panel, and the order in which the cells fill the panel. A `Panel` holds its parts in the field `parts`. |
+| `Part`, `PartKind`, `GridOrder`, `Limit` | The parts of a cell of a grid panel, the order in which the cells fill the panel, and the smallest and the largest count of columns or of rows. A `Panel` holds its parts in the field `parts`. |
 | `GRID_COLUMNS` | The width of the grid: 24 columns. |
 | `Frame`, `Field`, `FieldConfig`, `Values`, `Threshold` | The answer of a data source, and the configuration of a column. A `Frame` holds the field `target`, which the runtime sets to the name of the target that the frame answers. A data source never sets that field. `FieldConfig` holds the unit, the decimal places, the scale, the short form, the form in bits, the range, and the thresholds of a column. |
 | `Query`, `QueryRequest`, `SourceUid` | A query, and the context that a data source needs to answer it. |

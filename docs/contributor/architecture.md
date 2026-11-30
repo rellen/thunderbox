@@ -279,8 +279,11 @@ table panel and the top panel share. Each column of that sheet takes an equal
 share of the width of the panel, and the text of a cell never changes a width.
 `crates/thunderbox-widgets/src/cells.rs` holds the planner that places equal
 cells in an area. The planner draws nothing. It takes the area and the count of cells. It
-also takes the smallest width and the height of one cell, the gap, the order, and an
-optional count of columns. It returns the rectangle of each cell that fits, the
+also takes the smallest width and the height of one cell, the gap, and the order.
+It takes the limits of the columns and of the rows, and the choice of the count
+of columns. The choice `Fewest` takes the fewest columns that show every cell,
+and the grid panel uses it. The choice `Widest` takes as many columns as fit,
+and the stat panel uses it. The planner returns the rectangle of each cell that fits, the
 count of the cells that do not fit, and the row of the note. The stat panel uses
 the planner for the shape of its grid. The stat panel keeps its own rule for the
 size of a tile: it shares each spare cell across the tiles, so the tiles cover
@@ -301,7 +304,9 @@ takes the name of the target of each frame as a list beside the frames. The
 view of `thunderbox-dashboard` builds that list from the field `Frame::target`,
 and it builds the parts from the field `Panel::parts` with `GridPart::from_part`.
 The panel asks the planner for the place of each cell, in the order of rows or in the
-order of columns. [ADR 0106](adr/0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md)
+order of columns. The widths of the parts follow the rule of the columns of a table:
+`share_weighted` of `table.rs` gives a fixed part its width. It gives the flex
+parts a share of the rest, in the ratio of their weights. [ADR 0106](adr/0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md)
 states the rules.
 
 [ADR 0007](adr/0007-the-settings-of-a-panel-win-over-the-column.md) states how

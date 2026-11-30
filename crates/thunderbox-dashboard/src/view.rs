@@ -396,6 +396,9 @@ impl DashboardView {
                 if let Some(columns) = panel.columns {
                     grid = grid.columns(columns);
                 }
+                if let Some(rows) = panel.rows {
+                    grid = grid.rows(rows);
+                }
                 grid.render(area, buf);
             }
             // `render` draws each row panel itself, because a row panel needs

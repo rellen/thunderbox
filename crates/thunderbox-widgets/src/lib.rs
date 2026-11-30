@@ -62,7 +62,7 @@ mod value;
 
 pub use bargauge::BarGaugePanel;
 pub use gauge::GaugePanel;
-pub use grid::{GridOrder, GridPanel, GridPart};
+pub use grid::{GridLimit, GridOrder, GridPanel, GridPart};
 pub use marker::Marker;
 pub use panel::{LOADING, NO_DATA, PanelOptions, draws_a_panel};
 pub use row::RowPanel;

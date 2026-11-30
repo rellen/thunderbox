@@ -151,7 +151,8 @@ async fn the_example_of_the_file_draws_one_cell_for_each_core() {
         matches!(snapshot.panel(0), PanelState::Ready(_)),
         "The panel must hold an answer."
     );
-    let buf = draw(&dashboard, &snapshot, 110, 6);
+    // One inner row holds the four cells in four columns.
+    let buf = draw(&dashboard, &snapshot, 110, 3);
     let lines = rows(&buf);
     let dump = lines.join("\n");
     assert!(lines[1].contains("C0"), "{dump}");
@@ -178,7 +179,7 @@ async fn the_example_of_the_file_draws_one_cell_for_each_core() {
 async fn a_chart_of_the_example_takes_the_threshold_colour_of_its_core() {
     let sources = Registry::new().with("machine", Arc::new(Machine));
     let (dashboard, snapshot) = answer(CORES, sources).await;
-    let buf = draw(&dashboard, &snapshot, 110, 6);
+    let buf = draw(&dashboard, &snapshot, 110, 3);
     let theme = Theme::default();
     // Each cell holds two charts. A run of braille characters is one chart.
     let mut runs: Vec<Color> = Vec::new();
@@ -242,7 +243,7 @@ async fn the_order_columns_fills_the_height_of_the_panel_first() {
 async fn the_order_rows_fills_the_width_of_the_panel_first() {
     let sources = Registry::new().with("machine", Arc::new(Machine));
     let (dashboard, snapshot) = answer(CORES, sources).await;
-    let buf = draw(&dashboard, &snapshot, 110, 4);
+    let buf = draw(&dashboard, &snapshot, 110, 3);
     let lines = rows(&buf);
     let dump = lines.join("\n");
     assert!(
@@ -277,7 +278,7 @@ async fn a_grid_over_the_data_source_testdata_draws_the_text_of_a_temperature() 
         .replace("kind = \"machine\"", "kind = \"testdata\"");
     let sources = Registry::new().with("machine", Arc::new(TestData::new().with_series(4)));
     let (dashboard, snapshot) = answer(&text, sources).await;
-    let buf = draw(&dashboard, &snapshot, 110, 6);
+    let buf = draw(&dashboard, &snapshot, 110, 3);
     let lines = rows(&buf);
     let dump = lines.join("\n");
     assert!(
@@ -346,7 +347,7 @@ async fn the_dashboard_file_of_the_guide_draws_the_cores_of_this_machine() {
 async fn the_grid_draws_the_marker_of_the_view() {
     let sources = Registry::new().with("machine", Arc::new(Machine));
     let (dashboard, snapshot) = answer(CORES, sources).await;
-    let area = Rect::new(0, 0, 110, 6);
+    let area = Rect::new(0, 0, 110, 3);
     let mut buf = Buffer::empty(area);
     DashboardView::new()
         .with_marker(Marker::Block)
@@ -422,11 +423,128 @@ async fn a_grid_that_states_no_order_fills_its_rows_first() {
     let sources = Registry::new().with("machine", Arc::new(Machine));
     let text = CORES.replace("order = \"rows\"\n", "");
     let (dashboard, snapshot) = answer(&text, sources).await;
-    let lines = rows(&draw(&dashboard, &snapshot, 110, 4));
+    let lines = rows(&draw(&dashboard, &snapshot, 110, 3));
     assert!(
         ["C0", "C1", "C2", "C3"]
             .iter()
             .all(|name| lines[1].contains(name)),
         "The first row holds the four cells. {lines:?}"
     );
+}
+
+/// Returns the dashboard text of the example, with `extra` after the field
+/// `by`, and the source testdata. Both targets read `temperature.cores`.
+fn testdata_text(extra: &str) -> String {
+    CORES
+        .replace("expr = \"cpu.cores\"", "expr = \"temperature.cores\"")
+        .replace("kind = \"machine\"", "kind = \"testdata\"")
+        .replace("by = \"core\"", &format!("by = \"core\"\n{extra}"))
+}
+
+/// Returns the labels `C0`, `C1`, and the like of a row, in order.
+fn labels_of(line: &str) -> Vec<String> {
+    line.trim_matches('│')
+        .split_whitespace()
+        .filter(|w| w.starts_with('C') && w[1..].chars().all(|c| c.is_ascii_digit()))
+        .map(str::to_string)
+        .collect()
+}
+
+#[tokio::test]
+async fn eight_cells_in_a_panel_of_four_rows_take_two_columns_and_in_two_rows_four() {
+    for order in ["rows", "columns"] {
+        let text = testdata_text("").replace("order = \"rows\"", &format!("order = \"{order}\""));
+        let sources = Registry::new().with("machine", Arc::new(TestData::new().with_series(8)));
+        let (dashboard, snapshot) = answer(&text, sources).await;
+        // A panel of 6 rows holds 4 inner rows.
+        let tall = rows(&draw(&dashboard, &snapshot, 110, 6));
+        let first: Vec<Vec<String>> = (1..5).map(|y| labels_of(&tall[y])).collect();
+        let expected: Vec<Vec<&str>> = if order == "rows" {
+            vec![
+                vec!["C0", "C1"],
+                vec!["C2", "C3"],
+                vec!["C4", "C5"],
+                vec!["C6", "C7"],
+            ]
+        } else {
+            vec![
+                vec!["C0", "C4"],
+                vec!["C1", "C5"],
+                vec!["C2", "C6"],
+                vec!["C3", "C7"],
+            ]
+        };
+        assert_eq!(first, expected, "{order} {tall:?}");
+        // A panel of 4 rows holds 2 inner rows.
+        let flat = rows(&draw(&dashboard, &snapshot, 110, 4));
+        let first: Vec<Vec<String>> = (1..3).map(|y| labels_of(&flat[y])).collect();
+        let expected: Vec<Vec<&str>> = if order == "rows" {
+            vec![vec!["C0", "C1", "C2", "C3"], vec!["C4", "C5", "C6", "C7"]]
+        } else {
+            vec![vec!["C0", "C2", "C4", "C6"], vec!["C1", "C3", "C5", "C7"]]
+        };
+        assert_eq!(first, expected, "{order} {flat:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_field_columns_reads_a_table_with_a_min_and_a_max() {
+    for (limit, tall, in_first_row) in [
+        ("columns = { min = 3 }", 6, 3),
+        ("columns = { max = 2 }", 3, 2),
+        ("columns = { min = 1, max = 4 }", 3, 4),
+        ("columns = 2", 6, 2),
+    ] {
+        let sources = Registry::new().with("machine", Arc::new(Machine));
+        let text = CORES.replace("by = \"core\"", &format!("by = \"core\"\n{limit}"));
+        let (dashboard, snapshot) = answer(&text, sources).await;
+        let lines = rows(&draw(&dashboard, &snapshot, 110, tall));
+        assert_eq!(
+            labels_of(&lines[1]).len(),
+            in_first_row,
+            "{limit} {lines:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_field_rows_reads_a_table_and_limits_the_rows() {
+    let sources = Registry::new().with("machine", Arc::new(Machine));
+    let text = CORES.replace("by = \"core\"", "by = \"core\"\nrows = { max = 1 }");
+    let (dashboard, snapshot) = answer(&text, sources).await;
+    // The panel holds 4 inner rows, and the limit keeps one row of 4 cells.
+    let lines = rows(&draw(&dashboard, &snapshot, 110, 6));
+    assert_eq!(labels_of(&lines[1]).len(), 4, "{lines:?}");
+    assert!(labels_of(&lines[2]).is_empty(), "{lines:?}");
+}
+
+#[tokio::test]
+async fn a_limit_that_cannot_hold_every_cell_draws_the_note_in_the_last_row() {
+    let sources = Registry::new().with("machine", Arc::new(Machine));
+    let text = CORES.replace("by = \"core\"", "by = \"core\"\ncolumns = { max = 1 }");
+    let (dashboard, snapshot) = answer(&text, sources).await;
+    let lines = rows(&draw(&dashboard, &snapshot, 110, 4));
+    assert_eq!(labels_of(&lines[1]), vec!["C0"], "{lines:?}");
+    assert!(lines[2].contains("3 cells do not fit."), "{lines:?}");
+}
+
+#[tokio::test]
+async fn a_part_that_states_a_flex_or_a_width_draws_in_the_view() {
+    let sources = Registry::new().with("machine", Arc::new(Machine));
+    let text = CORES
+        .replace(
+            "kind = \"chart\"\ntarget = \"load\"",
+            "kind = \"chart\"\ntarget = \"load\"\nflex = 3",
+        )
+        .replace(
+            "kind = \"chart\"\ntarget = \"heat\"",
+            "kind = \"chart\"\ntarget = \"heat\"\nwidth = 5",
+        );
+    let (dashboard, snapshot) = answer(&text, sources).await;
+    let lines = rows(&draw(&dashboard, &snapshot, 110, 3));
+    let first = &lines[1];
+    // The widths of the parts are the work of the widgets tests. This test
+    // shows that a file with both fields loads and draws every cell.
+    assert!(first.contains("45°C"), "{first}");
+    assert_eq!(labels_of(first).len(), 4, "{first}");
 }

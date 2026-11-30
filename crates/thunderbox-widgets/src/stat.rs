@@ -169,7 +169,9 @@ fn grid_for(count: usize, area: Rect) -> Grid {
         height: MIN_TILE_HEIGHT,
         gap: 0,
         order: cells::Order::Rows,
-        columns: None,
+        choice: cells::Choice::Widest,
+        columns: thunderbox_core::Limit::default(),
+        rows: thunderbox_core::Limit::default(),
         at_least_one: true,
     });
     Grid {

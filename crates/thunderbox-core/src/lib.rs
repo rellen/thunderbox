@@ -23,7 +23,7 @@ pub(crate) mod time;
 pub mod variable;
 
 pub use dashboard::{
-    Align, Dashboard, GRID_COLUMNS, GridOrder, GridPos, LabelAlign, Panel, PanelKind, Part,
+    Align, Dashboard, GRID_COLUMNS, GridOrder, GridPos, LabelAlign, Limit, Panel, PanelKind, Part,
     PartKind, SourceDecl, Target, UNITS, Variable,
 };
 pub use error::{Error, Result};
