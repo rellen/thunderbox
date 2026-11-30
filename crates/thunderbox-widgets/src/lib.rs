@@ -44,6 +44,7 @@
 //! ADR 0070 in `docs/contributor/adr` states this rule.
 
 mod bargauge;
+mod cells;
 mod gauge;
 mod marker;
 mod panel;

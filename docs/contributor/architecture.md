@@ -276,6 +276,15 @@ the step that reduces a column, and the step that cuts a name to a width.
 `crates/thunderbox-widgets/src/table.rs` holds the layout of a sheet, which the
 table panel and the top panel share. Each column of that sheet takes an equal
 share of the width of the panel, and the text of a cell never changes a width.
+`crates/thunderbox-widgets/src/cells.rs` holds the planner that places equal
+cells in an area. The planner draws nothing. It takes the area and the count of cells. It
+also takes the smallest width and the height of one cell, the gap, the order, and an
+optional count of columns. It returns the rectangle of each cell that fits, the
+count of the cells that do not fit, and the row of the note. The stat panel uses
+the planner for the shape of its grid. The stat panel keeps its own rule for the
+size of a tile: it shares each spare cell across the tiles, so the tiles cover
+the whole area and differ by one cell. The planner gives every cell the same
+size, so the stat panel does not use the rectangles of the planner.
 
 [ADR 0007](adr/0007-the-settings-of-a-panel-win-over-the-column.md) states how
 the settings of a panel and the configuration of a column combine.

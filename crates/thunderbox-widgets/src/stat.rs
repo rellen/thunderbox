@@ -14,6 +14,7 @@ use ratatui_core::widgets::Widget;
 use ratatui_widgets::sparkline::{RenderDirection, Sparkline};
 use thunderbox_core::{Frame, Reduce};
 
+use crate::cells;
 use crate::panel::{
     NO_DATA, Reduced, cells_of, clip, dropped_text, frames_or_message, panel_block, reduce_frames,
     render_message,
@@ -160,56 +161,31 @@ struct Grid {
     dropped: usize,
 }
 
-/// Returns the number of tiles that fit across an area, and down that area.
-///
-/// The function returns at least one tile in each direction. A panel that holds
-/// one series then fills the whole area.
-fn capacity(area: Rect) -> (u16, u16) {
-    let columns = (area.width / MIN_TILE_WIDTH).max(1);
-    let rows = (area.height / MIN_TILE_HEIGHT).max(1);
-    (columns, rows)
-}
-
 /// Returns the arrangement of the tiles for a number of series.
 ///
-/// The function prefers columns while each tile stays wide enough to read. It
-/// keeps the last row of the area for a note when the series do not all fit. It
-/// drops that note when the area holds one row only.
+/// The function asks the planner of `cells.rs` for the shape. The planner
+/// prefers columns while each tile stays wide enough to read. It keeps the last
+/// row of the area for a note when the series do not all fit. It drops that
+/// note when the area holds one row only. The planner always keeps one tile, so
+/// a panel that holds one series fills the whole area.
 fn grid_for(count: usize, area: Rect) -> Grid {
-    let count = count.max(1);
-    let (columns, rows) = capacity(area);
-    let room = usize::from(columns) * usize::from(rows);
-    let (body, note) = if count > room && area.height >= 2 {
-        (
-            Rect {
-                height: area.height - 1,
-                ..area
-            },
-            Some(Rect {
-                y: area.y + area.height - 1,
-                height: 1,
-                ..area
-            }),
-        )
-    } else {
-        (area, None)
-    };
-    let (max_columns, max_rows) = capacity(body);
-    let room = usize::from(max_columns) * usize::from(max_rows);
-    let shown = count.min(room);
-    let columns = max_columns
-        .min(u16::try_from(shown).unwrap_or(u16::MAX))
-        .max(1);
-    let rows = u16::try_from(shown.div_ceil(usize::from(columns)))
-        .unwrap_or(max_rows)
-        .clamp(1, max_rows.max(1));
+    let plan = cells::plan(&cells::Request {
+        area,
+        count: count.max(1),
+        min_width: MIN_TILE_WIDTH,
+        height: MIN_TILE_HEIGHT,
+        gap: 0,
+        order: cells::Order::Rows,
+        columns: None,
+        at_least_one: true,
+    });
     Grid {
-        body,
-        note,
-        columns,
-        rows,
-        shown,
-        dropped: count - shown,
+        body: plan.body,
+        note: plan.note,
+        columns: plan.columns,
+        rows: plan.rows,
+        shown: plan.cells.len(),
+        dropped: plan.dropped,
     }
 }
 
