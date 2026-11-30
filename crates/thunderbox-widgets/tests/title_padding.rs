@@ -121,6 +121,7 @@ fn each_form_draws_its_top_border_in_a_panel() {
         (TitlePadding::None, border("CPU")),
         (TitlePadding::Space, border(" CPU ")),
         (TitlePadding::Corners, border("─╮CPU╭")),
+        (TitlePadding::Square, border("─┐CPU┌")),
         (text("┤ ", " ├"), border("─┤ CPU ├")),
     ] {
         let buf = draw(TimeSeriesPanel::new(
@@ -307,4 +308,52 @@ fn a_row_panel_draws_the_same_cells_with_and_without_padding() {
             assert_eq!(buf, plain, "A row panel, collapsed {collapsed}.");
         }
     }
+}
+
+#[test]
+fn the_two_characters_of_the_form_square_take_the_style_of_the_border() {
+    let f = two_series();
+    let theme = coloured(TitlePadding::Square);
+    let buf = draw(TimeSeriesPanel::new(TITLE, PanelData::Frames(&f), &theme));
+    // The top row reads `╭─┐CPU┌──`.
+    assert_eq!(buf[(2, 0)].symbol(), "┐");
+    assert_eq!(buf[(6, 0)].symbol(), "┌");
+    for x in [0, 1, 2, 6] {
+        assert_eq!(buf[(x, 0)].fg, Color::Red, "The cell {x} is the border.");
+    }
+    for x in 3..6 {
+        assert_eq!(buf[(x, 0)].fg, Color::Blue, "The cell {x} is the title.");
+    }
+    let focused = draw(TimeSeriesPanel::new(TITLE, PanelData::Frames(&f), &theme).focused(true));
+    for x in [0, 1, 2, 6] {
+        assert_eq!(
+            focused[(x, 0)].fg,
+            Color::Green,
+            "The cell {x} is the focused border."
+        );
+    }
+}
+
+#[test]
+fn the_form_square_draws_no_padding_for_a_title_that_does_not_fit_with_it() {
+    let f = two_series();
+    let theme = padded(TitlePadding::Square);
+    let area = Rect::new(0, 0, 10, 5);
+    let mut buf = Buffer::empty(area);
+    TimeSeriesPanel::new("cpu_load", PanelData::Frames(&f), &theme).render(area, &mut buf);
+    assert_eq!(top(&buf)[..], *"╭cpu_load╮");
+}
+
+#[test]
+fn the_form_square_draws_the_same_cells_for_a_row_panel_and_for_an_empty_title() {
+    let f = two_series();
+    let plain = draw(RowPanel::new(TITLE, &Theme::default()));
+    let buf = draw(RowPanel::new(TITLE, &padded(TitlePadding::Square)));
+    assert_eq!(buf, plain);
+    let empty = draw(TimeSeriesPanel::new(
+        "",
+        PanelData::Frames(&f),
+        &padded(TitlePadding::Square),
+    ));
+    assert_eq!(top(&empty), border(""));
 }

@@ -2516,6 +2516,7 @@ mod tests {
             ("title_padding = \"none\"", border("cpu")),
             ("title_padding = \"space\"", border(" cpu ")),
             ("title_padding = \"corners\"", border("─╮cpu╭")),
+            ("title_padding = \"square\"", border("─┐cpu┌")),
             (
                 "title_padding = { left = \"┤ \", right = \" ├\" }",
                 border("─┤ cpu ├"),
@@ -2523,5 +2524,18 @@ mod tests {
         ] {
             assert_eq!(top_row_of(&one_panel(line)), want, "{line}");
         }
+    }
+
+    #[test]
+    fn a_panel_of_the_built_in_dashboard_draws_a_round_corner_before_its_title_on_the_screen() {
+        let dashboard = Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard is correct.");
+        let view = view_of(&dashboard);
+        let area = ratatui::layout::Rect::new(0, 0, 110, 31);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        view.render(&dashboard, &Snapshot::default(), area, &mut buf);
+        let row: String = (0..area.width)
+            .map(|x| buf[(x, 0)].symbol().to_string())
+            .collect();
+        assert!(row.starts_with("╭─╮cpu╭"), "{row}");
     }
 }

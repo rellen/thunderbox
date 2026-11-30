@@ -1571,6 +1571,7 @@ pub const MAX_TITLE_PADDING_CHARS: usize = 4;
 ///
 /// ```toml
 /// title_padding = "corners"
+/// title_padding = "square"
 /// title_padding = { left = "┤ ", right = " ├" }
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1582,8 +1583,12 @@ pub enum TitlePadding {
     /// One space stands on each side of the title: `╭ cpu ────╮`.
     Space,
     /// A corner of the border stands on each side, so the border steps round
-    /// the title: `╭─╮cpu╭───╮`.
+    /// the title: `╭─╮cpu╭───╮`. The corners are round, as the corners of the
+    /// border of the panel are.
     Corners,
+    /// A square corner stands on each side of the title: `╭─┐cpu┌───╮`. The
+    /// corners are square, and the border of the panel keeps its round corners.
+    Square,
     /// The dashboard states the text of each side. The text for the left side
     /// and the text for the right side each hold 1 to
     /// [`MAX_TITLE_PADDING_CHARS`] characters, and no control character.
@@ -1596,6 +1601,30 @@ pub enum TitlePadding {
 }
 
 impl TitlePadding {
+    /// The names that a dashboard file can state in place of a table, in the
+    /// order that the error for an unknown name lists them.
+    const NAMES: [&'static str; 4] = ["none", "space", "corners", "square"];
+
+    /// Returns the value that a name states, or `None` for an unknown name.
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "none" => Some(Self::None),
+            "space" => Some(Self::Space),
+            "corners" => Some(Self::Corners),
+            "square" => Some(Self::Square),
+            _ => None,
+        }
+    }
+
+    /// Returns the names as a list of the form `"none", "space", or "square"`.
+    fn names_text() -> String {
+        let (last, first) = Self::NAMES
+            .split_last()
+            .expect("The list of the names holds a name.");
+        let first: Vec<String> = first.iter().map(|name| format!("\"{name}\"")).collect();
+        format!("{}, or \"{last}\"", first.join(", "))
+    }
+
     /// Returns `true` for the value that a dashboard uses while it states no
     /// padding. The TOML writer asks this question.
     fn is_default(&self) -> bool {
@@ -1644,6 +1673,7 @@ impl Serialize for TitlePadding {
             Self::None => serializer.serialize_str("none"),
             Self::Space => serializer.serialize_str("space"),
             Self::Corners => serializer.serialize_str("corners"),
+            Self::Square => serializer.serialize_str("square"),
             Self::Text { left, right } => {
                 let mut map = serializer.serialize_map(Some(2))?;
                 map.serialize_entry("left", left)?;
@@ -1666,22 +1696,21 @@ impl<'de> Deserialize<'de> for TitlePadding {
             type Value = TitlePadding;
 
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(
-                    "one of the names \"none\", \"space\", and \"corners\", or a table with \
-                     the keys left and right",
+                write!(
+                    f,
+                    "one of the names {}, or a table with the keys left and right",
+                    TitlePadding::names_text()
                 )
             }
 
             fn visit_str<E: de::Error>(self, name: &str) -> std::result::Result<Self::Value, E> {
-                match name {
-                    "none" => Ok(TitlePadding::None),
-                    "space" => Ok(TitlePadding::Space),
-                    "corners" => Ok(TitlePadding::Corners),
-                    other => Err(E::custom(format!(
-                        "The name {other:?} is not a title padding. Use \"none\", \"space\", \
-                         or \"corners\", or use a table with the keys left and right."
-                    ))),
-                }
+                TitlePadding::from_name(name).ok_or_else(|| {
+                    E::custom(format!(
+                        "The name {name:?} is not a title padding. Use one of the names {}, or \
+                         use a table with the keys left and right.",
+                        TitlePadding::names_text()
+                    ))
+                })
             }
 
             fn visit_map<A: MapAccess<'de>>(
@@ -3506,11 +3535,12 @@ options = ["sine"]
     }
 
     #[test]
-    fn title_padding_takes_each_of_the_three_names() {
+    fn title_padding_takes_each_of_the_four_names() {
         for (name, want) in [
             ("none", TitlePadding::None),
             ("space", TitlePadding::Space),
             ("corners", TitlePadding::Corners),
+            ("square", TitlePadding::Square),
         ] {
             let dash = Dashboard::from_toml(&with_padding(&format!("title_padding = \"{name}\"")))
                 .expect("The name is correct.");
@@ -3540,6 +3570,23 @@ options = ["sine"]
             error.contains("round") && error.contains("corners"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn the_error_for_an_unknown_name_lists_the_four_names() {
+        let error = padding_error("title_padding = \"round\"");
+        for name in ["none", "space", "corners", "square"] {
+            assert!(error.contains(&format!("\"{name}\"")), "{name}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_file_reads_square_and_writes_it_back() {
+        let dash = Dashboard::from_toml(&with_padding("title_padding = \"square\""))
+            .expect("The name is correct.");
+        assert_eq!(dash.title_padding, TitlePadding::Square);
+        let text = dash.to_toml().expect("The dashboard can be written.");
+        assert!(text.contains("title_padding = \"square\""), "{text}");
     }
 
     #[test]
@@ -3601,6 +3648,7 @@ options = ["sine"]
             TitlePadding::None,
             TitlePadding::Space,
             TitlePadding::Corners,
+            TitlePadding::Square,
             TitlePadding::Text {
                 left: "┤ ".to_string(),
                 right: " ├".to_string(),

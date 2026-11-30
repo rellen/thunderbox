@@ -463,7 +463,7 @@ pub(crate) fn spread(series: &[Reduced<'_>]) -> Option<(f64, f64)> {
 /// of the top border, without the two corners of the panel. The title then has
 /// no padding, and the panel cuts it as before.
 ///
-/// The left text of a corner form, and the left text that a dashboard states,
+/// The left text of the forms `corners` and `square`, and the left text that a dashboard states,
 /// start with one cell of the border line. A left text that starts with a space
 /// has no such cell.
 pub(crate) fn title_padding_texts(
@@ -477,6 +477,10 @@ pub(crate) fn title_padding_texts(
         TitlePadding::Corners => (
             format!("{}{}", BORDER.horizontal_top, BORDER.top_right),
             BORDER.top_left.to_string(),
+        ),
+        TitlePadding::Square => (
+            format!("{}{}", BORDER.horizontal_top, SQUARE.top_right),
+            SQUARE.top_left.to_string(),
         ),
         TitlePadding::Text { left, right } => {
             let left = if left.starts_with(' ') {
@@ -492,6 +496,10 @@ pub(crate) fn title_padding_texts(
     }
     (left, right)
 }
+
+/// The characters of a plain border. The form `square` of the title padding
+/// takes its two corners from this set.
+const SQUARE: ratatui_core::symbols::border::Set<'static> = ratatui_core::symbols::border::PLAIN;
 
 /// The characters of the border of a panel.
 const BORDER: ratatui_core::symbols::border::Set<'static> = ratatui_core::symbols::border::ROUNDED;
@@ -1665,6 +1673,7 @@ grid = { x = 0, y = 0, w = 6, h = 4 }
             TitlePadding::None,
             TitlePadding::Space,
             TitlePadding::Corners,
+            TitlePadding::Square,
             text("┤ ", " ├"),
             text(" ┤", "├ "),
         ] {
@@ -1710,6 +1719,30 @@ grid = { x = 0, y = 0, w = 6, h = 4 }
             top_border_text("cpu", &TitlePadding::Corners, 12),
             "╭─╮cpu╭────╮"
         );
+    }
+
+    #[test]
+    fn the_form_square_puts_a_square_corner_on_each_side_of_the_title() {
+        assert_eq!(
+            top_border_text("cpu", &TitlePadding::Square, 12),
+            "╭─┐cpu┌────╮"
+        );
+    }
+
+    #[test]
+    fn the_form_corners_still_draws_the_round_corners() {
+        let text = top_border_text("cpu", &TitlePadding::Corners, 12);
+        assert!(text.contains("╮cpu╭"), "{text}");
+    }
+
+    #[test]
+    fn the_form_square_follows_the_fit_rule_of_the_form_corners() {
+        assert_eq!(
+            top_border_text("cpuabc", &TitlePadding::Square, 9),
+            "╭cpuabc─╮"
+        );
+        assert_eq!(top_border_text("cpu", &TitlePadding::Square, 8), "╭─┐cpu┌╮");
+        assert_eq!(top_border_text("", &TitlePadding::Square, 6), "╭────╮");
     }
 
     #[test]

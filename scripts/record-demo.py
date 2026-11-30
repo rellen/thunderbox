@@ -28,8 +28,8 @@ own list of keys. The scenes are these:
     rows            The row panels, which collapse and expand.
     bits            Two panels that draw one rate, the first in bytes and the
                     second in bits.
-    title_padding   Three small panels whose titles stand between two corners of
-                    the border, under the rule `title_padding = "corners"`.
+    title_padding   Three small panels whose titles stand between two square
+                    corners, under the rule `title_padding = "square"`.
     diverging_chart One diverging chart, with a download above its zero line
                     and an upload below it.
     not_a_terminal  The program with its standard output sent to a file.
@@ -247,7 +247,7 @@ expr = "sine"
 TITLE_PADDING_DASHBOARD = """
 title = "titles"
 refresh = "1s"
-title_padding = "corners"
+title_padding = "square"
 
 [time]
 from = "now-30s"
@@ -650,7 +650,7 @@ SCENES = {
         ],
     },
     # This scene records the field `title_padding`. Each title stands between two
-    # corners of the border.
+    # square corners. The scene `app` shows the round corners of the form `corners`.
     "title_padding": {
         "program": "target/debug/thunderbox",
         "dashboard": TITLE_PADDING_DASHBOARD,

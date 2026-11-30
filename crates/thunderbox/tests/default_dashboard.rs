@@ -349,3 +349,15 @@ fn the_grid_of_the_cores_colours_each_part_with_a_gradient_over_its_own_range() 
     assert_eq!(grid.parts[2].decimals, Some(0));
     assert_eq!(grid.parts[4].unit.as_deref(), Some("celsius"));
 }
+
+/// The built-in dashboard states the form `corners`, so each panel draws a
+/// round corner on each side of its title.
+#[test]
+fn the_built_in_dashboard_states_the_form_corners() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    assert_eq!(
+        dashboard.title_padding,
+        thunderbox_core::TitlePadding::Corners
+    );
+}

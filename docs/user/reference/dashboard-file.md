@@ -133,6 +133,7 @@ takes a name, or an inline table with the keys `left` and `right`:
 | `"none"` | `╭cpu─────╮` |
 | `"space"` | `╭ cpu ────╮` |
 | `"corners"` | `╭─╮cpu╭───╮` |
+| `"square"` | `╭─┐cpu┌───╮` |
 | `{ left = "┤ ", right = " ├" }` | `╭─┤ cpu ├──╮` |
 
 The value `"none"` is the default. A dashboard that states no field
@@ -140,6 +141,8 @@ The value `"none"` is the default. A dashboard that states no field
 
 ```toml
 title_padding = "corners"
+# or
+title_padding = "square"
 # or
 title_padding = { left = "┤ ", right = " ├" }
 ```
@@ -149,7 +152,14 @@ title_padding = { left = "┤ ", right = " ├" }
   panel states it for itself.
 - The value `"corners"` puts the top-right corner of the border before the
   title, and the top-left corner after the title. The border then steps round
-  the title.
+  the title. These corners are round, as the corners of the panel are.
+- The value `"square"` puts a square corner on each side of the title. The
+  character before the title is `┐`, and the character after the title is `┌`.
+  The corners of the panel stay round. The value follows each other rule of the
+  value `"corners"`.
+- The built-in dashboard of the program states `title_padding = "corners"`.
+  A dashboard file that you give to the program states its own value, and the
+  value is `"none"` when the file states none.
 - A table needs both keys. Each key holds 1 to 4 characters, and it holds no
   control character. A control character is a character that draws no cell,
   such as a tab.

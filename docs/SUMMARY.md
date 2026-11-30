@@ -190,6 +190,7 @@
   - [ADR 0112: The title of a panel can have padding on each side](contributor/adr/0112-the-title-of-a-panel-can-have-padding-on-each-side.md)
   - [ADR 0114: A refresh follows a fixed clock](contributor/adr/0114-a-refresh-follows-a-fixed-clock.md)
   - [ADR 0115: A bar gauge can draw thin bars in the middle of its row](contributor/adr/0115-a-bar-gauge-can-draw-thin-bars-in-the-middle-of-its-row.md)
+  - [ADR 0116: A panel title can stand between square corners, and the built-in dashboard uses round corners](contributor/adr/0116-a-panel-title-can-stand-between-square-corners-and-the-built-in-dashboard-uses-round-corners.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

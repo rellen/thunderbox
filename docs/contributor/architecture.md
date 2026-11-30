@@ -321,6 +321,10 @@ title of a panel. The function `panel_block` is the one place that draws it.
 The program and the example `full_embed` copy the field of the dashboard into
 the theme of the view
 ([ADR 0112](adr/0112-the-title-of-a-panel-can-have-padding-on-each-side.md)).
+The type `TitlePadding` holds the forms `None`, `Space`, `Corners`, `Square`,
+and `Text`. The form `Corners` takes its characters from the border type of the
+panel. The form `Square` takes its characters from a plain border
+([ADR 0116](adr/0116-a-panel-title-can-stand-between-square-corners-and-the-built-in-dashboard-uses-round-corners.md)).
 `crates/thunderbox-widgets/src/panel.rs` holds the parts
 that those renderers share: the border, the three states that a panel reports,
 the step that reduces a column, and the step that cuts a name to a width.
@@ -472,7 +476,9 @@ The program that runs alone is a dashboard over the data source `sysinfo`.
 records that decision. `crates/thunderbox/src/default.toml` holds its
 dashboard, and `crates/thunderbox/src/main.rs` holds the loop. That dashboard
 holds eight panels. The last panel is a grid panel that draws one cell for each
-core, and it joins the load and the temperature of each core.
+core, and it joins the load and the temperature of each core. That dashboard
+states `title_padding = "corners"`, so each title stands between two round
+corners.
 
 thunderbox consumes few keys. The program binds every key that changes what the
 runtime asks, and a function of `thunderbox-dashboard` holds the default map of
@@ -584,7 +590,7 @@ documents of each feature that exists.
 | the field `scale` and the field `short` of a panel and of a column, which write a count of bytes | [reference of the dashboard file](../user/reference/dashboard-file.md), [numbers and units](../user/reference/numbers-and-units.md) | 0097 |
 | the field `bits` of a panel and of a column, which writes a count of bytes in bits | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-a-rate-in-bits.md), [numbers and units](../user/reference/numbers-and-units.md) | 0100 |
 | the field `input` of a target, which converts the input unit into bytes | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/convert-an-input-unit-into-bytes.md), [numbers and units](../user/reference/numbers-and-units.md) | 0098, 0099 |
-| the field `title_padding`, which puts padding on each side of the title of a panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-title_padding), [how-to](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md) | 0112 |
+| the field `title_padding`, which puts padding on each side of the title of a panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-title_padding), [how-to](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md) | 0112, 0116 |
 | one width for a stack of charts | [how-to](../user/how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | 0039, 0089 |
 | the marker | [how-to](../user/how-to/change-the-glyph-of-a-chart.md) | 0009 |
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |

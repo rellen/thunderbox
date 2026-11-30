@@ -54,7 +54,7 @@ The rules in this section apply to every kind except `row`. The page
 
 - Each panel draws a border with round corners. The title stands in the top
   edge of the border. The title is bold. A title is a heading.
-- The field `title_padding` of the dashboard puts a space, a corner, or your own text
+- The field `title_padding` of the dashboard puts a space, a corner, a square corner, or your own text
   on each side of the title. The page
   [The dashboard file](../dashboard-file.md#field-title_padding) states the
   forms. A row panel has no border, so the field does not reach it.

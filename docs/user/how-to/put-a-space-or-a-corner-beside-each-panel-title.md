@@ -15,16 +15,20 @@ the title starts in the cell after the top-left corner of the border, as in
    | `"none"` | `╭cpu─────╮` |
    | `"space"` | `╭ cpu ────╮` |
    | `"corners"` | `╭─╮cpu╭───╮` |
+   | `"square"` | `╭─┐cpu┌───╮` |
    | `{ left = "┤ ", right = " ├" }` | `╭─┤ cpu ├──╮` |
 
 4. Run the program with your dashboard file.
 
-This dashboard file uses the value `"corners"`:
+The value `"corners"` gives round corners, and the value `"square"` gives
+square corners. The built-in dashboard of the program uses `"corners"`.
+
+This dashboard file uses the value `"square"`:
 
 ```toml
 title = "titles"
 refresh = "1s"
-title_padding = "corners"
+title_padding = "square"
 
 [source.machine]
 kind = "sysinfo"
@@ -62,10 +66,10 @@ source = "machine"
 expr = "memory"
 ```
 
-![Three panels stand under the rule `title_padding = "corners"`. A corner of the border stands on each side of each title.](../../media/title_padding.gif)
+![Three panels stand under the rule `title_padding = "square"`. A square corner stands on each side of each title.](../../media/title_padding.gif)
 
-In this picture, the border steps round each title: the titles `cpu`, `cpu now`,
-and `memory` each stand between a top-right corner and a top-left corner. The
+In this picture, the titles `cpu`, `cpu now`, and `memory` each stand between a
+square top-right corner and a square top-left corner. The
 picture reads the data source testdata, so it shows no data of your machine.
 
 ## Choose your own characters
@@ -91,8 +95,8 @@ text that starts with a space keeps no such cell.
   still does not fit is cut at the right corner.
 - A title that is empty takes no padding.
 - A row panel has no border, so the field does not reach it.
-- The program rejects a name that is not `"none"`, `"space"`, or `"corners"`. It
-  also rejects a table with another key, a table that omits a key, and a text
+- The program rejects a name that is not `"none"`, `"space"`, `"corners"`, or
+  `"square"`. It also rejects a table with another key, a table that omits a key, and a text
   of no character or of more than 4 characters.
 
 ## Pages for the facts and the reasons
