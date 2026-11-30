@@ -111,6 +111,14 @@ The program rejects a key that the kind of the part does not read.
 - The chart draws the most recent points that fit its width. A hole in the data
   draws no dot. The panel draws the chart with the marker of the program. The
   default marker is `braille`.
+- A chart keeps its shape while the window moves when the points stand on a
+  grid of time and the range is fixed. The data sources `sysinfo` and `testdata`
+  put their points on such a grid. A part needs `min` and `max` for this still
+  shape. A part with no fixed range scales the chart against the points that
+  the window holds. The whole chart then changes when the smallest or the
+  largest point enters or leaves the window. A braille chart holds 2 points in one
+  cell, so a move of one point puts the dots into other cells. The dots of each
+  column stay the same.
 - A chart that states no `width` and no `flex` takes `flex = 1`. The section
   [The width of a part](#the-width-of-a-part) states the rule.
 - Each character of a chart takes the colour of the threshold that its own

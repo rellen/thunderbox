@@ -79,6 +79,13 @@ reads no threshold.
   that states neither takes the range of the column.
 - When the column states no range either, the chart takes the smallest and the
   largest value of the series. It adds zero to that range.
+- A chart keeps its shape while the window moves when the points stand on a
+  grid of time and the range is fixed. The data sources `sysinfo` and `testdata`
+  put their points on such a grid, so the same moment gives the same bar on each
+  refresh. A tile needs `min` and `max`, or a range that its column states, for
+  this still shape. A tile with no fixed range scales its bars against the
+  points that the window holds. The whole chart then changes when the smallest
+  or the largest point enters or leaves the window.
 
 ## Arrangement of the tiles
 

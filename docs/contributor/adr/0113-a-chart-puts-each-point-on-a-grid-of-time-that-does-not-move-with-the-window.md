@@ -5,8 +5,8 @@
 | Status | Accepted |
 | Recorded | 2026-12-01 |
 | Source | new |
-| Code | `TimeGrid` in `crates/thunderbox-core/src/timegrid.rs`. Stage 1 holds this type. Stage 2 adds the reductions of `History::range` in `crates/thunderbox-source-sysinfo/src/history.rs` and of `TestData::timestamps` in `crates/thunderbox-source-testdata/src/lib.rs`. Stage 3 adds `TimeColumns` in `crates/thunderbox-widgets/src/timecolumns.rs`, `TimeSeriesPanel::settle`, `plot_cells`, and `on_columns` in `crates/thunderbox-widgets/src/timeseries.rs`, the field `step` and the type `StepWidth` in `crates/thunderbox-core/src/dashboard.rs`, and one line of `crates/thunderbox-dashboard/src/view.rs`. Section "What each stage holds" lists the later stages. |
-| Tests | `the_cpu_plot_has_a_step_of_909_milliseconds`, `a_moment_keeps_its_step_when_the_window_moves`, `a_moment_on_the_border_of_two_steps_belongs_to_the_later_step`, `a_moment_before_the_epoch_has_a_negative_step`, `the_limits_of_the_number_give_a_step_and_never_panic`, `each_round_step_of_the_list_is_a_step`, `the_reduction_keeps_the_largest_sample_of_a_step`, `the_reduction_gives_the_same_point_for_100_windows_that_move_by_one_sample`, `a_hole_never_wins_over_a_number` in `crates/thunderbox-core/src/timegrid.rs`; `a_moment_that_two_successive_answers_share_holds_the_same_value`, `the_largest_sample_of_the_range_is_in_each_answer` in `crates/thunderbox-source-sysinfo/src/history.rs`; `a_time_that_two_answers_share_holds_the_same_value_in_both`, `each_time_of_an_answer_is_the_first_moment_of_a_step_of_the_grid` in `crates/thunderbox-source-testdata/src/lib.rs`; `a_panel_over_testdata_gets_the_same_value_for_the_same_moment` in `crates/thunderbox-dashboard/tests/runtime.rs`; `a_moment_that_two_successive_windows_share_gets_the_same_time_in_both` in `crates/thunderbox-source-prometheus/src/step.rs`; `a_moment_keeps_its_column_of_dots_while_the_window_moves` and the other tests of `crates/thunderbox-widgets/src/timeseries_steady_tests.rs`; the tests of `crates/thunderbox-widgets/src/timecolumns.rs`; `two_sets_of_queries_give_two_screens_that_differ_by_a_whole_shift` in `crates/thunderbox-dashboard/tests/chart_shape.rs`; `a_time_series_panel_reads_the_field_step` in `crates/thunderbox-core/src/dashboard.rs` |
+| Code | `TimeGrid` in `crates/thunderbox-core/src/timegrid.rs`. Stage 1 holds this type. Stage 2 adds the reductions of `History::range` in `crates/thunderbox-source-sysinfo/src/history.rs` and of `TestData::timestamps` in `crates/thunderbox-source-testdata/src/lib.rs`. Stage 3 adds `TimeColumns` in `crates/thunderbox-widgets/src/timecolumns.rs`, `TimeSeriesPanel::settle`, `plot_cells`, and `on_columns` in `crates/thunderbox-widgets/src/timeseries.rs`, the field `step` and the type `StepWidth` in `crates/thunderbox-core/src/dashboard.rs`, and one line of `crates/thunderbox-dashboard/src/view.rs`. Stage 4 adds `axis_ends` in `crates/thunderbox-widgets/src/axis.rs`, `NumberFormat::widest_label` in `crates/thunderbox-widgets/src/value.rs`, `TimeSeriesPanel::measure_label_width_in`, `TimeGrid::round_reach`, and `plot_range` and `PanelQueries::plot_dots` in `crates/thunderbox-dashboard/src/query.rs`. Section "What each stage holds" lists the stages. |
+| Tests | `the_cpu_plot_has_a_step_of_909_milliseconds`, `a_moment_keeps_its_step_when_the_window_moves`, `a_moment_on_the_border_of_two_steps_belongs_to_the_later_step`, `a_moment_before_the_epoch_has_a_negative_step`, `the_limits_of_the_number_give_a_step_and_never_panic`, `each_round_step_of_the_list_is_a_step`, `the_reduction_keeps_the_largest_sample_of_a_step`, `the_reduction_gives_the_same_point_for_100_windows_that_move_by_one_sample`, `a_hole_never_wins_over_a_number` in `crates/thunderbox-core/src/timegrid.rs`; `a_moment_that_two_successive_answers_share_holds_the_same_value`, `the_largest_sample_of_the_range_is_in_each_answer` in `crates/thunderbox-source-sysinfo/src/history.rs`; `a_time_that_two_answers_share_holds_the_same_value_in_both`, `each_time_of_an_answer_is_the_first_moment_of_a_step_of_the_grid` in `crates/thunderbox-source-testdata/src/lib.rs`; `a_panel_over_testdata_gets_the_same_value_for_the_same_moment` in `crates/thunderbox-dashboard/tests/runtime.rs`; `a_moment_that_two_successive_windows_share_gets_the_same_time_in_both` in `crates/thunderbox-source-prometheus/src/step.rs`; `a_moment_keeps_its_column_of_dots_while_the_window_moves` and the other tests of `crates/thunderbox-widgets/src/timeseries_steady_tests.rs`; the tests of `crates/thunderbox-widgets/src/timecolumns.rs`; `two_sets_of_queries_give_two_screens_that_differ_by_a_whole_shift` in `crates/thunderbox-dashboard/tests/chart_shape.rs`; `a_time_series_panel_reads_the_field_step` in `crates/thunderbox-core/src/dashboard.rs`; the tests of `crates/thunderbox-widgets/src/axis.rs` and of `crates/thunderbox-widgets/src/timeseries_axis_tests.rs`; `the_widest_label_of_a_unit_holds_the_width_of_the_table` and the other tests of `widest_label` in `crates/thunderbox-widgets/src/value.rs`; `the_reach_of_a_range_of_counts_is_the_largest_reach_of_the_range` in `crates/thunderbox-core/src/timegrid.rs`; `a_panel_with_a_round_step_asks_about_the_time_that_its_plot_shows` in `crates/thunderbox-dashboard/src/query.rs`; `a_chart_with_a_round_step_asks_for_the_columns_of_its_plot` in `crates/thunderbox-dashboard/src/runtime.rs`; `a_chart_with_a_round_step_holds_a_point_in_each_column_of_its_plot`, `a_stack_measures_the_first_label_that_the_plot_of_a_round_step_shows`, `the_small_chart_of_a_stat_tile_keeps_its_shape_while_the_window_moves`, and `the_small_chart_of_a_grid_part_keeps_its_shape_while_the_window_moves` in `crates/thunderbox-dashboard/tests/chart_shape.rs` |
 | Related | [ADR 0009](0009-the-data-source-reduces-the-points.md), [ADR 0023](0023-each-panel-asks-for-the-points-of-its-own-width.md), [ADR 0096](0096-a-filled-chart-of-several-series-chooses-one-series-for-each-cell.md), [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md), [ADR 0111](0111-a-chart-can-draw-some-series-below-a-zero-line.md), [ADR 0114](0114-a-refresh-follows-a-fixed-clock.md) |
 
 ## Context
@@ -196,8 +196,8 @@ step. A panel and a data source both use it, so they cannot differ.
 | 1 | The type `TimeGrid`, its tests, and this record (decisions 1, 2, and 4 in the form of the type) | in the code |
 | 2 | The sysinfo data source and the testdata data source reduce on the grid (decision 4). The Prometheus data source already puts both ends of its range on whole steps, and stage 2 adds one test of that rule. | in the code |
 | 3 | `TimeSeriesPanel` on the grid, the moves of decision 3, the edges, and the panel field of decision 2 (decisions 1, 2, 3, 7, 10, and 11) | in the code |
-| 4 | The axis of values and the width of the labels (decisions 5 and 6), and the request for the time that a round step shows | parts A, B, and C are in the code |
-| 5 | Tests that the stat tile chart and the small chart of the grid panel move as one shape | later |
+| 4 | The axis of values and the width of the labels (decisions 5 and 6), and the request for the time that a round step shows | in the code (parts A, B, and C) |
+| 5 | Tests that the stat tile chart and the small chart of the grid panel move as one shape | in the code (part D). The tests found no fault, so no code of the two charts changed. |
 | 6 | The documents and the pictures of each chart that moves | later |
 | 7 | The refresh against a fixed clock (decision 8) | in the code; ADR 0114 records it |
 
@@ -231,7 +231,9 @@ A later stage changes this table when it merges.
   two series does.
 - Three charts take no grid of the chart: the stat tile, the small chart of a
   grid panel, and a panel that a program draws with no window. Stage 5 holds
-  the first two with tests.
+  the first two with tests in `crates/thunderbox-dashboard/tests/chart_shape.rs`.
+  The tests found no fault, so no code of the two charts changed. A tile and a
+  part need a fixed `min` and `max` for a shape that stands still.
 - Stage 2 changes the values of testdata. The times of its points lie on the grid.
   The query `ramp` rises in each period of 60 seconds, and no longer across the
   window, because a value must depend on its moment alone. A chart over testdata
@@ -382,6 +384,71 @@ One more rule left the code. The first form of stage 3 kept the largest
 sample of each column of a filled chart before the draw. No test failed with
 that rule out, because the fill of ratatui already reaches the largest sample
 of a column. The code now gives each point to ratatui.
+
+### Stage 4: the axis, the label column, the round step, and the small charts
+
+The same probe ran on the code of stage 3 (`ca8f0a1`) and on the code of stage
+4. The share is the mean share of the columns of dots that change between two
+frames. The real runs lasted 150 seconds, and the probe ran the real runtime
+and the real data sources.
+
+| chart | stage 3 | stage 4 |
+|---|---|---|
+| real `network.rx`, sysinfo, narrow, axis from the data | 4.6% (worst 84%, 1 pair of 23 over 10%) | 1.1% (worst 4.3%, 0 pairs over 10%) |
+| real `cpu`, sysinfo, wide | 0.3% | 0.1% |
+| real `cpu`, sysinfo, 18 cells | 1.8% | 0.8% |
+| real `memory`, sysinfo, widest | 0.0% | 0.2% |
+| testdata, four charts | 0.3% to 1.2% | 0.3% to 1.4% |
+| model, bursts, axis from the data, source returns every sample | 1.5% (worst 100%) | 0.2% (worst 2.1%) |
+
+The stage 3 report measured 5.3 percent for the real `network.rx` over a longer
+run. The run of stage 4 was shorter, so the two numbers are not one
+measurement.
+
+Before part C, a chart with a round step in a panel of 100 cells left 59 of
+186 columns of dots with no point. It leaves none now (`a_chart_with_a_round_step_holds_a_point_in_each_column_of_its_plot`).
+
+The chart of `network.rx` holds 48 columns of dots in place of 50. The label
+column of the unit `bytes/s` holds 10 cells now, and its labels needed 5.
+
+The time of one draw, in a release build, for a chart of 110 by 32 cells: 209
+microseconds before stage 4, and 213 after it. A chart of 73 by 9 cells took 38
+microseconds in both runs.
+
+The author took each rule of stage 4 out of the code in turn and ran the tests
+of the crate that holds the rule. Each row names one rule and the count of the
+tests that failed.
+
+| rule taken out | tests that failed |
+|---|---|
+| the axis has round ends | 7 |
+| a limit that a data source declares wins over the round end (top and bottom) | 1 each |
+| the round numbers of a count of bytes on the IEC scale are the powers of 2 | 6 |
+| a panel in bits takes the round number of the bits | 2 |
+| a diverging chart rounds each side | 1 |
+| the bottom keeps a margin below the smallest value | 1 |
+| the bottom is 0 for data near 0 | 2 |
+| data of one value gets an axis with a height | 1 |
+| a column of the label width of the unit (draw, and measure) | 6 each |
+| the width of `percent`, `celsius`, or `seconds` | 7, 5, and 3 |
+| the width follows the decimals, the letter of the scale, the unit, and the suffix | 1, 4, 2, and 5 |
+| a label that is wider than the column shows whole | 9 |
+| the runtime asks for the time that the plot shows | 4 |
+| the point limit grows with the range | 1 |
+| the range starts at the start of the plot | 4 |
+| the range ends at the end of the range of the dashboard | 2 |
+| only a chart with a round step carries `plot_dots` | 3 and 12 |
+| the largest width of the label column is part of the range of counts | 1 |
+| the reach is the largest reach of the range | 3 |
+| `measure_label_width_in` reads the plot, and the view uses it | 2 and 1 |
+| the stat tile and the grid part read the `min` and the `max` | 1 each |
+| the data source `testdata` puts its points on the grid | 4 |
+
+One mutation left no failure: a small chart that draws the oldest points in
+place of the newest. The test of the small charts draws a chart that holds as
+many points as its width, so both forms draw the same points. Another
+mutation was equivalent to the code: `round_reach` never returns less than the
+window, because a round step is never less than the exact step.
 
 ## Designs that the project rejected
 

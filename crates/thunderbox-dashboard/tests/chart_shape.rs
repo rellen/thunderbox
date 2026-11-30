@@ -251,3 +251,156 @@ async fn a_stack_measures_the_first_label_that_the_plot_of_a_round_step_shows() 
     // The label `01-02 14:00` holds 11 cells and needs 10.
     assert_eq!(corners[0], 11);
 }
+
+/// A dashboard of a stat tile and a grid panel with a small chart. Both charts
+/// state their limits, so the scale of a bar does not follow the data.
+const SMALL_CHARTS: &str = r#"
+title = "small"
+[source.one]
+kind = "testdata"
+
+[[panel]]
+title = "tile"
+kind = "stat"
+min = 0
+max = 100
+grid = { x = 0, y = 0, w = 24, h = 6 }
+[[panel.target]]
+source = "one"
+expr = "random_walk"
+
+[[panel]]
+title = "cores"
+kind = "grid"
+by = "core"
+grid = { x = 0, y = 6, w = 24, h = 4 }
+[[panel.target]]
+name = "load"
+source = "one"
+expr = "cpu.cores"
+[[panel.part]]
+kind = "chart"
+target = "load"
+min = 0.0
+max = 100.0
+"#;
+
+/// Returns one text for each column of a part of the screen. The text holds
+/// the cells of the column that draw a bar or a dot, and a space for every
+/// other cell. The number and the label of a tile therefore change no column.
+fn bar_columns(buf: &Buffer, part: Rect) -> Vec<String> {
+    (part.left()..part.right())
+        .map(|x| {
+            (part.top()..part.bottom())
+                .map(|y| {
+                    let symbol = buf[(x, y)].symbol();
+                    let drawn = symbol.chars().next().is_some_and(|c| {
+                        ('\u{2801}'..='\u{28FF}').contains(&c)
+                            || ('\u{2581}'..='\u{2588}').contains(&c)
+                    });
+                    if drawn { symbol } else { " " }
+                })
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// Returns one text for each column of dots of a part of the screen, as
+/// [`columns_of_dots`] does for the plot of a chart. A braille cell holds two
+/// columns of dots, so a move by one point regroups the dots into other cells.
+/// The dots of a column stay the same.
+fn dots_of_columns(buf: &Buffer, part: Rect) -> Vec<String> {
+    let mut out = Vec::new();
+    for x in part.left()..part.right() {
+        for side in [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]] {
+            let mut column = String::new();
+            for y in part.top()..part.bottom() {
+                let bits = buf[(x, y)]
+                    .symbol()
+                    .chars()
+                    .next()
+                    .filter(|c| ('\u{2800}'..='\u{28FF}').contains(c))
+                    .map_or(0, |c| c as u32 - 0x2800);
+                for bit in side {
+                    column.push(if bits & bit != 0 { '1' } else { '0' });
+                }
+            }
+            out.push(column);
+        }
+    }
+    out
+}
+
+/// Runs the dashboard for each window of 60 seconds, and returns the screen of
+/// each window.
+async fn buffers(text: &str, starts: &[i64]) -> (Dashboard, Vec<Buffer>) {
+    let dashboard = Dashboard::from_toml(text).expect("The dashboard must be correct.");
+    let registry =
+        Registry::new().with("one", Arc::new(thunderbox_source_testdata::TestData::new()));
+    let mut runtime = DashboardRuntime::new(
+        dashboard.clone(),
+        registry,
+        tokio::runtime::Handle::current(),
+    )
+    .expect("The runtime must start.");
+    runtime.set_panel_area(Size::new(AREA.width, AREA.height));
+    settle(&runtime).await;
+    let view = DashboardView::new();
+    let mut out = Vec::new();
+    for from in starts {
+        runtime.set_time_range(TimeRange {
+            from: RelativeTime::Absolute(*from),
+            to: RelativeTime::Absolute(from + 60_000),
+        });
+        settle(&runtime).await;
+        let mut buf = Buffer::empty(AREA);
+        view.render(&dashboard, &runtime.snapshot(), AREA, &mut buf);
+        out.push(buf);
+    }
+    (dashboard, out)
+}
+
+/// Returns the count of columns that change between two screens after the best
+/// whole shift, and the largest of the best shifts. Each window starts 1,130
+/// milliseconds after the window before it, which is no whole step.
+async fn small_chart_changes(
+    text: &str,
+    part: Rect,
+    columns_of: fn(&Buffer, Rect) -> Vec<String>,
+) -> (usize, usize, usize) {
+    let starts: Vec<i64> = (0..30).map(|i| START + i * 1_130).collect();
+    let (_, screens) = buffers(text, &starts).await;
+    let columns: Vec<Vec<String>> = screens.iter().map(|b| columns_of(b, part)).collect();
+    let marked = columns[0]
+        .iter()
+        .filter(|c| !c.trim_matches(&[' ', '0'][..]).is_empty())
+        .count();
+    let (mut changed_total, mut largest_shift) = (0, 0);
+    for pair in columns.windows(2) {
+        let (count, shift) = changed(&pair[0], &pair[1], 16);
+        changed_total += count;
+        largest_shift = largest_shift.max(shift);
+    }
+    (changed_total, largest_shift, marked)
+}
+
+#[tokio::test]
+async fn the_small_chart_of_a_stat_tile_keeps_its_shape_while_the_window_moves() {
+    // The chart lies in the last rows of the tile, below the number and inside
+    // the border. The screen of the terminal is 100 cells wide.
+    let tile = Rect::new(1, 7, 98, 6);
+    let (changed_total, shift, marked) = small_chart_changes(SMALL_CHARTS, tile, bar_columns).await;
+    assert!(marked > 10, "The tile must hold a chart. {marked}");
+    assert!(shift > 0, "The chart must move with its window.");
+    assert_eq!(changed_total, 0, "{changed_total} columns changed.");
+}
+
+#[tokio::test]
+async fn the_small_chart_of_a_grid_part_keeps_its_shape_while_the_window_moves() {
+    let part = Rect::new(1, 15, 98, 1);
+    let (changed_total, shift, marked) =
+        small_chart_changes(SMALL_CHARTS, part, dots_of_columns).await;
+    assert!(marked > 5, "The part must hold a chart. {marked}");
+    assert!(shift > 0, "The chart must move with its window.");
+    assert_eq!(changed_total, 0, "{changed_total} columns changed.");
+}
