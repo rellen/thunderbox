@@ -195,6 +195,14 @@ Try these tables in place of the table of step 1:
 - `border = { columns = true, rows = true, outer = true }` adds a frame round
   the grid, and the lines join the frame.
 
+![Four panels of six cells in three columns. The panel columns, join holds a line between the columns, and the line joins the top border. The panel columns, rows holds a line between the columns and a line between the rows, with a cross where the two lines meet. The panel cells holds a box round each cell. The panel columns, rows, outer holds a frame round the grid, and the lines join the frame.](../../media/grid_borders.gif)
+
+The picture shows four panels of six cells. Look at the title of each panel, and
+at the lines inside it. The first panel states `columns` and `join`, and its
+lines reach the top border. The second panel states `columns` and `rows`, and a
+cross stands where the two lines meet. The third panel states `cells`. The
+fourth panel states `columns`, `rows`, and `outer`.
+
 The program rejects a table that combines keys that cannot work together. The
 page [The dashboard file](../reference/dashboard-file.md#border-of-a-grid) lists
 those tables. The page [Grid panel](../reference/panels/grid.md#lines-between-the-cells)

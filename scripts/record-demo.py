@@ -25,6 +25,8 @@ own list of keys. The scenes are these:
     gradient        Four charts of one series that colour each cell by its
                     height.
     grid            The grid panel alone, with one cell for each core.
+    grid_borders    Four grid panels that draw lines between their cells, a
+                    frame, and a box round each cell.
     rows            The row panels, which collapse and expand.
     bits            Two panels that draw one rate, the first in bytes and the
                     second in bits.
@@ -180,6 +182,67 @@ GRID_DASHBOARD = (
 ).read_text(encoding="utf-8").replace(
     '[source.machine]\nkind = "sysinfo"',
     '[source.machine]\nkind = "testdata"\nseed = 7\nseries = 10',
+)
+
+# The dashboard of the grid_borders scene. Four grid panels read the same query
+# of the data source testdata, which holds 6 series, so each panel draws 6
+# cells in 3 columns. The title of a panel names its keys of the field `border`
+# (ADR 0125). A part of a cell is a label, a chart, and a value, so a cell
+# stays narrow.
+GRID_BORDERS_PARTS = """
+[[panel.target]]
+name = "load"
+source = "machine"
+expr = "cpu.cores"
+[[panel.part]]
+kind = "label"
+text = "C{{core}}"
+[[panel.part]]
+kind = "chart"
+target = "load"
+min = 0.0
+max = 100.0
+gradient = true
+[[panel.part]]
+kind = "value"
+target = "load"
+unit = "percent"
+decimals = 0
+min = 0.0
+max = 100.0
+gradient = true
+"""
+
+
+def grid_borders_panel(title, border, x, y, h):
+    """Returns the text of one grid panel of the grid_borders scene.
+
+    `title` names the keys of the border. `border` holds the text of the field
+    `border`. The panel stands at the cell `x` and `y` of the grid, it is 12
+    cells wide, and it is `h` cells high.
+    """
+    return (
+        "\n[[panel]]\n"
+        f'title = "{title}"\n'
+        'kind = "grid"\n'
+        'by = "core"\n'
+        "columns = 3\n"
+        f"border = {border}\n"
+        f"grid = {{ x = {x}, y = {y}, w = 12, h = {h} }}\n"
+        + GRID_BORDERS_PARTS
+    )
+
+
+GRID_BORDERS_DASHBOARD = (
+    'title = "grid borders"\n'
+    'refresh = "1s"\n'
+    '\n[source.machine]\nkind = "testdata"\nseed = 7\nseries = 6\n'
+    + grid_borders_panel("columns, join", "{ columns = true, join = true }", 0, 0, 5)
+    + grid_borders_panel("columns, rows", "{ columns = true, rows = true }", 12, 0, 5)
+    + grid_borders_panel("cells", "{ cells = true }", 0, 5, 8)
+    + grid_borders_panel(
+        "columns, rows, outer", "{ columns = true, rows = true, outer = true }", 12, 5, 8
+    )
 )
 
 # The dashboard of the variables scene. The repository ships this dashboard, so
@@ -637,6 +700,20 @@ SCENES = {
         "steps": [
             # The testdata data source builds the points of the whole window at
             # once, so each chart is full from the first frame.
+            (2.0, ""),
+            (0.4, "q"),  # Stop the program.
+        ],
+    },
+    # This scene draws four grid panels with the field `border`. The panels
+    # draw the sketches B, D, F, and G of ADR 0125. The testdata data source
+    # builds the points of the whole window at once, so each chart is full from
+    # the first frame.
+    "grid_borders": {
+        "program": "target/debug/thunderbox",
+        "dashboard": GRID_BORDERS_DASHBOARD,
+        "cols": 100,
+        "rows": 15,
+        "steps": [
             (2.0, ""),
             (0.4, "q"),  # Stop the program.
         ],

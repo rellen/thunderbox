@@ -499,6 +499,11 @@ Sketch G:
 ╰──────────────────────╯
 ```
 
+![Four panels of six cells in three columns. The panel columns, join holds a line between the columns, and the line joins the top border. The panel columns, rows holds a line between the columns and a line between the rows, with a cross where the two lines meet. The panel cells holds a box round each cell. The panel columns, rows, outer holds a frame round the grid, and the lines join the frame.](../../../media/grid_borders.gif)
+
+The picture shows the sketches B, D, F, and G, in that order, over the test
+data of this project. The title of each panel names its keys.
+
 ### The line between two columns
 
 - The gap between two cells of one row is 3 cells wide. It holds one space, the
