@@ -64,6 +64,8 @@ mod theme;
 mod timecolumns;
 mod timeseries;
 mod top;
+#[cfg(test)]
+mod unit_color_tests;
 mod value;
 
 pub use bargauge::BarGaugePanel;

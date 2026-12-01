@@ -854,8 +854,10 @@ mod tests {
             .filter(|c| c.fg == theme.critical && c.symbol() != " ")
             .map(|c| c.symbol().to_string())
             .collect();
+        // The sign `%` is the unit, and the unit keeps the style of plain
+        // text. Only the digits of the number take the colour.
         assert_eq!(
-            red, "97%",
+            red, "97",
             "Each count of bytes passes 50, and no count of bytes may turn red."
         );
     }

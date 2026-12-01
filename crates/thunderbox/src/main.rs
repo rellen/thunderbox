@@ -3304,6 +3304,21 @@ mod tests {
         assert!(row.starts_with("╭─╮cpu╭"), "{row}");
     }
 
+    #[test]
+    fn the_built_in_dashboard_states_no_unit_color_so_each_unit_takes_plain_text() {
+        let dashboard = Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard is correct.");
+        for panel in &dashboard.panels {
+            assert!(!panel.unit_color, "The panel {:?}.", panel.title);
+            for part in &panel.parts {
+                assert!(!part.unit_color, "A part of the panel {:?}.", panel.title);
+            }
+        }
+        assert!(
+            !DEFAULT_DASHBOARD.contains("unit_color"),
+            "The file of the built-in dashboard must not state the field."
+        );
+    }
+
     /// The moment that the tests of the title bar use as the time now: 14:03:22
     /// on the clock of Coordinated Universal Time. No test of the title bar
     /// reads the clock of the machine.

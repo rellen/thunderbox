@@ -280,14 +280,18 @@ impl Widget for &BarGaugePanel<'_> {
         let width = usize::from(inner.width);
         let range = spread(&series);
 
-        let values: Vec<String> = if self.show_values {
+        let pieces: Vec<(String, String)> = if self.show_values {
             series[..shown]
                 .iter()
-                .map(|s| self.options.text(s.value, s.config))
+                .map(|s| self.options.text_parts(s.value, s.config))
                 .collect()
         } else {
             Vec::new()
         };
+        let values: Vec<String> = pieces
+            .iter()
+            .map(|(number, unit)| format!("{number}{unit}"))
+            .collect();
         let parts = row_parts(
             width,
             series[..shown]
@@ -327,10 +331,17 @@ impl Widget for &BarGaugePanel<'_> {
                 } else {
                     self.theme.text
                 };
+                // The pad and the number keep one style. The unit takes
+                // the style that the option `unit_color` selects.
+                let (number, unit) = &pieces[i];
                 spans.push(Span::styled(
-                    pad_before(&values[i], parts.value),
+                    pad_before(number, parts.value.saturating_sub(cells(unit))),
                     number_style,
                 ));
+                if !unit.is_empty() {
+                    let unit_style = self.options.unit_style(number_style, self.theme.text);
+                    spans.push(Span::styled(unit.as_str(), unit_style));
+                }
             }
             let y = inner.y.saturating_add(i as u16);
             Line::from(spans).render(

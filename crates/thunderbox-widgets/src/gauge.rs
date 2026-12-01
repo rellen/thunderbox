@@ -157,10 +157,11 @@ impl<'a> GaugePanel<'a> {
         let color = self
             .options
             .color_for(item.value, item.config, data, self.theme, fallback);
-        let text = self.options.text(item.value, item.config);
-        let label = label_text(&text, bar.width);
+        let (number, unit) = self.options.text_parts(item.value, item.config);
+        let label = label_text(&format!("{number}{unit}"), bar.width);
         let ratio = ratio_of(item.value, min, max);
         let no_label = label.is_empty();
+        let label_width = u16::try_from(label.chars().count()).unwrap_or(u16::MAX);
         Gauge::default()
             .ratio(ratio)
             .label(Span::raw(label))
@@ -168,6 +169,8 @@ impl<'a> GaugePanel<'a> {
             .render(bar, buf);
         if no_label {
             fill_the_label_cell(bar, ratio, color, buf);
+        } else {
+            self.restyle_unit(bar, label_width, &number, &unit, buf);
         }
 
         if ranged {
@@ -182,6 +185,40 @@ impl<'a> GaugePanel<'a> {
                     },
                     buf,
                 );
+            }
+        }
+    }
+}
+
+impl GaugePanel<'_> {
+    /// Gives the cells of the unit in the label of a bar the style that the
+    /// option `unit_color` selects.
+    ///
+    /// The gauge widget draws the whole label in one style, and it keeps the
+    /// middle of the bar for the label. This method finds the cells of the
+    /// unit with the same rule as the widget. It then adds the style of plain
+    /// text to those cells. The widget keeps the background of each cell, so a
+    /// unit over the filled part of the bar stays on the colour of the bar. A
+    /// panel that states `unit_color` keeps every cell as the widget drew it.
+    fn restyle_unit(
+        &self,
+        bar: Rect,
+        label_width: u16,
+        number: &str,
+        unit: &str,
+        buf: &mut Buffer,
+    ) {
+        if unit.is_empty() || self.options.unit_follows_number() {
+            return;
+        }
+        let plain = self.theme.text;
+        let shown = label_width.min(bar.width);
+        let first = bar.x + (bar.width - shown) / 2;
+        let row = bar.y + bar.height / 2;
+        let skipped = u16::try_from(number.chars().count()).unwrap_or(u16::MAX);
+        for k in skipped..shown {
+            if let Some(cell) = buf.cell_mut((first + k, row)) {
+                cell.set_style(plain);
             }
         }
     }

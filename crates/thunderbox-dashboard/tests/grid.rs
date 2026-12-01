@@ -421,7 +421,9 @@ async fn a_gradient_of_a_part_colours_the_chart_and_the_value_of_each_core() {
     for (core, color) in want.into_iter().enumerate() {
         let y = u16::try_from(core).unwrap() + 1;
         let percent = (0..60).find(|x| buf[(*x, y)].symbol() == "%").unwrap();
-        assert_eq!(buf[(percent, y)].fg, color, "The value of core {core}.");
+        // The sign `%` is the unit, and it keeps the style of plain text. The
+        // digit before it holds the colour of the number.
+        assert_eq!(buf[(percent - 1, y)].fg, color, "The value of core {core}.");
         let chart = (0..percent)
             .find(|x| {
                 ('\u{2801}'..='\u{28ff}').contains(&buf[(*x, y)].symbol().chars().next().unwrap())

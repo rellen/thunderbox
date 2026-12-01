@@ -96,18 +96,48 @@ impl NumberFormat<'_> {
     /// assert_eq!(format.text(f64::NAN), thunderbox_widgets::MISSING);
     /// ```
     pub fn text(&self, v: f64) -> String {
+        let (number, unit) = self.parts(v);
+        format!("{number}{unit}")
+    }
+
+    /// Returns the number and the unit of a value, as two texts.
+    ///
+    /// The join of the two texts is exactly the text that
+    /// [`NumberFormat::text`] returns. The number holds the sign, the digits,
+    /// and the decimal point. The unit holds every other character: the
+    /// letter of the scale, the unit of a count of bytes, the suffix of a rate,
+    /// the sign `%`, and the symbol `°C`. A number that has no unit has an
+    /// empty unit text.
+    ///
+    /// A value that is not finite returns [`MISSING`] and an empty unit text.
+    /// The symbol [`MISSING`] states that no number exists, so it is not a unit.
+    ///
+    /// A panel calls this method when it draws the number and the unit in two
+    /// styles. ADR 0129 in `docs/contributor/adr` records that rule.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use thunderbox_widgets::NumberFormat;
+    /// let format = NumberFormat {
+    ///     unit: Some("celsius"),
+    ///     ..NumberFormat::default()
+    /// };
+    /// assert_eq!(format.parts(53.0), ("53".to_string(), "°C".to_string()));
+    /// ```
+    pub fn parts(&self, v: f64) -> (String, String) {
         if !v.is_finite() {
-            return MISSING.into();
+            return (MISSING.into(), String::new());
         }
         match self.unit {
-            Some("percent") => format!("{}%", places(v, self.decimals, 0)),
+            Some("percent") => (places(v, self.decimals, 0), "%".into()),
             Some("bytes") => self.bytes(v, ""),
             Some("bytes/s") => self.bytes(v, "/s"),
-            Some("seconds") => format!("{}s", places(v, self.decimals, 2)),
-            Some("celsius") => format!("{}°C", places(v, self.decimals, 0)),
+            Some("seconds") => (places(v, self.decimals, 2), "s".into()),
+            Some("celsius") => (places(v, self.decimals, 0), "°C".into()),
             _ => {
                 let (number, letter) = with_letter(v, self.decimals, Scale::Si);
-                format!("{number}{letter}")
+                (number, letter.into())
             }
         }
     }
@@ -184,11 +214,12 @@ impl NumberFormat<'_> {
         }
     }
 
-    /// Returns the text of a count of bytes, in bytes or in bits.
+    /// Returns the number and the unit of a count of bytes, in bytes or in
+    /// bits.
     ///
-    /// The `suffix` argument is the text at the end. A rate of bytes passes
-    /// `/s`, and a count of bytes passes the empty text.
-    fn bytes(&self, v: f64, suffix: &str) -> String {
+    /// The `suffix` argument is the text at the end of the unit. A rate of
+    /// bytes passes `/s`, and a count of bytes passes the empty text.
+    fn bytes(&self, v: f64, suffix: &str) -> (String, String) {
         let v = if self.bits { v * BITS_IN_A_BYTE } else { v };
         let (number, letter) = with_letter(v, self.decimals, self.scale);
         let unit = match (self.bits, self.short) {
@@ -197,7 +228,7 @@ impl NumberFormat<'_> {
             (true, false) => "bit",
             (true, true) => "b",
         };
-        format!("{number}{letter}{unit}{suffix}")
+        (number, format!("{letter}{unit}{suffix}"))
     }
 }
 
@@ -1303,6 +1334,227 @@ mod tests {
                     "The text {text} is wider than {}.",
                     format.widest_label()
                 );
+            }
+        }
+    }
+
+    /// Returns the two texts of a value, as owned text, for a comparison.
+    fn pieces(format: NumberFormat<'_>, value: f64) -> (String, String) {
+        format.parts(value)
+    }
+
+    fn pair(number: &str, unit: &str) -> (String, String) {
+        (number.to_string(), unit.to_string())
+    }
+
+    #[test]
+    fn parts_write_the_unit_percent_as_a_number_and_a_sign() {
+        let format = NumberFormat {
+            unit: Some("percent"),
+            ..NumberFormat::default()
+        };
+        assert_eq!(pieces(format, 42.7), pair("43", "%"));
+        assert_eq!(pieces(format, 0.0), pair("0", "%"));
+    }
+
+    #[test]
+    fn parts_write_the_unit_celsius_as_a_number_and_a_degree_sign_with_a_letter() {
+        let format = NumberFormat {
+            unit: Some("celsius"),
+            ..NumberFormat::default()
+        };
+        assert_eq!(pieces(format, 53.0), pair("53", "°C"));
+        assert_eq!(pieces(format, -4.0), pair("-4", "°C"));
+        let decimals = NumberFormat {
+            decimals: Some(1),
+            ..format
+        };
+        assert_eq!(pieces(decimals, 48.6), pair("48.6", "°C"));
+    }
+
+    #[test]
+    fn parts_write_the_unit_seconds_as_a_number_and_a_letter() {
+        let format = NumberFormat {
+            unit: Some("seconds"),
+            ..NumberFormat::default()
+        };
+        assert_eq!(pieces(format, 2.5), pair("2.5", "s"));
+        let whole = NumberFormat {
+            decimals: Some(0),
+            ..format
+        };
+        assert_eq!(pieces(whole, 2.6), pair("3", "s"));
+    }
+
+    #[test]
+    fn parts_write_a_count_of_bytes_with_the_letter_of_the_scale_in_the_unit() {
+        assert_eq!(
+            pieces(bytes(Scale::Iec, false), 1_536.0),
+            pair("1.5", "KiB")
+        );
+        assert_eq!(pieces(bytes(Scale::Iec, true), 1_536.0), pair("1.5", "Ki"));
+        assert_eq!(pieces(bytes(Scale::Si, false), 1_500.0), pair("1.5", "KB"));
+        assert_eq!(pieces(bytes(Scale::Si, true), 1_500.0), pair("1.5", "K"));
+        assert_eq!(pieces(bytes(Scale::Iec, false), 999.0), pair("999", "B"));
+        assert_eq!(pieces(bytes(Scale::Iec, true), 512.0), pair("512", ""));
+        assert_eq!(
+            pieces(bytes(Scale::Iec, false), -1_536.0),
+            pair("-1.5", "KiB")
+        );
+    }
+
+    #[test]
+    fn parts_write_a_rate_with_the_suffix_in_the_unit() {
+        let rate = |scale, short| NumberFormat {
+            unit: Some("bytes/s"),
+            decimals: None,
+            scale,
+            short,
+            bits: false,
+        };
+        let mebi = 12.3 * 1_048_576.0;
+        assert_eq!(pieces(rate(Scale::Iec, false), mebi), pair("12.3", "MiB/s"));
+        assert_eq!(pieces(rate(Scale::Iec, true), mebi), pair("12.3", "Mi/s"));
+        assert_eq!(pieces(rate(Scale::Iec, true), 512.0), pair("512", "/s"));
+    }
+
+    #[test]
+    fn parts_write_a_count_of_bits_with_the_word_bit_in_the_unit() {
+        assert_eq!(
+            pieces(bits("bytes", Scale::Iec, false), 64.0),
+            pair("512", "bit")
+        );
+        assert_eq!(
+            pieces(bits("bytes/s", Scale::Si, false), 12_500_000.0),
+            pair("100", "Mbit/s")
+        );
+        assert_eq!(
+            pieces(bits("bytes/s", Scale::Si, true), 12_500_000.0),
+            pair("100", "Mb/s")
+        );
+    }
+
+    #[test]
+    fn parts_write_a_number_with_no_unit_and_a_number_with_an_unknown_unit() {
+        assert_eq!(pieces(NumberFormat::default(), 1_500.0), pair("1.5", "K"));
+        assert_eq!(pieces(NumberFormat::default(), 7.0), pair("7", ""));
+        let unknown = NumberFormat {
+            unit: Some("furlongs"),
+            ..NumberFormat::default()
+        };
+        assert_eq!(pieces(unknown, 150_000.0), pair("150", "K"));
+        let decimals = NumberFormat {
+            decimals: Some(1),
+            ..NumberFormat::default()
+        };
+        assert_eq!(pieces(decimals, 7.0), pair("7.0", ""));
+        assert_eq!(pieces(decimals, -1_500.0), pair("-1.5", "K"));
+    }
+
+    #[test]
+    fn parts_write_a_value_that_is_not_finite_as_the_symbol_and_no_unit() {
+        for unit in [
+            None,
+            Some("percent"),
+            Some("celsius"),
+            Some("bytes"),
+            Some("seconds"),
+        ] {
+            let format = NumberFormat {
+                unit,
+                ..NumberFormat::default()
+            };
+            for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                assert_eq!(
+                    pieces(format, value),
+                    pair(MISSING, ""),
+                    "The unit {unit:?}."
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_number_of_a_part_holds_no_letter_and_the_unit_holds_no_digit() {
+        let formats = [
+            NumberFormat::default(),
+            bytes(Scale::Iec, false),
+            bytes(Scale::Si, true),
+            bits("bytes/s", Scale::Iec, false),
+        ];
+        for format in formats {
+            for value in [0.0, 1.0, 12.5, 999.4, 1_536.0, 3.0e9, -42.0, -1.5e7] {
+                let (number, unit) = format.parts(value);
+                assert!(
+                    number
+                        .chars()
+                        .all(|c| c.is_ascii_digit() || c == '.' || c == '-'),
+                    "The number {number:?} of {value} in {format:?}."
+                );
+                assert!(
+                    !unit.chars().any(|c| c.is_ascii_digit() || c == '.'),
+                    "The unit {unit:?} of {value} in {format:?}."
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_join_of_the_parts_is_the_text_for_each_unit_and_each_value() {
+        let units = [
+            None,
+            Some("percent"),
+            Some("celsius"),
+            Some("seconds"),
+            Some("bytes"),
+            Some("bytes/s"),
+            Some("furlongs"),
+        ];
+        let values = [
+            0.0,
+            0.04,
+            1.0,
+            9.99,
+            12.5,
+            99.5,
+            999.4,
+            999.6,
+            1_000.0,
+            1_536.0,
+            123_456.0,
+            1.0e9,
+            3.3e12,
+            1.5e18,
+            -1.0,
+            -42.7,
+            -1_536.0,
+            -2.5e9,
+            f64::NAN,
+            f64::INFINITY,
+        ];
+        for unit in units {
+            for decimals in [None, Some(0), Some(1), Some(3)] {
+                for scale in [Scale::Iec, Scale::Si] {
+                    for short in [false, true] {
+                        for in_bits in [false, true] {
+                            let format = NumberFormat {
+                                unit,
+                                decimals,
+                                scale,
+                                short,
+                                bits: in_bits,
+                            };
+                            for value in values {
+                                let (number, unit_text) = format.parts(value);
+                                assert_eq!(
+                                    format!("{number}{unit_text}"),
+                                    format.text(value),
+                                    "The value {value} in {format:?}."
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
     }

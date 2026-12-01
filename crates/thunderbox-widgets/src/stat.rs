@@ -238,7 +238,8 @@ struct Large<'t> {
     /// these characters.
     head: &'t str,
     /// The unit and the letter of the scale. The panel draws this part as plain
-    /// text.
+    /// text. It draws the part in the colour of the digits only when the panel
+    /// states `unit_color`.
     tail: &'t str,
     /// The width of the large characters alone, in cells.
     glyphs_width: u16,
@@ -365,6 +366,26 @@ fn draw_centred(area: Rect, y: u16, text: &str, style: Style, buf: &mut Buffer) 
         );
 }
 
+/// Draws the spans of one line in the middle of one row.
+///
+/// The caller passes spans whose text fits the width of the area, so the
+/// function cuts nothing.
+fn draw_centred_spans(area: Rect, y: u16, spans: [Span<'_>; 2], buf: &mut Buffer) {
+    if area.width == 0 || y >= area.bottom() {
+        return;
+    }
+    Line::from(spans.to_vec())
+        .alignment(Alignment::Center)
+        .render(
+            Rect {
+                y,
+                height: 1,
+                ..area
+            },
+            buf,
+        );
+}
+
 /// Returns the text of a number, or [`MISSING`] for a text that does not fit.
 ///
 /// The panel never cuts a number. The shared function `clip` ends a cut text
@@ -439,7 +460,8 @@ impl StatPanel<'_> {
         if body.height == 0 {
             return;
         }
-        let text = self.options.text(series.value, series.config);
+        let (number, unit) = self.options.text_parts(series.value, series.config);
+        let text = format!("{number}{unit}");
         let large = plan_large(&text, plan_width, plan_height.saturating_sub(name_rows));
         let value_rows = if large.is_some() { GLYPH_HEIGHT } else { 1 };
         let spare = plan_height
@@ -458,8 +480,19 @@ impl StatPanel<'_> {
             Some(plan) => self.draw_large(&plan, value_area, color, buf),
             None => {
                 let y = value_area.y + (value_area.height - 1) / 2;
-                let shown = whole_number(&text, value_area.width);
-                draw_centred(value_area, y, shown, Style::default().fg(color), buf);
+                let number_style = Style::default().fg(color);
+                if whole_number(&text, value_area.width) == text {
+                    // The unit takes the style that the option `unit_color`
+                    // selects. The digits keep the colour of the panel.
+                    let unit_style = self.options.unit_style(number_style, self.theme.text);
+                    let spans = [
+                        Span::styled(number, number_style),
+                        Span::styled(unit, unit_style),
+                    ];
+                    draw_centred_spans(value_area, y, spans, buf);
+                } else {
+                    draw_centred(value_area, y, MISSING, number_style, buf);
+                }
             }
         }
         if chart_rows > 0 {
@@ -483,6 +516,9 @@ impl StatPanel<'_> {
             return;
         }
         let style = Style::default().fg(color);
+        // The unit and the letter of the scale take the style that the option
+        // `unit_color` selects. The digits keep the colour of the panel.
+        let tail_style = self.options.unit_style(style, self.theme.text);
         let x0 = area.x + (area.width - plan.width) / 2;
         let y0 = area.y + (area.height - GLYPH_HEIGHT) / 2;
         let mut x = x0;
@@ -512,7 +548,7 @@ impl StatPanel<'_> {
         let y = y0.saturating_add(GLYPH_HEIGHT - 1);
         for c in plan.tail.chars() {
             let mut bytes = [0_u8; 4];
-            put(buf, area, x, y, c.encode_utf8(&mut bytes), style);
+            put(buf, area, x, y, c.encode_utf8(&mut bytes), tail_style);
             x = x.saturating_add(1);
         }
     }
@@ -1374,5 +1410,30 @@ mod tests {
         let buf = render(&p, 20, 10);
         let number = buf.content.iter().find(|c| c.symbol() == "█").map(|c| c.fg);
         assert_eq!(number, Some(theme.series_color(0)));
+    }
+
+    #[test]
+    fn the_head_and_the_tail_of_the_large_form_are_the_number_and_the_unit_of_the_format() {
+        let units = [
+            None,
+            Some("percent"),
+            Some("celsius"),
+            Some("seconds"),
+            Some("bytes"),
+            Some("bytes/s"),
+        ];
+        for unit in units {
+            for value in [0.0, 5.0, 42.5, 999.4, 1_536.0, 3.0e9, -42.0, -1_536.0] {
+                let format = crate::NumberFormat {
+                    unit,
+                    ..Default::default()
+                };
+                let (number, unit_text) = format.parts(value);
+                let text = format.text(value);
+                let plan = plan_large(&text, 60, GLYPH_HEIGHT).expect("The plan must fit.");
+                assert_eq!(plan.head, number, "The number of {value} in {unit:?}.");
+                assert_eq!(plan.tail, unit_text, "The unit of {value} in {unit:?}.");
+            }
+        }
     }
 }

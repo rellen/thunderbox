@@ -479,6 +479,38 @@ impl Dashboard {
                     )));
                 }
             }
+            // The field `unit_color` decides the style of the unit of a number.
+            // A panel that colours no number of its own has no such unit. A
+            // part of a grid states the field in a grid panel. ADR 0129 in
+            // docs/contributor/adr records the rule.
+            if panel.unit_color {
+                match panel.kind {
+                    PanelKind::Stat
+                    | PanelKind::Gauge
+                    | PanelKind::BarGauge
+                    | PanelKind::Table
+                    | PanelKind::Top => {}
+                    PanelKind::TimeSeries | PanelKind::Row => {
+                        let kind = if panel.kind == PanelKind::Row {
+                            "row"
+                        } else {
+                            "timeseries"
+                        };
+                        return Err(Error::Dashboard(format!(
+                            "panel {:?} states the field unit_color. A panel of the kind \
+                             {kind} colours no number of its own",
+                            panel.title
+                        )));
+                    }
+                    PanelKind::Grid => {
+                        return Err(Error::Dashboard(format!(
+                            "panel {:?} is a grid and states the field unit_color. A part of a \
+                             grid of the kind value states it",
+                            panel.title
+                        )));
+                    }
+                }
+            }
             Self::validate_grid_fields(panel)?;
             // A diverging chart is a time series panel. Each other kind of
             // panel draws no zero line, so it would ignore the field. ADR
@@ -760,6 +792,7 @@ impl Dashboard {
                     "bits",
                     "threshold",
                     "gradient",
+                    "unit_color",
                     "width",
                     "flex",
                     "min_width",
@@ -781,6 +814,7 @@ impl Dashboard {
                 ("min_width", part.min_width.is_some()),
                 ("threshold", !part.thresholds.is_empty()),
                 ("gradient", part.gradient.is_some()),
+                ("unit_color", part.unit_color),
             ] {
                 if stated && !used.contains(&field) {
                     return Err(Error::Dashboard(format!(
@@ -1269,6 +1303,21 @@ pub struct Panel {
         skip_serializing_if = "Option::is_none"
     )]
     pub gradient: Option<Gradient>,
+    /// States whether the unit of a number takes the colour of the number.
+    ///
+    /// A number and its unit form one text, for example `53°C`. The colour of a
+    /// gradient, of a threshold, or of the series applies to the digits. The
+    /// unit takes the style of plain text, unless this field is `true`. The
+    /// field is `false` when the panel states no value. ADR 0129 in
+    /// `docs/contributor/adr` records the rule.
+    ///
+    /// A panel of the kind [`PanelKind::Stat`], [`PanelKind::Gauge`],
+    /// [`PanelKind::BarGauge`], [`PanelKind::Table`], or [`PanelKind::Top`]
+    /// reads this field. [`Dashboard::validate`] rejects the field on a panel
+    /// of the kind [`PanelKind::TimeSeries`] or [`PanelKind::Row`], and on a
+    /// grid panel. A part of the kind `value` states the field in a grid.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unit_color: bool,
     /// The order in which the cells of a grid panel fill the panel.
     ///
     /// The value `rows` fills a row from left to right before it starts the
@@ -1504,7 +1553,7 @@ pub enum PartKind {
     Bar,
     /// The last number of a series, as text. The part reads the fields
     /// `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `threshold`,
-    /// `width`, `flex`, and `min_width`.
+    /// `gradient`, `unit_color`, `width`, `flex`, and `min_width`.
     Value,
 }
 
@@ -1635,6 +1684,15 @@ pub struct Part {
         skip_serializing_if = "Option::is_none"
     )]
     pub gradient: Option<Gradient>,
+    /// States whether the unit of a value part takes the colour of its number.
+    ///
+    /// The field is `false` when the part states no value. The unit then takes
+    /// the style of plain text, and only the digits take the colour. Only a
+    /// part of the kind `value` reads this field. The field means the same as
+    /// the field `unit_color` of a panel. ADR 0129 in `docs/contributor/adr`
+    /// records the rule.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unit_color: bool,
 }
 
 impl Panel {
@@ -2961,6 +3019,90 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
         assert!(
             err.contains("true, false, or a table that states a gradient"),
             "The message must name the three forms. {err}"
+        );
+    }
+
+    #[test]
+    fn a_panel_that_shows_a_number_reads_the_field_unit_color() {
+        for kind in ["stat", "gauge", "bargauge", "table", "top"] {
+            let dash = Dashboard::from_toml(&one_panel(kind, "unit_color = true"))
+                .unwrap_or_else(|e| panic!("A {kind} panel can state unit_color. {e}"));
+            assert!(dash.panels[0].unit_color, "{kind}");
+            let written = dash.to_toml().unwrap();
+            assert!(
+                written.contains("unit_color = true"),
+                "The writer keeps the field of a {kind} panel. {written}"
+            );
+            let round = Dashboard::from_toml(&written).unwrap();
+            assert_eq!(round, dash, "The field survives a round trip. {kind}");
+        }
+    }
+
+    #[test]
+    fn a_panel_that_states_no_unit_color_and_a_panel_that_states_false_both_give_false() {
+        for kind in ["stat", "gauge", "bargauge", "table", "top", "timeseries"] {
+            for line in ["unit_color = false", ""] {
+                let dash = Dashboard::from_toml(&one_panel(kind, line))
+                    .unwrap_or_else(|e| panic!("A {kind} panel accepts {line:?}. {e}"));
+                assert!(!dash.panels[0].unit_color, "{kind} {line:?}");
+                let written = dash.to_toml().unwrap();
+                assert!(
+                    !written.contains("unit_color"),
+                    "The writer leaves out a value false. {kind} {written}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_unit_color_on_a_panel_that_colours_no_number() {
+        let row = r#"
+title = "x"
+[[panel]]
+title = "processes"
+kind = "row"
+unit_color = true
+grid = { x = 0, y = 0, w = 24, h = 1 }
+"#;
+        for (kind, text) in [
+            ("timeseries", one_panel("timeseries", "unit_color = true")),
+            ("row", row.to_string()),
+        ] {
+            let err = Dashboard::from_toml(&text).unwrap_err().to_string();
+            assert_eq!(
+                err,
+                format!(
+                    "The dashboard is not correct. panel \"processes\" states the field \
+                     unit_color. A panel of the kind {kind} colours no number of its own"
+                ),
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_unit_color_on_the_grid_panel_itself() {
+        let text = r#"
+title = "x"
+[[panel]]
+title = "cores"
+kind = "grid"
+by = "core"
+unit_color = true
+grid = { x = 0, y = 0, w = 12, h = 8 }
+[[panel.target]]
+name = "load"
+source = "machine"
+expr = "cpu.cores"
+[[panel.part]]
+kind = "value"
+target = "load"
+"#;
+        let err = Dashboard::from_toml(text).unwrap_err().to_string();
+        assert_eq!(
+            err,
+            "The dashboard is not correct. panel \"cores\" is a grid and states the field \
+             unit_color. A part of a grid of the kind value states it"
         );
     }
 
@@ -5649,5 +5791,53 @@ expr = "temperature.cores"
                 "part 1 of panel \"cores\" states both width and flex. A part states one of the two"
             )
         );
+    }
+
+    #[test]
+    fn a_value_part_reads_the_field_unit_color() {
+        let parts = "[[panel.part]]\nkind = \"value\"\ntarget = \"load\"\nunit_color = true\n";
+        let dash = Dashboard::from_toml(&grid_text("", parts)).unwrap();
+        assert!(dash.panels[0].parts[0].unit_color);
+        let written = dash.to_toml().unwrap();
+        assert!(written.contains("unit_color = true"), "{written}");
+        assert_eq!(Dashboard::from_toml(&written).unwrap(), dash);
+    }
+
+    #[test]
+    fn a_part_that_states_no_unit_color_and_a_part_that_states_false_both_give_false() {
+        for base in [
+            "kind = \"label\"\ntext = \"a\"\n",
+            "kind = \"chart\"\ntarget = \"load\"\n",
+            "kind = \"value\"\ntarget = \"load\"\n",
+        ] {
+            for line in ["unit_color = false", ""] {
+                let parts = format!("[[panel.part]]\n{base}{line}\n");
+                let dash = Dashboard::from_toml(&grid_text("", &parts)).unwrap();
+                assert!(!dash.panels[0].parts[0].unit_color, "{base} {line:?}");
+                let written = dash.to_toml().unwrap();
+                assert!(
+                    !written.contains("unit_color"),
+                    "The writer leaves out a value false. {written}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_unit_color_on_a_part_that_is_not_a_value() {
+        let label = "kind = \"label\"\ntext = \"a\"\n";
+        let chart = "kind = \"chart\"\ntarget = \"load\"\n";
+        let bar = "kind = \"bar\"\ntarget = \"load\"\n";
+        for (kind, base) in [("label", label), ("chart", chart), ("bar", bar)] {
+            let parts = format!("[[panel.part]]\n{base}unit_color = true\n");
+            assert_eq!(
+                error_of("", &parts),
+                is(&format!(
+                    "part 1 of panel \"cores\" is a {kind} and states the field \
+                     unit_color. A {kind} does not read that field"
+                )),
+                "{kind}"
+            );
+        }
     }
 }

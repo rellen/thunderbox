@@ -135,6 +135,18 @@ pub(crate) struct Entry {
     /// value that is not there, and an identifier. The panel rounds none of
     /// them.
     pub(crate) shorter: Vec<String>,
+    /// The style that the panel draws the unit of a number with. The unit
+    /// takes the style of the number when the panel states `unit_color`, and
+    /// the style of plain text otherwise. The field holds `style` for an entry
+    /// that is not a number.
+    pub(crate) unit_style: Style,
+    /// The length in bytes of the number part of each text of the entry. The
+    /// first item belongs to `text`, and the next items belong to `shorter`, in
+    /// the same order. The rest of a text, after that length, is the unit.
+    ///
+    /// The list is empty for an entry that is not a number, and for an
+    /// identifier. The panel then draws the whole text in `style`.
+    pub(crate) number_bytes: Vec<usize>,
 }
 
 /// One column of the table.
@@ -281,35 +293,59 @@ pub(crate) fn missing_entry(theme: &Theme) -> Entry {
         text: MISSING.to_string(),
         style: theme.muted,
         shorter: Vec::new(),
+        unit_style: theme.muted,
+        number_bytes: Vec::new(),
     }
 }
 
 /// Returns the shorter texts of a number, from the most decimal places to the
 /// fewest.
 ///
-/// The function writes the number again with one decimal place fewer at each
-/// step, down to no decimal place. It calls [`NumberFormat::text`] for each text. The
-/// format therefore decides how a number rounds, and which letter of the scale
-/// it takes. The number 999.9K becomes `1M` with no decimal place. The function
-/// keeps a text only when it needs fewer cells than the text before it. The
-/// list is therefore empty for a number that has no shorter form.
+/// The function joins the number and the unit of each item that
+/// [`shorter_pieces`] returns. [`shorter_pieces`] states the rule. The panels
+/// call that function, and the tests of the texts call this function.
 ///
-/// The `decimals` argument is the number of decimal places that the panel
-/// asks for. The format writes at most two places when `decimals` is `None`.
+/// The `decimals` argument of the format is the number of decimal places that
+/// the panel asks for. The format writes at most two places when `decimals` is
+/// `None`.
+#[cfg(test)]
 pub(crate) fn shorter_texts(value: f64, format: NumberFormat<'_>, full: &str) -> Vec<String> {
+    shorter_pieces(value, format, display_width(full))
+        .into_iter()
+        .map(|(number, unit)| format!("{number}{unit}"))
+        .collect()
+}
+
+/// Returns the shorter forms of a number, each as a number and a unit, from
+/// the most decimal places to the fewest.
+///
+/// The function writes the number again with one decimal place fewer at each
+/// step, down to no decimal place. It calls [`NumberFormat::parts`] for each
+/// form. The format therefore decides how a number rounds, and which letter of
+/// the scale it takes. The number 999.9K becomes `1M` with no decimal place. The
+/// function keeps a form only when it needs fewer cells than the form before
+/// it. The list is therefore empty for a number that has no shorter form.
+///
+/// The `full_width` argument is the width in cells of the text that no decimal
+/// place has left out.
+pub(crate) fn shorter_pieces(
+    value: f64,
+    format: NumberFormat<'_>,
+    full_width: usize,
+) -> Vec<(String, String)> {
     let most = format.decimals.unwrap_or(2);
-    let mut kept: Vec<String> = Vec::new();
-    let mut width = display_width(full);
+    let mut kept: Vec<(String, String)> = Vec::new();
+    let mut width = full_width;
     for places in (0..most).rev() {
-        let text = NumberFormat {
+        let (number, unit) = NumberFormat {
             decimals: Some(places),
             ..format
         }
-        .text(value);
-        let cells = display_width(&text);
+        .parts(value);
+        let cells = display_width(&number) + display_width(&unit);
         if cells < width {
             width = cells;
-            kept.push(text);
+            kept.push((number, unit));
         }
     }
     kept
@@ -333,6 +369,8 @@ pub(crate) fn entry(field: &Field, row: usize, options: &PanelOptions<'_>, theme
         text,
         style: theme.text,
         shorter: Vec::new(),
+        unit_style: theme.text,
+        number_bytes: Vec::new(),
     };
     match &field.values {
         Values::Time(values) => match values.get(row) {
@@ -346,16 +384,29 @@ pub(crate) fn entry(field: &Field, row: usize, options: &PanelOptions<'_>, theme
                 // with no gradient does not pay for it.
                 let data = options.gradient.and_then(|_| bounds_of(values));
                 let color = options.color_for(v, &field.config, data, theme, fallback);
-                let text = options.text(v, &field.config);
-                let shorter = if field.config.identifier {
-                    Vec::new()
+                let (number, unit) = options.text_parts(v, &field.config);
+                let text = format!("{number}{unit}");
+                let (shorter, number_bytes) = if field.config.identifier {
+                    (Vec::new(), Vec::new())
                 } else {
-                    shorter_texts(v, options.format_for(&field.config), &text)
+                    let pieces =
+                        shorter_pieces(v, options.format_for(&field.config), display_width(&text));
+                    let bytes = std::iter::once(number.len())
+                        .chain(pieces.iter().map(|(number, _)| number.len()))
+                        .collect();
+                    let texts = pieces
+                        .into_iter()
+                        .map(|(number, unit)| format!("{number}{unit}"))
+                        .collect();
+                    (texts, bytes)
                 };
+                let style = theme.text.fg(color);
                 Entry {
                     text,
-                    style: theme.text.fg(color),
+                    style,
                     shorter,
+                    unit_style: options.unit_style(style, theme.text),
+                    number_bytes,
                 }
             }
             None => missing(),
@@ -495,12 +546,51 @@ pub(crate) fn cell_text(
     number: bool,
 ) -> Option<String> {
     if number {
-        return std::iter::once(text)
-            .chain(shorter.iter().map(String::as_str))
-            .find(|candidate| display_width(candidate) <= width)
-            .map(str::to_string);
+        return number_choice(text, shorter, width).map(|(_, chosen)| chosen.to_string());
     }
     Some(clip_cells(text, width))
+}
+
+/// Returns the first text of a number that fits `width` cells, and its place in
+/// the list.
+///
+/// The place 0 is `text`, and the place `n` is the item `n - 1` of `shorter`.
+/// A caller that knows where the number part of each text ends uses the place
+/// to find the unit of the text that fits.
+pub(crate) fn number_choice<'t>(
+    text: &'t str,
+    shorter: &'t [String],
+    width: usize,
+) -> Option<(usize, &'t str)> {
+    std::iter::once(text)
+        .chain(shorter.iter().map(String::as_str))
+        .enumerate()
+        .find(|(_, candidate)| display_width(candidate) <= width)
+}
+
+/// Returns the cell of a number that has a unit.
+///
+/// The digits take `style`, and the unit takes `unit_style`. The unit starts
+/// after the first `number_bytes` bytes of the text. The text and the
+/// alignment are the text and the alignment that [`cell`] gives.
+fn number_cell(
+    text: &str,
+    number_bytes: usize,
+    style: Style,
+    unit_style: Style,
+    right: bool,
+) -> Cell<'static> {
+    let alignment = if right {
+        Alignment::Right
+    } else {
+        Alignment::Left
+    };
+    let (number, unit) = text.split_at(number_bytes.min(text.len()));
+    let mut spans = vec![Span::styled(number.to_string(), style)];
+    if !unit.is_empty() {
+        spans.push(Span::styled(unit.to_string(), unit_style));
+    }
+    Cell::new(Line::from(spans).alignment(alignment))
 }
 
 /// The part of a sheet that a note of [`dropped_text`] counts.
@@ -861,6 +951,22 @@ pub(crate) fn draw_sheet(
                         let Some(found) = column.entries.get(row) else {
                             return cell(String::new(), theme.text, at_right(column));
                         };
+                        // A number that has a unit draws its digits and its unit
+                        // in two styles. The place of the text that fits gives
+                        // the end of its number part.
+                        if column.right
+                            && !found.number_bytes.is_empty()
+                            && let Some((place, text)) =
+                                number_choice(&found.text, &found.shorter, *width)
+                        {
+                            return number_cell(
+                                text,
+                                found.number_bytes[place],
+                                found.style,
+                                found.unit_style,
+                                at_right(column),
+                            );
+                        }
                         match cell_text(&found.text, &found.shorter, *width, column.right) {
                             Some(text) => cell(text, found.style, at_right(column)),
                             // The number does not fit. The panel draws the

@@ -21,8 +21,8 @@ use crate::cells;
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
 use crate::smallchart::SmallChart;
 use crate::table::{
-    COLUMN_GAP, Counted, MIN_COLUMN, cell_text, display_width, dropped_text, room_needed_with,
-    share_with_minimums, shorter_texts,
+    COLUMN_GAP, Counted, MIN_COLUMN, display_width, dropped_text, room_needed_with,
+    share_with_minimums, shorter_pieces,
 };
 use crate::{MISSING, Marker, PanelData, PanelOptions, Theme, draws_a_panel};
 
@@ -226,6 +226,7 @@ impl<'a> GridPart<'a> {
                     max: part.max,
                     thresholds: &part.thresholds,
                     gradient: part.gradient.as_ref(),
+                    unit_color: part.unit_color,
                     ..PanelOptions::default()
                 },
                 width: part.width,
@@ -912,21 +913,48 @@ impl GridPanel<'_> {
         buf: &mut Buffer,
     ) {
         let width = usize::from(area.width);
+        // The digits and the unit of a number take two styles. The text that
+        // fits gives the length of its number part.
         let shown = field.and_then(|field| {
             let value = latest(field.values.as_f64().unwrap_or(&[]))?;
-            let full = options.text(value, &field.config);
-            let shorter = shorter_texts(value, options.format_for(&field.config), &full);
-            let text = cell_text(&full, &shorter, width, true)?;
+            let (number, unit) = options.text_parts(value, &field.config);
+            let full = format!("{number}{unit}");
+            let pieces = shorter_pieces(
+                value,
+                options.format_for(&field.config),
+                display_width(&full),
+            );
+            let mut forms = vec![(number, unit)];
+            forms.extend(pieces);
+            let (number, unit) = forms
+                .into_iter()
+                .find(|(number, unit)| display_width(number) + display_width(unit) <= width)?;
             let fallback = self.theme.text.fg.unwrap_or(Color::Reset);
             let color = options.color_for(value, &field.config, range, self.theme, fallback);
-            Some((text, self.theme.text.fg(color)))
+            let style = self.theme.text.fg(color);
+            let unit_style = options.unit_style(style, self.theme.text);
+            Some((number, style, unit, unit_style))
         });
-        let (text, style): (String, Style) =
-            shown.unwrap_or_else(|| (MISSING.to_string(), self.theme.muted));
-        let pad = width.saturating_sub(display_width(&text));
+        let (number, number_style, unit, unit_style) = shown.unwrap_or_else(|| {
+            (
+                MISSING.to_string(),
+                self.theme.muted,
+                String::new(),
+                self.theme.muted,
+            )
+        });
+        let pad = width.saturating_sub(display_width(&number) + display_width(&unit));
         // The pad is under 65,536 because the width is a `u16`.
         let x = area.x.saturating_add(pad as u16);
-        buf.set_stringn(x, area.y, &text, width - pad, style);
+        let (after_number, y) = buf.set_stringn(x, area.y, &number, width - pad, number_style);
+        let used = usize::from(after_number - x);
+        buf.set_stringn(
+            after_number,
+            y,
+            &unit,
+            (width - pad).saturating_sub(used),
+            unit_style,
+        );
     }
 }
 
@@ -2115,7 +2143,9 @@ mod tests {
             let row = rows(buf)[1].clone();
             let at = row.chars().position(|c| c == '%').unwrap() as u16;
             let _ = text;
-            buf[(at, 1)].fg
+            // The sign `%` is the unit, and the unit keeps the style of plain
+            // text. The last digit before it holds the colour of the number.
+            buf[(at - 1, 1)].fg
         };
         assert_eq!(find(&one_cell(90.0), "%"), theme.critical);
         assert_eq!(find(&one_cell(70.0), "%"), theme.warning);
@@ -2407,6 +2437,7 @@ mod tests {
             scale: None,
             short: None,
             gradient: None,
+            unit_color: false,
             bits: None,
             bar: None,
             width: None,
@@ -2783,7 +2814,12 @@ mod tests {
         let percent = (start..end)
             .find(|x| buf[(*x, 1)].symbol() == "%")
             .expect("The cell must hold a value in percent.");
-        (chart_color(buf, 1, start, end), Some(buf[(percent, 1)].fg))
+        // The last digit before the sign `%` holds the colour of the number.
+        // The sign is the unit, and it keeps the style of plain text.
+        (
+            chart_color(buf, 1, start, end),
+            Some(buf[(percent - 1, 1)].fg),
+        )
     }
 
     /// Returns the colour of the last character of the chart of one cell. The
@@ -3009,6 +3045,7 @@ mod tests {
             bits: None,
             bar: None,
             gradient: None,
+            unit_color: false,
             width: None,
             flex: None,
             min_width: None,
@@ -3091,7 +3128,7 @@ mod tests {
         colours.dedup();
         let number = (1..59)
             .find(|x| buf[(*x, 1)].symbol() == "%")
-            .map(|x| buf[(x, 1)].fg);
+            .map(|x| buf[(x - 1, 1)].fg);
         (colours, number)
     }
 

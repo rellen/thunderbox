@@ -116,6 +116,13 @@ pub struct PanelOptions<'a> {
     /// panel colours its chart with this gradient, by the height of each cell.
     /// The value `None` is the default, and it gives no gradient.
     pub gradient: Option<&'a Gradient>,
+    /// States whether the unit of a number takes the colour of the number.
+    ///
+    /// A number and its unit form one text, for example `53°C`. The colour of a
+    /// gradient, of a threshold, or of the series applies to the digits. The
+    /// unit takes the style of plain text, unless this field is `true`. The
+    /// default is `false`. ADR 0129 in `docs/contributor/adr` records the rule.
+    pub unit_color: bool,
 }
 
 impl<'a> PanelOptions<'a> {
@@ -152,6 +159,7 @@ impl<'a> PanelOptions<'a> {
             reduce: panel.reduce,
             thresholds: &panel.thresholds,
             gradient: panel.gradient.as_ref(),
+            unit_color: panel.unit_color,
         }
     }
 
@@ -229,13 +237,50 @@ impl<'a> PanelOptions<'a> {
     /// whole number holds no decimal point when the column states no
     /// `decimals`.
     pub fn text(&self, value: f64, config: &FieldConfig) -> String {
+        let (number, unit) = self.text_parts(value, config);
+        format!("{number}{unit}")
+    }
+
+    /// Returns the number and the unit of one value, as two texts.
+    ///
+    /// The join of the two texts is exactly the text that
+    /// [`PanelOptions::text`] returns. An identifier has no unit, so its unit
+    /// text is empty. [`NumberFormat::parts`] states how a number and a unit
+    /// divide for every other column.
+    pub fn text_parts(&self, value: f64, config: &FieldConfig) -> (String, String) {
         if config.identifier {
-            return match config.decimals {
+            let text = match config.decimals {
                 Some(places) => format!("{value:.*}", usize::from(places)),
                 None => format!("{value}"),
             };
+            return (text, String::new());
         }
-        self.format_for(config).text(value)
+        self.format_for(config).parts(value)
+    }
+
+    /// Returns the style that a panel gives to the unit of a number.
+    ///
+    /// This method is the one place that holds the rule of the field
+    /// `unit_color`. The unit takes the style of the number when the field is
+    /// `true`. The unit takes `plain`, the style that the place gives to a
+    /// number that has no colour of its own, when the field is `false`. Each
+    /// place that draws a number with a colour calls this method. ADR 0129 in
+    /// `docs/contributor/adr` records the rule.
+    pub(crate) fn unit_style(&self, number: Style, plain: Style) -> Style {
+        if self.unit_follows_number() {
+            number
+        } else {
+            plain
+        }
+    }
+
+    /// Returns `true` when the unit of a number takes the style of the number.
+    ///
+    /// A place that cannot pass a style to [`PanelOptions::unit_style`] asks
+    /// this question. The gauge panel is such a place, because its widget draws
+    /// the whole label in one style.
+    pub(crate) fn unit_follows_number(&self) -> bool {
+        self.unit_color
     }
 
     /// Returns the `min` and the `max` of the panel, in the unit of the column.
@@ -1831,5 +1876,48 @@ grid = { x = 0, y = 0, w = 6, h = 4 }
                 }
             }
         }
+    }
+
+    #[test]
+    fn text_parts_join_to_the_text_of_the_panel_for_a_number_and_for_an_identifier() {
+        let options = PanelOptions {
+            unit: Some("celsius"),
+            ..Default::default()
+        };
+        let plain = FieldConfig::default();
+        assert_eq!(
+            options.text_parts(53.0, &plain),
+            ("53".to_string(), "°C".to_string())
+        );
+        let identifier = FieldConfig {
+            identifier: true,
+            ..Default::default()
+        };
+        // An identifier has no unit, so its unit text is empty.
+        assert_eq!(
+            options.text_parts(1234.0, &identifier),
+            ("1234".to_string(), String::new())
+        );
+        for config in [&plain, &identifier] {
+            for value in [0.0, 53.0, -4.5, 1.0e9, f64::NAN] {
+                let (number, unit) = options.text_parts(value, config);
+                assert_eq!(format!("{number}{unit}"), options.text(value, config));
+            }
+        }
+    }
+
+    #[test]
+    fn unit_style_returns_the_plain_style_unless_the_panel_states_unit_color() {
+        let number = Style::default().fg(Color::Red);
+        let plain = Style::default().fg(Color::Gray);
+        let off = PanelOptions::default();
+        assert_eq!(off.unit_style(number, plain), plain);
+        assert!(!off.unit_follows_number());
+        let on = PanelOptions {
+            unit_color: true,
+            ..Default::default()
+        };
+        assert_eq!(on.unit_style(number, plain), number);
+        assert!(on.unit_follows_number());
     }
 }
