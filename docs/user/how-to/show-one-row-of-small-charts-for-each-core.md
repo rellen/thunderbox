@@ -4,7 +4,9 @@ This guide adds a grid panel to a dashboard file. The panel draws one cell for
 each core of this machine. A cell holds the name of the core, a small chart of
 its load, the load, a small chart of its temperature, and the temperature.
 The built-in dashboard of the program holds the same panel, so the command
-`cargo run -p thunderbox` shows it with no file.
+`cargo run -p thunderbox` shows it with no file. The built-in panel also draws
+a line between its columns. The section
+[Draw lines between the cells](#draw-lines-between-the-cells) shows how.
 
 ## Add the panel
 
@@ -131,6 +133,8 @@ rules of a gradient.
 
 The panel takes the fewest columns that show every core. Each cell is then as
 wide as the panel allows. The panel adds a column only when the rows cannot hold every cell.
+A line or a box takes room. A panel with a `border` can therefore need more
+columns, or it can draw a note for the cells that do not fit.
 A panel of 4 rows inside the border and 8 cores gives 2 columns. A panel of 2
 rows and 8 cores gives 4 columns.
 
@@ -155,6 +159,46 @@ column holds `C0` to `C3`, and the second column holds `C4` to `C7`. The order
 The panel uses 4 columns at the most, and 6 rows at the most. A number states an
 exact count, as in `columns = 2`. The panel draws a note in its last row when
 the limits leave no room for a core.
+
+## Draw lines between the cells
+
+A line between two cells helps a reader to see where one core ends and the next
+core starts. The field `border` draws such lines. A panel that states no
+`border` draws no line.
+
+1. Add the field `border` after the field `by`:
+
+   ```toml
+   border = { columns = true }
+   ```
+
+The panel now draws a line between two columns of cells. The gap between two
+cells grows from 2 cells to 3 cells, so each chart can lose 1 cell of width. The
+built-in panel `core charts` states this field.
+
+The field takes five keys. Each key is `true` or `false`:
+
+| key | what the panel draws |
+|---|---|
+| `columns` | A line between two columns of cells. |
+| `rows` | A line between two rows of cells. |
+| `join` | A tee where a line reaches the border of the panel. |
+| `outer` | A frame round the grid. |
+| `cells` | A box round each cell. |
+
+Try these tables in place of the table of step 1:
+
+- `border = { columns = true, join = true }` joins each line to the border.
+- `border = { columns = true, rows = true }` adds a line between two rows. The
+  grid then needs 1 more row for each line.
+- `border = { cells = true }` draws a box round each cell. A box takes 3 rows.
+- `border = { columns = true, rows = true, outer = true }` adds a frame round
+  the grid, and the lines join the frame.
+
+The program rejects a table that combines keys that cannot work together. The
+page [The dashboard file](../reference/dashboard-file.md#border-of-a-grid) lists
+those tables. The page [Grid panel](../reference/panels/grid.md#lines-between-the-cells)
+shows each form as a text picture.
 
 ## Give the parts a width or a flex
 

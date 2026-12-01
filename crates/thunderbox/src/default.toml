@@ -159,11 +159,15 @@ expr = "processes"
 # `core`. A part colours its chart and its number with a gradient. The load has
 # the range 0 to 100 percent, and the temperature has the range 40 to 100
 # degrees, so a red part means a core that is near its limit. A machine that
-# reports no temperature shows the symbol of a missing number.
+# reports no temperature shows the symbol of a missing number. The field
+# `border` draws a line between two columns of cells, so a reader sees where
+# one core ends and the next core starts. The panel `cores` draws no line,
+# because a bar of that panel already marks its cell.
 [[panel]]
 title = "core charts"
 kind = "grid"
 by = "core"
+border = { columns = true }
 grid = { x = 0, y = 19, w = 24, h = 6 }
 [[panel.target]]
 name = "load"

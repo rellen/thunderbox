@@ -320,6 +320,7 @@ kind.
 | `rows` | whole number from 1 to 65535, or a table | none | `grid` | The limits of the count of rows of a grid panel. The field takes the same forms as `columns`. The panel uses the rows of its area, and not more rows than the largest count. |
 | `collapsed` | true or false | `false` | `row` | The state that a row panel starts in. |
 | `[[panel.threshold]]` | array of tables | none | `stat`, `gauge`, `bargauge`, `table`, `top` | One bound, and the colour of a value that reaches it. The bound counts bits when the panel states `bits = true`. Such a panel states a threshold or a gradient, and not both. |
+| `border` | table of true or false keys | none | `grid` | The lines between the cells of a grid panel, a frame round the grid, and a box round each cell. The table holds the keys `columns`, `rows`, `join`, `outer`, and `cells`. A key that the table omits is false. The section [Border of a grid](#border-of-a-grid) lists the keys and the rules. |
 | `[[panel.part]]` | array of tables | required for `grid` | `grid` | One part of a cell of a grid panel. The parts stand in the cell in the order of the list. |
 | `[[panel.target]]` | array of tables | none | every kind except `row` | One query of the panel. |
 
@@ -348,7 +349,7 @@ These rules apply to the fields of a panel:
   rejects `bar` on a panel that is not a bar gauge panel. It rejects
   `gradient` on a row panel and on a grid panel. It rejects `collapsed` on a
   panel that is not a row panel. It rejects `by`, `order`, `columns`, `rows`,
-  and `[[panel.part]]` on a panel that is not a grid panel. It rejects a target
+  `border`, and `[[panel.part]]` on a panel that is not a grid panel. It rejects a target
   on a row panel. It rejects a target that states `below = true` on a panel that
   is not a time series panel.
 - A time series panel whose target states `below = true` draws a diverging
@@ -462,6 +463,37 @@ The program rejects a limit of 0, a `min` that is above the `max`, and a key
 that the table does not know. The page [Grid panel](panels/grid.md) states how
 the panel chooses the count of columns inside the limits.
 
+#### Border of a grid
+
+The field `border` of a grid panel is a table of five keys. Each key is `true`
+or `false`. A key that the table omits is `false`, and the writer of the
+dashboard leaves a false key out. A panel that states no `border` draws no line.
+
+```toml
+border = { columns = true, join = true }
+```
+
+| key | what the panel draws |
+|---|---|
+| `columns` | A line between two columns of cells. |
+| `rows` | A line between two rows of cells. |
+| `join` | A tee where a line reaches the border of the panel. The key needs `columns` or `rows`. |
+| `outer` | A frame round the grid, inside the border of the panel. |
+| `cells` | A box round each cell. |
+
+The program rejects these tables:
+
+- a table with a key that it does not know;
+- a table that states `cells` and `columns`, or `cells` and `rows`, because a box
+  round each cell already separates the cells;
+- a table that states `join` and neither `columns` nor `rows`, because the key
+  `join` then has no line to join;
+- a table that states `join` and `outer`, because the lines join the frame, and
+  they do not reach the border of the panel.
+
+The page [Grid panel](panels/grid.md#lines-between-the-cells) shows each form
+as a text picture, and it states the rules of the lines.
+
 #### Table `[[panel.part]]`
 
 A part is one piece of a cell of a grid panel. The field `kind` selects the
@@ -572,6 +604,7 @@ The program rejects a field that it does not know in each of these places:
 - the field `grid` of a panel;
 - a `[[panel.threshold]]` table;
 - a table that states the limits `columns` or `rows` of a grid panel;
+- the table `border` of a grid panel;
 - a `[[panel.part]]` table, and a `[[panel.part.threshold]]` table;
 - a `[[panel.target]]` table;
 - a `[[variable]]` table.
@@ -636,7 +669,7 @@ table `[time]`. Both texts name the same moment.
 | A level of a gradient is not a finite number. | `panel "NAME" states a gradient level that is not a finite number` |
 | A level of a gradient is not larger than the level before it. | `panel "NAME" states the gradient levels A and B in that order. Each level must be larger than the level before it` |
 | A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a gradient and a threshold. | `panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
-| A panel that is not a grid panel states the field `order`, `by`, `columns`, `rows`, or `part`. | `panel "NAME" states the field FIELD. Only a panel of the kind grid reads that field` |
+| A panel that is not a grid panel states the field `order`, `by`, `columns`, `rows`, `border`, or `part`. | `panel "NAME" states the field FIELD. Only a panel of the kind grid reads that field` |
 | A grid panel states the field `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `reduce`, or `threshold`. | `panel "NAME" is a grid and states the field FIELD. A grid reads that field in a part, and not on the panel` |
 | A grid panel states the field `gradient` on the panel itself. | `panel "NAME" is a grid and states the field gradient. A part of a grid states the gradient` |
 | A grid panel states no `by`. | `panel "NAME" is a grid and states no field by. A grid needs the name of the label that makes its cells` |
@@ -644,6 +677,9 @@ table `[time]`. Both texts name the same moment.
 | A grid panel states `columns = 0` or `rows = 0`. | `panel "NAME" states columns = 0. A grid needs 1 column or more`, and the same sentence with `rows` and `row` |
 | A grid panel states a `min` or a `max` of 0 in a table for `columns` or `rows`. | `panel "NAME" states columns.min = 0. A grid needs 1 column or more`, and the same sentence for `max`, and for `rows` |
 | A grid panel states a `min` that is above the `max`. | `panel "NAME" states columns.min = 5 and columns.max = 3. The min must not be above the max`, and the same sentence for `rows` |
+| A grid panel states `cells` and `columns` or `rows` in the field `border`. | `panel "NAME" states the keys cells and KEY in the field border. A box round each cell already separates the cells`, where KEY is `columns` or `rows` |
+| A grid panel states `join` in the field `border`, and it states neither `columns` nor `rows`. | `panel "NAME" states the key join in the field border, and it states no line. The key join needs the key columns or the key rows` |
+| A grid panel states `join` and `outer` in the field `border`. | `panel "NAME" states the keys join and outer in the field border. The lines join the frame, and they do not reach the border of the panel` |
 | A grid panel holds no part. | `panel "NAME" is a grid and holds no part. A grid needs at least one part, as in [[panel.part]]` |
 | A target of a panel that is not a time series panel states `below = true`. | `panel "NAME" states the field below for a target. Only a panel of the kind timeseries draws a series below a zero line` |
 | A panel states the field `min`, and one of its targets states `below = true`. | `panel "NAME" states the field min, and a target of it draws below the zero line. Each side of that chart starts at the zero line` |

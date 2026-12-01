@@ -167,3 +167,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0122](0122-the-title-bar-shows-the-load-average-and-the-usage-of-the-program-for-a-dashboard-that-reads-this-machine.md) | The title bar shows the load average and the usage of the program for a dashboard that reads this machine | Accepted | [ADR 0119](0119-the-program-draws-a-title-bar-in-the-first-row.md) |
 | [0123](0123-a-chart-can-draw-its-line-with-box-drawing-characters.md) | A chart can draw its line with box drawing characters | Accepted | new |
 | [0124](0124-a-line-can-go-through-the-title-bar-and-it-follows-the-padding-of-the-titles.md) | A line can go through the title bar, and it follows the padding of the titles | Accepted | new |
+| [0125](0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md) | A grid panel can draw lines between its cells, a frame, and a box round each cell | Accepted | new |

@@ -350,7 +350,8 @@ table panel and the top panel share. Each column of that sheet takes an equal
 share of the width of the panel, and the text of a cell never changes a width.
 `crates/thunderbox-widgets/src/cells.rs` holds the planner that places equal
 cells in an area. The planner draws nothing. It takes the area and the count of cells. It
-also takes the smallest width and the height of one cell, the gap, and the order.
+also takes the smallest width and the height of one cell. It takes the gap between
+two cells of a row, the gap between two rows, and the order.
 It takes the limits of the columns and of the rows, and the choice of the count
 of columns. The choice `Fewest` takes the fewest columns that show every cell,
 and the grid panel uses it. The choice `Widest` takes as many columns as fit,
@@ -385,6 +386,16 @@ order of columns. The widths of the parts follow the rule of the columns of a ta
 parts a share of the rest, in the ratio of their weights. Each flex part
 takes its `min_width` at the least. A part with `min_width = 0` can take no
 cell, and it then takes no gap ([ADR 0118](adr/0118-a-part-of-a-grid-can-state-its-smallest-width.md)). [ADR 0106](adr/0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md)
+states the rules.
+The field `Panel::border` holds a `GridBorder`, which `crates/thunderbox-dashboard/src/view.rs`
+gives to the grid panel. The function `geometry` of `grid.rs` is the one place
+that turns the border into five values: the area of the grid, the gap of the
+columns, the gap of the rows, the height of a place, and the frame. The planner
+reads those values. A line between two columns is a gap of 3 cells, and a line between two
+rows is a gap of 1 row. A box is a place of 3 rows, so the planner takes the
+smallest width of a cell plus 2. The functions `draw_lines`, `draw_joins`, and
+`draw_frame` draw the lines, the tees, the frame, and the boxes after the panel
+draws its cells. [ADR 0125](adr/0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md)
 states the rules.
 
 [ADR 0007](adr/0007-the-settings-of-a-panel-win-over-the-column.md) states how
@@ -564,7 +575,8 @@ records that decision. `crates/thunderbox/src/default.toml` holds its
 dashboard, and `crates/thunderbox/src/main.rs` holds the loop. That dashboard
 holds eight panels. The panel `cores` is a grid panel that draws a bar for each
 core, in up to three columns. The last panel is a grid panel that draws one cell
-for each core, and it joins the load and the temperature of each core. That dashboard
+for each core, and it joins the load and the temperature of each core. It draws a line
+between its columns ([ADR 0125](adr/0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md)). That dashboard
 states `title_padding = "corners"`, so each title stands between two round
 corners.
 
@@ -688,6 +700,7 @@ documents of each feature that exists.
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |
 | the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107 |
 | the part `bar` of a grid panel, and the built-in panel `cores` | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md#bar), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0121 |
+| the field `border` of a grid panel, which draws lines between the cells, a frame, and a box round each cell | [reference of the dashboard file](../user/reference/dashboard-file.md#border-of-a-grid), [reference](../user/reference/panels/grid.md#lines-between-the-cells), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#draw-lines-between-the-cells) | 0125 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |
 | the field `title_bar_line`, which draws a line through the title bar | [reference of the dashboard file](../user/reference/dashboard-file.md#field-title_bar_line), [how-to](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md#draw-a-line-through-the-title-bar), [reference](../user/reference/command-line.md#title-bar) | 0124 |
 | the title bar, which shows the title, the time range, the refresh rate, the load average and the usage of the program, and the time now | [reference](../user/reference/command-line.md#title-bar), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0119 |

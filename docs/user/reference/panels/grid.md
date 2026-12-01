@@ -83,7 +83,8 @@ adds this panel to a dashboard.
 
 A cell draws its parts in the order of the list `[[panel.part]]`. One empty
 cell stands between two parts. Two empty cells stand between two cells of the
-grid.
+grid, unless the field `border` draws a line there. The section
+[Lines between the cells](#lines-between-the-cells) states that case.
 
 | kind | what the part draws | the keys that it reads |
 |---|---|---|
@@ -362,6 +363,214 @@ rows = { max = 6 }
   columns already give the most rows, so the floor changes no screen.
 - A panel that states no limit takes any count that fits.
 
+## Lines between the cells
+
+The field `border` of a grid panel draws lines between the cells. It can also
+draw a frame round the grid, and a box round each cell. A panel that states no
+`border` draws none of them. The field is a table of five keys. Each key is
+`true` or `false`, and a key that the table omits is `false`:
+
+```toml
+border = { columns = true }
+```
+
+| key | what the panel draws |
+|---|---|
+| `columns` | A line between two columns of cells. |
+| `rows` | A line between two rows of cells. |
+| `join` | A tee at each place where a line reaches the border of the panel. A tee is a line character that joins a line to the border, as `┬` does. |
+| `outer` | A frame round the grid, inside the border of the panel. |
+| `cells` | A box round each cell. |
+
+The program rejects some pairs of keys. The section
+[Border of a grid](../dashboard-file.md#border-of-a-grid) of the page about the
+dashboard file lists them.
+
+A sketch is a text picture of one panel. This table names the seven sketches
+that follow, and it states the keys that are true in each sketch. Each sketch
+shows 10 cells in 3 columns. The cells hold a label only, so the picture stays
+small.
+
+| sketch | the keys that are true |
+|---|---|
+| A | `columns` |
+| B | `columns`, `join` |
+| C | `rows` |
+| D | `columns`, `rows` |
+| E | `outer` |
+| F | `cells` |
+| G | `columns`, `rows`, `outer` |
+
+Sketch A:
+
+```text
+╭cores─────────────╮
+│C0   │ C1   │ C2  │
+│C3   │ C4   │ C5  │
+│C6   │ C7   │ C8  │
+│C9   │      │     │
+╰──────────────────╯
+```
+
+Sketch B:
+
+```text
+╭cores┬──────┬─────╮
+│C0   │ C1   │ C2  │
+│C3   │ C4   │ C5  │
+│C6   │ C7   │ C8  │
+│C9   │      │     │
+╰─────┴──────┴─────╯
+```
+
+Sketch C:
+
+```text
+╭cores───────────╮
+│C0    C1    C2  │
+│────────────────│
+│C3    C4    C5  │
+│────────────────│
+│C6    C7    C8  │
+│────────────────│
+│C9              │
+╰────────────────╯
+```
+
+Sketch D:
+
+```text
+╭cores─────────────╮
+│C0   │ C1   │ C2  │
+│─────┼──────┼─────│
+│C3   │ C4   │ C5  │
+│─────┼──────┼─────│
+│C6   │ C7   │ C8  │
+│─────┼──────┼─────│
+│C9   │      │     │
+╰──────────────────╯
+```
+
+Sketch E:
+
+```text
+╭cores─────────────╮
+│╭────────────────╮│
+││C0    C1    C2  ││
+││C3    C4    C5  ││
+││C6    C7    C8  ││
+││C9              ││
+│╰────────────────╯│
+╰──────────────────╯
+```
+
+Sketch F:
+
+```text
+╭cores────────────╮
+│╭───╮ ╭───╮ ╭───╮│
+││C0 │ │C1 │ │C2 ││
+│╰───╯ ╰───╯ ╰───╯│
+│╭───╮ ╭───╮ ╭───╮│
+││C3 │ │C4 │ │C5 ││
+│╰───╯ ╰───╯ ╰───╯│
+│╭───╮ ╭───╮ ╭───╮│
+││C6 │ │C7 │ │C8 ││
+│╰───╯ ╰───╯ ╰───╯│
+│╭───╮            │
+││C9 │            │
+│╰───╯            │
+╰─────────────────╯
+```
+
+Sketch G:
+
+```text
+╭cores─────────────────╮
+│╭──────┬──────┬──────╮│
+││ C0   │ C1   │ C2   ││
+│├──────┼──────┼──────┤│
+││ C3   │ C4   │ C5   ││
+│├──────┼──────┼──────┤│
+││ C6   │ C7   │ C8   ││
+│├──────┼──────┼──────┤│
+││ C9   │      │      ││
+│╰──────┴──────┴──────╯│
+╰──────────────────────╯
+```
+
+### The line between two columns
+
+- The gap between two cells of one row is 3 cells wide. It holds one space, the
+  character `│`, and one space.
+- The line stands in each row of the grid, from the first row to the last row.
+  It also stands in a row that holds no cell.
+- The row of the note holds no line.
+- A line stands between two columns that hold a cell. No line stands after the
+  last column that holds a cell.
+
+### The line between two rows
+
+- One row of the screen stands between two rows of cells. It holds the
+  character `─` in each cell of the width of the grid.
+- The cell where that line meets a line between two columns holds `┼`.
+- No line stands after the last row of cells. No line stands before the row of
+  the note.
+
+### The join with the border of the panel
+
+- A line between two columns that reaches the top border gives the cell of the
+  border the character `┬`. At the bottom border the character is `┴`.
+- A line between two rows that reaches the left border gives the cell of the
+  border the character `├`. At the right border the character is `┤`.
+- A tee replaces a cell of the border only when that cell holds the plain
+  line character. The title of the panel and its padding therefore stay.
+- A line that does not reach the border gets no tee. A line between two
+  columns does not reach the bottom border when the last row holds the note.
+
+### The frame round the grid
+
+- The frame stands in the outermost cells of the area inside the border of the
+  panel. It has round corners.
+- With `columns` and `outer`, one space stands inside the left line of the
+  frame and inside the right line. Each cell then has the same room on both
+  sides, and the grid is 2 cells narrower.
+- A line between two columns joins the frame with `┬` and `┴`. A line between
+  two rows joins the frame with `├` and `┤`.
+- With `columns` and `outer`, a line between two rows crosses the space inside
+  the frame. It therefore reaches the frame, and it joins the frame. Sketch G
+  shows this rule.
+- The frame keeps its line where the row of the note stands. The note stands
+  inside the frame.
+- When the area inside the frame holds no cell, the panel draws no frame. The
+  note then stands alone.
+
+### The box round each cell
+
+- A box is 3 rows high, and it is 2 cells wider than its cell.
+- One empty cell stands between two boxes of one row. No row stands between two
+  rows of boxes.
+- A place that holds no cell draws no box.
+- With `outer`, the frame stands round the boxes. No line joins the frame.
+
+### Rules that every form keeps
+
+- Each character of a line, of a frame, and of a box takes the style of the
+  border of the panel. A panel that a person selected draws them in the colour
+  of a selected border.
+- A form needs room. A line between two columns takes 1 more cell for each
+  gap. A line between two rows takes 1 more row for each gap. A box takes 3 rows
+  for each cell. A frame takes 2 cells and 2 rows. The panel takes the fewest
+  columns that show every cell with these gaps. A panel can therefore show fewer
+  cells than it showed with no border. The note then counts the cells that do
+  not fit.
+- The limits `columns` and `rows`, the order, the drop of the charts in a narrow
+  cell, and the note keep their rules.
+- A panel draws inside its own area only.
+
+The built-in dashboard states `border = { columns = true }` for the panel
+`core charts`. The panel `cores` states no `border`.
+
 ## Fields that the panel reads
 
 | field | what the panel does with it |
@@ -370,6 +579,7 @@ rows = { max = 6 }
 | `order` | `"rows"` or `"columns"`. The default is `"rows"`. |
 | `columns` | The limits of the count of columns: a number, or a table with `min` and `max`. |
 | `rows` | The limits of the count of rows: a number, or a table with `min` and `max`. |
+| `border` | The lines between the cells, a frame, and a box round each cell: a table of the keys `columns`, `rows`, `join`, `outer`, and `cells`. The default draws none of them. |
 | `[[panel.part]]` | The parts of a cell. The panel needs one part or more. |
 | `[[panel.target]]` | The queries. A target that a part names needs the field `name`. |
 
@@ -415,8 +625,10 @@ part reads `reduce`, because a value part always shows the last number.
 ## Pages that give the reason
 
 - [Show one row of small charts for each core](../../how-to/show-one-row-of-small-charts-for-each-core.md)
-  adds the panel to a dashboard.
+  adds the panel to a dashboard, and it adds the lines between the cells.
 - [Architecture decision record 0106](../../../contributor/adr/0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md)
   states the rules of the panel.
+- [Architecture decision record 0125](../../../contributor/adr/0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md)
+  states the rules of the field `border`.
 - [Architecture decision record 0107](../../../contributor/adr/0107-a-cell-of-a-grid-does-not-hold-a-whole-panel.md)
   states why a cell holds no whole panel.

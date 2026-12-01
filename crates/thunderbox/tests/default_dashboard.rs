@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use thunderbox_core::GridOrder;
-use thunderbox_core::{Dashboard, Field, Gradient, Limit, PanelKind, PartKind, Values};
+use thunderbox_core::{Dashboard, Field, Gradient, GridBorder, Limit, PanelKind, PartKind, Values};
 use thunderbox_dashboard::{DashboardRuntime, PanelState, Snapshot};
 use thunderbox_source::Registry;
 use thunderbox_source_sysinfo::SysinfoSource;
@@ -554,6 +554,47 @@ fn the_grid_of_the_cores_colours_each_part_with_a_gradient_over_its_own_range() 
     assert_eq!(grid.parts[4].unit.as_deref(), Some("celsius"));
 }
 
+/// The grid `core charts` draws a line between two columns of cells, and it
+/// draws no other line. The grid `cores` states no border.
+#[test]
+fn only_the_grid_of_the_core_charts_draws_a_line_between_its_columns() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    for panel in dashboard
+        .panels
+        .iter()
+        .filter(|p| p.kind == PanelKind::Grid)
+    {
+        let want = (panel.title == "core charts").then(|| GridBorder {
+            columns: true,
+            ..GridBorder::default()
+        });
+        assert_eq!(
+            panel.border, want,
+            "The border of the panel {}.",
+            panel.title
+        );
+    }
+}
+
+/// The line stands between the cells of the grid `core charts`, and it stands
+/// in a row that holds no cell.
+#[tokio::test]
+async fn the_grid_of_the_core_charts_draws_a_line_between_two_columns_of_cells() {
+    let all = draw_with_cores(10).await;
+    let top = all
+        .iter()
+        .position(|l| l.contains("core charts"))
+        .expect("The panel must keep its title.");
+    let row = &all[top + 1];
+    let chars: Vec<char> = row.chars().collect();
+    let inside = &chars[1..chars.len() - 1];
+    assert!(
+        inside.contains(&'│'),
+        "The row of C0 must hold a line. {row}"
+    );
+}
+
 /// The grid `cores` draws one cell for each core. A cell holds a label, a bar,
 /// and a number. The bar and the number state the default gradient over the
 /// range 0 to 100, so a red bar means a load near 100 percent. The cells fill
@@ -683,11 +724,12 @@ async fn the_load_chart_takes_three_quarters_of_the_charts_and_the_temperature_c
     let row = first_row(draw_with_cores_and_width(8, 110).await);
     let runs = chart_runs(&row);
     assert_eq!(runs.len(), 4, "{row}");
-    // A cell is 53 cells wide. The label takes 2 cells, the two values take 9,
-    // and four gaps take 4. The charts share the 38 cells that remain. The
-    // shares of 3 to 1 give 28 and 9, and the first chart takes the cell that
-    // does not divide.
-    assert_eq!(runs[..2], [29, 9], "{row}");
+    // The line between the two columns makes the gap 3 cells wide, so a cell is
+    // 52 cells wide. The label takes 2 cells, the two values take 9, and four
+    // gaps take 4. The charts share the 37 cells that remain. The shares of 3
+    // to 1 give 27 and 9, and the first chart takes the cell that does not
+    // divide.
+    assert_eq!(runs[..2], [28, 9], "{row}");
     // A terminal of 20 cells holds one column of 18 cells. The five parts
     // need 4 cells for each chart, and the temperature chart has no room.
     let row = first_row(draw_with_cores_and_width(4, 20).await);
