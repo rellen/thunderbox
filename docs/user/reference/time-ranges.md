@@ -208,6 +208,8 @@ example `now-2m to now`. A held range writes the two moments, for example
 `14:00:00 to 14:02:00 UTC`. A range with one fixed end writes that end on the
 clock, for example `14:00:00 UTC to now`. Each key of the range changes this text
 at once.
+A line can go through the title bar. The line stands between the texts, and it
+does not change them.
 The section "Title bar" of [The command line](command-line.md) states the rules.
 
 ## The sentence of the status row

@@ -60,6 +60,14 @@ pub struct Dashboard {
     /// border, so the padding does not reach it.
     #[serde(default, skip_serializing_if = "TitlePadding::is_default")]
     pub title_padding: TitlePadding,
+    /// The line that goes through the title bar, which is the first row of the
+    /// screen.
+    ///
+    /// A dashboard that states no value takes the form of its `title_padding`.
+    /// [`Dashboard::title_bar_line_in_effect`] returns the form that applies.
+    /// ADR 0124 in `docs/contributor/adr` states the reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_bar_line: Option<TitleBarLine>,
     /// The time range that every panel shares.
     #[serde(default)]
     pub time: TimeRange,
@@ -98,6 +106,17 @@ impl Dashboard {
         toml::to_string_pretty(self).map_err(|e| Error::Dashboard(e.to_string()))
     }
 
+    /// Returns the form of the line that goes through the title bar.
+    ///
+    /// The form is the value of the field `title_bar_line`. A dashboard that
+    /// states no such field takes the form that matches its `title_padding`.
+    #[must_use]
+    pub fn title_bar_line_in_effect(&self) -> TitleBarLine {
+        self.title_bar_line
+            .clone()
+            .unwrap_or_else(|| TitleBarLine::from(&self.title_padding))
+    }
+
     /// Checks that the renderer can show this dashboard.
     ///
     /// # Errors
@@ -106,6 +125,7 @@ impl Dashboard {
     ///
     /// - the field `title_padding` states a text that holds no character, more
     ///   than [`MAX_TITLE_PADDING_CHARS`] characters, or a control character;
+    /// - the field `title_bar_line` states a table with such a text;
     /// - the title is empty;
     /// - the refresh duration has a form that this crate cannot read;
     /// - the refresh duration does not fit in a count of milliseconds;
@@ -215,6 +235,11 @@ impl Dashboard {
         self.title_padding.check().map_err(|reason| {
             Error::Dashboard(format!("The field title_padding is wrong. {reason}"))
         })?;
+        if let Some(line) = &self.title_bar_line {
+            line.check().map_err(|reason| {
+                Error::Dashboard(format!("The field title_bar_line is wrong. {reason}"))
+            })?;
+        }
         if self.title.trim().is_empty() {
             return Err(Error::Dashboard("title must not be empty".into()));
         }
@@ -1708,15 +1733,6 @@ impl TitlePadding {
         }
     }
 
-    /// Returns the names as a list of the form `"none", "space", or "square"`.
-    fn names_text() -> String {
-        let (last, first) = Self::NAMES
-            .split_last()
-            .expect("The list of the names holds a name.");
-        let first: Vec<String> = first.iter().map(|name| format!("\"{name}\"")).collect();
-        format!("{}, or \"{last}\"", first.join(", "))
-    }
-
     /// Returns `true` for the value that a dashboard uses while it states no
     /// padding. The TOML writer asks this question.
     fn is_default(&self) -> bool {
@@ -1733,25 +1749,137 @@ impl TitlePadding {
     /// - a side holds more than [`MAX_TITLE_PADDING_CHARS`] characters;
     /// - a side holds a control character.
     pub fn check(&self) -> std::result::Result<(), String> {
-        let Self::Text { left, right } = self else {
-            return Ok(());
-        };
-        for (key, text) in [("left", left), ("right", right)] {
-            let count = text.chars().count();
-            if count == 0 || count > MAX_TITLE_PADDING_CHARS {
-                return Err(format!(
-                    "The text of the key {key} holds {count} characters. It must hold 1 to \
-                     {MAX_TITLE_PADDING_CHARS} characters."
-                ));
-            }
-            if text.chars().any(char::is_control) {
-                return Err(format!(
-                    "The text of the key {key} holds a control character. A control \
-                     character draws no cell."
-                ));
-            }
+        match self {
+            Self::Text { left, right } => check_side_texts(left, right),
+            _ => Ok(()),
         }
-        Ok(())
+    }
+}
+
+/// Returns the names as a list of the form `"none", "space", or "square"`.
+fn names_text(names: &[&str]) -> String {
+    let (last, first) = names
+        .split_last()
+        .expect("The list of the names holds a name.");
+    let first: Vec<String> = first.iter().map(|name| format!("\"{name}\"")).collect();
+    format!("{}, or \"{last}\"", first.join(", "))
+}
+
+/// Checks the two texts of a table with the keys `left` and `right`.
+///
+/// The fields `title_padding` and `title_bar_line` share this check.
+///
+/// # Errors
+///
+/// The function returns the reason as text in each of these conditions:
+///
+/// - a side holds no character;
+/// - a side holds more than [`MAX_TITLE_PADDING_CHARS`] characters;
+/// - a side holds a control character.
+fn check_side_texts(left: &str, right: &str) -> std::result::Result<(), String> {
+    for (key, text) in [("left", left), ("right", right)] {
+        let count = text.chars().count();
+        if count == 0 || count > MAX_TITLE_PADDING_CHARS {
+            return Err(format!(
+                "The text of the key {key} holds {count} characters. It must hold 1 to \
+                 {MAX_TITLE_PADDING_CHARS} characters."
+            ));
+        }
+        if text.chars().any(char::is_control) {
+            return Err(format!(
+                "The text of the key {key} holds a control character. A control \
+                 character draws no cell."
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Writes a table with the keys `left` and `right`.
+fn serialize_side_texts<S: serde::Serializer>(
+    serializer: S,
+    left: &str,
+    right: &str,
+) -> std::result::Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    let mut map = serializer.serialize_map(Some(2))?;
+    map.serialize_entry("left", left)?;
+    map.serialize_entry("right", right)?;
+    map.end()
+}
+
+/// Reads a field that holds a name, or a table with the keys `left` and `right`.
+///
+/// The fields `title_padding` and `title_bar_line` share this reader. The
+/// members state what differs between the two fields.
+struct NameOrTexts<T> {
+    /// The name of the field, which the errors quote.
+    field: &'static str,
+    /// The words that name the value in the error for an unknown name, with an
+    /// article.
+    noun: &'static str,
+    /// The names that the field takes.
+    names: &'static [&'static str],
+    /// Returns the value that a name states, or `None` for an unknown name.
+    from_name: fn(&str) -> Option<T>,
+    /// Returns the value that a table states.
+    from_texts: fn(String, String) -> T,
+}
+
+impl<'de, T> serde::de::Visitor<'de> for NameOrTexts<T> {
+    type Value = T;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "one of the names {}, or a table with the keys left and right",
+            names_text(self.names)
+        )
+    }
+
+    fn visit_str<E: serde::de::Error>(self, name: &str) -> std::result::Result<T, E> {
+        (self.from_name)(name).ok_or_else(|| {
+            E::custom(format!(
+                "The name {name:?} is not {}. Use one of the names {}, or use a table with \
+                 the keys left and right.",
+                self.noun,
+                names_text(self.names)
+            ))
+        })
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(
+        self,
+        mut map: A,
+    ) -> std::result::Result<T, A::Error> {
+        use serde::de::Error as _;
+        let mut left: Option<String> = None;
+        let mut right: Option<String> = None;
+        while let Some(key) = map.next_key::<String>()? {
+            let slot = match key.as_str() {
+                "left" => &mut left,
+                "right" => &mut right,
+                other => {
+                    return Err(A::Error::custom(format!(
+                        "The key {other:?} is not a key of {}. Use the keys left and right.",
+                        self.field
+                    )));
+                }
+            };
+            if slot.is_some() {
+                return Err(A::Error::custom(format!(
+                    "The key {key} appears two times."
+                )));
+            }
+            *slot = Some(map.next_value()?);
+        }
+        match (left, right) {
+            (Some(left), Some(right)) => Ok((self.from_texts)(left, right)),
+            _ => Err(A::Error::custom(format!(
+                "A table of {} needs both keys, left and right.",
+                self.field
+            ))),
+        }
     }
 }
 
@@ -1760,18 +1888,12 @@ impl Serialize for TitlePadding {
         &self,
         serializer: S,
     ) -> std::result::Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
         match self {
             Self::None => serializer.serialize_str("none"),
             Self::Space => serializer.serialize_str("space"),
             Self::Corners => serializer.serialize_str("corners"),
             Self::Square => serializer.serialize_str("square"),
-            Self::Text { left, right } => {
-                let mut map = serializer.serialize_map(Some(2))?;
-                map.serialize_entry("left", left)?;
-                map.serialize_entry("right", right)?;
-                map.end()
-            }
+            Self::Text { left, right } => serialize_side_texts(serializer, left, right),
         }
     }
 }
@@ -1780,65 +1902,160 @@ impl<'de> Deserialize<'de> for TitlePadding {
     fn deserialize<D: serde::Deserializer<'de>>(
         deserializer: D,
     ) -> std::result::Result<Self, D::Error> {
-        use serde::de::{self, MapAccess, Visitor};
+        deserializer.deserialize_any(NameOrTexts {
+            field: "title_padding",
+            noun: "a title padding",
+            names: &Self::NAMES,
+            from_name: Self::from_name,
+            from_texts: |left, right| Self::Text { left, right },
+        })
+    }
+}
 
-        struct PaddingVisitor;
+/// The line that goes through the title bar, which is the first row of the
+/// screen.
+///
+/// The bar holds up to six parts at the left, and it holds the time now at the
+/// right end. This value states what stands between and around the parts. The
+/// forms `Space`, `Corners`, `Square`, `Tees`, and `Text` draw a line of the
+/// character `─` through the row. They put a text on each side of each part.
+/// The form `Vertical` puts a vertical line between the parts. The form `None`
+/// draws no line, and it separates the parts with spaces.
+///
+/// A dashboard that states no value takes the form of its `title_padding`. The
+/// method [`Dashboard::title_bar_line_in_effect`] returns that form.
+///
+/// The TOML file takes a name, or a table with the keys `left` and `right`:
+///
+/// ```toml
+/// title_bar_line = "corners"
+/// title_bar_line = "vertical"
+/// title_bar_line = { left = "┤ ", right = " ├" }
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum TitleBarLine {
+    /// The row holds no line. Two spaces separate the parts. This value is the
+    /// form of a dashboard that states neither field.
+    #[default]
+    None,
+    /// One space stands on each side of each part: `─ thunderbox ─ now-2m to now ──`.
+    Space,
+    /// A round corner stands on each side of each part:
+    /// `─╮thunderbox╭─╮now-2m to now╭──`.
+    Corners,
+    /// A square corner stands on each side of each part:
+    /// `─┐thunderbox┌─┐now-2m to now┌──`.
+    Square,
+    /// A tee stands on each side of each part: `─┤thunderbox├─┤now-2m to now├──`.
+    Tees,
+    /// A vertical line stands between two parts, and before the time now:
+    /// `thunderbox │ now-2m to now      │ 14:03:22 UTC`.
+    Vertical,
+    /// The dashboard states the text of each side. The text for the left side
+    /// and the text for the right side each hold 1 to
+    /// [`MAX_TITLE_PADDING_CHARS`] characters, and no control character.
+    Text {
+        /// The text that stands before a part.
+        left: String,
+        /// The text that stands after a part.
+        right: String,
+    },
+}
 
-        impl<'de> Visitor<'de> for PaddingVisitor {
-            type Value = TitlePadding;
+impl TitleBarLine {
+    /// The names that a dashboard file can state in place of a table, in the
+    /// order that the error for an unknown name lists them.
+    const NAMES: [&'static str; 6] = ["none", "space", "corners", "square", "tees", "vertical"];
 
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                write!(
-                    f,
-                    "one of the names {}, or a table with the keys left and right",
-                    TitlePadding::names_text()
-                )
-            }
-
-            fn visit_str<E: de::Error>(self, name: &str) -> std::result::Result<Self::Value, E> {
-                TitlePadding::from_name(name).ok_or_else(|| {
-                    E::custom(format!(
-                        "The name {name:?} is not a title padding. Use one of the names {}, or \
-                         use a table with the keys left and right.",
-                        TitlePadding::names_text()
-                    ))
-                })
-            }
-
-            fn visit_map<A: MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> std::result::Result<Self::Value, A::Error> {
-                let mut left: Option<String> = None;
-                let mut right: Option<String> = None;
-                while let Some(key) = map.next_key::<String>()? {
-                    let slot = match key.as_str() {
-                        "left" => &mut left,
-                        "right" => &mut right,
-                        other => {
-                            return Err(de::Error::custom(format!(
-                                "The key {other:?} is not a key of title_padding. Use the \
-                                 keys left and right."
-                            )));
-                        }
-                    };
-                    if slot.is_some() {
-                        return Err(de::Error::custom(format!(
-                            "The key {key} appears two times."
-                        )));
-                    }
-                    *slot = Some(map.next_value()?);
-                }
-                match (left, right) {
-                    (Some(left), Some(right)) => Ok(TitlePadding::Text { left, right }),
-                    _ => Err(de::Error::custom(
-                        "A table of title_padding needs both keys, left and right.",
-                    )),
-                }
-            }
+    /// Returns the value that a name states, or `None` for an unknown name.
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "none" => Some(Self::None),
+            "space" => Some(Self::Space),
+            "corners" => Some(Self::Corners),
+            "square" => Some(Self::Square),
+            "tees" => Some(Self::Tees),
+            "vertical" => Some(Self::Vertical),
+            _ => None,
         }
+    }
 
-        deserializer.deserialize_any(PaddingVisitor)
+    /// Returns the text of each side of a part, for a form that draws a line
+    /// of the character `─`. The form `None` and the form `Vertical` return
+    /// `None`, because they draw no such line.
+    #[must_use]
+    pub fn side_texts(&self) -> Option<(&str, &str)> {
+        match self {
+            Self::None | Self::Vertical => None,
+            Self::Space => Some((" ", " ")),
+            Self::Corners => Some(("╮", "╭")),
+            Self::Square => Some(("┐", "┌")),
+            Self::Tees => Some(("┤", "├")),
+            Self::Text { left, right } => Some((left, right)),
+        }
+    }
+
+    /// Checks the text of each side.
+    ///
+    /// # Errors
+    ///
+    /// This method returns the reason as text in each of these conditions:
+    ///
+    /// - a side holds no character;
+    /// - a side holds more than [`MAX_TITLE_PADDING_CHARS`] characters;
+    /// - a side holds a control character.
+    pub fn check(&self) -> std::result::Result<(), String> {
+        match self {
+            Self::Text { left, right } => check_side_texts(left, right),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl From<&TitlePadding> for TitleBarLine {
+    /// Returns the form of the bar that matches the padding of the titles.
+    fn from(padding: &TitlePadding) -> Self {
+        match padding {
+            TitlePadding::None => Self::None,
+            TitlePadding::Space => Self::Space,
+            TitlePadding::Corners => Self::Corners,
+            TitlePadding::Square => Self::Square,
+            TitlePadding::Text { left, right } => Self::Text {
+                left: left.clone(),
+                right: right.clone(),
+            },
+        }
+    }
+}
+
+impl Serialize for TitleBarLine {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        match self {
+            Self::None => serializer.serialize_str("none"),
+            Self::Space => serializer.serialize_str("space"),
+            Self::Corners => serializer.serialize_str("corners"),
+            Self::Square => serializer.serialize_str("square"),
+            Self::Tees => serializer.serialize_str("tees"),
+            Self::Vertical => serializer.serialize_str("vertical"),
+            Self::Text { left, right } => serialize_side_texts(serializer, left, right),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for TitleBarLine {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        deserializer.deserialize_any(NameOrTexts {
+            field: "title_bar_line",
+            noun: "a title bar line",
+            names: &Self::NAMES,
+            from_name: Self::from_name,
+            from_texts: |left, right| Self::Text { left, right },
+        })
     }
 }
 
@@ -3835,6 +4052,134 @@ options = ["sine"]
         };
         let text = dash.to_toml().expect("The dashboard can be written.");
         assert!(!text.contains("title_padding"), "{text}");
+    }
+
+    /// The seven values of the field `title_bar_line`, each with its line of the file.
+    fn bar_line_values() -> [(&'static str, TitleBarLine); 7] {
+        [
+            ("\"none\"", TitleBarLine::None),
+            ("\"space\"", TitleBarLine::Space),
+            ("\"corners\"", TitleBarLine::Corners),
+            ("\"square\"", TitleBarLine::Square),
+            ("\"tees\"", TitleBarLine::Tees),
+            ("\"vertical\"", TitleBarLine::Vertical),
+            (
+                "{ left = \"┤ \", right = \" ├\" }",
+                TitleBarLine::Text {
+                    left: "┤ ".to_string(),
+                    right: " ├".to_string(),
+                },
+            ),
+        ]
+    }
+
+    #[test]
+    fn title_bar_line_takes_each_of_its_seven_values_and_the_file_writes_it_back() {
+        for (text, want) in bar_line_values() {
+            let line = format!("title_bar_line = {text}");
+            let dash = Dashboard::from_toml(&with_padding(&line)).expect("The value is correct.");
+            assert_eq!(dash.title_bar_line, Some(want), "{line}");
+            let written = dash.to_toml().expect("The dashboard can be written.");
+            let back = Dashboard::from_toml(&written).expect("The text can be read.");
+            assert_eq!(back, dash, "{written}");
+            assert!(written.contains("title_bar_line"), "{written}");
+        }
+    }
+
+    #[test]
+    fn title_bar_line_returns_an_error_for_an_unknown_name_and_lists_the_names() {
+        let error = padding_error("title_bar_line = \"round\"");
+        assert!(error.contains("round"), "{error}");
+        for name in ["none", "space", "corners", "square", "tees", "vertical"] {
+            assert!(error.contains(&format!("\"{name}\"")), "{name}: {error}");
+        }
+    }
+
+    #[test]
+    fn title_bar_line_returns_an_error_for_a_table_with_a_bad_text_and_names_the_field() {
+        for line in [
+            "title_bar_line = { left = \"\", right = \"b\" }",
+            "title_bar_line = { left = \"a\", right = \"abcde\" }",
+            "title_bar_line = { left = \"a\\tb\", right = \"c\" }",
+        ] {
+            let error = padding_error(line);
+            assert!(error.contains("title_bar_line"), "{line} {error}");
+            assert!(!error.contains("title_padding"), "{line} {error}");
+        }
+    }
+
+    #[test]
+    fn title_bar_line_returns_an_error_for_a_table_with_a_wrong_key() {
+        let error = padding_error("title_bar_line = { left = \"a\", right = \"b\", top = \"c\" }");
+        assert!(error.contains("is not a key of title_bar_line"), "{error}");
+        assert!(!error.contains("title_padding"), "{error}");
+        let error = padding_error("title_bar_line = { left = \"a\" }");
+        assert!(
+            error.contains("A table of title_bar_line needs both keys"),
+            "{error}"
+        );
+        assert!(!error.contains("title_padding"), "{error}");
+    }
+
+    #[test]
+    fn a_dashboard_with_no_title_bar_line_takes_the_form_of_its_title_padding() {
+        let pairs = [
+            ("none", TitleBarLine::None),
+            ("space", TitleBarLine::Space),
+            ("corners", TitleBarLine::Corners),
+            ("square", TitleBarLine::Square),
+        ];
+        for (name, want) in pairs {
+            let line = format!("title_padding = \"{name}\"");
+            let dash = Dashboard::from_toml(&with_padding(&line)).expect("The name is correct.");
+            assert_eq!(dash.title_bar_line, None, "{name}");
+            assert_eq!(dash.title_bar_line_in_effect(), want, "{name}");
+        }
+        let dash = Dashboard::from_toml(&with_padding(
+            "title_padding = { left = \"┤ \", right = \" ├\" }",
+        ))
+        .expect("The table is correct.");
+        assert_eq!(
+            dash.title_bar_line_in_effect(),
+            TitleBarLine::Text {
+                left: "┤ ".to_string(),
+                right: " ├".to_string()
+            }
+        );
+        let dash = Dashboard::from_toml("title = \"x\"").expect("The dashboard is correct.");
+        assert_eq!(dash.title_bar_line_in_effect(), TitleBarLine::None);
+    }
+
+    #[test]
+    fn a_stated_title_bar_line_wins_over_the_title_padding() {
+        let text = "title = \"x\"\ntitle_padding = \"corners\"\ntitle_bar_line = \"none\"\n";
+        let dash = Dashboard::from_toml(text).expect("The dashboard is correct.");
+        assert_eq!(dash.title_bar_line_in_effect(), TitleBarLine::None);
+        assert_eq!(dash.title_padding, TitlePadding::Corners);
+    }
+
+    #[test]
+    fn the_writer_leaves_out_a_title_bar_line_that_the_dashboard_does_not_state() {
+        let dash = Dashboard {
+            title: "x".to_string(),
+            ..Dashboard::default()
+        };
+        let text = dash.to_toml().expect("The dashboard can be written.");
+        assert!(!text.contains("title_bar_line"), "{text}");
+    }
+
+    #[test]
+    fn the_side_texts_of_each_form_match_the_form() {
+        let texts = |line: TitleBarLine| {
+            line.side_texts()
+                .map(|(l, r)| (l.to_string(), r.to_string()))
+        };
+        assert_eq!(texts(TitleBarLine::None), None);
+        assert_eq!(texts(TitleBarLine::Vertical), None);
+        assert_eq!(texts(TitleBarLine::Space), Some((" ".into(), " ".into())));
+        assert_eq!(texts(TitleBarLine::Corners), Some(("╮".into(), "╭".into())));
+        assert_eq!(texts(TitleBarLine::Square), Some(("┐".into(), "┌".into())));
+        assert_eq!(texts(TitleBarLine::Tees), Some(("┤".into(), "├".into())));
     }
 }
 

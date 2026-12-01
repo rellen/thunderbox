@@ -2,6 +2,7 @@ title = "thunderbox"
 refresh = "1s"
 # Each title stands between two round corners of the border: ╭─╮cpu╭───╮.
 title_padding = "corners"
+# The title bar states no line, so it follows title_padding and draws corners.
 
 [time]
 from = "now-2m"

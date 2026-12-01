@@ -23,7 +23,7 @@ use ratatui::layout::{Constraint, Layout, Rect, Size};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use thunderbox_core::{
-    Dashboard, PanelKind, RelativeTime, TimeRange, TimeWindow, Timestamp, now_ms,
+    Dashboard, PanelKind, RelativeTime, TimeRange, TimeWindow, Timestamp, TitleBarLine, now_ms,
 };
 use thunderbox_dashboard::{
     Consumed, DashboardRuntime, DashboardView, Key, Snapshot, Variables, row_key, time_key,
@@ -701,29 +701,82 @@ impl BarFacts {
     }
 }
 
-/// The text of the title bar, and the length of the title inside it.
+/// The kind of a run of cells in the title bar. The kind selects the style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BarKind {
+    /// The title of the dashboard. It takes the style of a panel title.
+    Title,
+    /// A character of the line. It takes the style of a panel border.
+    Line,
+    /// Every other cell. It takes no style.
+    Plain,
+}
+
+/// The text of the title bar, and the kind of each run of characters in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TitleBar {
     /// The whole text. It is as wide as the row in cells, or it is empty.
     text: String,
-    /// The number of characters at the start of `text` that hold the title.
-    /// The value is 0 when the row has no room for the title.
-    title_chars: usize,
+    /// The runs of `text`, in order. Each run holds a kind and a number of
+    /// characters. The numbers add up to the number of characters of `text`.
+    /// Two runs that follow each other never hold the same kind.
+    kinds: Vec<(BarKind, usize)>,
 }
 
 impl TitleBar {
+    /// Returns the row that holds these pieces, in order.
+    ///
+    /// The function joins the pieces that hold the same kind, and it drops a
+    /// piece that holds no character.
+    fn from_pieces(pieces: Vec<(BarKind, String)>) -> Self {
+        let mut text = String::new();
+        let mut kinds: Vec<(BarKind, usize)> = Vec::new();
+        for (kind, piece) in pieces {
+            let count = piece.chars().count();
+            if count == 0 {
+                continue;
+            }
+            text.push_str(&piece);
+            match kinds.last_mut() {
+                Some((last, total)) if *last == kind => *total += count,
+                _ => kinds.push((kind, count)),
+            }
+        }
+        Self { text, kinds }
+    }
+
+    /// Returns the number of characters at the start of the row that hold the
+    /// title. The value is 0 when the row has no room for the title. Only the
+    /// tests ask this question.
+    #[cfg(test)]
+    fn title_chars(&self) -> usize {
+        self.kinds
+            .iter()
+            .filter(|(kind, _)| *kind == BarKind::Title)
+            .map(|(_, count)| count)
+            .sum()
+    }
+
     /// Returns the row as a line. The title takes the style of a panel title.
-    fn line(&self, title_style: ratatui::style::Style) -> Line<'static> {
-        let split = self
-            .text
-            .char_indices()
-            .nth(self.title_chars)
-            .map_or(self.text.len(), |(at, _)| at);
-        let (title, rest) = self.text.split_at(split);
-        Line::from(vec![
-            Span::styled(title.to_string(), title_style),
-            Span::raw(rest.to_string()),
-        ])
+    /// Each character of the line takes the style of a panel border.
+    fn line(&self, theme: &Theme) -> Line<'static> {
+        let mut rest = self.text.as_str();
+        let mut spans = Vec::with_capacity(self.kinds.len());
+        for (kind, count) in &self.kinds {
+            let split = rest
+                .char_indices()
+                .nth(*count)
+                .map_or(rest.len(), |(at, _)| at);
+            let (run, after) = rest.split_at(split);
+            rest = after;
+            let span = match kind {
+                BarKind::Title => Span::styled(run.to_string(), theme.title),
+                BarKind::Line => Span::styled(run.to_string(), theme.border),
+                BarKind::Plain => Span::raw(run.to_string()),
+            };
+            spans.push(span);
+        }
+        Line::from(spans)
     }
 }
 
@@ -736,13 +789,126 @@ fn cells(text: &str) -> usize {
     Span::raw(text).width()
 }
 
+/// Returns the pieces of a row that holds no line.
+///
+/// Two spaces separate the parts. Spaces fill the room before the time now.
+/// The function returns `None` when the row needs more than `width` cells.
+fn plain_pieces(
+    parts: &[(BarKind, &str)],
+    clock: &str,
+    width: usize,
+) -> Option<Vec<(BarKind, String)>> {
+    let clock_cells = cells(clock);
+    let mut pieces = Vec::new();
+    let mut left_cells = 0;
+    for (index, (kind, part)) in parts.iter().enumerate() {
+        if index > 0 {
+            pieces.push((BarKind::Plain, BAR_GAP.to_string()));
+            left_cells += cells(BAR_GAP);
+        }
+        pieces.push((*kind, (*part).to_string()));
+        left_cells += cells(part);
+    }
+    let needs = if parts.is_empty() {
+        clock_cells
+    } else {
+        left_cells + cells(BAR_GAP) + clock_cells
+    };
+    if needs > width {
+        return None;
+    }
+    pieces.push((BarKind::Plain, " ".repeat(width - left_cells - clock_cells)));
+    pieces.push((BarKind::Plain, clock.to_string()));
+    Some(pieces)
+}
+
+/// Returns the pieces of a row for the form `vertical`.
+///
+/// A vertical line stands between two parts, and it stands before the time now.
+/// A row that holds no part at the left draws no line. The function returns
+/// `None` when the row needs more than `width` cells.
+fn vertical_pieces(
+    parts: &[(BarKind, &str)],
+    clock: &str,
+    width: usize,
+) -> Option<Vec<(BarKind, String)>> {
+    if parts.is_empty() {
+        return plain_pieces(parts, clock, width);
+    }
+    let mut pieces = Vec::new();
+    let mut used = 0;
+    for (index, (kind, part)) in parts.iter().enumerate() {
+        if index > 0 {
+            pieces.push((BarKind::Plain, " ".to_string()));
+            pieces.push((BarKind::Line, "│".to_string()));
+            pieces.push((BarKind::Plain, " ".to_string()));
+            used += 3;
+        }
+        pieces.push((*kind, (*part).to_string()));
+        used += cells(part);
+    }
+    // After the last part stand one space or more, then the line, then one
+    // space.
+    let clock_cells = cells(clock);
+    if used + 3 + clock_cells > width {
+        return None;
+    }
+    pieces.push((BarKind::Plain, " ".repeat(width - used - 2 - clock_cells)));
+    pieces.push((BarKind::Line, "│".to_string()));
+    pieces.push((BarKind::Plain, " ".to_string()));
+    pieces.push((BarKind::Plain, clock.to_string()));
+    Some(pieces)
+}
+
+/// Returns the pieces of a row that holds a line of the character `─`.
+///
+/// The text `left` stands before each part, and the text `right` stands after
+/// it. The row starts and ends with one `─`, and a run of `─` of one or more
+/// fills the room before the time now. The function returns `None` when the
+/// row needs more than `width` cells.
+fn lined_pieces(
+    parts: &[(BarKind, &str)],
+    clock: &str,
+    width: usize,
+    (left, right): (&str, &str),
+) -> Option<Vec<(BarKind, String)>> {
+    let line = |text: &str| (BarKind::Line, text.to_string());
+    let mut pieces = Vec::new();
+    let mut used = 0;
+    if !parts.is_empty() {
+        pieces.push(line("─"));
+        used += 1;
+    }
+    for (index, (kind, part)) in parts.iter().enumerate() {
+        if index > 0 {
+            pieces.push(line("─"));
+            used += 1;
+        }
+        pieces.push(line(left));
+        pieces.push((*kind, (*part).to_string()));
+        pieces.push(line(right));
+        used += cells(left) + cells(part) + cells(right);
+    }
+    let end = cells(left) + cells(clock) + cells(right) + 1;
+    if used + 1 + end > width {
+        return None;
+    }
+    pieces.push(line(&"─".repeat(width - used - end)));
+    pieces.push(line(left));
+    pieces.push((BarKind::Plain, clock.to_string()));
+    pieces.push(line(right));
+    pieces.push(line("─"));
+    Some(pieces)
+}
+
 /// Chooses the parts of the title bar that fit `width` cells, and writes them.
 ///
 /// The row holds up to seven parts. The title, the range, the refresh rate, and
-/// the three texts of `usage` stand at the left, in that order, and two spaces
-/// separate them. The `usage` argument holds the load average, the share of the
-/// processor, and the memory. The time now stands at the right end. When the
-/// row is too narrow, the parts leave in this order:
+/// the three texts of `usage` stand at the left, in that order. The time now
+/// stands at the right end. The argument `form` states what stands between the
+/// parts. The form `none` puts two spaces between them. Every other form
+/// draws a line, as ADR 0124 in `docs/contributor/adr` states. When the row is
+/// too narrow, the parts leave in this order:
 ///
 /// 1. the memory;
 /// 2. the share of the processor;
@@ -751,9 +917,14 @@ fn cells(text: &str) -> usize {
 /// 5. the refresh rate;
 /// 6. the time range.
 ///
-/// The time now leaves last. The function cuts no part in the middle. It
-/// returns an empty row when not even the time now fits. A part that is empty
-/// takes no room. The function counts cells, and it does not count characters.
+/// The function measures each choice of parts in the form that `form` states.
+/// A form that draws a line needs more cells, so a part leaves sooner.
+///
+/// The time now leaves last. The function cuts no part in the middle. When the
+/// time now does not fit in the form, the row holds the time now with no line,
+/// if it fits so. The function returns an empty row when not even the plain
+/// time now fits. A part that is empty takes no room and no line character.
+/// The function counts cells, and it does not count characters.
 ///
 /// The function draws nothing. The caller draws the text.
 fn title_bar(
@@ -763,16 +934,12 @@ fn title_bar(
     usage: [&str; 3],
     clock: &str,
     width: u16,
+    form: &TitleBarLine,
 ) -> TitleBar {
     let width = usize::from(width);
     let [load, cpu, memory] = usage;
-    let clock_cells = cells(clock);
-    let empty = TitleBar {
-        text: String::new(),
-        title_chars: 0,
-    };
-    if clock_cells > width {
-        return empty;
+    if cells(clock) > width {
+        return TitleBar::from_pieces(Vec::new());
     }
     let candidates: [(bool, Vec<&str>); 7] = [
         (true, vec![title, range, refresh, load, cpu, memory]),
@@ -784,29 +951,35 @@ fn title_bar(
         (false, vec![]),
     ];
     for (with_title, parts) in candidates {
-        let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
-        let left = parts.join(BAR_GAP);
-        let left_cells = cells(&left);
-        let needs = if parts.is_empty() {
-            clock_cells
-        } else {
-            left_cells + cells(BAR_GAP) + clock_cells
+        let parts: Vec<(BarKind, &str)> = parts
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .enumerate()
+            .map(|(index, part)| {
+                let is_title = index == 0 && with_title && !title.is_empty();
+                (
+                    if is_title {
+                        BarKind::Title
+                    } else {
+                        BarKind::Plain
+                    },
+                    part,
+                )
+            })
+            .collect();
+        let pieces = match form {
+            TitleBarLine::None => plain_pieces(&parts, clock, width),
+            TitleBarLine::Vertical => vertical_pieces(&parts, clock, width),
+            other => other
+                .side_texts()
+                .and_then(|sides| lined_pieces(&parts, clock, width, sides)),
         };
-        if needs > width {
-            continue;
+        if let Some(pieces) = pieces {
+            return TitleBar::from_pieces(pieces);
         }
-        let title_chars = if with_title && !title.is_empty() {
-            title.chars().count()
-        } else {
-            0
-        };
-        let fill = " ".repeat(width - left_cells - clock_cells);
-        return TitleBar {
-            text: format!("{left}{fill}{clock}"),
-            title_chars,
-        };
     }
-    empty
+    // No choice fits in the form. The time now fits with no line.
+    TitleBar::from_pieces(plain_pieces(&[], clock, width).unwrap_or_default())
 }
 
 /// The areas of the rows of the screen.
@@ -1292,6 +1465,7 @@ fn draw_frame(
         .any(|panel| panel.kind == PanelKind::Row);
 
     let refresh = refresh_text(dash.refresh_interval());
+    let form = dashboard.title_bar_line_in_effect();
     terminal.draw(|frame| {
         let ScreenAreas {
             title,
@@ -1317,8 +1491,9 @@ fn draw_frame(
                 usage,
                 &bar.clock,
                 title.width,
+                &form,
             );
-            let line = row.line(Theme::default().title);
+            let line = row.line(&Theme::default());
             frame.render_widget(Paragraph::new(line), title);
         }
 
@@ -3021,7 +3196,15 @@ mod tests {
     /// Returns the text of the title bar of a dashboard that is called
     /// `thunderbox`, at the width.
     fn bar_at(range: &str, width: u16) -> TitleBar {
-        title_bar("thunderbox", range, REFRESH, NO_USAGE, CLOCK, width)
+        title_bar(
+            "thunderbox",
+            range,
+            REFRESH,
+            NO_USAGE,
+            CLOCK,
+            width,
+            &TitleBarLine::None,
+        )
     }
 
     #[test]
@@ -3230,13 +3413,21 @@ mod tests {
 
     #[test]
     fn a_dashboard_with_no_title_takes_no_room_for_one() {
-        let bar = title_bar("", LIVE_RANGE, REFRESH, NO_USAGE, CLOCK, 60);
+        let bar = title_bar(
+            "",
+            LIVE_RANGE,
+            REFRESH,
+            NO_USAGE,
+            CLOCK,
+            60,
+            &TitleBarLine::None,
+        );
         assert!(
             bar.text.starts_with("now-2m to now  refresh 1000 ms"),
             "{}",
             bar.text
         );
-        assert_eq!(bar.title_chars, 0);
+        assert_eq!(bar.title_chars(), 0);
     }
 
     #[test]
@@ -3244,7 +3435,7 @@ mod tests {
         use ratatui::style::Modifier;
         use ratatui::widgets::Widget;
         let bar = bar_at(LIVE_RANGE, 110);
-        let line = bar.line(Theme::default().title);
+        let line = bar.line(&Theme::default());
         let area = Rect::new(0, 0, 110, 1);
         let mut buffer = ratatui::buffer::Buffer::empty(area);
         Paragraph::new(line).render(area, &mut buffer);
@@ -3260,7 +3451,7 @@ mod tests {
                 "The cell {x} is not part of the title."
             );
         }
-        let narrow = bar_at(LIVE_RANGE, 44).line(Theme::default().title);
+        let narrow = bar_at(LIVE_RANGE, 44).line(&Theme::default());
         let mut buffer = ratatui::buffer::Buffer::empty(Rect::new(0, 0, 44, 1));
         Paragraph::new(narrow).render(Rect::new(0, 0, 44, 1), &mut buffer);
         assert!(
@@ -3565,7 +3756,18 @@ mod tests {
 
     #[test]
     fn the_usage_leaves_the_title_bar_before_every_other_part_in_the_order_memory_cpu_load() {
-        let at = |width| title_bar("thunderbox", LIVE_RANGE, REFRESH, USAGE, CLOCK, width).text;
+        let at = |width| {
+            title_bar(
+                "thunderbox",
+                LIVE_RANGE,
+                REFRESH,
+                USAGE,
+                CLOCK,
+                width,
+                &TitleBarLine::None,
+            )
+            .text
+        };
         // The widths: 10 + 2 + 13 + 2 + 15 + 2 + 19 + 2 + 8 + 2 + 8 + 2 + 12.
         let all = at(97);
         assert!(
@@ -3612,7 +3814,18 @@ mod tests {
 
     #[test]
     fn the_title_bar_with_the_usage_holds_each_part_at_140_110_80_and_50_cells() {
-        let at = |width| title_bar("thunderbox", LIVE_RANGE, REFRESH, USAGE, CLOCK, width).text;
+        let at = |width| {
+            title_bar(
+                "thunderbox",
+                LIVE_RANGE,
+                REFRESH,
+                USAGE,
+                CLOCK,
+                width,
+                &TitleBarLine::None,
+            )
+            .text
+        };
         let wide = at(140);
         assert!(
             wide.starts_with(&format!(
@@ -3643,14 +3856,23 @@ mod tests {
     fn the_title_bar_with_no_usage_is_the_title_bar_of_adr_0119() {
         for width in 0..=120 {
             assert_eq!(
-                title_bar("thunderbox", LIVE_RANGE, REFRESH, NO_USAGE, CLOCK, width),
+                title_bar(
+                    "thunderbox",
+                    LIVE_RANGE,
+                    REFRESH,
+                    NO_USAGE,
+                    CLOCK,
+                    width,
+                    &TitleBarLine::None
+                ),
                 title_bar(
                     "thunderbox",
                     LIVE_RANGE,
                     REFRESH,
                     ["", "", ""],
                     CLOCK,
-                    width
+                    width,
+                    &TitleBarLine::None
                 ),
             );
         }
@@ -3663,13 +3885,32 @@ mod tests {
         // Each of these characters takes two cells.
         let title = "中央処理装置";
         for width in 0..=80 {
-            let bar = title_bar(title, LIVE_RANGE, REFRESH, USAGE, CLOCK, width);
+            let bar = title_bar(
+                title,
+                LIVE_RANGE,
+                REFRESH,
+                USAGE,
+                CLOCK,
+                width,
+                &TitleBarLine::None,
+            );
             if !bar.text.is_empty() {
                 assert_eq!(cells(&bar.text), usize::from(width), "{}", bar.text);
             }
         }
         // The title takes 12 cells, so the four parts need 58 cells and not 52.
-        let at = |width| title_bar(title, LIVE_RANGE, REFRESH, NO_USAGE, CLOCK, width).text;
+        let at = |width| {
+            title_bar(
+                title,
+                LIVE_RANGE,
+                REFRESH,
+                NO_USAGE,
+                CLOCK,
+                width,
+                &TitleBarLine::None,
+            )
+            .text
+        };
         assert!(at(58).starts_with(title), "{}", at(58));
         assert!(!at(57).contains(title), "{}", at(57));
     }
@@ -3677,9 +3918,17 @@ mod tests {
     #[test]
     fn the_line_of_a_wide_title_splits_after_the_title() {
         let title = "中央処理装置";
-        let bar = title_bar(title, LIVE_RANGE, REFRESH, NO_USAGE, CLOCK, 80);
-        assert_eq!(bar.title_chars, 6);
-        let line = bar.line(Theme::default().title);
+        let bar = title_bar(
+            title,
+            LIVE_RANGE,
+            REFRESH,
+            NO_USAGE,
+            CLOCK,
+            80,
+            &TitleBarLine::None,
+        );
+        assert_eq!(bar.title_chars(), 6);
+        let line = bar.line(&Theme::default());
         assert_eq!(line.spans[0].content, title);
     }
 
@@ -3738,5 +3987,537 @@ mod tests {
             .clone()
             .with_usage(UsageTexts::new(&invented_usage()));
         assert!(!draws(&last, &now), "The texts are the same.");
+    }
+}
+
+/// Tests for the line that goes through the title bar. ADR 0124 in
+/// `docs/contributor/adr` records the rules.
+#[cfg(test)]
+mod title_line_tests {
+    use super::*;
+    use ratatui::style::Modifier;
+    use ratatui::widgets::Widget;
+
+    const TITLE: &str = "thunderbox";
+    const RANGE: &str = "now-2m to now";
+    const REFRESH: &str = "refresh 1000 ms";
+    const CLOCK: &str = "14:03:22 UTC";
+    const LOAD: &str = "load 1.52 1.34 1.20";
+    const CPU: &str = "cpu 0.8%";
+    const MEM: &str = "mem 24Mi";
+    const USAGE: [&str; 3] = [LOAD, CPU, MEM];
+    const NO_USAGE: [&str; 3] = ["", "", ""];
+    /// The widest terminal that the tests measure.
+    const WIDEST: u16 = 140;
+
+    /// Returns the seven forms, each with its name.
+    fn forms() -> Vec<(&'static str, TitleBarLine)> {
+        vec![
+            ("none", TitleBarLine::None),
+            ("space", TitleBarLine::Space),
+            ("corners", TitleBarLine::Corners),
+            ("square", TitleBarLine::Square),
+            ("tees", TitleBarLine::Tees),
+            ("vertical", TitleBarLine::Vertical),
+            ("table", table_form()),
+        ]
+    }
+
+    /// Returns the forms that draw a line of the character `─`.
+    fn lined_forms() -> Vec<(&'static str, TitleBarLine)> {
+        forms()
+            .into_iter()
+            .filter(|(_, form)| form.side_texts().is_some())
+            .collect()
+    }
+
+    fn table_form() -> TitleBarLine {
+        TitleBarLine::Text {
+            left: "┤ ".to_string(),
+            right: " ├".to_string(),
+        }
+    }
+
+    /// Returns the row of the standard dashboard.
+    fn bar(usage: [&str; 3], width: u16, form: &TitleBarLine) -> TitleBar {
+        title_bar(TITLE, RANGE, REFRESH, usage, CLOCK, width, form)
+    }
+
+    /// Returns the title bar as the code of ADR 0119 built it, which the form
+    /// `none` must keep. The function returns the text and the length of the
+    /// title.
+    fn row_of_adr_0119(
+        title: &str,
+        range: &str,
+        refresh: &str,
+        usage: [&str; 3],
+        clock: &str,
+        width: u16,
+    ) -> (String, usize) {
+        let width = usize::from(width);
+        let [load, cpu, memory] = usage;
+        let clock_cells = cells(clock);
+        if clock_cells > width {
+            return (String::new(), 0);
+        }
+        let candidates: [(bool, Vec<&str>); 7] = [
+            (true, vec![title, range, refresh, load, cpu, memory]),
+            (true, vec![title, range, refresh, load, cpu]),
+            (true, vec![title, range, refresh, load]),
+            (true, vec![title, range, refresh]),
+            (false, vec![range, refresh]),
+            (false, vec![range]),
+            (false, vec![]),
+        ];
+        for (with_title, parts) in candidates {
+            let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+            let left = parts.join("  ");
+            let left_cells = cells(&left);
+            let needs = if parts.is_empty() {
+                clock_cells
+            } else {
+                left_cells + 2 + clock_cells
+            };
+            if needs > width {
+                continue;
+            }
+            let title_chars = if with_title && !title.is_empty() {
+                title.chars().count()
+            } else {
+                0
+            };
+            let fill = " ".repeat(width - left_cells - clock_cells);
+            return (format!("{left}{fill}{clock}"), title_chars);
+        }
+        (String::new(), 0)
+    }
+
+    /// Returns the parts that a row holds, in the order of the row.
+    fn parts_in(text: &str) -> Vec<&'static str> {
+        [TITLE, RANGE, REFRESH, LOAD, CPU, MEM]
+            .into_iter()
+            .filter(|part| text.contains(part))
+            .collect()
+    }
+
+    #[test]
+    fn the_form_none_gives_the_title_bar_of_adr_0119_at_every_width_from_0_to_140() {
+        let wide_title = "中央処理装置";
+        for title in [TITLE, "", wide_title] {
+            for usage in [USAGE, NO_USAGE, ["", CPU, ""]] {
+                for width in 0..=WIDEST {
+                    let new = title_bar(
+                        title,
+                        RANGE,
+                        REFRESH,
+                        usage,
+                        CLOCK,
+                        width,
+                        &TitleBarLine::None,
+                    );
+                    let (text, title_chars) =
+                        row_of_adr_0119(title, RANGE, REFRESH, usage, CLOCK, width);
+                    assert_eq!(new.text, text, "{title:?} {usage:?} {width}");
+                    assert_eq!(new.title_chars(), title_chars, "{title:?} {width}");
+                    assert!(
+                        new.kinds.iter().all(|(kind, _)| *kind != BarKind::Line),
+                        "The form none holds no line. Width {width}."
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_form_draws_the_exact_row_at_116_cells() {
+        let want = [
+            "thunderbox  now-2m to now  refresh 1000 ms  load 1.52 1.34 1.20  cpu 0.8%  mem 24Mi                     14:03:22 UTC",
+            "─ thunderbox ─ now-2m to now ─ refresh 1000 ms ─ load 1.52 1.34 1.20 ─ cpu 0.8% ─ mem 24Mi ────────── 14:03:22 UTC ─",
+            "─╮thunderbox╭─╮now-2m to now╭─╮refresh 1000 ms╭─╮load 1.52 1.34 1.20╭─╮cpu 0.8%╭─╮mem 24Mi╭──────────╮14:03:22 UTC╭─",
+            "─┐thunderbox┌─┐now-2m to now┌─┐refresh 1000 ms┌─┐load 1.52 1.34 1.20┌─┐cpu 0.8%┌─┐mem 24Mi┌──────────┐14:03:22 UTC┌─",
+            "─┤thunderbox├─┤now-2m to now├─┤refresh 1000 ms├─┤load 1.52 1.34 1.20├─┤cpu 0.8%├─┤mem 24Mi├──────────┤14:03:22 UTC├─",
+            "thunderbox │ now-2m to now │ refresh 1000 ms │ load 1.52 1.34 1.20 │ cpu 0.8% │ mem 24Mi              │ 14:03:22 UTC",
+            "─┤ thunderbox ├─┤ now-2m to now ├─┤ refresh 1000 ms ├─┤ load 1.52 1.34 1.20 ├─┤ cpu 0.8% ├─────────┤ 14:03:22 UTC ├─",
+        ];
+        for ((name, form), want) in forms().into_iter().zip(want) {
+            let got = bar(USAGE, 116, &form).text;
+            assert_eq!(got, want, "The form {name}.");
+            assert_eq!(cells(&got), 116, "The form {name}.");
+        }
+    }
+
+    #[test]
+    fn each_form_draws_the_exact_row_at_60_cells() {
+        let want = [
+            "thunderbox  now-2m to now  refresh 1000 ms      14:03:22 UTC",
+            "─ now-2m to now ─ refresh 1000 ms ─────────── 14:03:22 UTC ─",
+            "─╮now-2m to now╭─╮refresh 1000 ms╭───────────╮14:03:22 UTC╭─",
+            "─┐now-2m to now┌─┐refresh 1000 ms┌───────────┐14:03:22 UTC┌─",
+            "─┤now-2m to now├─┤refresh 1000 ms├───────────┤14:03:22 UTC├─",
+            "thunderbox │ now-2m to now │ refresh 1000 ms  │ 14:03:22 UTC",
+            "─┤ now-2m to now ├─┤ refresh 1000 ms ├─────┤ 14:03:22 UTC ├─",
+        ];
+        for ((name, form), want) in forms().into_iter().zip(want) {
+            let got = bar(USAGE, 60, &form).text;
+            assert_eq!(got, want, "The form {name}.");
+        }
+    }
+
+    #[test]
+    fn each_form_fills_the_terminal_to_the_exact_cell_at_every_width_from_0_to_140() {
+        let wide_title = "中央処理装置";
+        for (name, form) in forms() {
+            for title in [TITLE, wide_title, ""] {
+                for usage in [USAGE, NO_USAGE] {
+                    for width in 0..=WIDEST {
+                        let row = title_bar(title, RANGE, REFRESH, usage, CLOCK, width, &form);
+                        if cells(CLOCK) > usize::from(width) {
+                            assert!(row.text.is_empty(), "{name} {width}");
+                        } else {
+                            assert_eq!(
+                                cells(&row.text),
+                                usize::from(width),
+                                "The form {name} at width {width}: {}",
+                                row.text
+                            );
+                        }
+                        let counted: usize = row.kinds.iter().map(|(_, count)| count).sum();
+                        assert_eq!(counted, row.text.chars().count(), "{name} {width}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_form_cuts_no_part_at_any_width() {
+        for (name, form) in forms() {
+            for width in 0..=WIDEST {
+                let row = bar(USAGE, width, &form).text;
+                for (part, cut) in [
+                    (TITLE, "thunder"),
+                    (RANGE, "now-2m"),
+                    (REFRESH, "refresh"),
+                    (LOAD, "load"),
+                    (CPU, "cpu"),
+                    (MEM, "mem"),
+                ] {
+                    assert_eq!(
+                        row.contains(part),
+                        row.contains(cut),
+                        "The form {name} cut `{part}` at width {width}: {row}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_form_drops_the_parts_in_the_order_of_adr_0119() {
+        let order: [&[&str]; 7] = [
+            &[TITLE, RANGE, REFRESH, LOAD, CPU, MEM],
+            &[TITLE, RANGE, REFRESH, LOAD, CPU],
+            &[TITLE, RANGE, REFRESH, LOAD],
+            &[TITLE, RANGE, REFRESH],
+            &[RANGE, REFRESH],
+            &[RANGE],
+            &[],
+        ];
+        for (name, form) in forms() {
+            let mut last = 0;
+            for width in (0..=WIDEST).rev() {
+                let row = bar(USAGE, width, &form).text;
+                let held = parts_in(&row);
+                let step = order
+                    .iter()
+                    .position(|set| **set == *held)
+                    .unwrap_or_else(|| panic!("The form {name} at {width} holds {held:?}."));
+                assert!(
+                    step >= last,
+                    "The form {name} at {width} brought a part back: {held:?}"
+                );
+                last = step;
+            }
+            assert_eq!(last, 6, "The form {name} must end with no part.");
+        }
+    }
+
+    #[test]
+    fn a_form_with_a_line_needs_more_cells_than_the_form_none_for_the_same_parts() {
+        // The width at which the title appears, so the first four parts stand
+        // in the row.
+        let first_width = |form: &TitleBarLine| {
+            (0..=WIDEST)
+                .find(|width| bar(NO_USAGE, *width, form).text.contains(TITLE))
+                .expect("The parts fit in 140 cells.")
+        };
+        let none = first_width(&TitleBarLine::None);
+        // The parts take 10, 13, and 15 cells, two gaps take 4, and the time now
+        // takes 12 cells, with two spaces before it.
+        assert_eq!(none, 56);
+        for (name, form) in forms() {
+            if name == "none" {
+                continue;
+            }
+            assert!(first_width(&form) > none, "The form {name}.");
+        }
+        // Each part takes 2 cells more, each gap takes 1 cell, and each end takes
+        // 1 cell. The run in the middle takes 1 cell at least.
+        assert_eq!(first_width(&TitleBarLine::Corners), 63);
+        assert_eq!(first_width(&TitleBarLine::Space), 63);
+        assert_eq!(first_width(&TitleBarLine::Vertical), 59);
+    }
+
+    #[test]
+    fn a_row_with_a_line_holds_one_dash_or_more_between_the_last_part_and_the_time_now() {
+        for (name, form) in lined_forms() {
+            let (left, right) = form.side_texts().expect("The form draws a line.");
+            for width in 0..=WIDEST {
+                let row = bar(USAGE, width, &form).text;
+                let tail = format!("{left}{CLOCK}{right}─");
+                let Some(before) = row.strip_suffix(&tail) else {
+                    continue;
+                };
+                let dashes = before.chars().rev().take_while(|c| *c == '─').count();
+                assert!(dashes >= 1, "The form {name} at {width}: {row}");
+                assert!(
+                    row.starts_with('─'),
+                    "The form {name} at {width} starts with a dash: {row}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_with_a_line_and_no_part_is_a_run_of_dashes_then_the_time_now() {
+        for (name, form) in lined_forms() {
+            let (left, right) = form.side_texts().expect("The form draws a line.");
+            let row = title_bar("", "", "", NO_USAGE, CLOCK, 40, &form).text;
+            let want = format!(
+                "{}{left}{CLOCK}{right}─",
+                "─".repeat(40 - cells(left) - cells(right) - cells(CLOCK) - 1)
+            );
+            assert_eq!(row, want, "The form {name}.");
+            assert!(row.starts_with('─'), "The form {name}.");
+        }
+    }
+
+    #[test]
+    fn a_row_with_a_line_and_no_room_for_a_part_holds_the_dashes_and_the_time_now() {
+        let row = bar(USAGE, 30, &TitleBarLine::Corners).text;
+        assert_eq!(row, "───────────────╮14:03:22 UTC╭─");
+    }
+
+    #[test]
+    fn a_decorated_time_now_that_does_not_fit_gives_the_plain_time_now() {
+        for (name, form) in lined_forms() {
+            let (left, right) = form.side_texts().expect("The form draws a line.");
+            let need = cells(left) + cells(CLOCK) + cells(right) + 2;
+            let narrow = u16::try_from(need - 1).expect("The width fits.");
+            let row = bar(USAGE, narrow, &form);
+            assert_eq!(
+                row.text,
+                format!("{}{CLOCK}", " ".repeat(usize::from(narrow) - cells(CLOCK))),
+                "The form {name} at {narrow}."
+            );
+            assert!(
+                row.kinds.iter().all(|(kind, _)| *kind == BarKind::Plain),
+                "The form {name}."
+            );
+            let exact = bar(USAGE, narrow + 1, &form);
+            assert!(exact.text.ends_with('─'), "The form {name}: {}", exact.text);
+            assert_eq!(exact.text.chars().next(), Some('─'), "The form {name}.");
+        }
+    }
+
+    #[test]
+    fn a_width_that_the_plain_time_now_does_not_fill_gives_an_empty_row() {
+        for (name, form) in forms() {
+            for width in 0..12 {
+                assert_eq!(bar(USAGE, width, &form).text, "", "{name} {width}");
+            }
+            assert_eq!(
+                bar(USAGE, 12, &form).text,
+                CLOCK,
+                "The form {name} at 12 cells."
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_part_leaves_no_line_character_behind() {
+        for (name, form) in lined_forms() {
+            let (left, right) = form.side_texts().expect("The form draws a line.");
+            let row = title_bar("", RANGE, "", NO_USAGE, CLOCK, 60, &form).text;
+            assert!(
+                row.contains(&format!("{left}{RANGE}{right}")),
+                "{name}: {row}"
+            );
+            assert!(!row.contains(&format!("{right}{left}")), "{name}: {row}");
+            if name == "space" {
+                // A space is also a part of the text, so a count of the side
+                // texts tells nothing.
+                continue;
+            }
+            // One part and the time now stand in the row.
+            assert_eq!(row.matches(left).count(), 2, "The form {name}: {row}");
+            assert_eq!(row.matches(right).count(), 2, "The form {name}: {row}");
+            // A row with no title does not start with the corner of a title.
+            assert!(row.starts_with('─'), "{name}: {row}");
+        }
+        let row = title_bar("", RANGE, "", NO_USAGE, CLOCK, 60, &TitleBarLine::Vertical).text;
+        assert_eq!(row.matches('│').count(), 1, "{row}");
+        assert!(row.starts_with(RANGE), "{row}");
+    }
+
+    #[test]
+    fn the_form_vertical_holds_a_line_between_the_parts_and_before_the_time_now() {
+        let form = TitleBarLine::Vertical;
+        let row = bar(NO_USAGE, 80, &form).text;
+        assert!(
+            row.starts_with("thunderbox │ now-2m to now │ refresh 1000 ms "),
+            "{row}"
+        );
+        assert!(row.ends_with(" │ 14:03:22 UTC"), "{row}");
+        assert_eq!(row.matches('│').count(), 3, "{row}");
+        let after_last_part = row
+            .strip_prefix("thunderbox │ now-2m to now │ refresh 1000 ms")
+            .and_then(|rest| rest.strip_suffix("│ 14:03:22 UTC"))
+            .expect("The row has this shape.");
+        assert!(
+            !after_last_part.is_empty() && after_last_part.chars().all(|c| c == ' '),
+            "{row}"
+        );
+        let alone = bar(NO_USAGE, 25, &form).text;
+        assert!(
+            !alone.contains('│'),
+            "A row with no part holds no line: {alone}"
+        );
+        assert!(alone.ends_with(CLOCK), "{alone}");
+    }
+
+    /// Draws a row, and returns the buffer.
+    fn drawn(row: &TitleBar, width: u16) -> ratatui::buffer::Buffer {
+        let area = Rect::new(0, 0, width, 1);
+        let mut buffer = ratatui::buffer::Buffer::empty(area);
+        Paragraph::new(row.line(&Theme::default())).render(area, &mut buffer);
+        buffer
+    }
+
+    /// Returns the colour of a cell that a row draws at `x`.
+    fn colour_at(buffer: &ratatui::buffer::Buffer, x: usize) -> ratatui::style::Color {
+        buffer[(u16::try_from(x).expect("The width fits."), 0)].fg
+    }
+
+    #[test]
+    fn the_cells_of_the_line_take_the_border_style_the_title_takes_the_title_style_and_the_rest_takes_none()
+     {
+        let theme = Theme::default();
+        let border = theme.border.fg.expect("The border has a colour.");
+        let title = theme.title.fg.expect("The title has a colour.");
+        let plain = ratatui::buffer::Buffer::empty(Rect::new(0, 0, 1, 1))[(0, 0)].fg;
+        assert_ne!(border, title, "The two styles must differ.");
+        assert_ne!(border, plain, "The border must have a colour.");
+        for (name, line_chars) in [
+            ("corners", "─╮╭"),
+            ("square", "─┐┌"),
+            ("tees", "─┤├"),
+            ("vertical", "│"),
+        ] {
+            let form = forms()
+                .into_iter()
+                .find(|(form_name, _)| *form_name == name)
+                .expect("The form exists.")
+                .1;
+            let row = bar(USAGE, 116, &form);
+            let buffer = drawn(&row, 116);
+            let start = row.text.chars().position(|c| c == 't').expect("A title.");
+            for (x, c) in row.text.chars().enumerate() {
+                let cell = &buffer[(u16::try_from(x).expect("The width fits."), 0)];
+                if (start..start + TITLE.len()).contains(&x) {
+                    assert_eq!(cell.fg, title, "The form {name}, cell {x}.");
+                    assert!(cell.modifier.contains(Modifier::BOLD), "{name} {x}");
+                } else if line_chars.contains(c) {
+                    assert_eq!(cell.fg, border, "The form {name}, cell {x}.");
+                    assert!(!cell.modifier.contains(Modifier::BOLD), "{name} {x}");
+                } else {
+                    assert_eq!(cell.fg, plain, "The form {name}, cell {x}, `{c}`.");
+                    assert!(cell.modifier.is_empty(), "{name} {x}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_spaces_of_the_form_space_and_the_texts_of_a_table_take_the_border_style() {
+        let theme = Theme::default();
+        let border = theme.border.fg.expect("The border has a colour.");
+        let plain = ratatui::buffer::Buffer::empty(Rect::new(0, 0, 1, 1))[(0, 0)].fg;
+        // The row is `─ thunderbox ─ now-2m to now ──`.
+        let row = bar(NO_USAGE, 116, &TitleBarLine::Space);
+        let buffer = drawn(&row, 116);
+        for x in [0, 1, 12, 13, 14] {
+            assert_eq!(colour_at(&buffer, x), border, "Cell {x} of the form space.");
+        }
+        // The space between `now-2m` and `to` belongs to the part.
+        assert_eq!(row.text.chars().nth(21), Some(' '));
+        assert_eq!(colour_at(&buffer, 21), plain);
+        // The row is `─┤ thunderbox ├─┤ now-2m to now ├──`.
+        let row = bar(NO_USAGE, 116, &table_form());
+        let buffer = drawn(&row, 116);
+        for x in [0, 1, 2, 13, 14, 15, 16, 17] {
+            assert_eq!(colour_at(&buffer, x), border, "Cell {x} of the table.");
+        }
+        assert_eq!(colour_at(&buffer, 3), theme.title.fg.expect("A colour."));
+        assert_eq!(colour_at(&buffer, 18), plain);
+    }
+
+    #[test]
+    fn the_form_none_draws_the_same_cells_and_the_same_styles_as_adr_0119() {
+        let theme = Theme::default();
+        for width in [0_u16, 11, 12, 30, 57, 60, 110, 116] {
+            let new = bar(USAGE, width, &TitleBarLine::None);
+            let area = Rect::new(0, 0, width.max(1), 1);
+            let mut buffer = ratatui::buffer::Buffer::empty(area);
+            Paragraph::new(new.line(&theme)).render(area, &mut buffer);
+            let (text, title_chars) = row_of_adr_0119(TITLE, RANGE, REFRESH, USAGE, CLOCK, width);
+            let old_line = Line::from(vec![
+                Span::styled(
+                    text.chars().take(title_chars).collect::<String>(),
+                    theme.title,
+                ),
+                Span::raw(text.chars().skip(title_chars).collect::<String>()),
+            ]);
+            let mut old = ratatui::buffer::Buffer::empty(area);
+            Paragraph::new(old_line).render(area, &mut old);
+            assert_eq!(buffer, old, "Width {width}.");
+        }
+    }
+
+    #[test]
+    fn a_title_of_two_cell_characters_keeps_each_form_at_the_exact_width() {
+        let title = "中央処理装置";
+        for (name, form) in forms() {
+            for width in 0..=100 {
+                let row = title_bar(title, RANGE, REFRESH, USAGE, CLOCK, width, &form);
+                if !row.text.is_empty() {
+                    assert_eq!(
+                        cells(&row.text),
+                        usize::from(width),
+                        "The form {name} at {width}: {}",
+                        row.text
+                    );
+                }
+            }
+            let row = title_bar(title, RANGE, REFRESH, NO_USAGE, CLOCK, 80, &form);
+            assert!(row.text.contains(title), "The form {name}: {}", row.text);
+            let line = row.line(&Theme::default());
+            let title_span = line
+                .spans
+                .iter()
+                .find(|span| span.content == title)
+                .expect("The title stands in a span of its own.");
+            assert_eq!(title_span.style, Theme::default().title, "{name}");
+        }
     }
 }

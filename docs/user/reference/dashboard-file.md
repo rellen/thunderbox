@@ -74,6 +74,7 @@ the field.
 | `refresh` | duration | none | The time between two sets of queries. The value must be more than 0. The duration cannot be larger than 9223372036854775807 milliseconds. The title bar shows the value in milliseconds, for example `refresh 1000 ms`. |
 | `align` | text | `"none"` | The rule that gives one width to the charts of a stack. |
 | `title_padding` | text or inline table | `"none"` | The padding on each side of the title of a panel. |
+| `title_bar_line` | text or inline table | the form of `title_padding` | The line that goes through the title bar. |
 | `[time]` | table | the last 5 minutes | The time range that every panel shares. |
 | `[source.NAME]` | table | none | One data source. The file holds one such table for each data source. |
 | `[[variable]]` | array of tables | none | One variable. The page [Variables](variables.md) states its fields. |
@@ -178,6 +179,76 @@ title_padding = { left = "┤ ", right = " ├" }
 
 The guide
 [Put a space or a corner beside each panel title](../how-to/put-a-space-or-a-corner-beside-each-panel-title.md)
+uses this field.
+
+### Field `title_bar_line`
+
+The title bar is the first row of the screen. The field `title_bar_line` states
+the line that goes through that row, to separate each text of the bar from the
+next text.
+The field takes a name, or an inline table with the keys `left` and `right`. This
+table shows the row `thunderbox`, `now-2m to now`, and the time now for each
+value:
+
+| value | the title bar |
+|---|---|
+| `"none"` | `thunderbox  now-2m to now          14:03:22 UTC` |
+| `"space"` | `─ thunderbox ─ now-2m to now ────── 14:03:22 UTC ─` |
+| `"corners"` | `─╮thunderbox╭─╮now-2m to now╭──────╮14:03:22 UTC╭─` |
+| `"square"` | `─┐thunderbox┌─┐now-2m to now┌──────┐14:03:22 UTC┌─` |
+| `"tees"` | `─┤thunderbox├─┤now-2m to now├──────┤14:03:22 UTC├─` |
+| `"vertical"` | `thunderbox │ now-2m to now          │ 14:03:22 UTC` |
+| `{ left = "┤ ", right = " ├" }` | `─┤ thunderbox ├─┤ now-2m to now ├───┤ 14:03:22 UTC ├─` |
+
+A dashboard that states no field `title_bar_line` takes the form of its field
+`title_padding`. The value `"none"` of `title_padding` gives `"none"`, the value
+`"space"` gives `"space"`, the value `"corners"` gives `"corners"`, and the
+value `"square"` gives `"square"`. A table gives the same two texts. A
+dashboard that states neither field therefore draws no line.
+
+```toml
+title_bar_line = "corners"
+# or
+title_bar_line = "vertical"
+# or
+title_bar_line = { left = "┤ ", right = " ├" }
+```
+
+- The field belongs to the top level of the file, beside `title_padding`. A
+  stated value wins over the value that `title_padding` gives. The line
+  `title_bar_line = "none"` keeps a plain bar above panels with padded titles.
+- Each value except `"none"` and `"vertical"` draws a line of the character `─`.
+  Call the text before a text of the bar `L`, and call the text after it `R`.
+  The value `"space"` makes both of them one space. The values `"corners"`,
+  `"square"`, and `"tees"` make them `╮` and `╭`, `┐` and `┌`, and `┤` and `├`.
+  A table makes them its own two texts.
+- The row of such a value starts with one `─`. Each text at the left stands as
+  `L text R`, and one `─` stands between two of them. A run of `─` fills the
+  room before the time now, and the run holds one `─` or more. The time now
+  stands as `L time R`, and one `─` ends the row.
+- A row that holds no text at the left is a run of `─`, then `L time R`, then one
+  `─`.
+- The value `"vertical"` draws the character `│`. A space, the line, and a space
+  stand between two texts at the left. Spaces fill the room after the last text,
+  and one space or more stands there. The line and one space stand before the
+  time now. A row that holds no text at the left draws no line.
+- A table needs both keys. Each key holds 1 to 4 characters, and it holds no
+  control character.
+- Each character of the line takes the style of the border of a panel. The title
+  keeps its bold style. Each other text takes no style.
+- A row that draws a line needs more cells than a row that draws none. A row
+  with three texts at the left needs 7 cells more for the form `"corners"`, and
+  it needs 3 cells more for the form `"vertical"`. A text then leaves the row
+  sooner, in the order that the page [The command line](command-line.md#title-bar)
+  states.
+- A terminal can be too narrow for the time now with its line. The row then
+  shows the time now with no line. A terminal that is too narrow for that shows
+  an empty row.
+- The built-in dashboard of the program states no `title_bar_line`, so its title
+  bar draws the form `"corners"`.
+
+The guide
+[Put a space or a corner beside each panel title](../how-to/put-a-space-or-a-corner-beside-each-panel-title.md#draw-a-line-through-the-title-bar)
 uses this field.
 
 ### Table `[time]`
@@ -485,6 +556,9 @@ The program rejects each of these faults:
   `right`;
 - the field `title_padding` holds a table that omits the key `left` or the key
   `right`;
+- the field `title_bar_line` holds a name that is not in its list;
+- the field `title_bar_line` holds a table with a key other than `left` and
+  `right`, or a table that omits one of them;
 - a moment of the table `[time]` has a form that the program cannot read;
 - an offset of a moment of the table `[time]` holds a duration that does not
   fit;
@@ -530,6 +604,8 @@ table `[time]`. Both texts name the same moment.
 |---|---|
 | The field `title_padding` states a text of no character, or of more than 4 characters. | `The field title_padding is wrong. The text of the key KEY holds N characters. It must hold 1 to 4 characters.` |
 | The field `title_padding` states a text that holds a control character. | `The field title_padding is wrong. The text of the key KEY holds a control character. A control character draws no cell.` |
+| The field `title_bar_line` states a text of no character, or of more than 4 characters. | `The field title_bar_line is wrong. The text of the key KEY holds N characters. It must hold 1 to 4 characters.` |
+| The field `title_bar_line` states a text that holds a control character. | `The field title_bar_line is wrong. The text of the key KEY holds a control character. A control character draws no cell.` |
 | The title is empty, or it holds spaces alone. | `title must not be empty` |
 | The field `refresh` has a form that the program cannot read, or it holds a duration that does not fit. | `The time value "TEXT" is not correct.` and the reason |
 | The sum of the present moment and an offset of the table `[time]` does not fit in a count of milliseconds. | `` The `[time]` table holds a `FIELD` field of VALUE. The sum of the present moment and that value does not fit in a count of milliseconds. `` |

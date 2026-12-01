@@ -27,7 +27,7 @@ pub mod variable;
 pub use dashboard::{
     Align, BarHeight, Dashboard, GRID_COLUMNS, GridOrder, GridPos, LabelAlign, Limit,
     MAX_TITLE_PADDING_CHARS, Panel, PanelKind, Part, PartKind, SourceDecl, StepWidth, Target,
-    TitlePadding, UNITS, Variable,
+    TitleBarLine, TitlePadding, UNITS, Variable,
 };
 pub use error::{Error, Result};
 pub use frame::{Field, FieldConfig, Frame, Threshold, Values};

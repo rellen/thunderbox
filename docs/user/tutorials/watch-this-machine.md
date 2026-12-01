@@ -53,6 +53,10 @@ the title of the dashboard, the time range that the panels show, and the
 refresh rate in milliseconds. The fourth value is the time now in Coordinated
 Universal Time. The panels start in the second line.
 
+The built-in dashboard draws a line through the title bar. A round corner stands
+on each side of each value. The corners separate the values, as the corners
+beside the title of a panel do. The picture shows this line.
+
 This dashboard reads your machine. Its title bar therefore also shows the load
 average of the machine, and the processor share and the memory of thunderbox
 itself. The picture shows test data, so it holds none of these three values.

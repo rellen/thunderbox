@@ -614,6 +614,20 @@ fn the_built_in_dashboard_states_the_form_corners() {
     );
 }
 
+/// The built-in dashboard states no `title_bar_line`, so its title bar takes the
+/// form `corners` from its `title_padding`. ADR 0124 in `docs/contributor/adr`
+/// records the rule.
+#[test]
+fn the_built_in_dashboard_draws_the_title_bar_in_the_form_corners() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    assert_eq!(dashboard.title_bar_line, None);
+    assert_eq!(
+        dashboard.title_bar_line_in_effect(),
+        thunderbox_core::TitleBarLine::Corners
+    );
+}
+
 /// The grid `core charts` gives the load chart the share 3, and it gives the
 /// temperature chart the share 1 and the smallest width 0. A machine can
 /// report one temperature for every core. The chart of the temperature is then

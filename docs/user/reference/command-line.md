@@ -213,8 +213,10 @@ The program divides the terminal into four parts, from the top to the bottom:
 ## Title bar
 
 The title bar holds up to seven texts. Six texts stand at the left, in the order
-of the table below, and two spaces separate them. The time now stands at the
-right end of the row. The texts 4, 5, and 6 show only for a dashboard that
+of the table below. The time now stands at the right end of the row. A dashboard
+that draws no line puts two spaces between two texts. The field
+`title_bar_line` of the dashboard file selects a line that goes through the row.
+[The dashboard file](dashboard-file.md#field-title_bar_line) states the forms. The texts 4, 5, and 6 show only for a dashboard that
 declares a data source of the kind `sysinfo`.
 
 | order | text | example |
@@ -239,6 +241,15 @@ data source of the kind `sysinfo`. The numbers are invented:
 
 ```
 thunderbox  now-2m to now  refresh 1000 ms  load 1.52 1.34 1.20  cpu 0.8%  mem 24Mi                    14:03:22 UTC
+```
+
+This row is an example at a width of 110 cells, for a dashboard that reads test
+data alone and states `title_padding = "corners"`. The row takes the form
+`"corners"`, because the dashboard states no field `title_bar_line`. The built-in
+dashboard draws this form:
+
+```
+─╮thunderbox╭─╮now-2m to now╭─╮refresh 1000 ms╭────────────────────────────────────────────────╮14:03:22 UTC╭─
 ```
 
 The three texts describe the machine that the program runs on. A dashboard that
@@ -269,10 +280,13 @@ Each key that moves or scales the range changes this text at once.
   first. The share of the processor leaves second. The load average leaves
   third. The title leaves fourth. The refresh rate leaves fifth. The time range
   leaves sixth.
+- A row that draws a line needs more cells than a row that draws none. A text
+  therefore leaves at a larger width. The order of the texts stays the same.
 - The program measures the width in cells. A title of wide characters takes two
   cells for each character.
 - The time now leaves last. The row is empty on a terminal that is less than
-  12 cells wide.
+  12 cells wide. A terminal that is too narrow for the time now with its line
+  shows the time now with no line.
 - The program never cuts a text in the middle.
 
 ### Rules of the height of the title bar

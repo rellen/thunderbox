@@ -85,6 +85,40 @@ title_padding = { left = "┤ ", right = " ├" }
 The program keeps one cell of the border line before your left text. A left
 text that starts with a space keeps no such cell.
 
+## Draw a line through the title bar
+
+The title bar is the first row of the screen. The field `title_bar_line` draws a
+line through it, to separate each text of the bar from the next text. By default, the bar
+takes the form of the field `title_padding`. The built-in dashboard states
+`title_padding = "corners"`, so its bar draws corners.
+
+1. Open your dashboard file.
+2. Add the field `title_bar_line` at the top of the file, beside `title_padding`.
+3. Give the field one of these values:
+
+   | value | the title bar |
+   |---|---|
+   | `"none"` | `thunderbox  now-2m to now          14:03:22 UTC` |
+   | `"space"` | `─ thunderbox ─ now-2m to now ────── 14:03:22 UTC ─` |
+   | `"corners"` | `─╮thunderbox╭─╮now-2m to now╭──────╮14:03:22 UTC╭─` |
+   | `"square"` | `─┐thunderbox┌─┐now-2m to now┌──────┐14:03:22 UTC┌─` |
+   | `"tees"` | `─┤thunderbox├─┤now-2m to now├──────┤14:03:22 UTC├─` |
+   | `"vertical"` | `thunderbox │ now-2m to now          │ 14:03:22 UTC` |
+   | `{ left = "┤ ", right = " ├" }` | `─┤ thunderbox ├─┤ now-2m to now ├───┤ 14:03:22 UTC ├─` |
+
+4. Run the program with your dashboard file.
+
+Use the value `"none"` to keep a plain bar above panels with padded titles:
+
+```toml
+title_padding = "square"
+title_bar_line = "none"
+```
+
+A bar that draws a line needs more cells, so a text of the bar leaves sooner on
+a narrow terminal. The first row of the picture above is a title bar. It draws
+the form `"square"`, because that dashboard states no `title_bar_line`.
+
 ## Know the limits of the field
 
 - The field applies to every panel that has a border. No panel states it for
@@ -103,6 +137,8 @@ text that starts with a space keeps no such cell.
 
 - [The dashboard file](../reference/dashboard-file.md#field-title_padding) states
   the field and its errors.
+- [The dashboard file](../reference/dashboard-file.md#field-title_bar_line) also
+  states the field `title_bar_line` and its errors.
 - [The panels](../reference/panels/README.md) state the border of a panel.
 - [The crates](../reference/crates.md) state the field `title_padding` of
   `Theme`, for a program that holds a panel of its own.

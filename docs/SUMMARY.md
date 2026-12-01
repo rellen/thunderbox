@@ -199,6 +199,7 @@
   - [ADR 0121: A part of a grid can draw a bar, and the built-in panel cores is a grid](contributor/adr/0121-a-part-of-a-grid-can-draw-a-bar-and-the-built-in-panel-cores-is-a-grid.md)
   - [ADR 0122: The title bar shows the load average and the usage of the program for a dashboard that reads this machine](contributor/adr/0122-the-title-bar-shows-the-load-average-and-the-usage-of-the-program-for-a-dashboard-that-reads-this-machine.md)
   - [ADR 0123: A chart can draw its line with box drawing characters](contributor/adr/0123-a-chart-can-draw-its-line-with-box-drawing-characters.md)
+  - [ADR 0124: A line can go through the title bar, and it follows the padding of the titles](contributor/adr/0124-a-line-can-go-through-the-title-bar-and-it-follows-the-padding-of-the-titles.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

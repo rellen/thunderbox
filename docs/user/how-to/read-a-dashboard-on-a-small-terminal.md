@@ -20,7 +20,8 @@ first panel, and the status row counts that panel.
 
 The title bar is the first row of the terminal. It has the lowest rank, so it
 leaves before a panel does. The bar takes its row only when the panels keep
-each panel that they hold without it.
+each panel that they hold without it. A bar that draws a line needs more
+cells. Its texts therefore leave sooner than the texts of a bar with no line.
 
 ## Return a dropped panel
 

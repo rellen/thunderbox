@@ -1120,6 +1120,56 @@ fn the_title_bar_is_the_first_row_and_the_first_panel_starts_one_row_lower() {
     );
 }
 
+/// Returns the first row of the screen of a dashboard in a terminal of 80
+/// columns and 24 rows.
+///
+/// The text `QUIET_DASHBOARD` holds the dashboard, and `fields` adds lines to
+/// it after the title.
+fn first_row_with(name: &str, fields: &str) -> String {
+    let text = QUIET_DASHBOARD.replacen(
+        "title = \"quiet\"\n",
+        &format!("title = \"quiet\"\n{fields}\n"),
+        1,
+    );
+    let path = write_dashboard(name, &text);
+    let screen = Screen::start(&path, 80, 24);
+    screen.after_a_tick();
+    let _ = std::fs::remove_file(&path);
+    screen.rows(80, 24).remove(0)
+}
+
+/// A dashboard with `title_padding = "corners"` draws a line through its title
+/// bar, and the field `title_bar_line = "none"` takes the line away. ADR 0124
+/// in `docs/contributor/adr` records the rule.
+#[test]
+fn the_title_padding_corners_draw_a_line_through_the_title_bar_and_the_field_none_takes_it_away() {
+    let with_line = first_row_with("bar-line.toml", "title_padding = \"corners\"");
+    assert!(
+        with_line.starts_with("─╮quiet╭─╮now-5m to now╭─"),
+        "The first row must hold the line. Row: {with_line:?}"
+    );
+    assert!(
+        with_line.contains('╮') && with_line.contains('╭'),
+        "Row: {with_line:?}"
+    );
+    assert!(
+        with_line.trim_end().ends_with("UTC╭─"),
+        "The line must end the row. Row: {with_line:?}"
+    );
+    let without = first_row_with(
+        "bar-no-line.toml",
+        "title_padding = \"corners\"\ntitle_bar_line = \"none\"",
+    );
+    assert!(
+        without.starts_with("quiet  now-5m to now"),
+        "The row must hold the plain bar. Row: {without:?}"
+    );
+    assert!(
+        !without.contains('╮') && !without.contains('╭') && !without.contains('─'),
+        "The row must hold no line. Row: {without:?}"
+    );
+}
+
 /// A dashboard that reads this machine, so its title bar shows the load average
 /// and the usage of the program.
 const MACHINE_DASHBOARD: &str = r#"

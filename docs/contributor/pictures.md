@@ -38,7 +38,7 @@ picture of that scene in place of `docs/media/demo.gif`.
 
 | scene | what it records | the page that shows the picture |
 |---|---|---|
-| `app` | The whole program, over the layout of the dashboard that it holds, with the data source testdata. | [README](../../README.md), [Watch this machine](../user/tutorials/watch-this-machine.md) |
+| `app` | The whole program, over the layout of the dashboard that it holds, with the data source testdata. The title bar draws the form `corners` of its line. | [README](../../README.md), [Watch this machine](../user/tutorials/watch-this-machine.md) |
 | `panel_embed` | The example that draws one panel. | [Put a panel inside your program](../user/tutorials/put-a-panel-inside-your-program.md) |
 | `full_embed` | The example that holds a whole dashboard. | [Put a dashboard inside your program](../user/tutorials/put-a-dashboard-inside-your-program.md) |
 | `stack_none` | Two charts in one column, under no rule. | [Start each chart of a stack at the same cell](../user/how-to/start-each-chart-of-a-stack-at-the-same-cell.md) |
@@ -48,7 +48,7 @@ picture of that scene in place of `docs/media/demo.gif`.
 | `grid` | The grid panel alone, over the data source testdata. The panel draws 10 cells in 2 columns. Each cell holds the name of a core, two small charts, and two numbers, each number has the colour of its gradient, and each character of a chart has the colour of its own value. | [Grid panel](../user/reference/panels/grid.md), [Show one row of small charts for each core](../user/how-to/show-one-row-of-small-charts-for-each-core.md) |
 | `rows` | The row panels, which collapse and expand. | [Group panels under row panels](../user/how-to/group-panels-under-row-panels.md) |
 | `bits` | Two panels that draw one rate, the first in bytes and the second in bits. | [Show a rate in bits](../user/how-to/show-a-rate-in-bits.md) |
-| `title_padding` | Three small panels. Each title stands between two square corners, under the rule `title_padding = "square"`. | [Put a space or a corner beside each panel title](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md) |
+| `title_padding` | Three small panels. Each title stands between two square corners, under the rule `title_padding = "square"`. The title bar draws the form `square` of its line. | [Put a space or a corner beside each panel title](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md) |
 | `gradient` | Four charts of one series that colour each cell by its height. The first chart draws three bands, and the second chart draws a blend. The third chart holds 2 rows of cells, and it draws the two hot colours. The fourth chart holds one row of cells, and it draws the colour of each value. | [Colour a chart by its height](../user/how-to/colour-a-chart-by-its-height.md) |
 | `diverging_chart` | One diverging chart. The download fills up from the zero line, and the upload fills down from it. | [Draw the download above and the upload below one line](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) |
 | `half_bars` | Four bar gauge panels that draw the same four series. The first panel draws full bars. The other three panels state `bar = "half"`, `bar = "third"`, and `bar = "line"`. | [Draw thin bars with space between them](../user/how-to/draw-thin-bars-with-space-between-them.md), [Bar gauge panel](../user/reference/panels/bargauge.md) |

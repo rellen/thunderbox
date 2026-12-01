@@ -163,7 +163,10 @@ refresh rate, and the time now. A dashboard that reads this machine also shows
 the load average of the machine and the processor share and the memory of the
 program itself. The time now changes once each second, so the program draws at
 least one frame each second. The three texts of the usage change at most one
-time each second, so they add no frame to that one frame.
+time each second, so they add no frame to that one frame. A line can go through
+the title bar, as the border goes through the top line of a panel. The line
+follows the padding of the panel titles, unless the field `title_bar_line` of the
+dashboard file selects another form.
 
 The status row tells a person what the runtime does. It writes
 `The dashboard waits for an answer.` when a set of queries waits for longer than
