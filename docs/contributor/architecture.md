@@ -537,6 +537,19 @@ pads each label to that width. `measure_label_width` reads it, so a stack of
 charts starts at one cell with no measure of each frame. A label that is
 wider than the width stays whole, and the column takes the width of that label.
 
+A chart can give that column, and the lines of its axes, to its plot. The field
+`axis` of a panel selects the form. `parts_with_labels` decides the form in one
+place: a form other than `full` gives ratatui no label of the axis of values,
+so ratatui draws no column and no line of that axis. `ChartParts::draw_ends`
+then writes the largest value of the range over the first row of the plot.
+It writes the smallest value over the last row. It uses the cells that
+`plot_cells` reports. The form `inside with time` writes its own labels of the axis of time.
+Such a chart measures a label width of 0, so it takes no part in the width of a
+stack. `DashboardRuntime::plot_dots_of` gives it the exact count of the columns
+of its plot.
+[ADR 0126](adr/0126-a-chart-can-draw-the-ends-of-its-range-inside-the-plot-with-no-axis.md)
+records the rules.
+
 A chart that holds two series or more on one side of its plot moves by whole
 cells. The last column of its plot is then always the last column of dots of a
 cell. A panel that holds no window takes no grid, and it draws as it did before
@@ -700,6 +713,7 @@ documents of each feature that exists.
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |
 | the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107 |
 | the part `bar` of a grid panel, and the built-in panel `cores` | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md#bar), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0121 |
+| the field `axis` of a time series panel, which draws the ends of the range inside the plot | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#axes-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md) | 0126 |
 | the field `border` of a grid panel, which draws lines between the cells, a frame, and a box round each cell | [reference of the dashboard file](../user/reference/dashboard-file.md#border-of-a-grid), [reference](../user/reference/panels/grid.md#lines-between-the-cells), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#draw-lines-between-the-cells) | 0125 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |
 | the field `title_bar_line`, which draws a line through the title bar | [reference of the dashboard file](../user/reference/dashboard-file.md#field-title_bar_line), [how-to](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md#draw-a-line-through-the-title-bar), [reference](../user/reference/command-line.md#title-bar) | 0124 |

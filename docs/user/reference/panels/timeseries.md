@@ -433,7 +433,80 @@ side and the end of the lower side are round numbers of their own data. A
 gradient divides the axis that the chart shows, so its levels follow the round
 ends.
 
+## Axes inside the plot
+
+The field `axis` selects the form of the axes. The default form `"full"` draws
+the chart that the sections above describe. The other three forms give the room
+of the label column and of the axis lines to the plot. Each of them writes the
+two ends of the range over the cells of the plot.
+
+| value | what the chart draws |
+|---|---|
+| `"full"` | A column of value labels, a line of each axis, and a row of time labels. This value is the default value. |
+| `"inside"` | No axis line and no time label. Each end of the range stands at the left of the plot. |
+| `"inside right"` | The same parts as `"inside"`. Each end of the range stands at the right of the plot. |
+| `"inside with time"` | The ends of `"inside"`, and the line and the labels of the axis of time. |
+
+The sketches below show a panel `cpu` with the range 0 to 100 percent. The dots
+of the chart are not drawn.
+
+```text
+"inside"                     "inside right"               "inside with time"
+╭─╮cpu╭───────────────╮       ╭─╮cpu╭───────────────╮      ╭─╮cpu╭───────────────╮
+│100%                 │       │                 100%│      │100%                 │
+│                     │       │                     │      │                     │
+│0%                   │       │                   0%│      │0%                   │
+╰─────────────────────╯       ╰─────────────────────╯      │─────────────────────│
+                                                           │-2m      -1m      now│
+                                                           ╰─────────────────────╯
+```
+
+A chart with an axis inside the plot follows these rules:
+
+- The plot starts at the first column inside the border, and it ends at the last
+  column. The plot of `"inside"` and of `"inside right"` takes every row inside
+  the border. The plot of `"inside with time"` leaves two rows for the line and
+  the labels of the axis of time.
+- The top label is the text that the top label of the label column holds in
+  the form `"full"`. It stands in the first row of the plot. The bottom label is
+  the smallest value of the axis, and it stands in the last row. The chart
+  draws no other label.
+- A label starts at the first column of the plot, and one space follows it.
+  The form `"inside right"` ends the label at the last column, and one space
+  stands before it.
+- A label and its space replace the cells of the chart below them. The label
+  takes the style of a label of the form `"full"`, and the space takes no style.
+- A diverging chart writes the end of the upper side at the top. It writes the
+  end of the lower side at the bottom. The zero line gets no label. Suppose
+  that no series draws above the zero line. The upper side then has no end, so
+  the chart draws no top label on a plot of 2 rows or more.
+- A plot of one row draws the top label only. A plot that is narrower than its
+  widest label and 5 more cells draws no label.
+- The form `"inside right"` puts the legend at the top left, so the legend and
+  the top label share no cell. The other forms keep the legend at the top
+  right. A label wins in a cell that the legend and a label share.
+- The form `"inside with time"` writes the labels of the axis of time itself.
+  The first label starts at the first column of the plot. The labels follow the
+  rules of the section [Grid of time](#grid-of-time) in every other way.
+- The limits `min` and `max`, the round ends, the gradient, the fill,
+  and the marker apply to the plot of the form. The grid of time takes the
+  count of the columns of that plot.
+- The panel gives no width to the label column of a stack, and it takes none.
+  The field `align` therefore changes no cell of this chart.
+- The panel cannot state `value_labels` with a form other than `"full"`,
+  because such a chart has no label column.
+
+A label hides the cells of the chart below it. A reader who needs those cells
+selects the form `"full"`.
+
+The page
+[Give a chart the room of its axis](../../how-to/give-a-chart-the-room-of-its-axis.md)
+shows the field in use.
+
 ## The label column
+
+A chart with the form `"full"` draws this column. A chart with another form of
+the field `axis` draws no such column.
 
 The column of the labels of the axis of values holds the width of the widest
 text that the format of the panel writes. A label that is narrower stands at the
@@ -491,6 +564,7 @@ explains the rule.
 | `min` | The panel puts this value at the bottom of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart cannot state this field. |
 | `max` | The panel puts this value at the top of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart puts this value at the end of each side. |
 | `value_labels` | The panel draws the labels of the axis of values at this side of their column. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. A panel that states no value uses `"right"`. |
+| `axis` | The panel draws the axes in this form. The value `"full"` draws the column of labels and the axis lines. The values `"inside"`, `"inside right"`, and `"inside with time"` write the two ends of the range inside the plot. A panel that states no value uses `"full"`. The section [Axes inside the plot](#axes-inside-the-plot) states the rule. |
 | `step` | The panel takes this width for one step of its grid of time. The value `"exact"` divides the window by the columns of dots of the plot. The value `"round"` takes a round time, such as 1 second. A panel that states no value uses `"exact"`. The section [Grid of time](#grid-of-time) states the rule. |
 | `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. A diverging chart cannot state this field. |
 | `[[panel.target]]` | The panel draws the answer of each target. A target that states `below = true` draws its series below the zero line of a diverging chart. The section [Diverging chart](#diverging-chart) states the rule. |

@@ -102,11 +102,16 @@ gradient = true
 # `below = true`, so the upload fills down from that line. Each side has a
 # scale of its own, and each label reads the size of a value with no minus
 # sign.
+#
+# The panel states `axis = "inside"`. The chart then draws no column of labels
+# and no axis line. Its plot takes the whole inner width, and it writes the end
+# of each side over the first row and over the last row of the plot.
 [[panel]]
 title = "network"
 kind = "timeseries"
 unit = "bytes/s"
 short = true
+axis = "inside"
 grid = { x = 16, y = 7, w = 8, h = 6 }
 [[panel.target]]
 source = "machine"

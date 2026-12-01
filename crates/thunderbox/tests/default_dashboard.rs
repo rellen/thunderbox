@@ -736,3 +736,16 @@ async fn the_load_chart_takes_three_quarters_of_the_charts_and_the_temperature_c
     assert_eq!(chart_runs(&row), vec![4], "{row}");
     assert!(row.contains("C0") && row.contains("°C"), "{row}");
 }
+
+/// The panel `network` states the axis `inside`, so its plot takes the room of
+/// the label column and of the axis lines. No other panel states an axis. ADR
+/// 0126 in `docs/contributor/adr` records the decision.
+#[test]
+fn only_the_panel_of_the_network_states_the_axis_inside() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    for panel in &dashboard.panels {
+        let expected = (panel.title == "network").then_some(thunderbox_core::ChartAxis::Inside);
+        assert_eq!(panel.axis, expected, "The panel {:?}.", panel.title);
+    }
+}

@@ -311,6 +311,7 @@ kind.
 | `left` | array of text | empty | `table`, `top` | The headers of the columns that stand at the left. Each name is the text that the header of a column shows. |
 | `widths` | table of whole numbers | empty | `table`, `top` | The number of cells of each named column. Each key is the text that the header of a column shows. Each value is 1 or more. The columns that state no width share the rest of the panel in equal parts. |
 | `value_labels` | `"left"` or `"right"` | `"right"` | `timeseries` | The side of the label column where the labels of the axis of values stand. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. |
+| `axis` | `"full"`, `"inside"`, `"inside right"`, or `"inside with time"` | `"full"` | `timeseries` | The form of the axes of the chart. The value `"full"` draws a column of value labels and the axis lines. The other values draw no such column and no line of the value axis, and they write the two ends of the range inside the plot. The value `"inside with time"` keeps the axis of time. The page [Time series panel](panels/timeseries.md#axes-inside-the-plot) states the rule. |
 | `bar` | `"full"`, `"half"`, `"third"`, or `"line"` | `"full"` | `bargauge` | The height of each bar. The value `"full"` fills the whole height of the row, and a bar ends on one eighth of a cell. The other values draw a bar in the middle of the row, and a bar ends on one half of a cell. The value `"half"` is half the height of the row, the value `"third"` is one third, and the value `"line"` is a heavy line. The value `"half"` needs a font that knows Unicode 16, and the value `"third"` needs Unicode 13. |
 | `step` | `"exact"` or `"round"` | `"exact"` | `timeseries` | The width of one step of the grid of time of the chart. The value `"exact"` divides the window by the columns of dots of the plot, so the plot shows the window. The value `"round"` takes a round time, such as 1 second, so the chart moves by the same count of columns on each refresh. The plot shows a little more than the window, and the program asks the data source for that time. The page [Time series panel](panels/timeseries.md#grid-of-time) states the rule. |
 | `gradient` | true or false, or a table | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The gradient that colours a chart of one series by the height of each cell, or a number by its value. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
@@ -345,7 +346,9 @@ These rules apply to the fields of a panel:
 - A panel ignores a field that its kind does not read, with these exceptions.
   The program rejects `sort` on a panel that is not a top panel. It rejects
   `left` and `widths` on a panel that is not a table panel or a top panel. It rejects
-  `value_labels` and `step` on a panel that is not a time series panel. It
+  `value_labels`, `axis`, and `step` on a panel that is not a time series
+  panel. It rejects `value_labels` on a panel that states an `axis` other than
+  `"full"`. It
   rejects `bar` on a panel that is not a bar gauge panel. It rejects
   `gradient` on a row panel and on a grid panel. It rejects `collapsed` on a
   panel that is not a row panel. It rejects `by`, `order`, `columns`, `rows`,
@@ -660,6 +663,8 @@ table `[time]`. Both texts name the same moment.
 | A panel states a width for a column that has an empty name. | `panel "NAME" states a width for a column with an empty name` |
 | A panel states the width 0 for a column. | `panel "NAME" states the width 0 for the column "COLUMN". A width must be 1 or more` |
 | A panel that is not a time series panel states the field `value_labels`. | `panel "NAME" states the field value_labels. Only a panel of the kind timeseries reads that field` |
+| A panel that is not a time series panel states the field `axis`. | `panel "NAME" states the field axis. Only a panel of the kind timeseries reads that field` |
+| A panel states `value_labels` and an `axis` that is not `"full"`. | `panel "NAME" states the field value_labels, and its axis is inside the chart. Such a chart has no label column` |
 | A panel that is not a bar gauge panel states the field `bar`. | `panel "NAME" states the field bar. Only a panel of the kind bargauge reads that field` |
 | A panel that is not a time series panel states the field `step`. | `panel "NAME" states the field step. Only a panel of the kind timeseries reads that field` |
 | A row panel states a gradient. | `row "NAME" states the field gradient. A row panel shows no data` |

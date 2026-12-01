@@ -92,8 +92,9 @@ The middle row holds three panels:
 - The panel `network` draws a diverging chart, which holds a zero line in its
   middle. The chart above that line shows the bytes that the network cards
   received in each second. The chart below that line shows the bytes that they
-  sent. Each side has a scale of its own, and the labels state the largest
-  value of each side.
+  sent. Each side has a scale of its own. The panel states `axis = "inside"`, so
+  it draws no label column and no axis line. It writes the largest value of
+  each side over the first row and over the last row of the plot.
 
 ## Step 5: Read the row of the table
 

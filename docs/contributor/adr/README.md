@@ -168,3 +168,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0123](0123-a-chart-can-draw-its-line-with-box-drawing-characters.md) | A chart can draw its line with box drawing characters | Accepted | new |
 | [0124](0124-a-line-can-go-through-the-title-bar-and-it-follows-the-padding-of-the-titles.md) | A line can go through the title bar, and it follows the padding of the titles | Accepted | new |
 | [0125](0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md) | A grid panel can draw lines between its cells, a frame, and a box round each cell | Accepted | new |
+| [0126](0126-a-chart-can-draw-the-ends-of-its-range-inside-the-plot-with-no-axis.md) | A chart can draw the ends of its range inside the plot, with no axis | Accepted | new |

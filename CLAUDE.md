@@ -426,12 +426,12 @@ The measurement: one link to an item that does not exist gives
 `cargo doc --no-deps` one warning and the code 0. The same link gives
 `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` the code 101.
 
-The count of the doctests must not fall. That count is 52 today:
+The count of the doctests must not fall. That count is 53 today:
 
 | crate | doctests |
 |---|---|
 | `thunderbox-core` | 28 |
-| `thunderbox-widgets` | 21 |
+| `thunderbox-widgets` | 22 |
 | `thunderbox-dashboard` | 1 |
 | `thunderbox-source-prometheus` | 1 |
 | `thunderbox-source-sysinfo` | 1 |
