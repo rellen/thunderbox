@@ -70,7 +70,9 @@ counts that part:
 - A top panel also writes `74 rows do not fit.` in its bottom border.
 
 The status row also drops the list of the keys first when a sentence needs the
-room.
+room. A dashboard that reads this machine shows the footprint of the program at
+the right end of the status row. The row shows the footprint only when it holds
+every other text of that width and the whole footprint.
 
 ## Pages for the facts and the reasons
 

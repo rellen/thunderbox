@@ -1170,8 +1170,8 @@ fn the_title_padding_corners_draw_a_line_through_the_title_bar_and_the_field_non
     );
 }
 
-/// A dashboard that reads this machine, so its title bar shows the load average
-/// and the usage of the program.
+/// A dashboard that reads this machine. Its title bar shows the load average,
+/// and its status row shows the footprint of the program.
 const MACHINE_DASHBOARD: &str = r#"
 title = "machine"
 
@@ -1187,54 +1187,101 @@ source = "machine"
 expr = "cpu"
 "#;
 
-/// A dashboard with a data source of the kind `sysinfo` gets three more parts in
-/// its title bar. They are the load average, the share of the processor, and
-/// the memory of the program. The test checks the form of each part and not its value.
+/// The label that starts the footprint of the program in the status row.
+const FOOTPRINT_LABEL: &str = "thunderbox footprint:";
+
+/// A dashboard with a data source of the kind `sysinfo` shows the load average
+/// in its title bar. The share of the processor and the memory of the program
+/// stand in the status row, after the label of the footprint. The footprint
+/// ends at the last cell of the row. The test checks the form of each part and
+/// not its value. ADR 0127 in `docs/contributor/adr` records the rule.
 #[test]
-fn the_title_bar_of_a_dashboard_that_reads_this_machine_holds_the_usage_of_the_program() {
+fn a_dashboard_that_reads_this_machine_shows_the_load_average_in_the_first_row_and_the_footprint_in_the_last_row()
+ {
     let path = write_dashboard("machine-bar.toml", MACHINE_DASHBOARD);
-    let screen = Screen::start(&path, 140, 24);
+    let screen = Screen::start(&path, 160, 24);
     screen.after_a_tick();
     let _ = std::fs::remove_file(&path);
-    let rows = screen.rows(140, 24);
-    let words: Vec<&str> = rows[0].split_whitespace().collect();
-    let at = |label: &str| {
-        words
-            .iter()
-            .position(|word| *word == label)
-            .unwrap_or_else(|| panic!("The row must hold `{label}`. Row: {:?}", rows[0]))
-    };
-    let (load, cpu, mem) = (at("load"), at("cpu"), at("mem"));
+    let rows = screen.rows(160, 24);
+    let first: Vec<&str> = rows[0].split_whitespace().collect();
     assert!(
-        load < cpu && cpu < mem,
-        "The parts must stand in this order. Row: {:?}",
+        first.contains(&"load"),
+        "The first row must hold the load average. Row: {:?}",
         rows[0]
     );
-    assert!(
-        words[cpu + 1].ends_with('%'),
-        "The share must end with a percent sign. Row: {:?}",
-        rows[0]
-    );
+    for word in ["cpu", "mem"] {
+        assert!(
+            !first.contains(&word),
+            "The first row must not hold `{word}`. Row: {:?}",
+            rows[0]
+        );
+    }
     assert!(
         rows[0].trim_end().ends_with(" UTC"),
         "The time now must stay at the right end. Row: {:?}",
         rows[0]
     );
+
+    let last = &rows[23];
+    assert!(
+        last.contains("q quit"),
+        "The status text must stay in the last row. Row: {last:?}"
+    );
+    let (before, footprint) = last
+        .split_once(FOOTPRINT_LABEL)
+        .unwrap_or_else(|| panic!("The last row must hold the label. Row: {last:?}"));
+    assert!(
+        before.ends_with("  "),
+        "Two spaces must stand before the footprint. Row: {last:?}"
+    );
+    assert!(
+        !last.contains("machine footprint"),
+        "The label must not name the title of the dashboard. Row: {last:?}"
+    );
+    let words: Vec<&str> = footprint.split_whitespace().collect();
+    assert_eq!(words.len(), 4, "The footprint holds two values. {last:?}");
+    assert_eq!(words[0], "cpu", "Row: {last:?}");
+    assert!(
+        words[1].ends_with('%'),
+        "The share must end with a percent sign. Row: {last:?}"
+    );
+    assert_eq!(words[2], "mem", "Row: {last:?}");
+    assert!(
+        footprint.contains(&format!("{}  mem", words[1])),
+        "Two spaces must stand between the two values. Row: {last:?}"
+    );
+    assert!(
+        !last.ends_with(' '),
+        "The footprint must end at the last cell of the row. Row: {last:?}"
+    );
 }
 
-/// A dashboard that reads no data source of the kind `sysinfo` shows no usage.
+/// A dashboard that reads no data source of the kind `sysinfo` shows no load
+/// average and no footprint.
 #[test]
-fn the_title_bar_of_a_dashboard_that_reads_test_data_alone_holds_no_usage() {
+fn a_dashboard_that_reads_test_data_alone_shows_no_load_average_and_no_footprint() {
     let path = write_dashboard("quiet-no-usage.toml", QUIET_DASHBOARD);
-    let screen = Screen::start(&path, 140, 24);
+    let screen = Screen::start(&path, 160, 24);
     screen.after_a_tick();
     let _ = std::fs::remove_file(&path);
-    let rows = screen.rows(140, 24);
+    let rows = screen.rows(160, 24);
     for word in ["load", "cpu", "mem"] {
         assert!(
             !rows[0].split_whitespace().any(|w| w == word),
             "The first row must not hold `{word}`. Row: {:?}",
             rows[0]
+        );
+    }
+    assert!(
+        rows[23].contains("q quit"),
+        "The status text must stay in the last row. Row: {:?}",
+        rows[23]
+    );
+    for word in ["thunderbox", "footprint", "cpu", "mem"] {
+        assert!(
+            !rows[23].contains(word),
+            "The last row must not hold `{word}`. Row: {:?}",
+            rows[23]
         );
     }
 }

@@ -58,8 +58,12 @@ on each side of each value. The corners separate the values, as the corners
 beside the title of a panel do. The picture shows this line.
 
 This dashboard reads your machine. Its title bar therefore also shows the load
-average of the machine, and the processor share and the memory of thunderbox
-itself. The picture shows test data, so it holds none of these three values.
+average of the machine. The last line of the screen is the status row. On a
+wide terminal, the right end of that row shows the footprint of thunderbox. The
+footprint is the share of the processor and the memory that thunderbox itself
+takes. The text `thunderbox footprint: cpu 0.8%  mem 24Mi` is an example. The
+row needs 117 columns for the list of the keys and the footprint of that
+example. The picture shows test data, so it holds none of these three values.
 
 ## Step 3: Read the top row
 

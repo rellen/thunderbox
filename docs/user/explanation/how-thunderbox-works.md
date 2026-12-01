@@ -160,18 +160,24 @@ range itself, and not the window that the range names.
 The title bar in the first row shows the facts that a person needs at each
 moment: the title of the dashboard, the time range that the panels show, the
 refresh rate, and the time now. A dashboard that reads this machine also shows
-the load average of the machine and the processor share and the memory of the
-program itself. The time now changes once each second, so the program draws at
-least one frame each second. The three texts of the usage change at most one
-time each second, so they add no frame to that one frame. A line can go through
-the title bar, as the border goes through the top line of a panel. The line
-follows the padding of the panel titles, unless the field `title_bar_line` of the
-dashboard file selects another form.
+the load average of the machine in the title bar. The time now changes once
+each second, so the program draws at least one frame each second. A line can go
+through the title bar, as the border goes through the top line of a panel. The
+line follows the padding of the panel titles, unless the field `title_bar_line`
+of the dashboard file selects another form.
 
 The status row tells a person what the runtime does. It writes
 `The dashboard waits for an answer.` when a set of queries waits for longer than
 one second. It also states the age of the numbers when that age reaches five
 seconds. A data source that answers immediately therefore changes no text.
+
+The status row of a dashboard that reads this machine also shows the footprint
+of the program at its right end. The footprint is the share of the processor
+and the memory that the program itself takes. The label `thunderbox footprint:`
+starts it, because the two numbers describe the program, and not the dashboard.
+The other texts of the row take their room first, so a narrow row shows no
+footprint. The load average and the footprint change at most one time each
+second, so they add one frame each second at most.
 
 ## A slow query or a query that returns an error changes one panel
 

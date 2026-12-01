@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [ADR 0127](0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md) for the place of the share of the processor and of the memory. Every other part stays Accepted. |
 | Recorded | 2026-12-01 |
 | Source | [ADR 0119](0119-the-program-draws-a-title-bar-in-the-first-row.md) |
 | Code | `UsageTexts`, `OwnUsage`, `BarFacts`, `title_bar`, `cells`, `end_text`, and `range_text` in `crates/thunderbox/src/main.rs`, `UsageReader` and `Usage` in `crates/thunderbox-source-sysinfo/src/usage.rs`, `crates/thunderbox/tests/cli.rs`, `CLAUDE.md` |

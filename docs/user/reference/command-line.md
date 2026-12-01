@@ -212,12 +212,13 @@ The program divides the terminal into four parts, from the top to the bottom:
 
 ## Title bar
 
-The title bar holds up to seven texts. Six texts stand at the left, in the order
+The title bar holds up to five texts. Four texts stand at the left, in the order
 of the table below. The time now stands at the right end of the row. A dashboard
 that draws no line puts two spaces between two texts. The field
 `title_bar_line` of the dashboard file selects a line that goes through the row.
-[The dashboard file](dashboard-file.md#field-title_bar_line) states the forms. The texts 4, 5, and 6 show only for a dashboard that
-declares a data source of the kind `sysinfo`.
+[The dashboard file](dashboard-file.md#field-title_bar_line) states the forms.
+Text 4 shows only for a dashboard that declares a data source of the kind
+`sysinfo`.
 
 | order | text | example |
 |---|---|---|
@@ -225,8 +226,6 @@ declares a data source of the kind `sysinfo`.
 | 2 | The time range that the panels show. | `now-2m to now` |
 | 3 | The refresh rate in milliseconds. A dashboard that states no `refresh` gets the text `no refresh`. | `refresh 1000 ms` |
 | 4 | The load average of the machine for 1, 5, and 15 minutes, with two decimal places. | `load 1.52 1.34 1.20` |
-| 5 | The share of the processor that the program itself uses, with one decimal place. A value of 100 is one whole core, so the value can pass 100. | `cpu 0.8%` |
-| 6 | The memory that the program itself holds, in bytes on the IEC scale in the short form. | `mem 24Mi` |
 | right end | The time now, on the clock of Coordinated Universal Time. The text changes once each second. | `14:03:22 UTC` |
 
 This row is an example at a width of 110 cells, for a dashboard that reads test
@@ -236,11 +235,11 @@ data alone:
 thunderbox  now-2m to now  refresh 1000 ms                                                        14:03:22 UTC
 ```
 
-This row is an example at a width of 140 cells, for a dashboard that declares a
+This row is an example at a width of 100 cells, for a dashboard that declares a
 data source of the kind `sysinfo`. The numbers are invented:
 
 ```
-thunderbox  now-2m to now  refresh 1000 ms  load 1.52 1.34 1.20  cpu 0.8%  mem 24Mi                    14:03:22 UTC
+thunderbox  now-2m to now  refresh 1000 ms  load 1.52 1.34 1.20                         14:03:22 UTC
 ```
 
 This row is an example at a width of 110 cells, for a dashboard that reads test
@@ -252,12 +251,16 @@ dashboard draws this form:
 ─╮thunderbox╭─╮now-2m to now╭─╮refresh 1000 ms╭────────────────────────────────────────────────╮14:03:22 UTC╭─
 ```
 
-The three texts describe the machine that the program runs on. A dashboard that
-reads test data alone or Prometheus alone shows none of them. The program reads
-the numbers at most one time each second. A number that the machine does not
-give shows the symbol `—`. The program reads no list of the processes of the
+The load average describes the machine that the program runs on. A dashboard
+that reads test data alone or Prometheus alone does not show it. The program
+reads the numbers at most one time each second. A number that the machine does
+not give shows the symbol `—`. The program reads no list of the processes of the
 machine for these numbers. [ADR 0122](../../contributor/adr/0122-the-title-bar-shows-the-load-average-and-the-usage-of-the-program-for-a-dashboard-that-reads-this-machine.md)
 records the rule.
+
+The title bar does not show the share of the processor or the memory of the
+program. The status row shows the two, and the section
+[Footprint of the program](#footprint-of-the-program) states the rule.
 
 The text of the time range follows the mode of the range:
 
@@ -276,10 +279,9 @@ Each key that moves or scales the range changes this text at once.
 
 ### Rules of the width of the title bar
 
-- The texts leave while the row is wider than the terminal. The memory leaves
-  first. The share of the processor leaves second. The load average leaves
-  third. The title leaves fourth. The refresh rate leaves fifth. The time range
-  leaves sixth.
+- The texts leave while the row is wider than the terminal. The load average
+  leaves first. The title leaves second. The refresh rate leaves third. The time
+  range leaves fourth.
 - A row that draws a line needs more cells than a row that draws none. A text
   therefore leaves at a larger width. The order of the texts stays the same.
 - The program measures the width in cells. A title of wide characters takes two
@@ -322,7 +324,10 @@ example shows two variables and the hint:
 ## Status row
 
 The status row writes one text for each fact, in the order of the table below.
-It puts four spaces between two texts. The list of the keys comes last.
+It puts four spaces between two texts. The list of the keys comes last of these
+texts. For a dashboard that reads this machine, the footprint of the program
+stands at the right end of the row. The section
+[Footprint of the program](#footprint-of-the-program) states the rule.
 
 | order | text | condition |
 |---|---|---|
@@ -367,6 +372,53 @@ and it rounds the count to a whole number.
 - The row adds the hint `enter fold` only while the row ends with the list of
   the keys. The longer row must also fit. The list and the hint need 87
   columns.
+
+### Footprint of the program
+
+The footprint of the program is the share of the processor and the memory that
+the program itself takes. The status row shows the footprint at its right end,
+for a dashboard that declares a data source of the kind `sysinfo`. This row is
+an example at a width of 140 cells. The numbers are invented:
+
+```
+q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range                         thunderbox footprint: cpu 0.8%  mem 24Mi
+```
+
+The footprint holds three parts, in the order of this table:
+
+| order | part | example |
+|---|---|---|
+| 1 | The label. It names the program, and it does not name the title of the dashboard. | `thunderbox footprint:` |
+| 2 | The share of the processor that the program itself uses, with one decimal place. A value of 100 is one whole core, so the value can pass 100. | `cpu 0.8%` |
+| 3 | The memory that the program itself holds, in bytes on the IEC scale in the short form. | `mem 24Mi` |
+
+The footprint follows these rules:
+
+- One space stands after the label, and two spaces stand between the two
+  values.
+- The footprint ends at the last cell of the row. Two spaces or more stand
+  between the texts of the status row and the footprint.
+- The texts of the status row take their room first. The row writes them in the
+  form that it writes with no footprint, for the same width.
+- The row shows the footprint only when it holds those texts, two spaces, and
+  the whole footprint.
+- The row never cuts the footprint, and it writes no short form of it. A row
+  that is too narrow shows no footprint and no label.
+- The footprint of the example takes 40 columns. The list of the keys and that
+  footprint need 117 columns. With the hint `enter fold`, they need 129
+  columns.
+- The program measures the width in cells. A wide character takes two cells.
+- A dashboard that reads test data alone or Prometheus alone shows no
+  footprint. The status row of such a dashboard is the row with no footprint,
+  cell for cell.
+- The program reads the numbers at most one time each second. A number that
+  the machine does not give shows the symbol `—`.
+- The footprint takes the style of the status row.
+- The status row stays on a short terminal, so the footprint also stays when
+  the title bar leaves.
+
+[ADR 0127](../../contributor/adr/0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md)
+records the rule.
 
 ## Pages that give the reason
 

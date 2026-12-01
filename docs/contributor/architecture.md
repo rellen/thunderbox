@@ -176,12 +176,16 @@ facts differs from the frame before it:
   variable, the fact that a set of queries waits, and the age of the numbers.
   The age takes the form that the status row shows, which is whole seconds
   after the numbers reach the age of 5 seconds. A raw duration differs on each
-  wake, and the loop would then draw on each wake.
+  wake, and the loop would then draw on each wake. The footprint of the
+  program is a fact of the two rows as well. It is the text of the share of
+  the processor and of the memory that the program takes. The status row shows
+  it at its right end.
 - The facts of the title bar: the text of the time range, the text of the time
-  now, and the three texts of the usage of the program. `OwnUsage` reads the
-  usage at most one time each second. It reads through `UsageReader` of the
-  crate `thunderbox-source-sysinfo`, and only for a dashboard with a data source
-  of the kind `sysinfo`. The time now changes once each second, so the program draws at
+  now, and the text of the load average. `OwnUsage` reads the load average and
+  the two numbers of the footprint at most one time each second. It reads
+  through `UsageReader` of the crate `thunderbox-source-sysinfo`, and only for
+  a dashboard with a data source of the kind `sysinfo`. The time now changes
+  once each second, so the program draws at
   least one frame each second, also for a dashboard that never refreshes. The
   title and the refresh rate come from the dashboard, and they never change.
 
@@ -598,7 +602,16 @@ row, and the row of the variables takes the next row when the dashboard
 declares a variable. The panels take the rows after that, and the status row
 takes the last row. The title bar has the lowest rank. It leaves a short screen
 before the renderer drops a panel. [ADR 0122](adr/0122-the-title-bar-shows-the-load-average-and-the-usage-of-the-program-for-a-dashboard-that-reads-this-machine.md)
-adds the load average and the usage of the program to the bar. [ADR 0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md)
+adds the load average to the bar. [ADR 0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md)
+records the rule.
+
+The function `status_row` builds the status row from plain values, and it draws
+nothing. It writes the text of `status_text` first, then the hint of
+`with_row_key`, and then the footprint of the program. `with_footprint` adds the
+footprint at the right end only when the row holds the other texts, two spaces,
+and the whole footprint. The footprint is the share of the processor and the
+memory that the program takes, after the label `thunderbox footprint:`.
+`status_widget` draws the row as one text in one style. [ADR 0127](adr/0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md)
 records the rule.
 
 The function `title_bar` builds the row. It takes the form of the line as an
@@ -717,7 +730,8 @@ documents of each feature that exists.
 | the field `border` of a grid panel, which draws lines between the cells, a frame, and a box round each cell | [reference of the dashboard file](../user/reference/dashboard-file.md#border-of-a-grid), [reference](../user/reference/panels/grid.md#lines-between-the-cells), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#draw-lines-between-the-cells) | 0125 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |
 | the field `title_bar_line`, which draws a line through the title bar | [reference of the dashboard file](../user/reference/dashboard-file.md#field-title_bar_line), [how-to](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md#draw-a-line-through-the-title-bar), [reference](../user/reference/command-line.md#title-bar) | 0124 |
-| the title bar, which shows the title, the time range, the refresh rate, the load average and the usage of the program, and the time now | [reference](../user/reference/command-line.md#title-bar), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0119 |
+| the title bar, which shows the title, the time range, the refresh rate, the load average, and the time now | [reference](../user/reference/command-line.md#title-bar), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0119, 0122 |
+| the footprint of the program, which the status row shows at its right end | [reference](../user/reference/command-line.md#footprint-of-the-program), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0122, 0127 |
 | the time range | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/time-ranges.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0035, 0036, 0037, 0038, 0073, 0074, 0075, 0076, 0077, 0091, 0092 |
 | the key `f`, which makes a held window follow the clock behind the present moment | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/command-line.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0093 |
 | the variables | [how-to](../user/how-to/let-a-person-select-a-value.md), [reference](../user/reference/variables.md) | 0040, 0041, 0042, 0043, 0044 |

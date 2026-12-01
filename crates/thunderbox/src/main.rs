@@ -407,6 +407,9 @@ fn behind(range: &TimeRange, window: Option<TimeWindow>) -> Option<Behind> {
 /// `DashboardView::dropped_panels` counts those panels. The row names that
 /// count, because such a panel holds no data and reaches no data source. A
 /// person who reads an empty screen learns nothing without that sentence.
+///
+/// [`status_row`] calls this function. It then adds the hint of a row panel and
+/// the footprint of the program to this text.
 fn status_text(
     errors: usize,
     dropped: usize,
@@ -494,6 +497,128 @@ fn with_row_key(text: String, rows: bool, width: u16) -> String {
     }
 }
 
+/// The label that starts the footprint of the program in the status row.
+///
+/// The footprint is the share of the processor and the memory that this
+/// program takes. The label names the program, and it does not name the title
+/// of the dashboard, because the two numbers describe the program.
+const FOOTPRINT_LABEL: &str = "thunderbox footprint:";
+
+/// The gap between the two values of the footprint. The same gap is the
+/// smallest room between the status text and the footprint.
+const FOOTPRINT_GAP: &str = "  ";
+
+/// Returns the footprint of the program, which the status row shows at its
+/// right end.
+///
+/// The text `thunderbox footprint: cpu 0.8%  mem 24Mi` is an example. The
+/// argument `cpu` holds the text of the share of the processor, and `memory`
+/// holds the text of the memory. An empty text is a value that is not there,
+/// and the function writes nothing for it. The function returns an empty text
+/// when both values are not there, so the row then shows no label. `CLAUDE.md`
+/// lists the form in section 1.5, and ADR 0127 in `docs/contributor/adr`
+/// records the rule.
+fn footprint_text(cpu: &str, memory: &str) -> String {
+    let values: Vec<&str> = [cpu, memory]
+        .into_iter()
+        .filter(|value| !value.is_empty())
+        .collect();
+    if values.is_empty() {
+        return String::new();
+    }
+    format!("{FOOTPRINT_LABEL} {}", values.join(FOOTPRINT_GAP))
+}
+
+/// Adds the footprint of the program to the right end of the status row.
+///
+/// The argument `text` holds the status text that the row writes for this
+/// width, with the hint of [`with_row_key`]. That text keeps its room and its
+/// form. The function adds the footprint only when the row holds the status
+/// text, two spaces, and the whole footprint. The footprint then ends at the
+/// last cell of the row, and spaces fill the room before it.
+///
+/// The function returns `text` with no change in each of these conditions:
+///
+/// - the footprint is empty;
+/// - the row is too narrow for the three parts.
+///
+/// The function cuts no part of the footprint, and it writes no short form of
+/// it. It counts cells, as [`cells`] does, and it does not count characters.
+/// The function draws nothing. The caller draws the text in one style, so the
+/// footprint takes the style of the status row.
+fn with_footprint(text: String, footprint: &str, width: u16) -> String {
+    if footprint.is_empty() {
+        return text;
+    }
+    let needs = cells(&text) + cells(FOOTPRINT_GAP) + cells(footprint);
+    let Some(spare) = usize::from(width).checked_sub(needs) else {
+        return text;
+    };
+    let fill = " ".repeat(cells(FOOTPRINT_GAP) + spare);
+    format!("{text}{fill}{footprint}")
+}
+
+/// The facts that the status row writes, as plain values.
+///
+/// [`status_row`] reads these facts and draws nothing, so a test builds them
+/// with no terminal.
+#[derive(Clone, Copy)]
+struct StatusFacts<'a> {
+    /// The number of panels that hold an error.
+    errors: usize,
+    /// The number of panels that the renderer drops.
+    dropped: usize,
+    /// The sentence of a variable that has no choice.
+    variable: Option<&'a str>,
+    /// The age of the numbers.
+    age: Option<Duration>,
+    /// `true` while a set of queries has waited for [`SLOW_ANSWER`] or longer.
+    waits: bool,
+    /// The window of the panels, while that window ends before the present
+    /// moment.
+    behind: Option<Behind>,
+    /// `true` for a dashboard that holds a row panel.
+    row_panel: bool,
+    /// The footprint of the program. See [`footprint_text`]. The text is empty
+    /// for a dashboard that does not read this machine.
+    footprint: &'a str,
+}
+
+/// Returns the whole text of the status row for one width.
+///
+/// The function writes the three parts of the row in the order of their rank:
+///
+/// 1. [`status_text`] writes each sentence and the list of the keys.
+/// 2. [`with_row_key`] adds the hint of the key of a row panel.
+/// 3. [`with_footprint`] adds the footprint of the program at the right end.
+///
+/// Each step reads the whole width of the row. The status text therefore takes
+/// the form that it takes with no footprint, and the footprint gets only the
+/// room that stays. ADR 0127 in `docs/contributor/adr` records the rule. The
+/// function draws nothing. The caller draws the text.
+fn status_row(facts: &StatusFacts<'_>, width: u16) -> String {
+    let text = status_text(
+        facts.errors,
+        facts.dropped,
+        facts.variable,
+        facts.age,
+        facts.waits,
+        facts.behind,
+        width,
+    );
+    let text = with_row_key(text, facts.row_panel, width);
+    with_footprint(text, facts.footprint, width)
+}
+
+/// Returns the widget that draws the status row.
+///
+/// The row is one text in one style. The footprint of the program therefore
+/// takes the style of the status row, as ADR 0127 in `docs/contributor/adr`
+/// states.
+fn status_widget(text: String) -> Paragraph<'static> {
+    Paragraph::new(text)
+}
+
 /// The gap between two parts of the title bar.
 const BAR_GAP: &str = "  ";
 
@@ -560,7 +685,9 @@ fn range_text(range: &TimeRange, now: Timestamp) -> String {
 
 /// The texts of the load average and of the usage of this program.
 ///
-/// Each text is empty when the title bar shows no such part.
+/// The title bar shows the load average, and the status row shows the other two
+/// texts as the footprint of the program. Each text is empty when the program
+/// shows no such value.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct UsageTexts {
     /// The load average of the machine, for example `load 1.52 1.34 1.20`.
@@ -594,6 +721,14 @@ impl UsageTexts {
             memory: format!("mem {}", memory.text(usage.memory)),
         }
     }
+
+    /// Returns the footprint of the program for these texts.
+    ///
+    /// See [`footprint_text`]. The text is empty for a dashboard that does not
+    /// read this machine.
+    fn footprint(&self) -> String {
+        footprint_text(&self.cpu, &self.memory)
+    }
 }
 
 /// The shortest time between two reads of the usage, in milliseconds.
@@ -602,7 +737,7 @@ const USAGE_GAP_MS: i64 = 1_000;
 /// The reader of the usage of this program, which reads at most one time each
 /// second.
 ///
-/// The title bar reads the facts of each wake, and a wake comes ten times each
+/// The loop reads the facts of each wake, and a wake comes ten times each
 /// second. The reader keeps the texts of the last read between two reads, so a
 /// wake inside the gap reads nothing.
 struct OwnUsage {
@@ -673,31 +808,33 @@ impl OwnUsage {
 /// The facts of the title bar that change while the dashboard stands still.
 ///
 /// The title and the refresh rate come from the dashboard, and they never
-/// change. The range, the time now, and the usage do change, so a frame must
-/// compare them.
+/// change. The range, the time now, and the load average do change, so a frame
+/// must compare them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct BarFacts {
     /// The label of the time range. See [`range_text`].
     range: String,
     /// The label of the time now. See [`clock_text`].
     clock: String,
-    /// The texts of the load average and of the usage of this program.
-    usage: UsageTexts,
+    /// The text of the load average. It is empty for a dashboard that does not
+    /// read this machine.
+    load: String,
 }
 
 impl BarFacts {
-    /// Reads the facts of the title bar for the moment `now`, with no usage.
+    /// Reads the facts of the title bar for the moment `now`, with no load
+    /// average.
     fn new(range: &TimeRange, now: Timestamp) -> Self {
         Self {
             range: range_text(range, now),
             clock: clock_text(now),
-            usage: UsageTexts::default(),
+            load: String::new(),
         }
     }
 
-    /// Returns the same facts with the texts of the usage.
-    fn with_usage(self, usage: UsageTexts) -> Self {
-        Self { usage, ..self }
+    /// Returns the same facts with the text of the load average.
+    fn with_load(self, load: String) -> Self {
+        Self { load, ..self }
     }
 }
 
@@ -903,19 +1040,20 @@ fn lined_pieces(
 
 /// Chooses the parts of the title bar that fit `width` cells, and writes them.
 ///
-/// The row holds up to seven parts. The title, the range, the refresh rate, and
-/// the three texts of `usage` stand at the left, in that order. The time now
-/// stands at the right end. The argument `form` states what stands between the
-/// parts. The form `none` puts two spaces between them. Every other form
-/// draws a line, as ADR 0124 in `docs/contributor/adr` states. When the row is
-/// too narrow, the parts leave in this order:
+/// The row holds up to five parts. The title, the range, the refresh rate, and
+/// the load average stand at the left, in that order. The time now stands at
+/// the right end. The argument `form` states what stands between the parts. The
+/// form `none` puts two spaces between them. Every other form draws a line, as
+/// ADR 0124 in `docs/contributor/adr` states. When the row is too narrow, the
+/// parts leave in this order:
 ///
-/// 1. the memory;
-/// 2. the share of the processor;
-/// 3. the load average;
-/// 4. the title of the dashboard;
-/// 5. the refresh rate;
-/// 6. the time range.
+/// 1. the load average;
+/// 2. the title of the dashboard;
+/// 3. the refresh rate;
+/// 4. the time range.
+///
+/// The row holds no share of the processor and no memory of the program. The
+/// status row shows the two, as ADR 0127 in `docs/contributor/adr` states.
 ///
 /// The function measures each choice of parts in the form that `form` states.
 /// A form that draws a line needs more cells, so a part leaves sooner.
@@ -931,19 +1069,16 @@ fn title_bar(
     title: &str,
     range: &str,
     refresh: &str,
-    usage: [&str; 3],
+    load: &str,
     clock: &str,
     width: u16,
     form: &TitleBarLine,
 ) -> TitleBar {
     let width = usize::from(width);
-    let [load, cpu, memory] = usage;
     if cells(clock) > width {
         return TitleBar::from_pieces(Vec::new());
     }
-    let candidates: [(bool, Vec<&str>); 7] = [
-        (true, vec![title, range, refresh, load, cpu, memory]),
-        (true, vec![title, range, refresh, load, cpu]),
+    let candidates: [(bool, Vec<&str>); 5] = [
         (true, vec![title, range, refresh, load]),
         (true, vec![title, range, refresh]),
         (false, vec![range, refresh]),
@@ -1138,7 +1273,9 @@ fn old_seconds(age: Option<Duration>) -> Option<u64> {
 /// The facts of the two rows of the program, besides the snapshot.
 ///
 /// The row of the variables and the status row read these facts. A frame that
-/// shows the same facts as the frame before it shows the same two rows.
+/// shows the same facts as the frame before it shows the same two rows. The
+/// footprint of the program is one of these facts, because the status row
+/// shows it.
 #[derive(Debug, Clone, PartialEq)]
 struct RowFacts<'a> {
     /// The variables that the row of the variables shows. A wake that draws no
@@ -1154,10 +1291,14 @@ struct RowFacts<'a> {
     /// The age of the numbers in the form that the status row shows. See
     /// [`old_seconds`].
     old_seconds: Option<u64>,
+    /// The footprint of the program, which the status row shows at its right
+    /// end. See [`footprint_text`]. The text is empty for a dashboard that does
+    /// not read this machine.
+    footprint: String,
 }
 
 impl<'a> RowFacts<'a> {
-    /// Reads the facts of the two rows.
+    /// Reads the facts of the two rows, with no footprint.
     ///
     /// The function borrows the variables, and it copies none of them.
     fn new(variables: &'a Variables, waits: bool, age: Option<Duration>) -> Self {
@@ -1166,7 +1307,13 @@ impl<'a> RowFacts<'a> {
             variable_error: variables.error(),
             waits,
             old_seconds: old_seconds(age),
+            footprint: String::new(),
         }
+    }
+
+    /// Returns the same facts with the footprint of the program.
+    fn with_footprint(self, footprint: String) -> Self {
+        Self { footprint, ..self }
     }
 
     /// Returns the same facts with a copy of the variables.
@@ -1176,6 +1323,7 @@ impl<'a> RowFacts<'a> {
             variable_error: self.variable_error,
             waits: self.waits,
             old_seconds: self.old_seconds,
+            footprint: self.footprint,
         }
     }
 }
@@ -1479,16 +1627,11 @@ fn draw_frame(
         view.render(dashboard, snapshot, body, frame.buffer_mut());
 
         if title.height > 0 {
-            let usage = [
-                bar.usage.load.as_str(),
-                bar.usage.cpu.as_str(),
-                bar.usage.memory.as_str(),
-            ];
             let row = title_bar(
                 &dashboard.title,
                 &bar.range,
                 &refresh,
-                usage,
+                &bar.load,
                 &bar.clock,
                 title.width,
                 &form,
@@ -1502,17 +1645,20 @@ fn draw_frame(
             frame.render_widget(Paragraph::new(row), top);
         }
 
-        let text = status_text(
-            snapshot.error_count(),
-            view.dropped_panels(dashboard, snapshot, body),
-            rows.variable_error.as_deref(),
-            age,
-            rows.waits,
-            behind,
+        let text = status_row(
+            &StatusFacts {
+                errors: snapshot.error_count(),
+                dropped: view.dropped_panels(dashboard, snapshot, body),
+                variable: rows.variable_error.as_deref(),
+                age,
+                waits: rows.waits,
+                behind,
+                row_panel: has_rows,
+                footprint: &rows.footprint,
+            },
             status.width,
         );
-        let text = with_row_key(text, has_rows, status.width);
-        frame.render_widget(Paragraph::new(text), status);
+        frame.render_widget(status_widget(text), status);
     })?;
     Ok(panel_area)
 }
@@ -1555,7 +1701,8 @@ async fn draw_loop(
     // `Arc` would miss a change that edits the value in place.
     let mut snapshots = dash.subscribe();
     let mut last: Option<Facts<'static>> = None;
-    // The program reads its own usage for a dashboard that reads this machine.
+    // The program reads the load average and its own usage for a dashboard that
+    // reads this machine.
     let mut own_usage = OwnUsage::for_dashboard(dash.dashboard());
     let mut panel_area = Size::new(0, 0);
     let mut snapshot_count = 0_u64;
@@ -1580,15 +1727,16 @@ async fn draw_loop(
             // this program. The snapshot of this wake must also show the wait.
             let waits = snapshot.is_refreshing()
                 && dash.refresh_age().is_some_and(|age| age >= SLOW_ANSWER);
+            let now = now_ms();
+            // The title bar shows the load average, and the status row shows
+            // the footprint of the program. One read gives both.
+            let usage = own_usage.texts(now);
             let facts = Facts {
                 snapshots: snapshot_count,
                 size,
                 events: event_count,
-                rows: RowFacts::new(dash.variables(), waits, age),
-                bar: {
-                    let now = now_ms();
-                    BarFacts::new(dash.time_range(), now).with_usage(own_usage.texts(now).clone())
-                },
+                rows: RowFacts::new(dash.variables(), waits, age).with_footprint(usage.footprint()),
+                bar: BarFacts::new(dash.time_range(), now).with_load(usage.load.clone()),
             };
             if must_draw(last.as_ref(), &facts) {
                 panel_area = draw_frame(
@@ -3165,13 +3313,11 @@ mod tests {
     const LIVE_RANGE: &str = "now-2m to now";
     const REFRESH: &str = "refresh 1000 ms";
     const CLOCK: &str = "14:03:22 UTC";
-    /// The texts of the usage that the tests of the narrow row use. They are
-    /// invented values.
+    /// The text of the load average that the tests of the narrow row use. It
+    /// holds invented values.
     const LOAD: &str = "load 1.52 1.34 1.20";
-    const CPU: &str = "cpu 0.8%";
-    const MEM: &str = "mem 24Mi";
-    const USAGE: [&str; 3] = [LOAD, CPU, MEM];
-    const NO_USAGE: [&str; 3] = ["", "", ""];
+    /// The text of the load average of a dashboard that shows none.
+    const NO_LOAD: &str = "";
 
     fn live_range() -> TimeRange {
         TimeRange {
@@ -3201,7 +3347,7 @@ mod tests {
             "thunderbox",
             range,
             REFRESH,
-            NO_USAGE,
+            NO_LOAD,
             CLOCK,
             width,
             &TitleBarLine::None,
@@ -3418,7 +3564,7 @@ mod tests {
             "",
             LIVE_RANGE,
             REFRESH,
-            NO_USAGE,
+            NO_LOAD,
             CLOCK,
             60,
             &TitleBarLine::None,
@@ -3755,130 +3901,88 @@ mod tests {
         assert_eq!(usage.texts(BAR_NOW + 5_000), &UsageTexts::default());
     }
 
+    /// Returns the title bar of a dashboard that is called `thunderbox`, with
+    /// the load average, at the width.
+    fn load_bar_at(width: u16) -> String {
+        title_bar(
+            "thunderbox",
+            LIVE_RANGE,
+            REFRESH,
+            LOAD,
+            CLOCK,
+            width,
+            &TitleBarLine::None,
+        )
+        .text
+    }
+
     #[test]
-    fn the_usage_leaves_the_title_bar_before_every_other_part_in_the_order_memory_cpu_load() {
-        let at = |width| {
-            title_bar(
-                "thunderbox",
-                LIVE_RANGE,
-                REFRESH,
-                USAGE,
-                CLOCK,
-                width,
-                &TitleBarLine::None,
-            )
-            .text
-        };
-        // The widths: 10 + 2 + 13 + 2 + 15 + 2 + 19 + 2 + 8 + 2 + 8 + 2 + 12.
-        let all = at(97);
-        assert!(
-            all.contains(&format!("{REFRESH}  {LOAD}  {CPU}  {MEM}  ")),
-            "{all}"
+    fn the_load_average_leaves_the_title_bar_before_every_other_part() {
+        // The widths: 10 + 2 + 13 + 2 + 15 + 2 + 19 + 2 + 12.
+        let all = load_bar_at(77);
+        assert_eq!(
+            all,
+            "thunderbox  now-2m to now  refresh 1000 ms  load 1.52 1.34 1.20  14:03:22 UTC"
         );
-        assert!(all.starts_with("thunderbox  now-2m to now"), "{all}");
-        assert!(all.ends_with(CLOCK), "{all}");
-        assert_eq!(cells(&all), 97);
+        assert_eq!(cells(&all), 77);
 
-        let no_memory = at(96);
-        assert!(
-            !no_memory.contains("mem"),
-            "The memory leaves first. {no_memory}"
+        let no_load = load_bar_at(76);
+        assert_eq!(
+            no_load, "thunderbox  now-2m to now  refresh 1000 ms                      14:03:22 UTC",
+            "The load average leaves first, and every other part stays."
         );
-        assert!(
-            no_memory.contains(CPU) && no_memory.contains(LOAD),
-            "{no_memory}"
-        );
-        assert!(no_memory.contains("thunderbox"), "{no_memory}");
-        assert_eq!(cells(&no_memory), 96);
 
-        let no_cpu = at(86 - 1);
-        assert!(!no_cpu.contains("cpu"), "The share leaves second. {no_cpu}");
-        assert!(no_cpu.contains(LOAD), "{no_cpu}");
-        assert!(no_cpu.contains("thunderbox"), "{no_cpu}");
-
-        let no_load = at(75 - 1);
-        assert!(
-            !no_load.contains("load"),
-            "The load leaves third. {no_load}"
-        );
-        assert!(no_load.contains("thunderbox"), "{no_load}");
-        assert!(no_load.contains(REFRESH), "{no_load}");
-        assert!(no_load.contains(CLOCK), "{no_load}");
-
-        let before = at(55);
+        let before = load_bar_at(55);
         assert!(
             !before.contains("thunderbox"),
-            "The title leaves after the usage. {before}"
+            "The title leaves after the load average. {before}"
         );
         assert!(before.contains(REFRESH), "{before}");
     }
 
+    /// The title bar holds the load average after the refresh rate. It holds no
+    /// share of the processor and no memory, because the status row shows the
+    /// two. ADR 0127 in `docs/contributor/adr` records the rule.
     #[test]
-    fn the_title_bar_with_the_usage_holds_each_part_at_140_110_80_and_50_cells() {
-        let at = |width| {
-            title_bar(
-                "thunderbox",
-                LIVE_RANGE,
-                REFRESH,
-                USAGE,
-                CLOCK,
-                width,
-                &TitleBarLine::None,
-            )
-            .text
-        };
-        let wide = at(140);
-        assert!(
-            wide.starts_with(&format!(
-                "thunderbox  {LIVE_RANGE}  {REFRESH}  {LOAD}  {CPU}  {MEM}"
-            )),
-            "{wide}"
+    fn the_title_bar_holds_the_load_average_and_no_share_of_the_processor_and_no_memory() {
+        let fill = |count: usize| " ".repeat(count);
+        let left = "thunderbox  now-2m to now  refresh 1000 ms  load 1.52 1.34 1.20";
+        assert_eq!(load_bar_at(140), format!("{left}{}14:03:22 UTC", fill(65)));
+        assert_eq!(load_bar_at(100), format!("{left}{}14:03:22 UTC", fill(25)));
+        assert_eq!(
+            load_bar_at(70),
+            "thunderbox  now-2m to now  refresh 1000 ms                14:03:22 UTC"
         );
-        assert!(wide.ends_with(CLOCK), "{wide}");
-        let mid = at(110);
-        assert!(
-            mid.contains(MEM) && mid.contains(CPU) && mid.contains(LOAD),
-            "{mid}"
+        assert_eq!(
+            load_bar_at(50),
+            "now-2m to now  refresh 1000 ms        14:03:22 UTC"
         );
-        let narrow = at(80);
-        assert!(narrow.contains(LOAD), "{narrow}");
-        assert!(!narrow.contains(CPU) && !narrow.contains(MEM), "{narrow}");
-        let small = at(50);
-        for part in [LOAD, CPU, MEM, "thunderbox"] {
-            assert!(!small.contains(part), "{part}: {small}");
+        for width in 0..=160 {
+            let row = load_bar_at(width);
+            for word in ["cpu", "mem", "footprint"] {
+                assert!(!row.contains(word), "Width {width} holds `{word}`: {row}");
+            }
+            if !row.is_empty() {
+                assert_eq!(cells(&row), usize::from(width), "{row}");
+            }
         }
-        assert!(
-            small.contains(REFRESH) && small.contains(LIVE_RANGE),
-            "{small}"
-        );
     }
 
     #[test]
-    fn the_title_bar_with_no_usage_is_the_title_bar_of_adr_0119() {
-        for width in 0..=120 {
-            assert_eq!(
-                title_bar(
-                    "thunderbox",
-                    LIVE_RANGE,
-                    REFRESH,
-                    NO_USAGE,
-                    CLOCK,
-                    width,
-                    &TitleBarLine::None
-                ),
-                title_bar(
-                    "thunderbox",
-                    LIVE_RANGE,
-                    REFRESH,
-                    ["", "", ""],
-                    CLOCK,
-                    width,
-                    &TitleBarLine::None
-                ),
-            );
+    fn the_title_bar_with_no_load_average_holds_the_four_parts_of_adr_0119() {
+        for width in 0..=160 {
+            let text = bar_at(LIVE_RANGE, width).text;
+            for word in ["load", "cpu", "mem"] {
+                assert!(!text.contains(word), "Width {width} holds `{word}`: {text}");
+            }
         }
-        let text = bar_at(LIVE_RANGE, 110).text;
-        assert!(!text.contains("load") && !text.contains("cpu") && !text.contains("mem"));
+        assert_eq!(
+            bar_at(LIVE_RANGE, 110).text,
+            format!(
+                "thunderbox  now-2m to now  refresh 1000 ms{}14:03:22 UTC",
+                " ".repeat(56)
+            )
+        );
     }
 
     #[test]
@@ -3890,7 +3994,7 @@ mod tests {
                 title,
                 LIVE_RANGE,
                 REFRESH,
-                USAGE,
+                LOAD,
                 CLOCK,
                 width,
                 &TitleBarLine::None,
@@ -3905,7 +4009,7 @@ mod tests {
                 title,
                 LIVE_RANGE,
                 REFRESH,
-                NO_USAGE,
+                NO_LOAD,
                 CLOCK,
                 width,
                 &TitleBarLine::None,
@@ -3923,7 +4027,7 @@ mod tests {
             title,
             LIVE_RANGE,
             REFRESH,
-            NO_USAGE,
+            NO_LOAD,
             CLOCK,
             80,
             &TitleBarLine::None,
@@ -3963,30 +4067,37 @@ mod tests {
     }
 
     #[test]
-    fn a_new_text_of_the_usage_draws_a_frame() {
+    fn a_new_text_of_the_load_average_draws_a_frame() {
         let variables = Variables::default();
         let last = facts(&variables);
         let mut now = last.clone();
-        now.bar = now
-            .bar
+        now.bar = now.bar.clone().with_load(LOAD.to_string());
+        assert!(draws(&last, &now), "A new load average must draw a frame.");
+    }
+
+    #[test]
+    fn a_new_text_of_the_footprint_draws_a_frame() {
+        let variables = Variables::default();
+        let last = facts(&variables);
+        let mut now = last.clone();
+        now.rows = now
+            .rows
             .clone()
-            .with_usage(UsageTexts::new(&invented_usage()));
-        assert!(draws(&last, &now), "A new usage must draw a frame.");
+            .with_footprint(UsageTexts::new(&invented_usage()).footprint());
+        assert!(draws(&last, &now), "A new footprint must draw a frame.");
     }
 
     #[test]
     fn the_same_texts_of_the_usage_draw_no_frame() {
         let variables = Variables::default();
-        let mut last = facts(&variables);
-        last.bar = last
-            .bar
-            .clone()
-            .with_usage(UsageTexts::new(&invented_usage()));
-        let mut now = facts(&variables);
-        now.bar = now
-            .bar
-            .clone()
-            .with_usage(UsageTexts::new(&invented_usage()));
+        let texts = UsageTexts::new(&invented_usage());
+        let with_usage = |mut facts: Facts<'static>| {
+            facts.bar = facts.bar.with_load(texts.load.clone());
+            facts.rows = facts.rows.with_footprint(texts.footprint());
+            facts
+        };
+        let last = with_usage(facts(&variables).into_owned());
+        let now = with_usage(facts(&variables).into_owned());
         assert!(!draws(&last, &now), "The texts are the same.");
     }
 }
@@ -4004,10 +4115,8 @@ mod title_line_tests {
     const REFRESH: &str = "refresh 1000 ms";
     const CLOCK: &str = "14:03:22 UTC";
     const LOAD: &str = "load 1.52 1.34 1.20";
-    const CPU: &str = "cpu 0.8%";
-    const MEM: &str = "mem 24Mi";
-    const USAGE: [&str; 3] = [LOAD, CPU, MEM];
-    const NO_USAGE: [&str; 3] = ["", "", ""];
+    /// The text of the load average of a dashboard that shows none.
+    const NO_LOAD: &str = "";
     /// The widest terminal that the tests measure.
     const WIDEST: u16 = 140;
 
@@ -4040,8 +4149,8 @@ mod title_line_tests {
     }
 
     /// Returns the row of the standard dashboard.
-    fn bar(usage: [&str; 3], width: u16, form: &TitleBarLine) -> TitleBar {
-        title_bar(TITLE, RANGE, REFRESH, usage, CLOCK, width, form)
+    fn bar(load: &str, width: u16, form: &TitleBarLine) -> TitleBar {
+        title_bar(TITLE, RANGE, REFRESH, load, CLOCK, width, form)
     }
 
     /// Returns the title bar as the code of ADR 0119 built it, which the form
@@ -4051,19 +4160,16 @@ mod title_line_tests {
         title: &str,
         range: &str,
         refresh: &str,
-        usage: [&str; 3],
+        load: &str,
         clock: &str,
         width: u16,
     ) -> (String, usize) {
         let width = usize::from(width);
-        let [load, cpu, memory] = usage;
         let clock_cells = cells(clock);
         if clock_cells > width {
             return (String::new(), 0);
         }
-        let candidates: [(bool, Vec<&str>); 7] = [
-            (true, vec![title, range, refresh, load, cpu, memory]),
-            (true, vec![title, range, refresh, load, cpu]),
+        let candidates: [(bool, Vec<&str>); 5] = [
             (true, vec![title, range, refresh, load]),
             (true, vec![title, range, refresh]),
             (false, vec![range, refresh]),
@@ -4095,7 +4201,7 @@ mod title_line_tests {
 
     /// Returns the parts that a row holds, in the order of the row.
     fn parts_in(text: &str) -> Vec<&'static str> {
-        [TITLE, RANGE, REFRESH, LOAD, CPU, MEM]
+        [TITLE, RANGE, REFRESH, LOAD]
             .into_iter()
             .filter(|part| text.contains(part))
             .collect()
@@ -4105,20 +4211,20 @@ mod title_line_tests {
     fn the_form_none_gives_the_title_bar_of_adr_0119_at_every_width_from_0_to_140() {
         let wide_title = "中央処理装置";
         for title in [TITLE, "", wide_title] {
-            for usage in [USAGE, NO_USAGE, ["", CPU, ""]] {
+            for load in [LOAD, NO_LOAD] {
                 for width in 0..=WIDEST {
                     let new = title_bar(
                         title,
                         RANGE,
                         REFRESH,
-                        usage,
+                        load,
                         CLOCK,
                         width,
                         &TitleBarLine::None,
                     );
                     let (text, title_chars) =
-                        row_of_adr_0119(title, RANGE, REFRESH, usage, CLOCK, width);
-                    assert_eq!(new.text, text, "{title:?} {usage:?} {width}");
+                        row_of_adr_0119(title, RANGE, REFRESH, load, CLOCK, width);
+                    assert_eq!(new.text, text, "{title:?} {load:?} {width}");
                     assert_eq!(new.title_chars(), title_chars, "{title:?} {width}");
                     assert!(
                         new.kinds.iter().all(|(kind, _)| *kind != BarKind::Line),
@@ -4132,16 +4238,16 @@ mod title_line_tests {
     #[test]
     fn each_form_draws_the_exact_row_at_116_cells() {
         let want = [
-            "thunderbox  now-2m to now  refresh 1000 ms  load 1.52 1.34 1.20  cpu 0.8%  mem 24Mi                     14:03:22 UTC",
-            "─ thunderbox ─ now-2m to now ─ refresh 1000 ms ─ load 1.52 1.34 1.20 ─ cpu 0.8% ─ mem 24Mi ────────── 14:03:22 UTC ─",
-            "─╮thunderbox╭─╮now-2m to now╭─╮refresh 1000 ms╭─╮load 1.52 1.34 1.20╭─╮cpu 0.8%╭─╮mem 24Mi╭──────────╮14:03:22 UTC╭─",
-            "─┐thunderbox┌─┐now-2m to now┌─┐refresh 1000 ms┌─┐load 1.52 1.34 1.20┌─┐cpu 0.8%┌─┐mem 24Mi┌──────────┐14:03:22 UTC┌─",
-            "─┤thunderbox├─┤now-2m to now├─┤refresh 1000 ms├─┤load 1.52 1.34 1.20├─┤cpu 0.8%├─┤mem 24Mi├──────────┤14:03:22 UTC├─",
-            "thunderbox │ now-2m to now │ refresh 1000 ms │ load 1.52 1.34 1.20 │ cpu 0.8% │ mem 24Mi              │ 14:03:22 UTC",
-            "─┤ thunderbox ├─┤ now-2m to now ├─┤ refresh 1000 ms ├─┤ load 1.52 1.34 1.20 ├─┤ cpu 0.8% ├─────────┤ 14:03:22 UTC ├─",
+            "thunderbox  now-2m to now  refresh 1000 ms  load 1.52 1.34 1.20                                         14:03:22 UTC",
+            "─ thunderbox ─ now-2m to now ─ refresh 1000 ms ─ load 1.52 1.34 1.20 ──────────────────────────────── 14:03:22 UTC ─",
+            "─╮thunderbox╭─╮now-2m to now╭─╮refresh 1000 ms╭─╮load 1.52 1.34 1.20╭────────────────────────────────╮14:03:22 UTC╭─",
+            "─┐thunderbox┌─┐now-2m to now┌─┐refresh 1000 ms┌─┐load 1.52 1.34 1.20┌────────────────────────────────┐14:03:22 UTC┌─",
+            "─┤thunderbox├─┤now-2m to now├─┤refresh 1000 ms├─┤load 1.52 1.34 1.20├────────────────────────────────┤14:03:22 UTC├─",
+            "thunderbox │ now-2m to now │ refresh 1000 ms │ load 1.52 1.34 1.20                                    │ 14:03:22 UTC",
+            "─┤ thunderbox ├─┤ now-2m to now ├─┤ refresh 1000 ms ├─┤ load 1.52 1.34 1.20 ├──────────────────────┤ 14:03:22 UTC ├─",
         ];
         for ((name, form), want) in forms().into_iter().zip(want) {
-            let got = bar(USAGE, 116, &form).text;
+            let got = bar(LOAD, 116, &form).text;
             assert_eq!(got, want, "The form {name}.");
             assert_eq!(cells(&got), 116, "The form {name}.");
         }
@@ -4159,7 +4265,7 @@ mod title_line_tests {
             "─┤ now-2m to now ├─┤ refresh 1000 ms ├─────┤ 14:03:22 UTC ├─",
         ];
         for ((name, form), want) in forms().into_iter().zip(want) {
-            let got = bar(USAGE, 60, &form).text;
+            let got = bar(LOAD, 60, &form).text;
             assert_eq!(got, want, "The form {name}.");
         }
     }
@@ -4169,9 +4275,9 @@ mod title_line_tests {
         let wide_title = "中央処理装置";
         for (name, form) in forms() {
             for title in [TITLE, wide_title, ""] {
-                for usage in [USAGE, NO_USAGE] {
+                for load in [LOAD, NO_LOAD] {
                     for width in 0..=WIDEST {
-                        let row = title_bar(title, RANGE, REFRESH, usage, CLOCK, width, &form);
+                        let row = title_bar(title, RANGE, REFRESH, load, CLOCK, width, &form);
                         if cells(CLOCK) > usize::from(width) {
                             assert!(row.text.is_empty(), "{name} {width}");
                         } else {
@@ -4194,14 +4300,12 @@ mod title_line_tests {
     fn each_form_cuts_no_part_at_any_width() {
         for (name, form) in forms() {
             for width in 0..=WIDEST {
-                let row = bar(USAGE, width, &form).text;
+                let row = bar(LOAD, width, &form).text;
                 for (part, cut) in [
                     (TITLE, "thunder"),
                     (RANGE, "now-2m"),
                     (REFRESH, "refresh"),
                     (LOAD, "load"),
-                    (CPU, "cpu"),
-                    (MEM, "mem"),
                 ] {
                     assert_eq!(
                         row.contains(part),
@@ -4215,9 +4319,7 @@ mod title_line_tests {
 
     #[test]
     fn each_form_drops_the_parts_in_the_order_of_adr_0119() {
-        let order: [&[&str]; 7] = [
-            &[TITLE, RANGE, REFRESH, LOAD, CPU, MEM],
-            &[TITLE, RANGE, REFRESH, LOAD, CPU],
+        let order: [&[&str]; 5] = [
             &[TITLE, RANGE, REFRESH, LOAD],
             &[TITLE, RANGE, REFRESH],
             &[RANGE, REFRESH],
@@ -4227,7 +4329,7 @@ mod title_line_tests {
         for (name, form) in forms() {
             let mut last = 0;
             for width in (0..=WIDEST).rev() {
-                let row = bar(USAGE, width, &form).text;
+                let row = bar(LOAD, width, &form).text;
                 let held = parts_in(&row);
                 let step = order
                     .iter()
@@ -4239,7 +4341,7 @@ mod title_line_tests {
                 );
                 last = step;
             }
-            assert_eq!(last, 6, "The form {name} must end with no part.");
+            assert_eq!(last, 4, "The form {name} must end with no part.");
         }
     }
 
@@ -4249,7 +4351,7 @@ mod title_line_tests {
         // in the row.
         let first_width = |form: &TitleBarLine| {
             (0..=WIDEST)
-                .find(|width| bar(NO_USAGE, *width, form).text.contains(TITLE))
+                .find(|width| bar(NO_LOAD, *width, form).text.contains(TITLE))
                 .expect("The parts fit in 140 cells.")
         };
         let none = first_width(&TitleBarLine::None);
@@ -4274,7 +4376,7 @@ mod title_line_tests {
         for (name, form) in lined_forms() {
             let (left, right) = form.side_texts().expect("The form draws a line.");
             for width in 0..=WIDEST {
-                let row = bar(USAGE, width, &form).text;
+                let row = bar(LOAD, width, &form).text;
                 let tail = format!("{left}{CLOCK}{right}─");
                 let Some(before) = row.strip_suffix(&tail) else {
                     continue;
@@ -4293,7 +4395,7 @@ mod title_line_tests {
     fn a_row_with_a_line_and_no_part_is_a_run_of_dashes_then_the_time_now() {
         for (name, form) in lined_forms() {
             let (left, right) = form.side_texts().expect("The form draws a line.");
-            let row = title_bar("", "", "", NO_USAGE, CLOCK, 40, &form).text;
+            let row = title_bar("", "", "", NO_LOAD, CLOCK, 40, &form).text;
             let want = format!(
                 "{}{left}{CLOCK}{right}─",
                 "─".repeat(40 - cells(left) - cells(right) - cells(CLOCK) - 1)
@@ -4305,7 +4407,7 @@ mod title_line_tests {
 
     #[test]
     fn a_row_with_a_line_and_no_room_for_a_part_holds_the_dashes_and_the_time_now() {
-        let row = bar(USAGE, 30, &TitleBarLine::Corners).text;
+        let row = bar(LOAD, 30, &TitleBarLine::Corners).text;
         assert_eq!(row, "───────────────╮14:03:22 UTC╭─");
     }
 
@@ -4315,7 +4417,7 @@ mod title_line_tests {
             let (left, right) = form.side_texts().expect("The form draws a line.");
             let need = cells(left) + cells(CLOCK) + cells(right) + 2;
             let narrow = u16::try_from(need - 1).expect("The width fits.");
-            let row = bar(USAGE, narrow, &form);
+            let row = bar(LOAD, narrow, &form);
             assert_eq!(
                 row.text,
                 format!("{}{CLOCK}", " ".repeat(usize::from(narrow) - cells(CLOCK))),
@@ -4325,7 +4427,7 @@ mod title_line_tests {
                 row.kinds.iter().all(|(kind, _)| *kind == BarKind::Plain),
                 "The form {name}."
             );
-            let exact = bar(USAGE, narrow + 1, &form);
+            let exact = bar(LOAD, narrow + 1, &form);
             assert!(exact.text.ends_with('─'), "The form {name}: {}", exact.text);
             assert_eq!(exact.text.chars().next(), Some('─'), "The form {name}.");
         }
@@ -4335,10 +4437,10 @@ mod title_line_tests {
     fn a_width_that_the_plain_time_now_does_not_fill_gives_an_empty_row() {
         for (name, form) in forms() {
             for width in 0..12 {
-                assert_eq!(bar(USAGE, width, &form).text, "", "{name} {width}");
+                assert_eq!(bar(LOAD, width, &form).text, "", "{name} {width}");
             }
             assert_eq!(
-                bar(USAGE, 12, &form).text,
+                bar(LOAD, 12, &form).text,
                 CLOCK,
                 "The form {name} at 12 cells."
             );
@@ -4349,7 +4451,7 @@ mod title_line_tests {
     fn an_empty_part_leaves_no_line_character_behind() {
         for (name, form) in lined_forms() {
             let (left, right) = form.side_texts().expect("The form draws a line.");
-            let row = title_bar("", RANGE, "", NO_USAGE, CLOCK, 60, &form).text;
+            let row = title_bar("", RANGE, "", NO_LOAD, CLOCK, 60, &form).text;
             assert!(
                 row.contains(&format!("{left}{RANGE}{right}")),
                 "{name}: {row}"
@@ -4366,7 +4468,7 @@ mod title_line_tests {
             // A row with no title does not start with the corner of a title.
             assert!(row.starts_with('─'), "{name}: {row}");
         }
-        let row = title_bar("", RANGE, "", NO_USAGE, CLOCK, 60, &TitleBarLine::Vertical).text;
+        let row = title_bar("", RANGE, "", NO_LOAD, CLOCK, 60, &TitleBarLine::Vertical).text;
         assert_eq!(row.matches('│').count(), 1, "{row}");
         assert!(row.starts_with(RANGE), "{row}");
     }
@@ -4374,7 +4476,7 @@ mod title_line_tests {
     #[test]
     fn the_form_vertical_holds_a_line_between_the_parts_and_before_the_time_now() {
         let form = TitleBarLine::Vertical;
-        let row = bar(NO_USAGE, 80, &form).text;
+        let row = bar(NO_LOAD, 80, &form).text;
         assert!(
             row.starts_with("thunderbox │ now-2m to now │ refresh 1000 ms "),
             "{row}"
@@ -4389,7 +4491,7 @@ mod title_line_tests {
             !after_last_part.is_empty() && after_last_part.chars().all(|c| c == ' '),
             "{row}"
         );
-        let alone = bar(NO_USAGE, 25, &form).text;
+        let alone = bar(NO_LOAD, 25, &form).text;
         assert!(
             !alone.contains('│'),
             "A row with no part holds no line: {alone}"
@@ -4430,7 +4532,7 @@ mod title_line_tests {
                 .find(|(form_name, _)| *form_name == name)
                 .expect("The form exists.")
                 .1;
-            let row = bar(USAGE, 116, &form);
+            let row = bar(LOAD, 116, &form);
             let buffer = drawn(&row, 116);
             let start = row.text.chars().position(|c| c == 't').expect("A title.");
             for (x, c) in row.text.chars().enumerate() {
@@ -4455,7 +4557,7 @@ mod title_line_tests {
         let border = theme.border.fg.expect("The border has a colour.");
         let plain = ratatui::buffer::Buffer::empty(Rect::new(0, 0, 1, 1))[(0, 0)].fg;
         // The row is `─ thunderbox ─ now-2m to now ──`.
-        let row = bar(NO_USAGE, 116, &TitleBarLine::Space);
+        let row = bar(NO_LOAD, 116, &TitleBarLine::Space);
         let buffer = drawn(&row, 116);
         for x in [0, 1, 12, 13, 14] {
             assert_eq!(colour_at(&buffer, x), border, "Cell {x} of the form space.");
@@ -4464,7 +4566,7 @@ mod title_line_tests {
         assert_eq!(row.text.chars().nth(21), Some(' '));
         assert_eq!(colour_at(&buffer, 21), plain);
         // The row is `─┤ thunderbox ├─┤ now-2m to now ├──`.
-        let row = bar(NO_USAGE, 116, &table_form());
+        let row = bar(NO_LOAD, 116, &table_form());
         let buffer = drawn(&row, 116);
         for x in [0, 1, 2, 13, 14, 15, 16, 17] {
             assert_eq!(colour_at(&buffer, x), border, "Cell {x} of the table.");
@@ -4477,11 +4579,11 @@ mod title_line_tests {
     fn the_form_none_draws_the_same_cells_and_the_same_styles_as_adr_0119() {
         let theme = Theme::default();
         for width in [0_u16, 11, 12, 30, 57, 60, 110, 116] {
-            let new = bar(USAGE, width, &TitleBarLine::None);
+            let new = bar(LOAD, width, &TitleBarLine::None);
             let area = Rect::new(0, 0, width.max(1), 1);
             let mut buffer = ratatui::buffer::Buffer::empty(area);
             Paragraph::new(new.line(&theme)).render(area, &mut buffer);
-            let (text, title_chars) = row_of_adr_0119(TITLE, RANGE, REFRESH, USAGE, CLOCK, width);
+            let (text, title_chars) = row_of_adr_0119(TITLE, RANGE, REFRESH, LOAD, CLOCK, width);
             let old_line = Line::from(vec![
                 Span::styled(
                     text.chars().take(title_chars).collect::<String>(),
@@ -4500,7 +4602,7 @@ mod title_line_tests {
         let title = "中央処理装置";
         for (name, form) in forms() {
             for width in 0..=100 {
-                let row = title_bar(title, RANGE, REFRESH, USAGE, CLOCK, width, &form);
+                let row = title_bar(title, RANGE, REFRESH, LOAD, CLOCK, width, &form);
                 if !row.text.is_empty() {
                     assert_eq!(
                         cells(&row.text),
@@ -4510,7 +4612,7 @@ mod title_line_tests {
                     );
                 }
             }
-            let row = title_bar(title, RANGE, REFRESH, NO_USAGE, CLOCK, 80, &form);
+            let row = title_bar(title, RANGE, REFRESH, NO_LOAD, CLOCK, 80, &form);
             assert!(row.text.contains(title), "The form {name}: {}", row.text);
             let line = row.line(&Theme::default());
             let title_span = line
@@ -4520,5 +4622,420 @@ mod title_line_tests {
                 .expect("The title stands in a span of its own.");
             assert_eq!(title_span.style, Theme::default().title, "{name}");
         }
+    }
+}
+
+/// Tests for the footprint of the program in the status row. ADR 0127 in
+/// `docs/contributor/adr` records the rules.
+#[cfg(test)]
+mod footprint_tests {
+    use super::*;
+    use ratatui::buffer::Buffer;
+    use ratatui::widgets::Widget;
+
+    /// The texts of the two values. They are invented values.
+    const CPU: &str = "cpu 0.8%";
+    const MEM: &str = "mem 24Mi";
+    /// The footprint of the two invented values. It takes 40 cells.
+    const FOOTPRINT: &str = "thunderbox footprint: cpu 0.8%  mem 24Mi";
+    /// The widest terminal that the tests measure.
+    const WIDEST: u16 = 160;
+
+    /// The facts of one status row, and a name for the messages of the tests.
+    struct Case {
+        name: &'static str,
+        facts: StatusFacts<'static>,
+    }
+
+    impl Case {
+        /// Returns the status text of the width, which is the whole row of a
+        /// dashboard that shows no footprint. The test builds it from
+        /// [`status_text`] and [`with_row_key`], and not from [`status_row`].
+        fn status_text(&self, width: u16) -> String {
+            let text = status_text(
+                self.facts.errors,
+                self.facts.dropped,
+                self.facts.variable,
+                self.facts.age,
+                self.facts.waits,
+                self.facts.behind,
+                width,
+            );
+            with_row_key(text, self.facts.row_panel, width)
+        }
+
+        /// Returns the status row of the program at the width.
+        fn row(&self, width: u16) -> String {
+            status_row(&self.facts, width)
+        }
+
+        /// Returns the status row of the program for a dashboard that shows no
+        /// footprint.
+        fn row_with_no_footprint(&self, width: u16) -> String {
+            let facts = StatusFacts {
+                footprint: "",
+                ..self.facts
+            };
+            status_row(&facts, width)
+        }
+    }
+
+    /// Returns the facts of a row that holds the list of the keys alone, with
+    /// the footprint.
+    fn quiet() -> StatusFacts<'static> {
+        StatusFacts {
+            errors: 0,
+            dropped: 0,
+            variable: None,
+            age: None,
+            waits: false,
+            behind: None,
+            row_panel: false,
+            footprint: FOOTPRINT,
+        }
+    }
+
+    /// Returns a window that ended before the present moment.
+    fn past_window() -> TimeWindow {
+        TimeWindow {
+            from: 50_400_000,
+            to: 50_520_000,
+            now: 60_000_000,
+        }
+    }
+
+    /// Returns a status row for each kind of sentence.
+    fn cases() -> Vec<Case> {
+        let case = |name, facts| Case { name, facts };
+        vec![
+            case("the keys alone", quiet()),
+            case(
+                "the keys and the key of a row panel",
+                StatusFacts {
+                    row_panel: true,
+                    ..quiet()
+                },
+            ),
+            case(
+                "one error",
+                StatusFacts {
+                    errors: 1,
+                    ..quiet()
+                },
+            ),
+            case(
+                "every sentence",
+                StatusFacts {
+                    errors: 2,
+                    dropped: 3,
+                    variable: Some("The variable \"job\" has no choice."),
+                    age: Some(Duration::from_secs(7)),
+                    waits: true,
+                    row_panel: true,
+                    ..quiet()
+                },
+            ),
+            case(
+                "a held window",
+                StatusFacts {
+                    behind: Some(Behind::Held(past_window())),
+                    ..quiet()
+                },
+            ),
+            case(
+                "a window that follows the clock",
+                StatusFacts {
+                    behind: Some(Behind::Following(past_window())),
+                    ..quiet()
+                },
+            ),
+            case(
+                "a sentence of wide characters",
+                StatusFacts {
+                    variable: Some("The variable \"中央処理装置\" has no choice."),
+                    ..quiet()
+                },
+            ),
+        ]
+    }
+
+    /// Draws a widget in one row of the width, and returns the buffer.
+    fn buffer_of(widget: Paragraph<'_>, width: u16) -> Buffer {
+        let area = Rect::new(0, 0, width.max(1), 1);
+        let mut buffer = Buffer::empty(area);
+        widget.render(area, &mut buffer);
+        buffer
+    }
+
+    /// Draws a row as the program draws the status row, and returns the buffer.
+    fn drawn(row: &str, width: u16) -> Buffer {
+        buffer_of(status_widget(row.to_string()), width)
+    }
+
+    /// Draws a row as one text with no style, and returns the buffer. The
+    /// program drew the status row in this way before it showed a footprint.
+    fn drawn_plain(row: &str, width: u16) -> Buffer {
+        buffer_of(Paragraph::new(row.to_string()), width)
+    }
+
+    #[test]
+    fn the_footprint_names_the_program_and_puts_two_spaces_between_its_two_values() {
+        assert_eq!(footprint_text(CPU, MEM), FOOTPRINT);
+        assert_eq!(cells(FOOTPRINT), 40);
+    }
+
+    #[test]
+    fn the_texts_of_one_read_give_the_footprint_with_the_share_first_and_the_memory_second() {
+        let texts = UsageTexts::new(&Usage {
+            load: [1.52, 1.34, 1.2],
+            cpu: 0.84,
+            memory: 25_165_824.0,
+        });
+        assert_eq!(texts.footprint(), FOOTPRINT);
+    }
+
+    #[test]
+    fn a_value_that_is_not_there_shows_nothing_for_that_value() {
+        assert_eq!(footprint_text(CPU, ""), "thunderbox footprint: cpu 0.8%");
+        assert_eq!(footprint_text("", MEM), "thunderbox footprint: mem 24Mi");
+    }
+
+    #[test]
+    fn a_footprint_with_no_value_shows_no_label() {
+        assert_eq!(footprint_text("", ""), "");
+        assert_eq!(UsageTexts::default().footprint(), "");
+    }
+
+    /// A number that the machine does not give counts as a value that is there.
+    /// It keeps the symbol that ADR 0122 gave it.
+    #[test]
+    fn a_number_that_the_machine_does_not_give_keeps_its_symbol_in_the_footprint() {
+        let texts = UsageTexts::new(&Usage {
+            load: [1.52, 1.34, 1.2],
+            cpu: f64::NAN,
+            memory: f64::NAN,
+        });
+        assert_eq!(texts.footprint(), "thunderbox footprint: cpu —  mem —");
+    }
+
+    #[test]
+    fn a_dashboard_with_a_data_source_of_the_kind_sysinfo_shows_the_footprint() {
+        let dashboard = Dashboard::from_toml(
+            "title = \"machine\"\n[source.m]\nkind = \"sysinfo\"\n[[panel]]\ntitle = \"p\"\nkind = \"stat\"\ngrid = { x = 0, y = 0, w = 24, h = 4 }",
+        )
+        .expect("The dashboard is correct.");
+        let mut usage = OwnUsage::for_dashboard(&dashboard);
+        let footprint = usage.texts(0).footprint();
+        assert!(
+            footprint.starts_with("thunderbox footprint: cpu "),
+            "The label names the program, and not the title `machine`. {footprint}"
+        );
+        assert!(footprint.contains("  mem "), "{footprint}");
+    }
+
+    #[test]
+    fn a_dashboard_with_no_data_source_of_the_kind_sysinfo_shows_no_footprint() {
+        let dashboard = Dashboard::from_toml(
+            "title = \"quiet\"\n[source.t]\nkind = \"testdata\"\n[[panel]]\ntitle = \"p\"\nkind = \"stat\"\ngrid = { x = 0, y = 0, w = 24, h = 4 }",
+        )
+        .expect("The dashboard is correct.");
+        let mut usage = OwnUsage::for_dashboard(&dashboard);
+        let footprint = usage.texts(0).footprint();
+        assert_eq!(footprint, "");
+        for width in 0..=WIDEST {
+            assert_eq!(
+                with_footprint(KEYS.to_string(), &footprint, width),
+                KEYS,
+                "Width {width}."
+            );
+        }
+    }
+
+    #[test]
+    fn the_footprint_ends_at_the_last_cell_of_the_row() {
+        let row = with_footprint(KEYS.to_string(), FOOTPRINT, 140);
+        assert_eq!(row, format!("{KEYS}{}{FOOTPRINT}", " ".repeat(25)));
+        assert_eq!(cells(&row), 140);
+        let buffer = drawn(&row, 140);
+        assert_eq!(buffer[(139, 0)].symbol(), "i", "The last cell holds `i`.");
+        assert_eq!(buffer[(100, 0)].symbol(), "t", "The label starts here.");
+    }
+
+    /// The list of the keys takes 75 cells and the footprint takes 40 cells, so
+    /// the two and two spaces need 117 cells.
+    #[test]
+    fn two_spaces_or_more_stand_between_the_status_text_and_the_footprint() {
+        assert_eq!(
+            with_footprint(KEYS.to_string(), FOOTPRINT, 117),
+            format!("{KEYS}  {FOOTPRINT}")
+        );
+        assert_eq!(
+            with_footprint(KEYS.to_string(), FOOTPRINT, 116),
+            KEYS,
+            "One space is not enough, so the footprint leaves."
+        );
+    }
+
+    #[test]
+    fn the_row_writes_no_short_form_of_the_footprint_and_cuts_no_part_of_it() {
+        for width in 0..117 {
+            let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
+            for word in ["thunderbox", "footprint", "cpu", "mem"] {
+                assert!(!row.contains(word), "Width {width} holds `{word}`: {row}");
+            }
+        }
+        for width in 117..=WIDEST {
+            let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
+            assert!(row.ends_with(FOOTPRINT), "Width {width}: {row}");
+        }
+    }
+
+    /// The status row of a held window drops the list of the keys below 172
+    /// cells. The sentence takes 93 cells, so the sentence, two spaces, and the
+    /// footprint need 135 cells.
+    #[test]
+    fn the_status_text_keeps_its_form_and_the_footprint_takes_the_room_that_stays() {
+        let held = StatusFacts {
+            behind: Some(Behind::Held(past_window())),
+            ..quiet()
+        };
+        let sentence = "The panels hold 14:00:00 to 14:02:00 UTC. \
+                        Press f to follow the clock behind, or 0 to return.";
+        assert_eq!(status_row(&held, 135), format!("{sentence}  {FOOTPRINT}"));
+        assert_eq!(
+            status_row(&held, 134),
+            sentence,
+            "The footprint leaves, and the sentence keeps its complete form."
+        );
+    }
+
+    /// The list of the keys and the hint of a row panel take 87 cells. The row
+    /// with the footprint then needs 129 cells.
+    #[test]
+    fn the_hint_of_a_row_panel_takes_its_room_before_the_footprint() {
+        let facts = StatusFacts {
+            row_panel: true,
+            ..quiet()
+        };
+        assert_eq!(
+            status_row(&facts, 129),
+            format!("{KEYS}  {ROW_KEY}  {FOOTPRINT}")
+        );
+        assert_eq!(
+            status_row(&facts, 128),
+            format!("{KEYS}  {ROW_KEY}"),
+            "The hint stays, and the footprint leaves."
+        );
+    }
+
+    #[test]
+    fn the_status_row_holds_the_status_text_and_the_whole_footprint_or_no_footprint_at_every_width_from_0_to_160()
+     {
+        for case in cases() {
+            let (mut shown, mut hidden) = (0, 0);
+            for width in 0..=WIDEST {
+                let plain = case.status_text(width);
+                let row = case.row(width);
+                let name = case.name;
+                if cells(&plain) + 2 + cells(FOOTPRINT) <= usize::from(width) {
+                    shown += 1;
+                    assert_eq!(cells(&row), usize::from(width), "{name} {width}: {row}");
+                    let gap = row
+                        .strip_prefix(plain.as_str())
+                        .and_then(|rest| rest.strip_suffix(FOOTPRINT))
+                        .unwrap_or_else(|| panic!("{name} {width} cut a part: {row}"));
+                    assert!(
+                        gap.len() >= 2 && gap.chars().all(|c| c == ' '),
+                        "{name} {width}: {row}"
+                    );
+                } else {
+                    hidden += 1;
+                    assert_eq!(row, plain, "{name} {width}");
+                }
+                assert_eq!(
+                    row.contains("thunderbox"),
+                    row.ends_with(FOOTPRINT),
+                    "{name} {width} cut the footprint: {row}"
+                );
+            }
+            assert!(shown > 0, "{} must show the footprint.", case.name);
+            assert!(hidden > 0, "{} must hide the footprint.", case.name);
+        }
+    }
+
+    #[test]
+    fn a_row_with_no_footprint_is_the_status_text_alone_cell_for_cell() {
+        for case in cases() {
+            for width in 0..=WIDEST {
+                let plain = case.status_text(width);
+                let row = case.row_with_no_footprint(width);
+                assert_eq!(row, plain, "{} {width}", case.name);
+                assert_eq!(
+                    drawn(&row, width),
+                    drawn_plain(&plain, width),
+                    "{} {width}",
+                    case.name
+                );
+            }
+        }
+    }
+
+    /// Each of the six wide characters takes two cells. The text takes 12
+    /// cells, so the row with the footprint needs 54 cells. A count of
+    /// characters gives 48.
+    #[test]
+    fn the_status_row_counts_cells_and_a_text_of_wide_characters_never_passes_the_row() {
+        let text = "中央処理装置";
+        assert_eq!(
+            with_footprint(text.to_string(), FOOTPRINT, 54),
+            format!("{text}  {FOOTPRINT}")
+        );
+        for width in 0..54 {
+            assert_eq!(
+                with_footprint(text.to_string(), FOOTPRINT, width),
+                text,
+                "Width {width}."
+            );
+        }
+        for width in 54..=WIDEST {
+            let row = with_footprint(text.to_string(), FOOTPRINT, width);
+            assert_eq!(cells(&row), usize::from(width), "{row}");
+        }
+    }
+
+    #[test]
+    fn the_footprint_takes_the_style_of_the_status_row() {
+        let row = with_footprint(KEYS.to_string(), FOOTPRINT, 140);
+        assert!(row.ends_with(FOOTPRINT), "The row holds the footprint.");
+        let buffer = drawn(&row, 140);
+        let style = buffer[(0, 0)].style();
+        for x in 0..140 {
+            assert_eq!(buffer[(x, 0)].style(), style, "Cell {x}.");
+        }
+        assert_eq!(
+            drawn_plain(KEYS, 140)[(0, 0)].style(),
+            style,
+            "The row with the footprint keeps the style of a row with no footprint."
+        );
+    }
+
+    /// The first row and the last row of a dashboard that reads this machine,
+    /// at three widths. The numbers are invented.
+    #[test]
+    fn the_two_rows_of_the_program_at_140_100_and_70_cells() {
+        let last = |width| status_row(&quiet(), width);
+        assert_eq!(
+            last(140),
+            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range                         thunderbox footprint: cpu 0.8%  mem 24Mi"
+        );
+        assert_eq!(
+            last(100),
+            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range"
+        );
+        assert_eq!(
+            last(70),
+            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range",
+            "The list of the keys never leaves, and the terminal cuts it."
+        );
     }
 }

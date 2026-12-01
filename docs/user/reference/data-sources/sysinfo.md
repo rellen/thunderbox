@@ -240,8 +240,11 @@ the usage of its own process. The type `UsageReader` reads them, and the type
 A number that the machine does not give is `NaN`. `UsageReader::new` refreshes
 the process one time, so the first read reports the share since that call. Each
 read refreshes the process of the caller alone. It never lists the processes of
-the machine. The program `thunderbox` uses this type for its title bar, as
-[the title bar](../command-line.md#title-bar) states.
+the machine. The program `thunderbox` uses this type for the load average of
+its title bar, as [the title bar](../command-line.md#title-bar) states. It also
+uses this type for the footprint of its status row, as
+[the footprint of the program](../command-line.md#footprint-of-the-program)
+states.
 
 ## The longest wait
 
