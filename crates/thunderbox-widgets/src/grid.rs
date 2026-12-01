@@ -44,6 +44,12 @@ const LINE_GAP: u16 = 3;
 /// The number of empty rows between two rows of cells when a line stands there.
 const ROW_LINE_GAP: u16 = 1;
 
+/// The number of empty cells between two boxes of one row.
+const BOX_GAP: u16 = 1;
+
+/// The height of a box, in rows.
+const BOX_HEIGHT: u16 = 3;
+
 /// The smallest width of a flex part that states no `min_width`, in cells. The
 /// width is the smallest width of a flex column of a table.
 const SMALLEST_FLEX: u16 = MIN_COLUMN as u16;
@@ -937,14 +943,86 @@ struct Geometry {
     column_gap: u16,
     /// The number of rows between two rows of cells.
     row_gap: u16,
+    /// The height of one place, in rows. A place is the cell, or the box that
+    /// holds the cell.
+    place_height: u16,
+    /// The number of cells that a box adds to each side of a cell. The number
+    /// is 0 when the grid draws no box.
+    margin: u16,
+    /// The rectangle of the frame round the grid. The field is `None` when the
+    /// grid draws no frame.
+    frame: Option<Rect>,
+}
+
+impl Geometry {
+    /// Returns the start and the end of the cells that a line between two rows
+    /// covers. With a frame, the line crosses the space inside the frame, so
+    /// it reaches the frame. Without a frame, the line fills the width of the
+    /// body.
+    fn row_span(&self, body: Rect) -> (u16, u16) {
+        match self.frame {
+            Some(frame) => (frame.x + 1, frame.right() - 1),
+            None => (body.x, body.right()),
+        }
+    }
+}
+
+/// Returns the border that the panel draws. A box round each cell makes a line
+/// between the cells useless, so the box wins over the keys of the lines.
+fn effective(border: GridBorder) -> GridBorder {
+    if border.cells {
+        GridBorder {
+            columns: false,
+            rows: false,
+            join: false,
+            ..border
+        }
+    } else {
+        border
+    }
+}
+
+/// Returns the rectangle that remains after `across` cells leave each side and
+/// `down` rows leave the top and the bottom.
+fn shrink(area: Rect, across: u16, down: u16) -> Rect {
+    Rect {
+        x: area.x.saturating_add(across),
+        y: area.y.saturating_add(down),
+        width: area.width.saturating_sub(across.saturating_mul(2)),
+        height: area.height.saturating_sub(down.saturating_mul(2)),
+    }
 }
 
 /// Returns the geometry of a grid in the area inside the border of the panel.
+///
+/// A frame takes one cell on each side and one row at the top and at the
+/// bottom. A frame with a line between two columns also takes one space on each
+/// side, so each cell has the same room on both sides.
 fn geometry(border: GridBorder, inner: Rect) -> Geometry {
+    let border = effective(border);
+    let area = match (border.outer, border.columns) {
+        (false, _) => inner,
+        (true, false) => shrink(inner, 1, 1),
+        (true, true) => Rect {
+            y: inner.y.saturating_add(1),
+            height: inner.height.saturating_sub(2),
+            ..shrink(inner, 2, 0)
+        },
+    };
+    let (column_gap, place_height, margin) = if border.cells {
+        (BOX_GAP, BOX_HEIGHT, 1)
+    } else if border.columns {
+        (LINE_GAP, 1, 0)
+    } else {
+        (CELL_GAP, 1, 0)
+    };
     Geometry {
-        area: inner,
-        column_gap: if border.columns { LINE_GAP } else { CELL_GAP },
+        area,
+        column_gap,
         row_gap: if border.rows { ROW_LINE_GAP } else { 0 },
+        place_height,
+        margin,
+        frame: border.outer.then_some(inner),
     }
 }
 
@@ -990,7 +1068,8 @@ fn put(buf: &mut Buffer, x: u16, y: u16, symbol: &str, style: Style) {
 ///
 /// A line between two columns stands in each row of the body of the plan. The
 /// body holds no row of the note. A line between two rows fills the width of
-/// the body, and it holds a cross where it meets a line between two columns.
+/// the body, or the width inside the frame. It holds a cross where it meets a
+/// line between two columns.
 fn draw_lines(
     plan: &cells::Plan,
     geometry: Geometry,
@@ -1014,8 +1093,9 @@ fn draw_lines(
             put(buf, *x, y, "│", style);
         }
     }
+    let (from, to) = geometry.row_span(body);
     for y in &rows {
-        for x in body.x..body.right() {
+        for x in from..to {
             let symbol = if columns.contains(&x) { "┼" } else { "─" };
             put(buf, x, *y, symbol, style);
         }
@@ -1057,8 +1137,9 @@ fn draw_joins(
         }
     }
     if border.rows {
-        let reaches_left = body.x == edge.x + 1;
-        let reaches_right = body.right() + 1 == edge.right();
+        let (from, to) = geometry.row_span(body);
+        let reaches_left = from == edge.x + 1;
+        let reaches_right = to + 1 == edge.right();
         for y in row_lines(plan, geometry) {
             if reaches_left {
                 put_tee(buf, edge.x, y, "│", "├");
@@ -1068,6 +1149,27 @@ fn draw_joins(
             }
         }
     }
+}
+
+/// Draws a frame with round corners along the edge of `frame`.
+fn draw_frame(frame: Rect, style: Style, buf: &mut Buffer) {
+    if frame.width < 2 || frame.height < 2 {
+        return;
+    }
+    let (left, right) = (frame.x, frame.right() - 1);
+    let (top, bottom) = (frame.y, frame.bottom() - 1);
+    for x in left + 1..right {
+        put(buf, x, top, "─", style);
+        put(buf, x, bottom, "─", style);
+    }
+    for y in top + 1..bottom {
+        put(buf, left, y, "│", style);
+        put(buf, right, y, "│", style);
+    }
+    put(buf, left, top, "╭", style);
+    put(buf, right, top, "╮", style);
+    put(buf, left, bottom, "╰", style);
+    put(buf, right, bottom, "╯", style);
 }
 
 impl Widget for GridPanel<'_> {
@@ -1104,8 +1206,8 @@ impl Widget for &GridPanel<'_> {
             cells::plan(&cells::Request {
                 area: geometry.area,
                 count: join.keys.len(),
-                min_width: needed_width(&texts.slots, charts),
-                height: 1,
+                min_width: needed_width(&texts.slots, charts) + 2 * geometry.margin,
+                height: geometry.place_height,
                 gap: geometry.column_gap,
                 row_gap: geometry.row_gap,
                 order: self.order,
@@ -1135,17 +1237,28 @@ impl Widget for &GridPanel<'_> {
             );
             return;
         }
-        for (index, cell) in plan.cells.iter().enumerate() {
-            self.draw_cell(&join, &texts, charts, *cell, index, buf);
-        }
         let line_style = if self.focused {
             self.theme.border_focused
         } else {
             self.theme.border
         };
-        draw_lines(&plan, geometry, self.border, line_style, buf);
-        if self.border.join {
-            draw_joins(&plan, geometry, self.border, area, buf);
+        let border = effective(self.border);
+        for (index, place) in plan.cells.iter().enumerate() {
+            let cell = shrink(*place, geometry.margin, geometry.margin);
+            if border.cells {
+                draw_frame(*place, line_style, buf);
+            }
+            self.draw_cell(&join, &texts, charts, cell, index, buf);
+        }
+        if let Some(frame) = geometry.frame {
+            draw_frame(frame, line_style, buf);
+        }
+        draw_lines(&plan, geometry, border, line_style, buf);
+        // A frame always takes the lines that reach it. The key `join` joins the
+        // lines to the border of the panel.
+        let edge = geometry.frame.or(border.join.then_some(area));
+        if let Some(edge) = edge {
+            draw_joins(&plan, geometry, border, edge, buf);
         }
         if let Some(note) = plan.note {
             let text = dropped_text(plan.dropped, usize::from(note.width), Counted::Cell);
@@ -3887,6 +4000,7 @@ mod tests {
             columns,
             rows,
             join,
+            ..GridBorder::default()
         }
     }
 
@@ -3960,12 +4074,24 @@ mod tests {
         }
     }
 
-    /// Returns the border of the sketch A, B, C, or D of ADR 0125.
+    /// Returns the border of a sketch of ADR 0125, from A to G.
     fn sketch(name: char) -> GridBorder {
         match name {
             'A' => lines(true, false, false),
             'B' => lines(true, false, true),
             'C' => lines(false, true, false),
+            'E' => GridBorder {
+                outer: true,
+                ..GridBorder::default()
+            },
+            'F' => GridBorder {
+                cells: true,
+                ..GridBorder::default()
+            },
+            'G' => GridBorder {
+                outer: true,
+                ..lines(true, true, false)
+            },
             _ => lines(true, true, false),
         }
     }
@@ -4394,6 +4520,470 @@ mod tests {
             lines(true, true, false),
             lines(true, true, true),
             lines(false, false, true),
+        ];
+        let screen = Rect::new(0, 0, 125, 14);
+        let empty = Buffer::empty(screen);
+        for form in forms {
+            let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+                .by("core")
+                .parts(&parts)
+                .targets(&TARGETS)
+                .border(form);
+            for w in 0..=120 {
+                for h in 0..=12 {
+                    let area = Rect::new(2, 1, w, h);
+                    let mut buf = Buffer::empty(screen);
+                    (&panel).render(area, &mut buf);
+                    for y in 0..14 {
+                        for x in 0..125 {
+                            if !area.contains((x, y).into()) {
+                                assert_eq!(
+                                    buf[(x, y)],
+                                    empty[(x, y)],
+                                    "Form {form:?}, area {w} by {h}, cell {x},{y}."
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The tests of the frame round the grid and of the box round each cell.
+
+    /// Returns a border with a frame, and the lines that the arguments state.
+    fn framed(columns: bool, rows: bool) -> GridBorder {
+        GridBorder {
+            outer: true,
+            ..lines(columns, rows, false)
+        }
+    }
+
+    /// Returns the labels `C0`, `C1`, and the like of each row of the area
+    /// inside the border. The function ignores each line character, so it reads
+    /// a box and a frame as well.
+    fn labels_anywhere(buf: &Buffer) -> Vec<Vec<String>> {
+        rows(buf)
+            .iter()
+            .skip(1)
+            .take(buf.area.height as usize - 2)
+            .map(|row| {
+                let plain: String = row
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' })
+                    .collect();
+                plain
+                    .split_whitespace()
+                    .filter(|word| {
+                        word.len() > 1
+                            && word.starts_with('C')
+                            && word[1..].chars().all(|c| c.is_ascii_digit())
+                    })
+                    .map(str::to_string)
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_sketch_e_draws_a_frame_round_the_grid() {
+        assert_eq!(
+            Setup::new(10).border(sketch('E')).text(20, 8),
+            [
+                "╭cores─────────────╮",
+                "│╭────────────────╮│",
+                "││C0    C1    C2  ││",
+                "││C3    C4    C5  ││",
+                "││C6    C7    C8  ││",
+                "││C9              ││",
+                "│╰────────────────╯│",
+                "╰──────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sketch_f_draws_a_box_round_each_cell() {
+        assert_eq!(
+            Setup::new(10).border(sketch('F')).text(19, 14),
+            [
+                "╭cores────────────╮",
+                "│╭───╮ ╭───╮ ╭───╮│",
+                "││C0 │ │C1 │ │C2 ││",
+                "│╰───╯ ╰───╯ ╰───╯│",
+                "│╭───╮ ╭───╮ ╭───╮│",
+                "││C3 │ │C4 │ │C5 ││",
+                "│╰───╯ ╰───╯ ╰───╯│",
+                "│╭───╮ ╭───╮ ╭───╮│",
+                "││C6 │ │C7 │ │C8 ││",
+                "│╰───╯ ╰───╯ ╰───╯│",
+                "│╭───╮            │",
+                "││C9 │            │",
+                "│╰───╯            │",
+                "╰─────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sketch_g_draws_the_lines_and_a_frame_with_a_space_inside_the_frame() {
+        assert_eq!(
+            Setup::new(10).border(sketch('G')).text(24, 11),
+            [
+                "╭cores─────────────────╮",
+                "│╭──────┬──────┬──────╮│",
+                "││ C0   │ C1   │ C2   ││",
+                "│├──────┼──────┼──────┤│",
+                "││ C3   │ C4   │ C5   ││",
+                "│├──────┼──────┼──────┤│",
+                "││ C6   │ C7   │ C8   ││",
+                "│├──────┼──────┼──────┤│",
+                "││ C9   │      │      ││",
+                "│╰──────┴──────┴──────╯│",
+                "╰──────────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_box_and_a_frame_draw_together_with_nothing_that_joins_the_frame() {
+        let border = GridBorder {
+            cells: true,
+            outer: true,
+            ..GridBorder::default()
+        };
+        assert_eq!(
+            Setup::new(10).border(border).text(21, 16),
+            [
+                "╭cores──────────────╮",
+                "│╭─────────────────╮│",
+                "││╭───╮ ╭───╮ ╭───╮││",
+                "│││C0 │ │C1 │ │C2 │││",
+                "││╰───╯ ╰───╯ ╰───╯││",
+                "││╭───╮ ╭───╮ ╭───╮││",
+                "│││C3 │ │C4 │ │C5 │││",
+                "││╰───╯ ╰───╯ ╰───╯││",
+                "││╭───╮ ╭───╮ ╭───╮││",
+                "│││C6 │ │C7 │ │C8 │││",
+                "││╰───╯ ╰───╯ ╰───╯││",
+                "││╭───╮            ││",
+                "│││C9 │            ││",
+                "││╰───╯            ││",
+                "│╰─────────────────╯│",
+                "╰───────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_frame_with_lines_between_the_rows_joins_the_frame_with_a_tee_on_each_side() {
+        assert_eq!(
+            Setup::new(6)
+                .columns(3)
+                .border(framed(false, true))
+                .text(20, 7),
+            [
+                "╭cores─────────────╮",
+                "│╭────────────────╮│",
+                "││C0    C1    C2  ││",
+                "│├────────────────┤│",
+                "││C3    C4    C5  ││",
+                "│╰────────────────╯│",
+                "╰──────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_frame_keeps_its_line_where_the_row_of_the_note_stands() {
+        let out = Setup::new(10)
+            .columns(3)
+            .border(framed(true, false))
+            .text(24, 7);
+        let note: Vec<char> = out[4].chars().collect();
+        assert_eq!(
+            (note[0], note[1], note[22], note[23]),
+            ('│', '│', '│', '│'),
+            "{out:?}"
+        );
+        assert!(note[2..22].iter().all(|c| *c != '│'), "{out:?}");
+        assert!(out[4].contains("+4"), "{out:?}");
+        assert_eq!(out[1].chars().filter(|c| *c == '┬').count(), 2, "{out:?}");
+        assert_eq!(out[5], format!("│╰{}╯│", "─".repeat(20)), "{out:?}");
+    }
+
+    #[test]
+    fn an_area_that_is_too_small_for_the_frame_and_one_cell_draws_the_note_alone() {
+        let out = Setup::new(3).border(sketch('E')).text(5, 5);
+        assert_eq!(out[1], "│+3 │", "{out:?}");
+        assert!(out[2..4].iter().all(|row| row == "│   │"), "{out:?}");
+        let plain = Setup::new(3).text(5, 5);
+        assert!(
+            plain[1].contains("C0"),
+            "The plain grid holds a cell. {plain:?}"
+        );
+        // A frame that fits and holds no cell is not drawn.
+        let wide = Setup::new(3).border(sketch('E')).text(13, 4);
+        assert!(wide[1].contains("+3"), "{wide:?}");
+        assert!(
+            wide.iter()
+                .all(|row| !row.contains('╭') || row.starts_with("╭c")),
+            "{wide:?}"
+        );
+    }
+
+    #[test]
+    fn a_box_does_not_stand_in_a_place_that_holds_no_cell() {
+        let out = Setup::new(4).columns(3).border(sketch('F')).text(19, 8);
+        assert_eq!(out[4], "│╭───╮            │", "{out:?}");
+        assert_eq!(out[6], "│╰───╯            │", "{out:?}");
+    }
+
+    #[test]
+    fn one_empty_cell_stands_between_two_boxes_and_no_row_between_two_rows_of_boxes() {
+        let out = Setup::new(6).columns(3).border(sketch('F')).text(19, 8);
+        let top: Vec<char> = out[1].chars().collect();
+        assert_eq!((top[5], top[6]), ('╮', ' '), "{out:?}");
+        assert_eq!((top[7], top[11]), ('╭', '╮'), "{out:?}");
+        assert!(
+            out[3].starts_with("│╰"),
+            "The second row starts at once. {out:?}"
+        );
+        assert!(
+            out[4].starts_with("│╭"),
+            "The second row starts at once. {out:?}"
+        );
+    }
+
+    #[test]
+    fn six_rows_of_the_screen_hold_two_rows_of_boxes() {
+        let out = Setup::new(6).columns(3).border(sketch('F')).text(19, 8);
+        assert_eq!(
+            labels_anywhere(&Setup::new(6).columns(3).border(sketch('F')).draw(19, 8)),
+            strings(&[&[], &["C0", "C1", "C2"], &[], &[], &["C3", "C4", "C5"], &[]]),
+            "{out:?}"
+        );
+        let short = Setup::new(6).columns(3).border(sketch('F')).text(19, 7);
+        // Five rows hold one row of boxes, and the other cells go to the note.
+        assert!(short[1].starts_with("│╭"), "{short:?}");
+        assert!(short[5].contains("+3"), "{short:?}");
+    }
+
+    #[test]
+    fn each_character_of_a_frame_and_of_a_box_takes_the_style_of_the_border() {
+        let theme = Theme::default();
+        for focused in [false, true] {
+            let want = if focused {
+                theme.border_focused.fg
+            } else {
+                theme.border.fg
+            }
+            .unwrap();
+            for (name, cells) in [
+                ('E', [(1, 1, "╭"), (18, 1, "╮"), (5, 1, "─"), (1, 3, "│")]),
+                ('F', [(1, 1, "╭"), (5, 1, "╮"), (3, 1, "─"), (1, 2, "│")]),
+            ] {
+                let mut setup = Setup::new(10).border(sketch(name));
+                setup.focused = focused;
+                let buf = setup.draw(20, 14);
+                for (x, y, symbol) in cells {
+                    assert_eq!(buf[(x, y)].symbol(), symbol, "Form {name}, cell {x},{y}.");
+                    assert_eq!(
+                        buf[(x, y)].fg,
+                        want,
+                        "Form {name}, cell {x},{y}, selected {focused}."
+                    );
+                }
+            }
+            let mut setup = Setup::new(10).border(sketch('G'));
+            setup.focused = focused;
+            let buf = setup.draw(24, 11);
+            for (x, y, symbol) in [
+                (8, 1, "┬"),
+                (1, 3, "├"),
+                (22, 3, "┤"),
+                (8, 3, "┼"),
+                (8, 9, "┴"),
+            ] {
+                assert_eq!(buf[(x, y)].symbol(), symbol, "Form G, cell {x},{y}.");
+                assert_eq!(
+                    buf[(x, y)].fg,
+                    want,
+                    "Form G, cell {x},{y}, selected {focused}."
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_frame_and_a_box_need_more_room_and_the_cells_that_do_not_fit_go_to_the_note() {
+        let mut framed_grid = Setup::new(3).border(sketch('E'));
+        framed_grid.rows = GridLimit {
+            min: None,
+            max: Some(1),
+        };
+        // Three cells of 2 cells and two gaps of 2 cells need 10 cells.
+        let wide = framed_grid.text(15, 6);
+        assert_eq!(
+            labels_anywhere(&framed_grid.draw(15, 6))[1],
+            ["C0", "C1", "C2"],
+            "{wide:?}"
+        );
+        let narrow = framed_grid.text(13, 6);
+        assert_eq!(
+            labels_anywhere(&framed_grid.draw(13, 6))[1],
+            ["C0", "C1"],
+            "{narrow:?}"
+        );
+        assert!(narrow[3].contains("+1"), "{narrow:?}");
+        let mut boxes = Setup::new(3).border(sketch('F'));
+        boxes.rows = framed_grid.rows;
+        // Three boxes of 4 cells and two gaps of 1 cell need 14 cells.
+        let wide = boxes.text(16, 6);
+        assert_eq!(
+            labels_anywhere(&boxes.draw(16, 6))[1],
+            ["C0", "C1", "C2"],
+            "{wide:?}"
+        );
+        let narrow = boxes.text(15, 6);
+        assert_eq!(
+            labels_anywhere(&boxes.draw(15, 6))[1],
+            ["C0", "C1"],
+            "{narrow:?}"
+        );
+        assert!(narrow[4].contains("+1"), "{narrow:?}");
+    }
+
+    #[test]
+    fn a_narrow_area_drops_the_charts_with_a_frame_and_with_boxes() {
+        let frames = cores_frames(1);
+        let thresholds = load_thresholds();
+        let parts = example(&thresholds);
+        let theme = Theme::default();
+        // A cell with its charts needs 24 cells. The frame and the space take
+        // 2 cells and 4 cells of the width, and a box takes 2 cells.
+        for (name, width) in [('E', 28), ('F', 28), ('G', 30)] {
+            let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+                .by("core")
+                .parts(&parts)
+                .targets(&TARGETS)
+                .border(sketch(name));
+            let narrow = skeleton(&draw(&panel, width - 1, 5));
+            assert!(
+                narrow.iter().all(|row| !row.contains('#')),
+                "Form {name}. {narrow:?}"
+            );
+            assert!(
+                narrow.iter().any(|row| row.contains("C0")),
+                "Form {name}. {narrow:?}"
+            );
+            let wide = skeleton(&draw(&panel, width, 5));
+            assert!(
+                wide.iter().any(|row| row.contains('#')),
+                "Form {name}. {wide:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_limits_of_the_columns_and_of_the_rows_hold_with_a_frame_and_with_boxes() {
+        for name in ['E', 'F', 'G'] {
+            let mut setup = Setup::new(10).border(sketch(name));
+            setup.columns = GridLimit {
+                min: None,
+                max: Some(2),
+            };
+            setup.rows = GridLimit {
+                min: None,
+                max: Some(2),
+            };
+            let buf = setup.draw(60, 24);
+            let found = labels_anywhere(&buf);
+            for row in &found {
+                assert!(row.len() <= 2, "Form {name}. {row:?}");
+            }
+            let with_cells = found.iter().filter(|r| !r.is_empty()).count();
+            assert!(with_cells <= 2, "Form {name}. {:?}", rows(&buf));
+            assert_eq!(
+                found.iter().flatten().count(),
+                4,
+                "Form {name}. {:?}",
+                rows(&buf)
+            );
+        }
+    }
+
+    #[test]
+    fn a_frame_and_boxes_fill_the_columns_in_column_order() {
+        for name in ['E', 'F', 'G'] {
+            let mut setup = Setup::new(6).border(sketch(name));
+            setup.order = GridOrder::Columns;
+            setup.rows = GridLimit {
+                min: None,
+                max: Some(3),
+            };
+            let buf = setup.draw(30, 14);
+            let filled: Vec<Vec<String>> = labels_anywhere(&buf)
+                .into_iter()
+                .filter(|row| !row.is_empty())
+                .collect();
+            assert_eq!(
+                filled,
+                strings(&[&["C0", "C3"], &["C1", "C4"], &["C2", "C5"]]),
+                "Form {name}. {:?}",
+                rows(&buf)
+            );
+        }
+    }
+
+    #[test]
+    fn the_cells_that_do_not_fit_go_to_the_note_with_a_frame_and_with_boxes() {
+        for name in ['E', 'F', 'G'] {
+            let out = Setup::new(10).border(sketch(name)).text(16, 6);
+            assert!(
+                out.iter().any(|row| row.contains('+')),
+                "Form {name}. {out:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_box_wins_over_a_line_that_a_dashboard_file_would_reject() {
+        let both = GridBorder {
+            cells: true,
+            ..lines(true, true, true)
+        };
+        let boxes = Setup::new(10).border(sketch('F')).draw(19, 14);
+        assert_eq!(Setup::new(10).border(both).draw(19, 14), boxes);
+    }
+
+    #[test]
+    fn each_form_with_a_frame_or_boxes_draws_a_panel_in_every_size_inside_its_own_area() {
+        let frames = cores_frames(10);
+        let thresholds = load_thresholds();
+        let parts = example(&thresholds);
+        let theme = Theme::default();
+        let all = GridBorder::default();
+        let forms = [
+            sketch('E'),
+            sketch('F'),
+            sketch('G'),
+            framed(true, false),
+            framed(false, true),
+            GridBorder {
+                cells: true,
+                outer: true,
+                ..all
+            },
+            GridBorder {
+                cells: true,
+                ..lines(true, true, true)
+            },
+            GridBorder {
+                outer: true,
+                ..lines(true, true, true)
+            },
         ];
         let screen = Rect::new(0, 0, 125, 14);
         let empty = Buffer::empty(screen);

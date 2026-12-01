@@ -169,8 +169,11 @@ impl Dashboard {
     /// - a grid panel states no `by`, or a `by` with an empty name;
     /// - a grid panel states a limit of 0 for `columns` or `rows`;
     /// - a grid panel states a `min` above the `max` for `columns` or `rows`;
+    /// - a grid panel states the key `cells` and the key `columns` or `rows` in
+    ///   the field `border`;
     /// - a grid panel states the key `join` in the field `border`, and it
     ///   states neither the key `columns` nor the key `rows`;
+    /// - a grid panel states the keys `join` and `outer` in the field `border`;
     /// - a grid panel holds no part;
     /// - a part states a field that its kind does not read. A label reads
     ///   `text`, `width`, `flex`, and `min_width`. A chart reads `target`, `min`,
@@ -651,16 +654,29 @@ impl Dashboard {
                 )));
             }
         }
-        if let Some(border) = panel.border
-            && border.join
-            && !border.columns
-            && !border.rows
-        {
-            return Err(Error::Dashboard(format!(
-                "panel {:?} states the key join in the field border, and it states no \
-                 line. The key join needs the key columns or the key rows",
-                panel.title
-            )));
+        if let Some(border) = panel.border {
+            if border.cells && (border.columns || border.rows) {
+                let key = if border.columns { "columns" } else { "rows" };
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the keys cells and {key} in the field border. A box \
+                     round each cell already separates the cells",
+                    panel.title
+                )));
+            }
+            if border.join && !border.columns && !border.rows {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the key join in the field border, and it states no \
+                     line. The key join needs the key columns or the key rows",
+                    panel.title
+                )));
+            }
+            if border.join && border.outer {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the keys join and outer in the field border. The \
+                     lines join the frame, and they do not reach the border of the panel",
+                    panel.title
+                )));
+            }
         }
         if panel.parts.is_empty() {
             return Err(Error::Dashboard(format!(
@@ -1270,7 +1286,8 @@ pub struct Panel {
     ///
     /// Only a panel of the kind [`PanelKind::Grid`] reads this field.
     /// [`Dashboard::validate`] rejects the field on every other kind of panel.
-    /// It also rejects a `join` that has no line to join.
+    /// It also rejects a `join` that has no line to join, a `join` with an
+    /// `outer`, and a `cells` with a line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border: Option<GridBorder>,
     /// The place of the panel on the grid.
@@ -1327,9 +1344,16 @@ pub struct GridBorder {
     #[serde(default, skip_serializing_if = "is_false")]
     pub rows: bool,
     /// Joins the lines of `columns` and `rows` to the border of the panel.
-    /// The key needs `columns` or `rows`.
+    /// The key needs `columns` or `rows`, and it does not combine with `outer`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub join: bool,
+    /// Draws a frame round the grid, inside the border of the panel.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub outer: bool,
+    /// Draws a box round each cell. The key does not combine with `columns` or
+    /// `rows`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cells: bool,
 }
 
 /// Returns true when a value is false. A field of a table uses this function
@@ -4593,6 +4617,38 @@ expr = "temperature.cores"
                     columns: true,
                     rows: true,
                     join: true,
+                    ..GridBorder::default()
+                },
+            ),
+            (
+                "border = { outer = true }",
+                GridBorder {
+                    outer: true,
+                    ..GridBorder::default()
+                },
+            ),
+            (
+                "border = { cells = true }",
+                GridBorder {
+                    cells: true,
+                    ..GridBorder::default()
+                },
+            ),
+            (
+                "border = { columns = true, rows = true, outer = true }",
+                GridBorder {
+                    columns: true,
+                    rows: true,
+                    outer: true,
+                    ..GridBorder::default()
+                },
+            ),
+            (
+                "border = { cells = true, outer = true }",
+                GridBorder {
+                    cells: true,
+                    outer: true,
+                    ..GridBorder::default()
                 },
             ),
         ] {
@@ -4622,7 +4678,9 @@ expr = "temperature.cores"
             GridBorder {
                 columns: false,
                 rows: false,
-                join: false
+                join: false,
+                outer: false,
+                cells: false
             }
         );
     }
@@ -4646,6 +4704,16 @@ expr = "temperature.cores"
                 &["rows", "join"],
                 &["columns"],
             ),
+            (
+                "border = { outer = true }",
+                &["outer"],
+                &["columns", "rows", "join", "cells"],
+            ),
+            (
+                "border = { cells = true }",
+                &["cells"],
+                &["columns", "rows", "join", "outer"],
+            ),
         ] {
             let dashboard = Dashboard::from_toml(&grid_text(text, PARTS)).unwrap();
             let written = dashboard.to_toml().unwrap();
@@ -4658,6 +4726,66 @@ expr = "temperature.cores"
                     "The text holds {key}. {written}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_box_round_each_cell_and_a_line() {
+        for (text, key) in [
+            ("border = { cells = true, columns = true }", "columns"),
+            ("border = { cells = true, rows = true }", "rows"),
+            (
+                "border = { cells = true, columns = true, rows = true }",
+                "columns",
+            ),
+            (
+                "border = { cells = true, rows = true, join = true }",
+                "rows",
+            ),
+        ] {
+            assert_eq!(
+                error_of(text, PARTS),
+                is(&format!(
+                    "panel \"cores\" states the keys cells and {key} in the field border. \
+                     A box round each cell already separates the cells"
+                )),
+                "{text}"
+            );
+        }
+        for text in [
+            "border = { cells = true }",
+            "border = { cells = true, outer = true }",
+        ] {
+            assert!(
+                Dashboard::from_toml(&grid_text(text, PARTS)).is_ok(),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_join_and_a_frame() {
+        for text in [
+            "border = { join = true, outer = true, columns = true }",
+            "border = { join = true, outer = true, rows = true }",
+        ] {
+            assert_eq!(
+                error_of(text, PARTS),
+                is(
+                    "panel \"cores\" states the keys join and outer in the field border. \
+                     The lines join the frame, and they do not reach the border of the panel"
+                ),
+                "{text}"
+            );
+        }
+        for text in [
+            "border = { outer = true, columns = true }",
+            "border = { outer = true, columns = true, rows = true }",
+        ] {
+            assert!(
+                Dashboard::from_toml(&grid_text(text, PARTS)).is_ok(),
+                "{text}"
+            );
         }
     }
 
