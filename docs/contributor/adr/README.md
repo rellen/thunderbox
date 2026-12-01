@@ -135,7 +135,7 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0090](0090-a-filled-chart-draws-no-line-over-the-fill-of-its-last-series.md) | A filled chart draws no line over the fill of its last series | Superseded by [0096](0096-a-filled-chart-of-several-series-chooses-one-series-for-each-cell.md) | new |
 | [0091](0091-a-held-window-labels-its-time-axis-with-clock-times.md) | A held window labels its time axis with clock times | Accepted | new |
 | [0092](0092-the-status-row-names-a-held-window-by-its-clock-times.md) | The status row names a held window by its clock times | Superseded by [0093](0093-a-person-can-follow-the-clock-behind-the-present.md) | new |
-| [0093](0093-a-person-can-follow-the-clock-behind-the-present.md) | A person can follow the clock behind the present | Accepted | new |
+| [0093](0093-a-person-can-follow-the-clock-behind-the-present.md) | A person can follow the clock behind the present | Accepted. [0128](0128-the-key-equals-makes-the-time-range-half-as-wide-as-the-key-plus-does.md) replaces the rule for the key `=`. | new |
 | [0094](0094-the-program-draws-a-frame-only-when-the-screen-can-change.md) | The program draws a frame only when the screen can change | Accepted | new |
 | [0095](0095-the-checks-run-with-the-newest-release-and-with-the-oldest-release.md) | The checks run with the newest release and with the oldest release | Accepted | new |
 | [0096](0096-a-filled-chart-of-several-series-chooses-one-series-for-each-cell.md) | A filled chart of several series chooses one series for each cell | Accepted | new |
@@ -169,3 +169,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0124](0124-a-line-can-go-through-the-title-bar-and-it-follows-the-padding-of-the-titles.md) | A line can go through the title bar, and it follows the padding of the titles | Accepted | new |
 | [0125](0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md) | A grid panel can draw lines between its cells, a frame, and a box round each cell | Accepted | new |
 | [0126](0126-a-chart-can-draw-the-ends-of-its-range-inside-the-plot-with-no-axis.md) | A chart can draw the ends of its range inside the plot, with no axis | Accepted | new |
+| [0128](0128-the-key-equals-makes-the-time-range-half-as-wide-as-the-key-plus-does.md) | The key `=` makes the time range half as wide, as the key `+` does | Accepted | new |

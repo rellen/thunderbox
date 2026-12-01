@@ -203,6 +203,7 @@
   - [ADR 0124: A line can go through the title bar, and it follows the padding of the titles](contributor/adr/0124-a-line-can-go-through-the-title-bar-and-it-follows-the-padding-of-the-titles.md)
   - [ADR 0125: A grid panel can draw lines between its cells, a frame, and a box round each cell](contributor/adr/0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md)
   - [ADR 0126: A chart can draw the ends of its range inside the plot, with no axis](contributor/adr/0126-a-chart-can-draw-the-ends-of-its-range-inside-the-plot-with-no-axis.md)
+  - [ADR 0128: The key `=` makes the time range half as wide, as the key `+` does](contributor/adr/0128-the-key-equals-makes-the-time-range-half-as-wide-as-the-key-plus-does.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

@@ -121,8 +121,8 @@ three keys, and it uses them inside the dashboard.
 | `Left` | Move the time range back by half of its width. |
 | `Right` | Move the time range forward by half of its width. |
 | `-` | Make the time range twice as wide. |
-| `+` | Make the time range half as wide. |
-| `0`, `=` | Return to the time range that the dashboard states. |
+| `+`, `=` | Make the time range half as wide. Many keyboards send `=` for the key of `+` when you do not hold the shift key. |
+| `0` | Return to the time range that the dashboard states. |
 | `f` | Hold a time range that follows the clock behind the present moment. On a held time range, the key makes the time range follow the clock behind. On a live time range, the key does nothing. |
 | `v` | Select the next variable of the dashboard. |
 | `]` | Take the choice that follows, on the variable that you selected. |

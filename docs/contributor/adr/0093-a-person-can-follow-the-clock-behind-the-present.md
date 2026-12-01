@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0128](0128-the-key-equals-makes-the-time-range-half-as-wide-as-the-key-plus-does.md) replaces the rule for the key `=`. |
 | Recorded | 2026-11-27 |
 | Source | new |
 | Code | `crates/thunderbox-core/src/time.rs`, `crates/thunderbox-dashboard/src/time.rs`, `crates/thunderbox/src/main.rs`, `crates/thunderbox-widgets/src/value.rs`, `scripts/record-demo.py` |

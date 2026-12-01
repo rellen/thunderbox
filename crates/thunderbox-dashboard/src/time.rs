@@ -31,8 +31,8 @@ const WIDTH_FACTOR: i64 = 2;
 /// - `Left` moves the range back by half of its width;
 /// - `Right` moves the range forward by half of its width;
 /// - `-` makes the range twice as wide;
-/// - `+` makes the range half as wide;
-/// - `0` and `=` return the range that the dashboard states;
+/// - `+` and `=` make the range half as wide;
+/// - `0` returns the range that the dashboard states;
 /// - `f` switches a range between a held mode and a following mode.
 ///
 /// A range is in one of three modes. A live range ends at the present moment.
@@ -46,8 +46,8 @@ const WIDTH_FACTOR: i64 = 2;
 /// The key `f` asks for a following range when the range is held. It asks for
 /// a held range when the range follows the clock behind. A live range already
 /// follows the clock, so the key asks for nothing there. The `declared`
-/// parameter takes the range of the dashboard, which is the range that `0` and
-/// `=` return.
+/// parameter takes the range of the dashboard, which is the range that `0`
+/// returns.
 ///
 /// The function returns `None` for a key that asks for the range that the
 /// caller already holds. [`crate::DashboardRuntime::set_time_range`] starts a
@@ -92,8 +92,11 @@ pub fn time_key(
         Key::Left => range.panned(now, -step),
         Key::Right => range.panned(now, step),
         Key::Char('-') => range.with_span_ms(now, span.saturating_mul(WIDTH_FACTOR)),
-        Key::Char('+') => range.with_span_ms(now, span / WIDTH_FACTOR),
-        Key::Char('0') | Key::Char('=') => declared.clone(),
+        // Many keyboards send `=` for the key of `+` when a person does not
+        // hold the shift key. ADR 0128 in docs/contributor/adr records the
+        // decision.
+        Key::Char('+') | Key::Char('=') => range.with_span_ms(now, span / WIDTH_FACTOR),
+        Key::Char('0') => declared.clone(),
         Key::Char('f') if following => range.to_absolute(now),
         Key::Char('f') if !range.moves_with_the_clock() => range.following(now),
         _ => return None,
@@ -188,6 +191,21 @@ mod tests {
         assert_eq!(narrower.to, RelativeTime::Now);
     }
 
+    /// Many keyboards send `=` for the key of `+` when a person does not hold
+    /// the shift key. ADR 0128 in docs/contributor/adr records the decision.
+    #[test]
+    fn the_equals_key_makes_the_range_half_as_wide_as_the_plus_key_does() {
+        let narrower = press(Key::Char('='), &declared());
+        assert_eq!(narrower.from, RelativeTime::Offset(-150_000));
+        assert_eq!(narrower.to, RelativeTime::Now);
+        let moved = press(Key::Left, &declared());
+        assert_eq!(
+            press(Key::Char('='), &moved),
+            press(Key::Char('+'), &moved),
+            "The two keys must ask for the same range."
+        );
+    }
+
     /// The key stops when the range is as narrow as this project permits. It
     /// then asks for nothing, and the loop below ends.
     #[test]
@@ -206,7 +224,6 @@ mod tests {
     fn the_zero_key_returns_the_range_that_the_dashboard_states() {
         let moved = press(Key::Char('-'), &press(Key::Left, &declared()));
         assert_eq!(press(Key::Char('0'), &moved), declared());
-        assert_eq!(press(Key::Char('='), &moved), declared());
     }
 
     /// Returns a range that follows the clock and ends five minutes before the
@@ -375,13 +392,14 @@ mod tests {
             "A range that follows the clock is already at the present moment."
         );
         assert_eq!(time_key(Key::Char('0'), &live, &live, NOW), None);
-        assert_eq!(time_key(Key::Char('='), &live, &live, NOW), None);
         let narrowest = live.with_span_ms(NOW, thunderbox_core::MIN_SPAN_MS);
-        assert_eq!(
-            time_key(Key::Char('+'), &narrowest, &live, NOW),
-            None,
-            "The range is as narrow as this project permits."
-        );
+        for key in [Key::Char('+'), Key::Char('=')] {
+            assert_eq!(
+                time_key(key, &narrowest, &live, NOW),
+                None,
+                "The range is as narrow as this project permits. {key:?}"
+            );
+        }
         let widest = live.with_span_ms(NOW, thunderbox_core::MAX_SPAN_MS);
         assert_eq!(
             time_key(Key::Char('-'), &widest, &live, NOW),

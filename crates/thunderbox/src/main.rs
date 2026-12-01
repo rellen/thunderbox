@@ -2293,8 +2293,9 @@ mod tests {
         let narrower = press(KeyCode::Char('+'), &declared);
         assert_eq!(narrower.span_ms(NOW), 150_000);
 
+        assert_eq!(press(KeyCode::Char('='), &declared), narrower);
+
         assert_eq!(press(KeyCode::Char('0'), &back), declared);
-        assert_eq!(press(KeyCode::Char('='), &back), declared);
 
         // The key `f` reaches `time_key`. It switches a held range to a range
         // that follows the clock, and it holds that range again.

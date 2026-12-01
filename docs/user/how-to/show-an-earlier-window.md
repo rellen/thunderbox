@@ -9,9 +9,9 @@ read the clock.
 
 1. Press `Left` to move the time range back by half of its width.
 2. Press `-` to make the time range twice as wide.
-3. Press `+` to make the time range half as wide.
+3. Press `+` or `=` to make the time range half as wide.
 4. Press `Right` to move the time range forward by half of its width.
-5. Press `0` or `=` to return to the time range that the dashboard file states.
+5. Press `0` to return to the time range that the dashboard file states.
 6. Press `f` to make a held window follow the clock behind the present moment.
    Press `f` again to hold the window.
 
@@ -54,10 +54,10 @@ Follow these steps to watch an earlier window move on:
 3. Press `f` again to hold the window. Press `0` to return to the time range of
    the dashboard.
 
-The keys `Left`, `Right`, `-`, and `+` keep the mode that you chose. A move
+The keys `Left`, `Right`, `-`, `+`, and `=` keep the mode that you chose. A move
 forward that reaches the present moment returns a live range in each mode.
 
-The keys `-` and `+` keep the width between 1 second and 3650 days. A key that
+The keys `-`, `+`, and `=` keep the width between 1 second and 3650 days. A key that
 cannot move an end leaves the time range as it was.
 
 ## Know which data source holds the past
@@ -78,7 +78,7 @@ cannot move an end leaves the time range as it was.
 
 2. Run the program with your dashboard file.
 
-The keys `0` and `=` return to this time range. The fields `from` and `to` also
+The key `0` returns to this time range. The fields `from` and `to` also
 take a fixed moment. A fixed moment is a count of milliseconds after the Unix
 epoch, as text. The Unix epoch is the start of 1 January 1970, in Coordinated
 Universal Time. The text `"1700000000000"` is an example of a fixed moment.
