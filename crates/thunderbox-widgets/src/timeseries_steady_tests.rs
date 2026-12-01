@@ -7,7 +7,7 @@
 
 use super::*;
 use ratatui_core::symbols::pixel::OCTANTS;
-use thunderbox_core::{Field, Frame, StepWidth};
+use thunderbox_core::{ChartAxis, Field, Frame, StepWidth};
 
 /// The first moment of the samples, in milliseconds after the Unix epoch. The
 /// moment is on no round step, so a grid that starts at a window shows.
@@ -30,6 +30,8 @@ struct Case {
     holes: bool,
     /// The form of the step of the grid of time.
     step: StepWidth,
+    /// The form of the axes.
+    axis: ChartAxis,
 }
 
 impl Case {
@@ -43,6 +45,7 @@ impl Case {
             loose: false,
             holes: false,
             step: StepWidth::Exact,
+            axis: ChartAxis::Full,
         }
     }
 
@@ -122,6 +125,24 @@ fn corner(buf: &Buffer) -> (u16, u16) {
         .expect("The panel must draw the two axes.")
 }
 
+/// Returns the columns and the rows of the cells that a case compares.
+///
+/// A chart of the form `full` has its plot inside the two axes. A chart with an
+/// axis inside the plot writes a label over the first row of the plot and a
+/// label over the last row. Those labels do not move with the chart, so the
+/// comparison leaves out the cells of those two rows.
+fn compared_cells(buf: &Buffer, axis: ChartAxis) -> (Range<u16>, Range<u16>) {
+    let (w, h) = (buf.area.width, buf.area.height);
+    match axis {
+        ChartAxis::Full => {
+            let (axis_x, axis_y) = corner(buf);
+            (axis_x + 1..w - 1, 1..axis_y)
+        }
+        ChartAxis::Inside | ChartAxis::InsideRight => (1..w - 1, 2..h - 2),
+        ChartAxis::InsideWithTime => (1..w - 1, 2..h - 4),
+    }
+}
+
 /// Returns the dots of the left column and of the right column of one cell,
 /// as two masks of four rows. A marker of one column of dots for each cell
 /// returns `None`.
@@ -165,13 +186,24 @@ fn halves(symbol: &str, marker: Marker) -> Option<[u8; 2]> {
 /// true, and for a marker that holds one column of dots in each cell. Two
 /// units with the same text show the same picture.
 fn units(buf: &Buffer, marker: Marker, by_cells: bool) -> Vec<String> {
-    let (axis_x, axis_y) = corner(buf);
+    units_in(buf, marker, by_cells, compared_cells(buf, ChartAxis::Full))
+}
+
+/// Returns the units of the cells that `cells` names. [`units`] describes the
+/// units.
+fn units_in(
+    buf: &Buffer,
+    marker: Marker,
+    by_cells: bool,
+    cells: (Range<u16>, Range<u16>),
+) -> Vec<String> {
+    let (columns, rows) = cells;
     let mut out = Vec::new();
-    for x in axis_x + 1..buf.area.width - 1 {
+    for x in columns {
         let split = !by_cells && marker.horizontal_subcells() == 2;
         if split {
             let mut sides = [String::new(), String::new()];
-            for y in 1..axis_y {
+            for y in rows.clone() {
                 let cell = &buf[(x, y)];
                 let masks = halves(cell.symbol(), marker).unwrap_or([0, 0]);
                 for (side, mask) in sides.iter_mut().zip(masks) {
@@ -181,7 +213,7 @@ fn units(buf: &Buffer, marker: Marker, by_cells: bool) -> Vec<String> {
             out.extend(sides);
         } else {
             let mut unit = String::new();
-            for y in 1..axis_y {
+            for y in rows.clone() {
                 let cell = &buf[(x, y)];
                 unit.push_str(&format!("{}{:?}{:?};", cell.symbol(), cell.fg, cell.bg));
             }
@@ -193,9 +225,14 @@ fn units(buf: &Buffer, marker: Marker, by_cells: bool) -> Vec<String> {
 
 /// Returns the count of the cells inside the axes that hold a mark.
 fn marks(buf: &Buffer) -> usize {
-    let (axis_x, axis_y) = corner(buf);
-    (axis_x + 1..buf.area.width - 1)
-        .flat_map(|x| (1..axis_y).map(move |y| (x, y)))
+    marks_in(buf, compared_cells(buf, ChartAxis::Full))
+}
+
+/// Returns the count of the cells of `cells` that hold a mark.
+fn marks_in(buf: &Buffer, cells: (Range<u16>, Range<u16>)) -> usize {
+    let (columns, rows) = cells;
+    columns
+        .flat_map(|x| rows.clone().map(move |y| (x, y)))
         .filter(|&at| buf[at].symbol() != " ")
         .count()
 }
@@ -234,6 +271,7 @@ fn panel_of<'a>(
         .show_legend(false)
         .window(window)
         .step(case.step)
+        .axis(case.axis)
 }
 
 /// Draws 30 frames of a case while a window of 90 seconds moves by one sample
@@ -264,8 +302,9 @@ fn units_that_change_while_the_window_moves(case: Case) -> (usize, usize, Vec<us
         let frames = frames_of(case, oldest, newest);
         let window = TimeWindow { from, to, now: to };
         let buf = render(&panel_of(case, &frames, &theme, window), 60, 14);
-        let now = units(&buf, case.marker, by_cells);
-        marked = marks(&buf);
+        let cells = compared_cells(&buf, case.axis);
+        let now = units_in(&buf, case.marker, by_cells, cells.clone());
+        marked = marks_in(&buf, cells);
         if let Some(before) = &before {
             let (count, shift) = changed(before, &now, 4);
             total += count;
@@ -849,8 +888,9 @@ fn share_of_a_line_chart_that_changes(case: Case) -> (usize, usize) {
         let frames = frames_of(case, from, newest);
         let window = TimeWindow { from, to, now: to };
         let buf = render(&panel_of(case, &frames, &theme, window), 60, 14);
-        let now = units(&buf, case.marker, false);
-        assert!(marks(&buf) > 30, "The chart must hold marks.");
+        let cells = compared_cells(&buf, case.axis);
+        let now = units_in(&buf, case.marker, false, cells.clone());
+        assert!(marks_in(&buf, cells) > 30, "The chart must hold marks.");
         if let Some(before) = &before {
             let (count, all) = changed_but_the_two_edges(before, &now, 4);
             changed += count;
@@ -911,5 +951,87 @@ fn a_line_marker_changes_no_column_but_the_oldest_and_the_newest() {
             assert!(compared > 1_000, "{what}: {compared}");
             assert_eq!(changed, 0, "{marker:?}, {what}: no column can change.");
         }
+    }
+}
+
+/// The three forms that draw the ends of the range inside the plot.
+const INSIDE_FORMS: [ChartAxis; 3] = [
+    ChartAxis::Inside,
+    ChartAxis::InsideRight,
+    ChartAxis::InsideWithTime,
+];
+
+/// Rule 3.3 of ADR 0126 in `docs/contributor/adr`: a chart with an axis inside
+/// the plot keeps the shape of ADR 0113. The plot has more columns than the
+/// plot of the form `full`, and the time grid takes that count.
+#[test]
+fn an_axis_inside_the_plot_keeps_each_column_of_dots_while_the_window_moves() {
+    for axis in INSIDE_FORMS {
+        let case = Case {
+            axis,
+            ..Case::of(Marker::Braille)
+        };
+        let shifts = assert_steady(case, &format!("braille, {axis:?}"));
+        // A window of 90 seconds on 116 columns of dots moves 1.3 columns for
+        // each sample.
+        assert!(
+            shifts.iter().all(|shift| (1..=2).contains(shift)),
+            "{axis:?} {shifts:?}"
+        );
+    }
+}
+
+#[test]
+fn an_axis_inside_the_plot_changes_no_column_of_a_line_but_the_oldest_and_the_newest() {
+    for axis in INSIDE_FORMS {
+        for marker in [Marker::Line, Marker::HeavyLine] {
+            let case = Case {
+                axis,
+                ..Case::of(marker)
+            };
+            let (changed, compared) = share_of_a_line_chart_that_changes(case);
+            assert!(compared > 1_000, "{axis:?} {marker:?}: {compared}");
+            assert_eq!(changed, 0, "{axis:?} {marker:?}: no column can change.");
+        }
+    }
+}
+
+#[test]
+fn the_two_labels_of_an_axis_inside_the_plot_do_not_move_while_the_window_moves() {
+    let theme = Theme::default();
+    for axis in INSIDE_FORMS {
+        let case = Case {
+            axis,
+            ..Case::of(Marker::Braille)
+        };
+        let mut seen: Vec<Vec<String>> = Vec::new();
+        for frame in 0..6_i64 {
+            let newest = 120 + frame;
+            let to = moment(newest, false);
+            let from = to - 90_000;
+            let frames = frames_of(case, from, newest);
+            let window = TimeWindow { from, to, now: to };
+            let buf = render(&panel_of(case, &frames, &theme, window), 60, 14);
+            // The chart holds no unit, so its labels are 100 and 0. The cells
+            // of the labels are the label, and one space after it.
+            let text = |y: u16, columns: Range<u16>| -> Vec<String> {
+                columns.map(|x| buf[(x, y)].symbol().to_string()).collect()
+            };
+            let last = if axis == ChartAxis::InsideWithTime {
+                10
+            } else {
+                12
+            };
+            let (top, bottom) = match axis {
+                ChartAxis::InsideRight => ((55..59), (57..59)),
+                _ => ((1..5), (1..3)),
+            };
+            assert_eq!(text(1, top.clone()).join("").trim(), "100", "{axis:?}");
+            seen.push([text(1, top), text(last, bottom)].concat());
+        }
+        assert!(
+            seen.iter().all(|cells| *cells == seen[0]),
+            "{axis:?} moved a label. {seen:?}"
+        );
     }
 }

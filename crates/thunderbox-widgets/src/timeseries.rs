@@ -8,10 +8,10 @@ use ratatui_core::style::{Color, Style};
 use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
 use ratatui_widgets::block::Block;
-use ratatui_widgets::chart::{Axis, Chart, Dataset, GraphType};
+use ratatui_widgets::chart::{Axis, Chart, Dataset, GraphType, LegendPosition};
 use thunderbox_core::{
-    AxisGradient, FieldConfig, Frame, Gradient, GradientColor, LabelAlign, StepWidth, TimeWindow,
-    Timestamp,
+    AxisGradient, ChartAxis, FieldConfig, Frame, Gradient, GradientColor, LabelAlign, StepWidth,
+    TimeWindow, Timestamp,
 };
 
 use crate::axis::{axis_ends, round_up};
@@ -61,6 +61,7 @@ pub struct TimeSeriesPanel<'a> {
     window: Option<TimeWindow>,
     label_width: Option<u16>,
     value_labels: LabelAlign,
+    axis: ChartAxis,
     time_labels: TimeLabels,
     gradient: Option<&'a Gradient>,
     diverging: bool,
@@ -82,6 +83,7 @@ impl<'a> TimeSeriesPanel<'a> {
             window: None,
             label_width: None,
             value_labels: LabelAlign::default(),
+            axis: ChartAxis::default(),
             time_labels: TimeLabels::default(),
             gradient: None,
             diverging: false,
@@ -274,6 +276,32 @@ impl<'a> TimeSeriesPanel<'a> {
         self
     }
 
+    /// States the form of the axes of the chart.
+    ///
+    /// The default is [`ChartAxis::Full`]. It draws the chart of today, with a
+    /// column of value labels, a line of each axis, and a row of time labels.
+    ///
+    /// Another form draws no column of value labels and no line of the value
+    /// axis. The plot then starts at the first column inside the border. The
+    /// chart writes the largest value of its range over the first row of the
+    /// plot, and the smallest value over the last row. A label hides the cells
+    /// of the chart below it. ADR 0126 in `docs/contributor/adr` states each
+    /// rule.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use thunderbox_core::ChartAxis;
+    /// # use thunderbox_widgets::{PanelData, Theme, TimeSeriesPanel};
+    /// # let (frames, theme) = (vec![], Theme::default());
+    /// let panel = TimeSeriesPanel::new("cpu", PanelData::Frames(&frames), &theme)
+    ///     .axis(ChartAxis::Inside);
+    /// ```
+    pub fn axis(mut self, axis: ChartAxis) -> Self {
+        self.axis = axis;
+        self
+    }
+
     /// States the width of the column that holds the labels of the axis of
     /// values.
     ///
@@ -326,6 +354,9 @@ impl<'a> TimeSeriesPanel<'a> {
     /// earlier moment there. [`TimeSeriesPanel::measure_label_width_in`] reads
     /// the moment that the plot shows.
     pub fn measure_label_width(&self) -> u16 {
+        if self.axis != ChartAxis::Full {
+            return 0;
+        }
         self.measure(self.window.and_then(window_labels))
     }
 
@@ -339,7 +370,14 @@ impl<'a> TimeSeriesPanel<'a> {
     /// the measurement covers the label that the chart draws. A panel with the
     /// exact step, a panel with no window, and an area that holds no chart give
     /// the result of [`TimeSeriesPanel::measure_label_width`].
+    ///
+    /// A chart with an axis inside the plot has no label column, so the method
+    /// returns 0 for it. That chart also reads no width from
+    /// [`TimeSeriesPanel::label_width`].
     pub fn measure_label_width_in(&self, area: Rect) -> u16 {
+        if self.axis != ChartAxis::Full {
+            return 0;
+        }
         if self.step != StepWidth::Round || self.window.is_none() || !draws_a_panel(area.as_size())
         {
             return self.measure_label_width();
@@ -573,6 +611,12 @@ impl<'a> TimeSeriesPanel<'a> {
     ///
     /// The list `value_labels` holds the labels of the axis of values, from
     /// the lower end of the axis to the upper end.
+    ///
+    /// This method decides the form of the axes. A chart with an axis inside
+    /// the plot gives ratatui no label of the axis of values. Then ratatui
+    /// draws no column of labels and no line of that axis. The chart writes
+    /// the two ends of the range itself ([`ChartParts::draw_ends`]). ADR 0126
+    /// in `docs/contributor/adr` states the rules.
     fn parts_with_labels(
         &self,
         plot: &Plot,
@@ -581,6 +625,15 @@ impl<'a> TimeSeriesPanel<'a> {
         block: Block<'a>,
         mut value_labels: Vec<Line<'static>>,
     ) -> ChartParts<'a> {
+        let time = axis_labels(
+            self.time_labels,
+            plot.label_bounds.unwrap_or(plot.x_bounds),
+            now,
+            self.theme.muted,
+        );
+        if self.axis != ChartAxis::Full {
+            return self.parts_inside(plot, block, &value_labels, time, area);
+        }
         // A caller that draws a stack of panels states one width for the whole
         // stack. Every chart of the stack then starts at the same cell. A panel
         // that states no width takes the width of its format, so the plot keeps
@@ -604,12 +657,7 @@ impl<'a> TimeSeriesPanel<'a> {
             x_axis: Axis::default()
                 .style(self.theme.axis)
                 .bounds(plot.x_bounds)
-                .labels(axis_labels(
-                    self.time_labels,
-                    plot.label_bounds.unwrap_or(plot.x_bounds),
-                    now,
-                    self.theme.muted,
-                )),
+                .labels(time),
             y_axis: Axis::default()
                 .style(self.theme.axis)
                 .bounds(plot.y_bounds)
@@ -617,7 +665,56 @@ impl<'a> TimeSeriesPanel<'a> {
                 .labels(value_labels),
             // A legend takes width from the chart. Hide the legend when the chart
             // holds one series only, or when the panel is too narrow.
-            hide_legend: !self.show_legend || plot.series.len() < 2 || area.width < 30,
+            hide_legend: self.hides_the_legend(plot, area),
+            inside: Inside::default(),
+        }
+    }
+
+    /// Returns `true` when the chart hides its legend. A legend takes width from
+    /// the chart. The chart hides it when the chart holds one series only, or
+    /// when the panel is too narrow.
+    fn hides_the_legend(&self, plot: &Plot, area: Rect) -> bool {
+        !self.show_legend || plot.series.len() < 2 || area.width < 30
+    }
+
+    /// Returns the parts of a chart with an axis inside the plot.
+    ///
+    /// ratatui draws an axis line and reserves the cells of the labels only for
+    /// an axis that holds a label. The value axis holds none, so the plot
+    /// starts at the first column inside the border.
+    ///
+    /// The form `inside with time` keeps the axis of time. Its labels are empty
+    /// lines, so ratatui reserves the line and the row of labels, and it
+    /// writes no text. The chart writes the time labels itself. ratatui puts
+    /// the first label to the left of the plot, but the plot starts at the
+    /// border.
+    ///
+    /// The argument `value_labels` holds the labels of the axis of values,
+    /// from the lower end to the upper end. The two ends come from that list.
+    fn parts_inside(
+        &self,
+        plot: &Plot,
+        block: Block<'a>,
+        value_labels: &[Line<'static>],
+        time: Vec<Line<'static>>,
+        area: Rect,
+    ) -> ChartParts<'a> {
+        let with_time = self.axis == ChartAxis::InsideWithTime;
+        let blank = vec![Line::default(); 3];
+        ChartParts {
+            block,
+            x_axis: Axis::default()
+                .style(self.theme.axis)
+                .bounds(plot.x_bounds)
+                .labels(if with_time { blank } else { Vec::new() }),
+            y_axis: Axis::default().bounds(plot.y_bounds),
+            hide_legend: self.hides_the_legend(plot, area),
+            inside: Inside {
+                form: self.axis,
+                top: value_labels.last().cloned(),
+                bottom: value_labels.first().cloned(),
+                time: if with_time { time } else { Vec::new() },
+            },
         }
     }
 
@@ -1031,12 +1128,30 @@ impl<'a> TimeSeriesPanel<'a> {
         let count = rows.end - rows.start;
         let axis = DotAxis::new(count, self.marker.vertical_subcells());
         let diverged = diverge(&plot, &ends, &axis);
-        let labels = self.diverging_labels(count, upper, zero, lower);
-        let parts = self.parts_with_labels(&diverged, now, area, block, labels);
+        let labels = self.diverging_labels(count, upper.clone(), zero.clone(), lower.clone());
+        let mut parts = self.parts_with_labels(&diverged, now, area, block, labels);
+        // A chart with an axis inside the plot writes the end of each side.
+        // The zero line gets no label.
+        if self.axis != ChartAxis::Full {
+            let text = |end: &Option<String>| {
+                end.clone()
+                    .map(|text| Line::from(Span::styled(text, self.theme.muted)))
+            };
+            // A plot of one row holds the upper side alone, and it shows the
+            // text of the zero line when that side holds no end.
+            let top = if count == 1 {
+                text(&Some(upper.clone().unwrap_or_else(|| zero.clone())))
+            } else {
+                text(&upper)
+            };
+            parts.inside.top = top;
+            parts.inside.bottom = text(&lower);
+        }
         // A line marker draws each side with the same rule, and it draws no
         // fill (ADR 0123 in docs/contributor/adr).
         if self.marker.is_line() {
-            return self.render_line(&diverged, &parts, (&columns, &rows), None, area, buf);
+            self.render_line(&diverged, &parts, (&columns, &rows), None, area, buf);
+            return parts.draw_ends(&Some((columns, rows)), area, buf);
         }
         if self.filled && diverged.series.len() >= 2 {
             let (above, _) = diverging::side_rows(count);
@@ -1050,6 +1165,7 @@ impl<'a> TimeSeriesPanel<'a> {
             let datasets = self.datasets(&diverged, 0..diverged.series.len(), layer, true);
             parts.chart(datasets).render(area, buf);
         }
+        parts.draw_ends(&Some((columns, rows)), area, buf);
     }
 
     /// Returns the points to draw, and the present moment.
@@ -1569,12 +1685,13 @@ impl Widget for &TimeSeriesPanel<'_> {
                 .probed
                 .clone()
                 .unwrap_or_else(|| plot_cells(parts, plot, area));
-            return match cells {
+            match &cells {
                 Some((columns, rows)) => {
-                    self.render_line(plot, parts, (&columns, &rows), gradient.as_ref(), area, buf)
+                    self.render_line(plot, parts, (columns, rows), gradient.as_ref(), area, buf);
                 }
                 None => parts.chart(Vec::new()).render(area, buf),
-            };
+            }
+            return parts.draw_ends(&cells, area, buf);
         }
         if self.filled && several {
             self.render_composed(parts, plot, None, area, buf);
@@ -1591,6 +1708,13 @@ impl Widget for &TimeSeriesPanel<'_> {
                     parts.chart(datasets).render(area, buf);
                 }
             }
+        }
+        if self.axis != ChartAxis::Full {
+            let cells = settled
+                .probed
+                .clone()
+                .unwrap_or_else(|| plot_cells(parts, plot, area));
+            parts.draw_ends(&cells, area, buf);
         }
     }
 }
@@ -1766,6 +1890,28 @@ struct ChartParts<'a> {
     x_axis: Axis<'static>,
     y_axis: Axis<'static>,
     hide_legend: bool,
+    /// The labels that a chart with an axis inside the plot writes itself.
+    inside: Inside,
+}
+
+/// The text that a chart with an axis inside the plot writes over its cells.
+///
+/// A chart of the form [`ChartAxis::Full`] holds the default value, and it
+/// writes nothing of this kind. ADR 0126 in `docs/contributor/adr` states the
+/// rules.
+#[derive(Clone, Default)]
+struct Inside {
+    /// The form of the axes. The default is [`ChartAxis::Full`].
+    form: ChartAxis,
+    /// The label at the largest value of the axis. It stands in the first row
+    /// of the plot.
+    top: Option<Line<'static>>,
+    /// The label at the smallest value of the axis. It stands in the last row
+    /// of the plot.
+    bottom: Option<Line<'static>>,
+    /// The three labels of the axis of time, for the form that keeps that
+    /// axis. The other forms hold an empty list.
+    time: Vec<Line<'static>>,
 }
 
 impl<'a> ChartParts<'a> {
@@ -1778,10 +1924,121 @@ impl<'a> ChartParts<'a> {
             .block(self.block.clone())
             .x_axis(self.x_axis.clone())
             .y_axis(self.y_axis.clone());
+        let chart = if self.inside.form == ChartAxis::InsideRight {
+            // The top label of this form stands at the top right, so the
+            // legend takes the top left.
+            chart.legend_position(Some(LegendPosition::TopLeft))
+        } else {
+            chart
+        };
         if self.hide_legend {
             chart.hidden_legend_constraints((Constraint::Ratio(0, 1), Constraint::Ratio(0, 1)))
         } else {
             chart
+        }
+    }
+
+    /// Writes the two ends of the range, and the labels of the axis of time,
+    /// over the cells that the chart drew.
+    ///
+    /// The method writes nothing for the form [`ChartAxis::Full`]. The `cells`
+    /// argument holds the columns and the rows of the plot ([`plot_cells`]).
+    ///
+    /// - The top label stands in the first row of the plot, and the bottom
+    ///   label stands in the last row. A plot of one row holds the top label
+    ///   alone.
+    /// - A label and one space replace the cells of the chart. The space takes
+    ///   no style. The forms `inside` and `inside with time` start the label at
+    ///   the first column of the plot, and the space follows it. The form
+    ///   `inside right` ends the label at the last column, and the space
+    ///   stands before it.
+    /// - A plot that is narrower than its widest label and 5 more cells holds
+    ///   no label.
+    fn draw_ends(&self, cells: &PlotCells, area: Rect, buf: &mut Buffer) {
+        let inside = &self.inside;
+        if inside.form == ChartAxis::Full {
+            return;
+        }
+        let Some((columns, rows)) = cells else {
+            return;
+        };
+        if inside.form == ChartAxis::InsideWithTime {
+            self.draw_time_labels(self.block.inner(area), buf);
+        }
+        let blank = |line: &Option<Line<'static>>| {
+            line.clone()
+                .filter(|line| !line.spans.iter().all(|span| span.content.trim().is_empty()))
+        };
+        let (top, bottom) = (blank(&inside.top), blank(&inside.bottom));
+        let widest = [&top, &bottom]
+            .into_iter()
+            .flatten()
+            .map(Line::width)
+            .max()
+            .unwrap_or(0);
+        let wide = usize::from(columns.end.saturating_sub(columns.start));
+        if widest == 0 || wide < widest + 5 {
+            return;
+        }
+        let last = rows.end.saturating_sub(1);
+        let places = [
+            (top, rows.start),
+            (bottom.filter(|_| last > rows.start), last),
+        ];
+        for (line, y) in places {
+            let Some(line) = line else { continue };
+            let width = line.width() as u16;
+            let label_x = if inside.form == ChartAxis::InsideRight {
+                columns.end - width
+            } else {
+                columns.start
+            };
+            // The space stands after the label, or before it for the form
+            // `inside right`.
+            let from = if inside.form == ChartAxis::InsideRight {
+                label_x - 1
+            } else {
+                label_x
+            };
+            for x in from..from + width + 1 {
+                buf[(x, y)].reset();
+            }
+            buf.set_line(label_x, y, &line, width);
+        }
+    }
+
+    /// Writes the three labels of the axis of time into the last row of the
+    /// inner area.
+    ///
+    /// The places follow the places that ratatui gives to the labels of a
+    /// chart: one third of the width for each label. The first label starts at
+    /// the left edge, the last label ends at the right edge, and the middle
+    /// label stands in the middle.
+    fn draw_time_labels(&self, inner: Rect, buf: &mut Buffer) {
+        let [first, middle, last] = self.inside.time.as_slice() else {
+            return;
+        };
+        if inner.height < 2 {
+            return;
+        }
+        let y = inner.bottom() - 1;
+        let third = inner.width / 3;
+        let places = [
+            (first, Rect::new(inner.left(), y, third, 1), Alignment::Left),
+            (
+                middle,
+                Rect::new(inner.left() + third + 1, y, third.saturating_sub(1), 1),
+                Alignment::Center,
+            ),
+            (
+                last,
+                Rect::new(inner.right().saturating_sub(third), y, third, 1),
+                Alignment::Right,
+            ),
+        ];
+        for (label, place, alignment) in places {
+            let line = label.clone().alignment(alignment);
+            line.render(place, buf);
         }
     }
 
@@ -5962,3 +6219,7 @@ mod value_axis_tests;
 #[cfg(test)]
 #[path = "timeseries_line_tests.rs"]
 mod line_tests;
+
+#[cfg(test)]
+#[path = "timeseries_inside_tests.rs"]
+mod inside_tests;

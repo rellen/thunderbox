@@ -239,7 +239,9 @@ impl DashboardView {
     /// [`Align::Column`], and it keeps the widest measurement of each stack.
     ///
     /// The method measures the panels that the renderer draws. A panel that is
-    /// too small for a chart therefore widens no other panel.
+    /// too small for a chart therefore widens no other panel. A chart with an axis
+    /// inside the plot has no label column, and its measurement is 0. It therefore
+    /// widens no other panel (ADR 0126 in `docs/contributor/adr`).
     fn label_widths(
         &self,
         dashboard: &Dashboard,
@@ -290,6 +292,7 @@ impl DashboardView {
         .marker(self.marker)
         .options(PanelOptions::from_panel(panel))
         .value_labels(panel.value_labels.unwrap_or_default())
+        .axis(panel.axis.unwrap_or_default())
         .step(panel.step.unwrap_or_default())
         .gradient(panel.gradient.as_ref())
         // A panel diverges when one of its targets draws below the zero

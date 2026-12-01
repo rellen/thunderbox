@@ -404,3 +404,54 @@ async fn the_small_chart_of_a_grid_part_keeps_its_shape_while_the_window_moves()
     assert!(shift > 0, "The chart must move with its window.");
     assert_eq!(changed_total, 0, "{changed_total} columns changed.");
 }
+
+/// Returns the text of the row of the buffer that holds the label `0%`, and the
+/// number of that row. The label stands in the last row of the plot of a chart
+/// with the axis `inside`.
+fn row_of_the_bottom_label(buf: &Buffer) -> u16 {
+    (0..buf.area.height)
+        .find(|&y| {
+            let row: String = (1..buf.area.width - 1)
+                .map(|x| buf[(x, y)].symbol())
+                .collect();
+            row.starts_with("0% ")
+        })
+        .expect("The chart must write the bottom label.")
+}
+
+#[tokio::test]
+async fn a_chart_with_an_axis_inside_the_plot_holds_a_point_in_each_column_of_its_plot() {
+    // The plot of the chart takes the whole inner width. That width is 98
+    // cells, which are 196 columns of dots. After `set_panel_area`, the runtime
+    // must ask the data source for that many columns. It must not ask for the
+    // range of a label column, because the chart draws no such column.
+    let lines = "step = \"round\"\naxis = \"inside\"";
+    let dashboard = dashboard(lines);
+    let registry =
+        Registry::new().with("one", Arc::new(thunderbox_source_testdata::TestData::new()));
+    let mut runtime = DashboardRuntime::new(
+        dashboard.clone(),
+        registry,
+        tokio::runtime::Handle::current(),
+    )
+    .expect("The runtime must start.");
+    runtime.set_panel_area(Size::new(AREA.width, AREA.height));
+    runtime.set_time_range(TimeRange {
+        from: RelativeTime::Offset(-60_000),
+        to: RelativeTime::Now,
+    });
+    settle(&runtime).await;
+    let mut buf = Buffer::empty(AREA);
+    DashboardView::new().render(&dashboard, &runtime.snapshot(), AREA, &mut buf);
+    // The row above the bottom label holds the fill of each column that holds
+    // a point.
+    let y = row_of_the_bottom_label(&buf) - 1;
+    let empty: Vec<u16> = (1..AREA.width - 1)
+        .filter(|&x| buf[(x, y)].symbol() == " ")
+        .collect();
+    assert!(
+        empty.is_empty(),
+        "{} cells of the plot hold no point. {empty:?}",
+        empty.len()
+    );
+}

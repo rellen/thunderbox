@@ -152,6 +152,8 @@ impl Dashboard {
     /// - a panel states the width 0 for a column;
     /// - a panel that is not a time series panel states the field
     ///   `value_labels`;
+    /// - a panel that is not a time series panel states the field `axis`;
+    /// - a panel states the field `value_labels`, and its `axis` is not `full`;
     /// - a panel that is not a bar gauge panel states the field `bar`;
     /// - a panel that is not a time series panel states the field `step`;
     /// - a row panel states the field `gradient`;
@@ -389,6 +391,27 @@ impl Dashboard {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field value_labels. Only a panel of the kind \
                      timeseries reads that field",
+                    panel.title
+                )));
+            }
+            // A panel of another kind draws no chart axis. A person who writes
+            // the field on such a panel expects a change that the panel never
+            // draws.
+            if panel.axis.is_some() && panel.kind != PanelKind::TimeSeries {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the field axis. Only a panel of the kind \
+                     timeseries reads that field",
+                    panel.title
+                )));
+            }
+            // A chart with its axis inside the plot has no label column. The
+            // field value_labels would then change nothing.
+            if panel.value_labels.is_some()
+                && panel.axis.is_some_and(|axis| axis != ChartAxis::Full)
+            {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the field value_labels, and its axis is inside the \
+                     chart. Such a chart has no label column",
                     panel.title
                 )));
             }
@@ -1181,6 +1204,19 @@ pub struct Panel {
     /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_labels: Option<LabelAlign>,
+    /// States the form of the axes of a chart.
+    ///
+    /// The value `full` draws the chart of today. The values `inside`,
+    /// `inside right`, and `inside with time` draw no column of value labels.
+    /// They write the two ends of the range inside the plot. A panel that
+    /// states no value uses [`ChartAxis::Full`].
+    ///
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// It also rejects a panel that states `value_labels` and a form other
+    /// than `full`, because such a chart has no label column.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis: Option<ChartAxis>,
     /// States the height of the bars of a bar gauge panel.
     ///
     /// The value `full` fills the whole height of each row. The values `half`,
@@ -2154,6 +2190,42 @@ pub enum LabelAlign {
     Right,
 }
 
+/// The form of the axes of a chart.
+///
+/// A chart of the form `full` draws these four parts:
+///
+/// - a column of value labels;
+/// - a line of the value axis;
+/// - a line of the time axis;
+/// - a row of time labels.
+///
+/// A chart of another form gives that room to the plot. It then writes the
+/// two ends of its range inside the plot, over the cells of the chart. ADR
+/// 0126 in `docs/contributor/adr` records the rules.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChartAxis {
+    /// The chart draws every axis and every label. This value is the default
+    /// value.
+    #[default]
+    #[serde(rename = "full")]
+    Full,
+    /// The chart draws no axis line and no time label. The plot takes the
+    /// whole inner area of the panel. The largest value of the range stands
+    /// in the first row of the plot, and the smallest value stands in the
+    /// last row. Each label starts at the first column of the plot.
+    #[serde(rename = "inside")]
+    Inside,
+    /// The chart draws the same parts as [`ChartAxis::Inside`]. Each label
+    /// ends at the last column of the plot.
+    #[serde(rename = "inside right")]
+    InsideRight,
+    /// The chart draws the labels of [`ChartAxis::Inside`], and it keeps the
+    /// line of the time axis and the row of time labels. The line runs the
+    /// whole width of the inner area.
+    #[serde(rename = "inside with time")]
+    InsideWithTime,
+}
+
 /// The height of a bar that a bar gauge panel draws.
 ///
 /// A full bar fills the whole height of its row, so two bars in two rows touch.
@@ -2686,6 +2758,101 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
                 "{kind}"
             );
         }
+    }
+
+    #[test]
+    fn a_time_series_panel_reads_each_text_of_the_field_axis_and_writes_it_back() {
+        for (text, want) in [
+            ("full", ChartAxis::Full),
+            ("inside", ChartAxis::Inside),
+            ("inside right", ChartAxis::InsideRight),
+            ("inside with time", ChartAxis::InsideWithTime),
+        ] {
+            let dash =
+                Dashboard::from_toml(&one_panel("timeseries", &format!("axis = \"{text}\"")))
+                    .expect("The reader must accept the field axis.");
+            assert_eq!(dash.panels[0].axis, Some(want), "{text}");
+            let written = dash.to_toml().unwrap();
+            assert!(
+                written.contains(&format!("axis = \"{text}\"")),
+                "The writer must write the text {text}. {written}"
+            );
+            let round = Dashboard::from_toml(&written).unwrap();
+            assert_eq!(round, dash, "The field must survive a round trip.");
+        }
+    }
+
+    #[test]
+    fn a_panel_that_states_no_axis_writes_no_field() {
+        let dash = Dashboard::from_toml(&one_panel("timeseries", "")).unwrap();
+        assert_eq!(dash.panels[0].axis, None);
+        let written = dash.to_toml().unwrap();
+        assert!(
+            !written.contains("axis ="),
+            "The writer leaves out a field that the panel does not state. {written}"
+        );
+    }
+
+    #[test]
+    fn the_reader_rejects_a_text_of_axis_that_is_not_one_of_the_four_texts() {
+        let err = Dashboard::from_toml(&one_panel("timeseries", "axis = \"outside\""))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            [
+                "outside",
+                "full",
+                "inside",
+                "inside right",
+                "inside with time"
+            ]
+            .iter()
+            .all(|name| err.contains(name)),
+            "The message must name the text and the four choices. {err}"
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_axis_on_a_panel_that_is_not_a_time_series() {
+        for kind in ["table", "top", "stat", "gauge", "bargauge"] {
+            let err = Dashboard::from_toml(&one_panel(kind, "axis = \"inside\""))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                err,
+                "The dashboard is not correct. panel \"processes\" states the field axis. \
+                 Only a panel of the kind timeseries reads that field",
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_value_labels_with_an_axis_inside_the_chart() {
+        for text in ["inside", "inside right", "inside with time"] {
+            let err = Dashboard::from_toml(&one_panel(
+                "timeseries",
+                &format!("value_labels = \"left\"\naxis = \"{text}\""),
+            ))
+            .unwrap_err()
+            .to_string();
+            assert_eq!(
+                err,
+                "The dashboard is not correct. panel \"processes\" states the field \
+                 value_labels, and its axis is inside the chart. Such a chart has no label \
+                 column",
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_accepts_value_labels_with_the_axis_full() {
+        Dashboard::from_toml(&one_panel(
+            "timeseries",
+            "value_labels = \"left\"\naxis = \"full\"",
+        ))
+        .expect("The axis full keeps the label column, so value_labels has a meaning.");
     }
 
     #[test]

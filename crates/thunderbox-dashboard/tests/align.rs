@@ -222,3 +222,57 @@ fn a_panel_that_states_value_labels_right_ends_each_label_at_the_axis() {
     let rows = label_rows("value_labels = \"right\"");
     assert!(rows.iter().all(|r| !r.ends_with(' ')), "{rows:?}");
 }
+
+/// Returns a dashboard of the rule `align = "column"` with the chart `cpu`,
+/// which draws every axis, above the chart `network`, which states the line
+/// `network_line`.
+fn stack_with_a_second_chart(network_line: &str) -> Dashboard {
+    let text = format!(
+        r#"
+title = "stack"
+align = "column"
+
+[[panel]]
+title = "cpu"
+kind = "timeseries"
+unit = "percent"
+grid = {{ x = 0, y = 0, w = 24, h = 5 }}
+
+[[panel]]
+title = "network"
+kind = "timeseries"
+unit = "bytes/s"
+{network_line}
+grid = {{ x = 0, y = 5, w = 24, h = 5 }}
+"#
+    );
+    Dashboard::from_toml(&text).expect("The test dashboard must be correct.")
+}
+
+/// Returns the cell of the axis of values of the chart `cpu`, which stands in
+/// the first panel.
+fn axis_of_cpu(dashboard: &Dashboard) -> Option<u16> {
+    axis_columns(dashboard)[0]
+}
+
+/// Rule 3.5 of ADR 0126 in `docs/contributor/adr`: a chart with an axis inside
+/// the plot gives no width to its stack, and it takes none from it.
+#[test]
+fn a_chart_with_an_axis_inside_the_plot_gives_the_width_of_its_labels_to_no_stack() {
+    let alone = axis_of_cpu(&stack_with_a_second_chart("axis = \"inside\""));
+    // The chart `network` holds the wider labels, so a second chart of the form
+    // `full` would widen the label column of the chart `cpu`.
+    let widened = axis_of_cpu(&stack_with_a_second_chart(""));
+    assert!(
+        alone.is_some() && widened.is_some(),
+        "{alone:?} {widened:?}"
+    );
+    assert!(
+        alone < widened,
+        "The chart inside must leave the width of the chart cpu as the chart cpu measures it. \
+         {alone:?} {widened:?}"
+    );
+    // The chart cpu measures `100%`, which holds 4 cells, and the first cell of
+    // the panel holds the border. The axis therefore stands in column 5.
+    assert_eq!(alone, Some(5));
+}

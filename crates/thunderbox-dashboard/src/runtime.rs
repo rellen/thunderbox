@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use ratatui_core::layout::{Rect, Size};
 use thunderbox_core::{
-    Dashboard, Panel, PanelKind, Query, Result, StepWidth, TimeRange, max_data_points, now_ms,
-    parse_duration_ms,
+    ChartAxis, Dashboard, Panel, PanelKind, Query, Result, StepWidth, TimeRange, max_data_points,
+    now_ms, parse_duration_ms,
 };
 use thunderbox_source::Registry;
 use thunderbox_widgets::{Marker, draws_a_panel};
@@ -915,6 +915,11 @@ impl DashboardRuntime {
     /// source answers, so it reads both ends of that range. The argument
     /// `budget` is the point limit of the panel, which holds the width of the
     /// panel times the columns of dots of one cell.
+    ///
+    /// A chart with an axis inside the plot has no label column and no line of
+    /// the value axis. The method gives the exact count for such a chart: the
+    /// width of the panel less the border, times the columns of dots of one
+    /// cell. Both ends of the range hold that count.
     fn plot_dots_of(&self, panel: &Panel, budget: u32) -> Option<(u32, u32)> {
         if panel.kind != PanelKind::TimeSeries || panel.step != Some(StepWidth::Round) {
             return None;
@@ -922,6 +927,12 @@ impl DashboardRuntime {
         let subcells = u32::from(self.marker.horizontal_subcells().max(1));
         let width = budget / subcells;
         let inner = width.saturating_sub(2);
+        // A chart with an axis inside the plot has no label column and no line
+        // of the value axis. Its plot takes the whole inner width, so both ends
+        // of the range hold one count (ADR 0126 in docs/contributor/adr).
+        if panel.axis.is_some_and(|axis| axis != ChartAxis::Full) {
+            return Some((inner * subcells, inner * subcells));
+        }
         let widest_label = 12.min(inner / 3);
         let narrowest_label = 4.min(widest_label);
         let cells = |label: u32| inner.saturating_sub(label + 1);
@@ -1793,6 +1804,62 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
             PanelJob::Skip(_) => panic!("The runtime must ask about this panel."),
         };
         assert_eq!(plot_dots(&jobs[0]), Some((170, 186)));
+    }
+
+    /// Returns the jobs of a dashboard of six charts.
+    ///
+    /// Five charts state a round step. The first has no form of the axes, and
+    /// each other chart has one of the four forms. The sixth chart states the
+    /// exact step and the form `inside`.
+    fn one_chart_for_each_form_of_the_axes() -> Vec<PanelJob> {
+        let mut text = String::from("title = \"t\"\n[source.one]\nkind = \"testdata\"\n");
+        for (i, line) in [
+            "step = \"round\"",
+            "step = \"round\"\naxis = \"full\"",
+            "step = \"round\"\naxis = \"inside\"",
+            "step = \"round\"\naxis = \"inside right\"",
+            "step = \"round\"\naxis = \"inside with time\"",
+            "axis = \"inside\"",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            text.push_str(&format!(
+                "[[panel]]\ntitle = \"p{i}\"\nkind = \"timeseries\"\n{line}\n\
+                 grid = {{ x = 0, y = {}, w = 24, h = 8 }}\n\
+                 [[panel.target]]\nsource = \"one\"\nexpr = \"sine\"\n",
+                i * 8
+            ));
+        }
+        let dashboard = Dashboard::from_toml(&text).expect("The dashboard must be correct.");
+        let runtime = tokio::runtime::Runtime::new().expect("The test needs a runtime.");
+        let mut runtime =
+            DashboardRuntime::new(dashboard, Registry::new(), runtime.handle().clone())
+                .expect("The runtime must start.");
+        runtime.set_panel_area(Size::new(100, 60));
+        runtime.panel_jobs(Kept::Answers)
+    }
+
+    /// The plot of a chart with an axis inside the plot of a panel of 100
+    /// cells lies inside the border, so it holds 98 cells. That is 196 columns
+    /// of dots with the braille marker. The chart of the form `full` keeps the
+    /// range of its label column.
+    #[test]
+    fn a_chart_with_an_axis_inside_the_plot_asks_for_the_exact_count_of_the_columns() {
+        let jobs = one_chart_for_each_form_of_the_axes();
+        let plot_dots = |job: &PanelJob| match job {
+            PanelJob::Ask(queries) => queries.plot_dots,
+            PanelJob::Skip(_) => panic!("The runtime must ask about this panel."),
+        };
+        assert_eq!(plot_dots(&jobs[0]), Some((170, 186)), "no form");
+        assert_eq!(plot_dots(&jobs[1]), Some((170, 186)), "full");
+        for (job, form) in jobs[2..5]
+            .iter()
+            .zip(["inside", "inside right", "with time"])
+        {
+            assert_eq!(plot_dots(job), Some((196, 196)), "{form}");
+        }
+        assert_eq!(plot_dots(&jobs[5]), None, "the exact step needs no count");
     }
 
     #[test]
