@@ -168,6 +168,7 @@ fn grid_for(count: usize, area: Rect) -> Grid {
         min_width: MIN_TILE_WIDTH,
         height: MIN_TILE_HEIGHT,
         gap: 0,
+        row_gap: 0,
         order: cells::Order::Rows,
         choice: cells::Choice::Widest,
         columns: thunderbox_core::Limit::default(),

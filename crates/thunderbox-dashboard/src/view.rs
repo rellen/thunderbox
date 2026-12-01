@@ -402,6 +402,9 @@ impl DashboardView {
                 if let Some(rows) = panel.rows {
                     grid = grid.rows(rows);
                 }
+                if let Some(border) = panel.border {
+                    grid = grid.border(border);
+                }
                 grid.render(area, buf);
             }
             // `render` draws each row panel itself, because a row panel needs

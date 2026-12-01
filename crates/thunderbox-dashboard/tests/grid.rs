@@ -176,6 +176,36 @@ async fn the_example_of_the_file_draws_one_cell_for_each_core() {
 }
 
 #[tokio::test]
+async fn the_field_border_draws_a_line_between_the_columns_of_the_cells() {
+    let sources = || Registry::new().with("machine", Arc::new(Machine));
+    let lines_in = |buf: &Buffer| {
+        let line = rows(buf)[1].clone();
+        let chars: Vec<char> = line.chars().collect();
+        chars[1..chars.len() - 1]
+            .iter()
+            .filter(|c| **c == '│')
+            .count()
+    };
+    let (plain, snapshot) = answer(CORES, sources()).await;
+    assert_eq!(lines_in(&draw(&plain, &snapshot, 110, 3)), 0);
+    let text = CORES.replace(
+        "by = \"core\"\n",
+        "by = \"core\"\nborder = { columns = true, join = true }\n",
+    );
+    let (lined, snapshot) = answer(&text, sources()).await;
+    let buf = draw(&lined, &snapshot, 110, 3);
+    // Four cells in one row stand in four columns, so three lines stand
+    // between them.
+    assert_eq!(lines_in(&buf), 3, "{:?}", rows(&buf));
+    assert_eq!(
+        rows(&buf)[0].chars().filter(|c| *c == '┬').count(),
+        3,
+        "The key join must reach the top border. {:?}",
+        rows(&buf)
+    );
+}
+
+#[tokio::test]
 async fn a_chart_of_the_example_takes_the_threshold_colour_of_its_core() {
     let sources = Registry::new().with("machine", Arc::new(Machine));
     let (dashboard, snapshot) = answer(CORES, sources).await;

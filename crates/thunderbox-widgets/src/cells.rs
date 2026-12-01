@@ -21,6 +21,9 @@
 //!   possible count of columns. That count shows the most cells.
 //! - The planner ignores a smallest count that does not fit. It then takes the
 //!   largest possible count of columns.
+//! - A request can state a gap of rows. The planner counts that gap when it
+//!   counts the rows that fit, so `n` rows of cells need `n` heights and
+//!   `n - 1` gaps.
 //! - In row order, cell `i` stands at column `i % columns`. In column order,
 //!   the planner uses every row of the area first, and cell `i` stands at row
 //!   `i % rows`.
@@ -60,6 +63,10 @@ pub(crate) struct Request {
     pub height: u16,
     /// The count of empty columns between two cells in one row.
     pub gap: u16,
+    /// The count of empty rows between two rows of cells. The grid panel
+    /// uses one row for a line between two rows of cells. The stat panel uses
+    /// none.
+    pub row_gap: u16,
     /// The order in which the cells fill the area.
     pub order: Order,
     /// The rule that chooses the count of columns.
@@ -109,7 +116,10 @@ fn fit(request: &Request, area: Rect) -> (u16, u16) {
     let step = u32::from(request.min_width.max(1)) + u32::from(request.gap);
     let across = (u32::from(area.width) + u32::from(request.gap)) / step;
     let mut columns = u16::try_from(across).unwrap_or(u16::MAX);
-    let mut rows = area.height / request.height.max(1);
+    // A count of `n` rows of cells holds `n - 1` gaps.
+    let tall = u32::from(request.height.max(1)) + u32::from(request.row_gap);
+    let down = (u32::from(area.height) + u32::from(request.row_gap)) / tall;
+    let mut rows = u16::try_from(down).unwrap_or(u16::MAX);
     if request.at_least_one {
         columns = columns.max(1);
         rows = rows.max(1);
@@ -210,7 +220,7 @@ pub(crate) fn plan(request: &Request) -> Plan {
                 Order::Columns => (index / usize::from(rows), index % usize::from(rows)),
             };
             let x = column as u32 * (u32::from(width) + u32::from(request.gap));
-            let y = row as u32 * u32::from(height);
+            let y = row as u32 * (u32::from(height) + u32::from(request.row_gap));
             Rect {
                 x: body.x.saturating_add(x as u16),
                 y: body.y.saturating_add(y as u16),
@@ -241,6 +251,7 @@ mod tests {
             min_width: 8,
             height: 1,
             gap: 2,
+            row_gap: 0,
             order,
             choice: Choice::Widest,
             columns: Limit::default(),
@@ -696,5 +707,49 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_row_gap_stands_between_two_rows_of_cells() {
+        let request = Request {
+            row_gap: 1,
+            ..request(Rect::new(0, 0, 18, 5), 4, Order::Rows)
+        };
+        let plan = plan(&request);
+        let places: Vec<(u16, u16)> = plan.cells.iter().map(|c| (c.x, c.y)).collect();
+        assert_eq!(places, vec![(0, 0), (10, 0), (0, 2), (10, 2)]);
+        assert_eq!(plan.dropped, 0);
+    }
+
+    #[test]
+    fn the_rows_that_fit_count_the_row_gap() {
+        let rows_of = |height: u16, row_gap: u16| {
+            let request = Request {
+                row_gap,
+                columns: limit(None, Some(1)),
+                ..request(Rect::new(0, 0, 8, height), 2, Order::Rows)
+            };
+            plan(&request)
+        };
+        // Two rows of cells and one row gap need 3 rows.
+        assert_eq!(rows_of(4, 1).rows, 2);
+        assert_eq!(rows_of(3, 1).rows, 2);
+        assert_eq!(rows_of(3, 1).dropped, 0);
+        // One row of the 2 rows holds the note, so one row of cells remains.
+        let short = rows_of(2, 1);
+        assert_eq!((short.rows, short.dropped), (1, 1));
+        // With no row gap, 2 rows hold 2 rows of cells.
+        assert_eq!(rows_of(2, 0).rows, 2);
+    }
+
+    #[test]
+    fn a_gap_of_3_columns_stands_between_two_cells() {
+        let request = Request {
+            gap: 3,
+            ..request(Rect::new(0, 0, 19, 1), 2, Order::Rows)
+        };
+        let plan = plan(&request);
+        assert_eq!(plan.cells.len(), 2);
+        assert_eq!(plan.cells[1].x - plan.cells[0].right(), 3);
     }
 }

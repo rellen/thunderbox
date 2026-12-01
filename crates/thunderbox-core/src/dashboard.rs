@@ -162,13 +162,15 @@ impl Dashboard {
     /// - a grid panel states the field `gradient`. A part of a grid states the
     ///   gradient;
     /// - a panel that is not a grid panel states one of the fields `order`,
-    ///   `by`, `columns`, `rows`, and `part`;
+    ///   `by`, `columns`, `rows`, `border`, and `part`;
     /// - a grid panel states one of the fields `unit`, `decimals`, `scale`,
     ///   `short`, `bits`, `min`, `max`, `reduce`, and `threshold`. A grid panel
     ///   reads these fields in its parts;
     /// - a grid panel states no `by`, or a `by` with an empty name;
     /// - a grid panel states a limit of 0 for `columns` or `rows`;
     /// - a grid panel states a `min` above the `max` for `columns` or `rows`;
+    /// - a grid panel states the key `join` in the field `border`, and it
+    ///   states neither the key `columns` nor the key `rows`;
     /// - a grid panel holds no part;
     /// - a part states a field that its kind does not read. A label reads
     ///   `text`, `width`, `flex`, and `min_width`. A chart reads `target`, `min`,
@@ -570,6 +572,7 @@ impl Dashboard {
                 ("by", panel.by.is_some()),
                 ("columns", panel.columns.is_some()),
                 ("rows", panel.rows.is_some()),
+                ("border", panel.border.is_some()),
                 ("part", !panel.parts.is_empty()),
             ] {
                 if stated {
@@ -647,6 +650,17 @@ impl Dashboard {
                     panel.title
                 )));
             }
+        }
+        if let Some(border) = panel.border
+            && border.join
+            && !border.columns
+            && !border.rows
+        {
+            return Err(Error::Dashboard(format!(
+                "panel {:?} states the key join in the field border, and it states no \
+                 line. The key join needs the key columns or the key rows",
+                panel.title
+            )));
         }
         if panel.parts.is_empty() {
             return Err(Error::Dashboard(format!(
@@ -1247,6 +1261,18 @@ pub struct Panel {
     /// It also rejects a limit of 0, and a `min` that is above the `max`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<Limit>,
+    /// The lines that a grid panel draws between its cells.
+    ///
+    /// The field is a table of keys, as in `border = { columns = true }`.
+    /// [`GridBorder`] describes each key. A grid panel that states no border
+    /// draws no line. It draws the same panel as a grid panel that states every
+    /// key as false. ADR 0125 in `docs/contributor/adr` records the rules.
+    ///
+    /// Only a panel of the kind [`PanelKind::Grid`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// It also rejects a `join` that has no line to join.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<GridBorder>,
     /// The place of the panel on the grid.
     pub grid: GridPos,
     /// The thresholds that change the colour of a value.
@@ -1281,6 +1307,35 @@ pub enum GridOrder {
     Rows,
     /// The cells fill a column from top to bottom.
     Columns,
+}
+
+/// The lines that a grid panel draws between its cells.
+///
+/// Each key is false when the dashboard file does not state it. The writer of
+/// the dashboard leaves out a key that is false.
+///
+/// ```toml
+/// border = { columns = true, join = true }
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GridBorder {
+    /// Draws a line between two columns of cells.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub columns: bool,
+    /// Draws a line between two rows of cells.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rows: bool,
+    /// Joins the lines of `columns` and `rows` to the border of the panel.
+    /// The key needs `columns` or `rows`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub join: bool,
+}
+
+/// Returns true when a value is false. A field of a table uses this function
+/// to leave a false value out of the output.
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// The smallest and the largest count of columns or of rows of a grid panel.
@@ -4346,7 +4401,7 @@ expr = "temperature.cores"
     fn a_panel_that_states_no_grid_field_writes_none() {
         let dashboard = Dashboard::from_toml(&one_panel_of("stat")).unwrap();
         let text = dashboard.to_toml().unwrap();
-        for field in ["order", "by", "columns", "rows", "part", "flex"] {
+        for field in ["order", "by", "columns", "rows", "border", "part", "flex"] {
             assert!(!text.contains(field), "The text holds {field}. {text}");
         }
     }
@@ -4382,6 +4437,7 @@ expr = "temperature.cores"
                 ("by = \"core\"\n", "by"),
                 ("columns = 2\n", "columns"),
                 ("rows = { max = 3 }\n", "rows"),
+                ("border = { columns = true }\n", "border"),
             ] {
                 let text = format!(
                     "title = \"x\"\n[[panel]]\ntitle = \"p\"\nkind = \"{kind}\"\n{line}\
@@ -4504,6 +4560,144 @@ expr = "temperature.cores"
             Dashboard::from_toml(&grid_text("columns = { min = 2, max = 2 }", PARTS)).unwrap();
         let text = dashboard.to_toml().unwrap();
         assert!(text.contains("columns = 2"), "{text}");
+    }
+
+    #[test]
+    fn a_grid_border_reads_each_key_and_writes_it_back() {
+        for (text, expected) in [
+            (
+                "border = { columns = true }",
+                GridBorder {
+                    columns: true,
+                    ..GridBorder::default()
+                },
+            ),
+            (
+                "border = { rows = true }",
+                GridBorder {
+                    rows: true,
+                    ..GridBorder::default()
+                },
+            ),
+            (
+                "border = { columns = true, join = true }",
+                GridBorder {
+                    columns: true,
+                    join: true,
+                    ..GridBorder::default()
+                },
+            ),
+            (
+                "border = { columns = true, rows = true, join = true }",
+                GridBorder {
+                    columns: true,
+                    rows: true,
+                    join: true,
+                },
+            ),
+        ] {
+            let dashboard = Dashboard::from_toml(&grid_text(text, PARTS)).unwrap();
+            assert_eq!(dashboard.panels[0].border, Some(expected), "{text}");
+            let again = Dashboard::from_toml(&dashboard.to_toml().unwrap()).unwrap();
+            assert_eq!(
+                again, dashboard,
+                "The border must survive a round trip. {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_grid_panel_that_states_no_border_holds_none() {
+        let dashboard = Dashboard::from_toml(&grid_text("", PARTS)).unwrap();
+        assert_eq!(dashboard.panels[0].border, None);
+        assert!(!dashboard.to_toml().unwrap().contains("border"));
+    }
+
+    #[test]
+    fn a_border_that_states_no_key_holds_every_key_false() {
+        let dashboard = Dashboard::from_toml(&grid_text("border = {}", PARTS)).unwrap();
+        assert_eq!(dashboard.panels[0].border, Some(GridBorder::default()));
+        assert_eq!(
+            GridBorder::default(),
+            GridBorder {
+                columns: false,
+                rows: false,
+                join: false
+            }
+        );
+    }
+
+    #[test]
+    fn a_key_of_a_border_that_is_false_does_not_appear_in_the_output() {
+        for (text, stated, absent) in [
+            (
+                "border = { columns = true }",
+                &["columns"][..],
+                &["rows", "join"][..],
+            ),
+            ("border = { rows = true }", &["rows"], &["columns", "join"]),
+            (
+                "border = { columns = true, join = true }",
+                &["columns", "join"],
+                &["rows"],
+            ),
+            (
+                "border = { rows = true, join = true }",
+                &["rows", "join"],
+                &["columns"],
+            ),
+        ] {
+            let dashboard = Dashboard::from_toml(&grid_text(text, PARTS)).unwrap();
+            let written = dashboard.to_toml().unwrap();
+            for key in stated {
+                assert!(written.contains(&format!("{key} = true")), "{written}");
+            }
+            for key in absent {
+                assert!(
+                    !written.contains(&format!("{key} = ")),
+                    "The text holds {key}. {written}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_reader_rejects_a_key_of_a_border_that_no_rule_knows() {
+        let err = error_of("border = { corner = true }", PARTS);
+        assert!(err.contains("corner"), "{err}");
+    }
+
+    #[test]
+    fn the_reader_rejects_a_key_of_a_border_that_is_not_true_or_false() {
+        let err = error_of("border = { columns = 1 }", PARTS);
+        assert!(err.contains("columns"), "{err}");
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_join_that_states_no_line() {
+        for text in [
+            "border = { join = true }",
+            "border = { join = true, rows = false }",
+        ] {
+            assert_eq!(
+                error_of(text, PARTS),
+                is(
+                    "panel \"cores\" states the key join in the field border, and it states \
+                     no line. The key join needs the key columns or the key rows"
+                ),
+                "{text}"
+            );
+        }
+        for text in [
+            "border = { join = true, columns = true }",
+            "border = { join = true, rows = true }",
+            "border = { columns = true, rows = true }",
+        ] {
+            assert!(
+                Dashboard::from_toml(&grid_text(text, PARTS)).is_ok(),
+                "{text}"
+            );
+        }
     }
 
     #[test]

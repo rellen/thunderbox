@@ -27,14 +27,22 @@ use crate::table::{
 use crate::{MISSING, Marker, PanelData, PanelOptions, Theme, draws_a_panel};
 
 pub use crate::cells::Order as GridOrder;
+pub use thunderbox_core::GridBorder;
 pub use thunderbox_core::Limit as GridLimit;
 
 /// The number of empty cells between two parts of one cell. The gap is the gap
 /// between two columns of a table.
 const PART_GAP: u16 = COLUMN_GAP as u16;
 
-/// The number of empty cells between two cells of the grid.
+/// The number of empty cells between two cells of one row.
 const CELL_GAP: u16 = 2;
+
+/// The number of cells between two cells of one row when a line stands there.
+/// The gap holds one space, the line, and one space.
+const LINE_GAP: u16 = 3;
+
+/// The number of empty rows between two rows of cells when a line stands there.
+const ROW_LINE_GAP: u16 = 1;
 
 /// The smallest width of a flex part that states no `min_width`, in cells. The
 /// width is the smallest width of a flex column of a table.
@@ -362,6 +370,7 @@ pub struct GridPanel<'a> {
     parts: &'a [GridPart<'a>],
     targets: &'a [Option<&'a str>],
     marker: Marker,
+    border: GridBorder,
     focused: bool,
 }
 
@@ -379,6 +388,7 @@ impl<'a> GridPanel<'a> {
             parts: &[],
             targets: &[],
             marker: Marker::default(),
+            border: GridBorder::default(),
             focused: false,
         }
     }
@@ -433,6 +443,16 @@ impl<'a> GridPanel<'a> {
     /// Sets the characters that a chart draws a point with.
     pub fn marker(mut self, marker: Marker) -> Self {
         self.marker = marker;
+        self
+    }
+
+    /// Sets the lines that the panel draws between its cells.
+    ///
+    /// A panel with no border, or with every key false, draws no line. The keys
+    /// of [`GridBorder`] state each line. ADR 0125 in `docs/contributor/adr`
+    /// records the rules.
+    pub fn border(mut self, border: GridBorder) -> Self {
+        self.border = border;
         self
     }
 
@@ -904,6 +924,152 @@ impl GridPanel<'_> {
     }
 }
 
+/// The place of the cells inside the panel, and the gaps between them.
+///
+/// One function chooses these values from the border. A new key of the border
+/// changes this function only. The planner and the code that draws the lines
+/// read its answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Geometry {
+    /// The area that holds the cells and the gaps between them.
+    area: Rect,
+    /// The number of cells between two cells of one row.
+    column_gap: u16,
+    /// The number of rows between two rows of cells.
+    row_gap: u16,
+}
+
+/// Returns the geometry of a grid in the area inside the border of the panel.
+fn geometry(border: GridBorder, inner: Rect) -> Geometry {
+    Geometry {
+        area: inner,
+        column_gap: if border.columns { LINE_GAP } else { CELL_GAP },
+        row_gap: if border.rows { ROW_LINE_GAP } else { 0 },
+    }
+}
+
+/// Returns the `x` of the line between each two columns of cells. The line
+/// stands in the middle of the gap of 3 cells, with one space on each side.
+fn column_lines(plan: &cells::Plan, geometry: Geometry) -> Vec<u16> {
+    let Some(first) = plan.cells.first() else {
+        return Vec::new();
+    };
+    let step = u32::from(first.width) + u32::from(geometry.column_gap);
+    (1..u32::from(plan.columns))
+        .map(|column| {
+            // The gap ends where the next column starts, and the line stands
+            // in the second cell of the gap.
+            let x = u32::from(plan.body.x) + column * step + 1 - u32::from(geometry.column_gap);
+            u16::try_from(x).unwrap_or(u16::MAX)
+        })
+        .collect()
+}
+
+/// Returns the `y` of the line between each two rows of cells.
+fn row_lines(plan: &cells::Plan, geometry: Geometry) -> Vec<u16> {
+    let Some(first) = plan.cells.first() else {
+        return Vec::new();
+    };
+    let step = u32::from(first.height) + u32::from(geometry.row_gap);
+    (1..u32::from(plan.rows))
+        .map(|row| {
+            let y = u32::from(plan.body.y) + row * step - u32::from(geometry.row_gap);
+            u16::try_from(y).unwrap_or(u16::MAX)
+        })
+        .collect()
+}
+
+/// Draws one character in a cell that the buffer holds.
+fn put(buf: &mut Buffer, x: u16, y: u16, symbol: &str, style: Style) {
+    if buf.area.contains((x, y).into()) {
+        buf[(x, y)].set_symbol(symbol).set_style(style);
+    }
+}
+
+/// Draws the lines between the columns and between the rows of cells.
+///
+/// A line between two columns stands in each row of the body of the plan. The
+/// body holds no row of the note. A line between two rows fills the width of
+/// the body, and it holds a cross where it meets a line between two columns.
+fn draw_lines(
+    plan: &cells::Plan,
+    geometry: Geometry,
+    border: GridBorder,
+    style: Style,
+    buf: &mut Buffer,
+) {
+    let columns = if border.columns {
+        column_lines(plan, geometry)
+    } else {
+        Vec::new()
+    };
+    let rows = if border.rows {
+        row_lines(plan, geometry)
+    } else {
+        Vec::new()
+    };
+    let body = plan.body;
+    for x in &columns {
+        for y in body.y..body.bottom() {
+            put(buf, *x, y, "│", style);
+        }
+    }
+    for y in &rows {
+        for x in body.x..body.right() {
+            let symbol = if columns.contains(&x) { "┼" } else { "─" };
+            put(buf, x, *y, symbol, style);
+        }
+    }
+}
+
+/// Replaces a cell of the edge with a tee when that cell holds the plain line
+/// character. A tee is a line character that joins a line to an edge, as `┬`
+/// does. The tee keeps the style of the cell.
+fn put_tee(buf: &mut Buffer, x: u16, y: u16, plain: &str, tee: &str) {
+    if buf.area.contains((x, y).into()) && buf[(x, y)].symbol() == plain {
+        buf[(x, y)].set_symbol(tee);
+    }
+}
+
+/// Joins each line that reaches the edge to that edge.
+///
+/// `edge` is the rectangle whose border the lines join. A line reaches an edge
+/// when the body of the plan stands next to that edge. A line between two
+/// columns that stops at the note does not reach the bottom edge.
+fn draw_joins(
+    plan: &cells::Plan,
+    geometry: Geometry,
+    border: GridBorder,
+    edge: Rect,
+    buf: &mut Buffer,
+) {
+    let body = plan.body;
+    if border.columns {
+        let reaches_top = body.y == edge.y + 1;
+        let reaches_bottom = body.bottom() + 1 == edge.bottom();
+        for x in column_lines(plan, geometry) {
+            if reaches_top {
+                put_tee(buf, x, edge.y, "─", "┬");
+            }
+            if reaches_bottom {
+                put_tee(buf, x, edge.bottom() - 1, "─", "┴");
+            }
+        }
+    }
+    if border.rows {
+        let reaches_left = body.x == edge.x + 1;
+        let reaches_right = body.right() + 1 == edge.right();
+        for y in row_lines(plan, geometry) {
+            if reaches_left {
+                put_tee(buf, edge.x, y, "│", "├");
+            }
+            if reaches_right {
+                put_tee(buf, edge.right() - 1, y, "│", "┤");
+            }
+        }
+    }
+}
+
 impl Widget for GridPanel<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         (&self).render(area, buf);
@@ -933,13 +1099,15 @@ impl Widget for &GridPanel<'_> {
             return;
         }
         let texts = Texts::new(&join, self.parts);
+        let geometry = geometry(self.border, inner);
         let plan_with = |charts: bool| {
             cells::plan(&cells::Request {
-                area: inner,
+                area: geometry.area,
                 count: join.keys.len(),
                 min_width: needed_width(&texts.slots, charts),
                 height: 1,
-                gap: CELL_GAP,
+                gap: geometry.column_gap,
+                row_gap: geometry.row_gap,
                 order: self.order,
                 choice: cells::Choice::Fewest,
                 columns: self.columns,
@@ -969,6 +1137,15 @@ impl Widget for &GridPanel<'_> {
         }
         for (index, cell) in plan.cells.iter().enumerate() {
             self.draw_cell(&join, &texts, charts, *cell, index, buf);
+        }
+        let line_style = if self.focused {
+            self.theme.border_focused
+        } else {
+            self.theme.border
+        };
+        draw_lines(&plan, geometry, self.border, line_style, buf);
+        if self.border.join {
+            draw_joins(&plan, geometry, self.border, area, buf);
         }
         if let Some(note) = plan.note {
             let text = dropped_text(plan.dropped, usize::from(note.width), Counted::Cell);
@@ -3698,5 +3875,552 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    // The tests of the lines between the cells (ADR 0125 in
+    // docs/contributor/adr). Each cell holds a label only, so a test can
+    // compare the rows as text.
+
+    /// Returns a border that states the three keys.
+    fn lines(columns: bool, rows: bool, join: bool) -> GridBorder {
+        GridBorder {
+            columns,
+            rows,
+            join,
+        }
+    }
+
+    /// The settings of a grid of cells that hold a label only.
+    struct Setup {
+        count: usize,
+        order: GridOrder,
+        border: Option<GridBorder>,
+        columns: GridLimit,
+        rows: GridLimit,
+        focused: bool,
+        theme: Theme,
+    }
+
+    impl Setup {
+        /// Returns the settings of `count` cells in row order with no border.
+        fn new(count: usize) -> Self {
+            Self {
+                count,
+                order: GridOrder::Rows,
+                border: None,
+                columns: GridLimit::default(),
+                rows: GridLimit::default(),
+                focused: false,
+                theme: Theme::default(),
+            }
+        }
+
+        /// Returns the settings with a border.
+        fn border(self, border: GridBorder) -> Self {
+            Self {
+                border: Some(border),
+                ..self
+            }
+        }
+
+        /// Returns the settings with an exact count of columns.
+        fn columns(self, count: u16) -> Self {
+            Self {
+                columns: GridLimit::exact(count),
+                ..self
+            }
+        }
+
+        /// Draws the grid in an area of `w` cells and `h` rows.
+        fn draw(&self, w: u16, h: u16) -> Buffer {
+            let frames = cores_frames(self.count);
+            let parts = [GridPart::Label {
+                pattern: "C{{core}}",
+                width: None,
+                flex: None,
+                min_width: None,
+            }];
+            let mut panel = GridPanel::new("cores", PanelData::Frames(&frames), &self.theme)
+                .by("core")
+                .order(self.order)
+                .columns(self.columns)
+                .rows(self.rows)
+                .parts(&parts)
+                .targets(&TARGETS)
+                .focused(self.focused);
+            if let Some(border) = self.border {
+                panel = panel.border(border);
+            }
+            draw(&panel, w, h)
+        }
+
+        /// Returns the rows of the grid as text.
+        fn text(&self, w: u16, h: u16) -> Vec<String> {
+            rows(&self.draw(w, h))
+        }
+    }
+
+    /// Returns the border of the sketch A, B, C, or D of ADR 0125.
+    fn sketch(name: char) -> GridBorder {
+        match name {
+            'A' => lines(true, false, false),
+            'B' => lines(true, false, true),
+            'C' => lines(false, true, false),
+            _ => lines(true, true, false),
+        }
+    }
+
+    #[test]
+    fn a_grid_with_no_border_draws_two_empty_cells_between_two_cells() {
+        assert_eq!(
+            Setup::new(10).text(20, 6),
+            [
+                "╭cores─────────────╮",
+                "│C0    C1    C2    │",
+                "│C3    C4    C5    │",
+                "│C6    C7    C8    │",
+                "│C9                │",
+                "╰──────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_border_with_every_key_false_draws_the_panel_of_today() {
+        for (count, w, h) in [
+            (10, 20, 6),
+            (10, 60, 6),
+            (3, 13, 4),
+            (10, 12, 4),
+            (6, 40, 9),
+        ] {
+            let plain = Setup::new(count).draw(w, h);
+            let empty = Setup::new(count).border(GridBorder::default()).draw(w, h);
+            assert_eq!(plain, empty, "{count} cells in {w} by {h}");
+        }
+    }
+
+    #[test]
+    fn the_sketch_a_draws_a_line_between_the_columns() {
+        assert_eq!(
+            Setup::new(10).border(sketch('A')).text(20, 6),
+            [
+                "╭cores─────────────╮",
+                "│C0   │ C1   │ C2  │",
+                "│C3   │ C4   │ C5  │",
+                "│C6   │ C7   │ C8  │",
+                "│C9   │      │     │",
+                "╰──────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sketch_b_joins_the_lines_between_the_columns_to_the_border() {
+        assert_eq!(
+            Setup::new(10).border(sketch('B')).text(20, 6),
+            [
+                "╭cores┬──────┬─────╮",
+                "│C0   │ C1   │ C2  │",
+                "│C3   │ C4   │ C5  │",
+                "│C6   │ C7   │ C8  │",
+                "│C9   │      │     │",
+                "╰─────┴──────┴─────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sketch_c_draws_a_line_between_the_rows() {
+        assert_eq!(
+            Setup::new(10).border(sketch('C')).text(18, 9),
+            [
+                "╭cores───────────╮",
+                "│C0    C1    C2  │",
+                "│────────────────│",
+                "│C3    C4    C5  │",
+                "│────────────────│",
+                "│C6    C7    C8  │",
+                "│────────────────│",
+                "│C9              │",
+                "╰────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sketch_d_draws_a_line_between_the_columns_and_between_the_rows() {
+        assert_eq!(
+            Setup::new(10).border(sketch('D')).text(20, 9),
+            [
+                "╭cores─────────────╮",
+                "│C0   │ C1   │ C2  │",
+                "│─────┼──────┼─────│",
+                "│C3   │ C4   │ C5  │",
+                "│─────┼──────┼─────│",
+                "│C6   │ C7   │ C8  │",
+                "│─────┼──────┼─────│",
+                "│C9   │      │     │",
+                "╰──────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_key_join_gives_each_line_a_tee_where_it_reaches_the_border() {
+        let border = lines(true, true, true);
+        assert_eq!(
+            Setup::new(10).border(border).text(20, 9),
+            [
+                "╭cores┬──────┬─────╮",
+                "│C0   │ C1   │ C2  │",
+                "├─────┼──────┼─────┤",
+                "│C3   │ C4   │ C5  │",
+                "├─────┼──────┼─────┤",
+                "│C6   │ C7   │ C8  │",
+                "├─────┼──────┼─────┤",
+                "│C9   │      │     │",
+                "╰─────┴──────┴─────╯",
+            ]
+        );
+        assert_eq!(
+            Setup::new(10).border(lines(false, true, true)).text(18, 9)[2],
+            "├────────────────┤"
+        );
+    }
+
+    #[test]
+    fn the_gap_between_two_columns_is_a_space_a_line_and_a_space() {
+        let out = Setup::new(2).border(sketch('A')).text(20, 3);
+        let row: Vec<char> = out[1].chars().collect();
+        // Two cells of 7 cells, and a gap of 3 cells, fill the 17 cells inside.
+        assert_eq!(row[1 + 7], ' ', "{out:?}");
+        assert_eq!(row[1 + 7 + 1], '│', "{out:?}");
+        assert_eq!(row[1 + 7 + 2], ' ', "{out:?}");
+        assert_eq!(row[1 + 7 + 3], 'C', "{out:?}");
+    }
+
+    #[test]
+    fn a_line_between_two_columns_stands_in_a_row_that_holds_no_cell() {
+        let out = Setup::new(6).columns(3).border(sketch('A')).text(20, 8);
+        for y in 1..=2 {
+            assert_eq!(out[y].chars().filter(|c| *c == '│').count(), 4, "{out:?}");
+        }
+        for (y, row) in out.iter().enumerate().take(7).skip(3) {
+            let chars: Vec<char> = row.chars().collect();
+            assert_eq!(
+                (chars[6], chars[13]),
+                ('│', '│'),
+                "The row {y} holds no cell. {out:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_row_of_the_note_holds_no_line() {
+        let out = Setup::new(10).columns(3).border(sketch('A')).text(20, 4);
+        assert!(out[1].contains('│'), "{out:?}");
+        let note: Vec<char> = out[2].chars().collect();
+        assert!(note[1..19].iter().all(|c| *c != '│'), "{out:?}");
+        assert!(out[2].contains("+7"), "{out:?}");
+    }
+
+    #[test]
+    fn no_line_stands_after_the_last_column_that_holds_a_cell() {
+        let mut setup = Setup::new(2).border(sketch('A'));
+        setup.columns = GridLimit {
+            min: Some(3),
+            max: None,
+        };
+        let out = setup.text(30, 3);
+        let inside: Vec<char> = out[1].chars().collect();
+        let count = inside[1..29].iter().filter(|c| **c == '│').count();
+        assert_eq!(count, 1, "{out:?}");
+    }
+
+    #[test]
+    fn a_line_between_two_rows_fills_the_width_and_meets_a_column_line_with_a_cross() {
+        let out = Setup::new(6).columns(3).border(sketch('D')).text(20, 6);
+        assert_eq!(out[2], "│─────┼──────┼─────│", "{out:?}");
+        let only = Setup::new(6).columns(3).border(sketch('C')).text(20, 6);
+        assert_eq!(only[2], format!("│{}│", "─".repeat(18)), "{only:?}");
+    }
+
+    #[test]
+    fn no_line_between_two_rows_stands_after_the_last_row_of_cells() {
+        let out = Setup::new(6).columns(3).border(sketch('C')).text(18, 6);
+        // Two rows of cells and one line need 3 rows. The fourth row stays empty.
+        assert_eq!(
+            out,
+            [
+                "╭cores───────────╮",
+                "│C0    C1    C2  │",
+                "│────────────────│",
+                "│C3    C4    C5  │",
+                "│                │",
+                "╰────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn no_line_between_two_rows_stands_before_the_note() {
+        let out = Setup::new(9).columns(3).border(sketch('C')).text(18, 6);
+        assert!(out[1].contains("C0"), "{out:?}");
+        assert!(out[2].contains('─'), "The line between the rows. {out:?}");
+        assert!(out[3].contains("C3"), "{out:?}");
+        let note: Vec<char> = out[4].chars().collect();
+        assert!(note[1..17].iter().all(|c| *c != '─'), "{out:?}");
+        assert!(out[4].contains("+3"), "{out:?}");
+    }
+
+    #[test]
+    fn four_rows_of_the_screen_hold_two_rows_of_cells_and_a_line() {
+        let out = Setup::new(6).columns(3).border(sketch('C')).text(18, 6);
+        let with_cells = out
+            .iter()
+            .filter(|row| row.contains("C0") || row.contains("C3"));
+        assert_eq!(with_cells.count(), 2, "{out:?}");
+        let more = Setup::new(9).columns(3).border(sketch('C')).text(18, 7);
+        let rows_of_cells = more.iter().filter(|row| row.contains('C')).count();
+        assert_eq!(rows_of_cells, 3, "5 rows hold 3 rows of cells. {more:?}");
+    }
+
+    #[test]
+    fn a_tee_does_not_replace_a_cell_of_the_title_or_of_its_padding() {
+        let mut setup = Setup::new(10).border(lines(true, false, true));
+        setup.theme.title_padding = thunderbox_core::TitlePadding::Corners;
+        let out = setup.text(20, 6);
+        // The title and its padding stand in the cells 1 to 8. A line stands
+        // under the cell 6, which holds the letter e of the title.
+        assert_eq!(out[0], "╭─╮cores╭────┬─────╮", "{out:?}");
+        // A line under the corner of the padding leaves that corner.
+        let mut narrow = Setup::new(2).columns(2).border(lines(true, false, true));
+        narrow.theme.title_padding = thunderbox_core::TitlePadding::Corners;
+        let out = narrow.text(18, 3);
+        assert_eq!(out[0], "╭─╮cores╭────────╮", "{out:?}");
+        assert_eq!(out[2], "╰───────┴────────╯", "{out:?}");
+    }
+
+    #[test]
+    fn no_tee_of_the_bottom_border_stands_under_a_line_that_the_note_stops() {
+        let out = Setup::new(10)
+            .columns(3)
+            .border(lines(true, false, true))
+            .text(20, 4);
+        assert_eq!(out[0], "╭cores┬──────┬─────╮", "{out:?}");
+        assert_eq!(out[3], format!("╰{}╯", "─".repeat(18)), "{out:?}");
+    }
+
+    #[test]
+    fn a_tee_takes_the_style_of_the_border_of_a_selected_panel() {
+        let theme = Theme::default();
+        for focused in [false, true] {
+            let mut setup = Setup::new(10).border(lines(true, true, true));
+            setup.focused = focused;
+            let buf = setup.draw(20, 9);
+            let want = if focused {
+                theme.border_focused.fg
+            } else {
+                theme.border.fg
+            };
+            let want = want.unwrap();
+            for (x, y) in [(6, 0), (13, 0), (0, 2), (19, 2), (6, 8), (13, 8)] {
+                assert!(
+                    matches!(buf[(x, y)].symbol(), "┬" | "├" | "┤" | "┴"),
+                    "The cell {x},{y} must hold a tee."
+                );
+                assert_eq!(buf[(x, y)].fg, want, "The tee {x},{y}, selected {focused}.");
+            }
+        }
+    }
+
+    #[test]
+    fn each_character_of_a_line_takes_the_style_of_the_border() {
+        let theme = Theme::default();
+        for focused in [false, true] {
+            let mut setup = Setup::new(10).border(sketch('D'));
+            setup.focused = focused;
+            let buf = setup.draw(20, 9);
+            let want = if focused {
+                theme.border_focused.fg
+            } else {
+                theme.border.fg
+            }
+            .unwrap();
+            for (x, y, symbol) in [
+                (6, 1, "│"),
+                (3, 2, "─"),
+                (6, 2, "┼"),
+                (13, 4, "┼"),
+                (13, 7, "│"),
+            ] {
+                assert_eq!(buf[(x, y)].symbol(), symbol, "The cell {x},{y}.");
+                assert_eq!(
+                    buf[(x, y)].fg,
+                    want,
+                    "The cell {x},{y}, selected {focused}."
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_between_two_columns_needs_one_more_cell_for_each_gap() {
+        let mut plain = Setup::new(3);
+        plain.rows = GridLimit {
+            min: None,
+            max: Some(1),
+        };
+        let mut line = Setup::new(3).border(sketch('A'));
+        line.rows = plain.rows;
+        // Three cells of 2 cells and two gaps of 2 cells need 10 cells. With
+        // two gaps of 3 cells they need 12 cells. The area holds 11 cells.
+        assert_eq!(label_rows(&plain.draw(13, 4))[0], ["C0", "C1", "C2"]);
+        let out = line.text(13, 4);
+        assert_eq!(label_rows(&line.draw(13, 4))[0], ["C0", "C1"], "{out:?}");
+        assert!(
+            out[2].contains("+1"),
+            "The cell that drops goes to the note. {out:?}"
+        );
+        // A panel of 14 cells holds 12 cells inside its border. That is the
+        // exact width that the line needs.
+        let exact = line.text(14, 4);
+        assert_eq!(exact[1], "│C0 │ C1 │ C2│", "{exact:?}");
+    }
+
+    #[test]
+    fn a_line_between_two_rows_takes_more_columns() {
+        let plain = Setup::new(3);
+        let line = Setup::new(3).border(sketch('C'));
+        // Without a line, 2 rows hold 3 cells in 2 columns. With a line, 2 rows
+        // hold 1 row of cells, so the 3 cells take 3 columns.
+        assert_eq!(
+            label_rows(&plain.draw(13, 4)),
+            strings(&[&["C0", "C1"], &["C2"]])
+        );
+        assert_eq!(
+            label_rows(&line.draw(13, 4)),
+            strings(&[&["C0", "C1", "C2"], &[]])
+        );
+    }
+
+    #[test]
+    fn a_narrow_area_drops_the_charts_with_each_form() {
+        let frames = cores_frames(1);
+        let thresholds = load_thresholds();
+        let parts = example(&thresholds);
+        let theme = Theme::default();
+        for name in ['A', 'B', 'C', 'D'] {
+            let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+                .by("core")
+                .parts(&parts)
+                .targets(&TARGETS)
+                .border(sketch(name));
+            let narrow = skeleton(&draw(&panel, 25, 3));
+            assert!(!narrow[1].contains('#'), "Form {name}. {narrow:?}");
+            assert!(narrow[1].contains("C0"), "Form {name}. {narrow:?}");
+            let wide = skeleton(&draw(&panel, 26, 3));
+            assert!(wide[1].contains('#'), "Form {name}. {wide:?}");
+        }
+    }
+
+    #[test]
+    fn the_limits_of_the_columns_and_of_the_rows_hold_with_each_form() {
+        for name in ['A', 'B', 'C', 'D'] {
+            let mut setup = Setup::new(10).border(sketch(name));
+            setup.columns = GridLimit {
+                min: None,
+                max: Some(2),
+            };
+            setup.rows = GridLimit {
+                min: None,
+                max: Some(2),
+            };
+            let buf = setup.draw(60, 20);
+            for row in label_rows(&buf) {
+                assert!(row.len() <= 2, "Form {name}. {row:?}");
+            }
+            let with_cells = label_rows(&buf).iter().filter(|r| !r.is_empty()).count();
+            assert!(with_cells <= 2, "Form {name}. {:?}", rows(&buf));
+        }
+    }
+
+    #[test]
+    fn each_form_fills_the_columns_in_column_order() {
+        for name in ['A', 'B', 'C', 'D'] {
+            let mut setup = Setup::new(6).border(sketch(name));
+            setup.order = GridOrder::Columns;
+            setup.rows = GridLimit {
+                min: None,
+                max: Some(3),
+            };
+            let buf = setup.draw(30, 9);
+            let filled: Vec<Vec<String>> = label_rows(&buf)
+                .into_iter()
+                .filter(|row| !row.is_empty())
+                .collect();
+            assert_eq!(
+                filled,
+                strings(&[&["C0", "C3"], &["C1", "C4"], &["C2", "C5"]]),
+                "Form {name}. {:?}",
+                rows(&buf)
+            );
+        }
+    }
+
+    #[test]
+    fn the_cells_that_do_not_fit_go_to_the_note_with_each_form() {
+        for name in ['A', 'B', 'C', 'D'] {
+            let out = Setup::new(10).border(sketch(name)).text(20, 4);
+            assert!(
+                out.iter().any(|row| row.contains("+")),
+                "Form {name}. {out:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_form_draws_a_panel_in_every_size_inside_its_own_area() {
+        let frames = cores_frames(10);
+        let thresholds = load_thresholds();
+        let parts = example(&thresholds);
+        let theme = Theme::default();
+        let forms = [
+            lines(true, false, false),
+            lines(true, false, true),
+            lines(false, true, false),
+            lines(false, true, true),
+            lines(true, true, false),
+            lines(true, true, true),
+            lines(false, false, true),
+        ];
+        let screen = Rect::new(0, 0, 125, 14);
+        let empty = Buffer::empty(screen);
+        for form in forms {
+            let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+                .by("core")
+                .parts(&parts)
+                .targets(&TARGETS)
+                .border(form);
+            for w in 0..=120 {
+                for h in 0..=12 {
+                    let area = Rect::new(2, 1, w, h);
+                    let mut buf = Buffer::empty(screen);
+                    (&panel).render(area, &mut buf);
+                    for y in 0..14 {
+                        for x in 0..125 {
+                            if !area.contains((x, y).into()) {
+                                assert_eq!(
+                                    buf[(x, y)],
+                                    empty[(x, y)],
+                                    "Form {form:?}, area {w} by {h}, cell {x},{y}."
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

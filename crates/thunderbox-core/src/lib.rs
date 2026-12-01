@@ -25,7 +25,7 @@ mod timegrid;
 pub mod variable;
 
 pub use dashboard::{
-    Align, BarHeight, Dashboard, GRID_COLUMNS, GridOrder, GridPos, LabelAlign, Limit,
+    Align, BarHeight, Dashboard, GRID_COLUMNS, GridBorder, GridOrder, GridPos, LabelAlign, Limit,
     MAX_TITLE_PADDING_CHARS, Panel, PanelKind, Part, PartKind, SourceDecl, StepWidth, Target,
     TitleBarLine, TitlePadding, UNITS, Variable,
 };
