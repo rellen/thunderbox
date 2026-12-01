@@ -115,10 +115,10 @@ The built-in dashboard states `border = { columns = true }` for the panel
 - Each key of the field is a rule that a later change must keep. A change to the
   function `geometry` must change the planner request and the code that draws the
   lines together.
-- The picture `docs/media/demo.gif` does not show the line between the columns of
-  `core charts` yet. The scene `app` draws the line, but the new picture is larger
-  than the limit of 200 kilobytes. The next change that records `demo.gif` must
-  bring the picture under the limit.
+- The scene `app` draws the line between the columns of `core charts`, and its
+  picture then passed the limit of 200 kilobytes. Three pauses of the scene are
+  therefore 1.0 seconds long, and no longer 1.5 seconds. The scene shows the
+  same keys in the same order.
 
 ## Measurements
 
@@ -132,9 +132,10 @@ The built-in dashboard states `border = { columns = true }` for the panel
 - The command `cargo test --no-fail-fast` ran 2233 tests with no failure, on the
   newest release and on release 1.88. The count of the doctests stays at 52.
 - The new picture `docs/media/grid_borders.gif` holds 20,187 bytes.
-- Five pictures of the scene `app` held 204,706, 201,977, 204,685, 202,826, and
-  204,673 bytes. The limit is 200,000 bytes, so the project kept the old
-  `docs/media/demo.gif` of 197,845 bytes.
+- Five pictures of the scene `app` with the pauses of before held 204,706,
+  201,977, 204,685, 202,826, and 204,673 bytes. The limit is 200,000 bytes.
+- Three pictures of the scene with the shorter pauses held 194,651, 197,499, and
+  194,745 bytes. `docs/media/demo.gif` is the first of them.
 
 ## Designs that the project rejected
 
