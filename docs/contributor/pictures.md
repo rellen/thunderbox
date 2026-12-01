@@ -57,6 +57,7 @@ picture of that scene in place of `docs/media/demo.gif`.
 | `not_a_terminal` | The program with its standard output sent to a file. The program writes one message, and it draws no dashboard. | [The command line](../user/reference/command-line.md) |
 | `unknown_option` | The program with an option that it does not know. The program writes one message to the error output, and it stops with the code 1. | [The command line](../user/reference/command-line.md) |
 | `help` | The program with the option `--help`. The program writes the help text, and it stops. | [The command line](../user/reference/command-line.md) |
+| `axis_inside` | Three time series panels over the data source testdata, one for each form of the field `axis` that draws the ends of the range inside the plot. The title of a panel names its form. | [Give a chart the room of its axis](../user/how-to/give-a-chart-the-room-of-its-axis.md) |
 | `wrong_unit` | A dashboard with a panel that states the unit "byte". The program writes one message to the error output, and it stops with the code 1. | [Numbers and units](../user/reference/numbers-and-units.md) |
 | `zero_refresh` | A dashboard that states `refresh = "0s"`. The program writes one message to the error output, and it stops with the code 1. | [The dashboard file](../user/reference/dashboard-file.md) |
 
@@ -70,6 +71,10 @@ with the blend. Its third panel is low, so its chart holds 2 rows of cells for
 3 colours. A reader sees there which colours a chart with few rows keeps. Its
 fourth panel holds one row of cells, and a reader sees there that each character
 takes the colour of its own value.
+
+The scene `axis_inside` also holds a dashboard of its own. Its three panels
+draw the same sine on the fixed axis from 0 to 100, so a reader compares the
+three forms of the field `axis`.
 
 The scene `not_a_terminal` holds the key `output` with the value `file`. The
 script then sends the standard output of the program to a temporary file, and

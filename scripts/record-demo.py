@@ -142,6 +142,59 @@ def stack_dashboard(align):
     return STACK_DASHBOARD.replace("ALIGN", line)
 
 
+# The dashboard of the axis_inside scene. It holds three time series panels, one
+# for each form of the field `axis` that draws the ends of the range inside the
+# plot. The title of a panel names its form. Each chart holds a sine over the
+# fixed range from 0 to 100, so the two labels read `100%` and `0%`.
+AXIS_INSIDE_DASHBOARD = """
+title = "axis"
+refresh = "1s"
+
+[time]
+from = "now-1m"
+to = "now"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "inside"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+axis = "inside"
+grid = { x = 0, y = 0, w = 8, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "inside right"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+axis = "inside right"
+grid = { x = 8, y = 0, w = 8, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "inside with time"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+axis = "inside with time"
+grid = { x = 16, y = 0, w = 8, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+"""
+
+
 # The dashboard of the app scene. It is the dashboard inside the program, with
 # the data source testdata in place of sysinfo. The source `cores` holds four
 # series, so the table of the cores shows four rows. The source `grid` holds
@@ -888,6 +941,21 @@ SCENES = {
             # The testdata data source builds the points of the whole window at
             # once, so each chart is full from the first frame.
             (4.0, ""),
+            (0.4, "q"),  # Stop the program.
+        ],
+    },
+    # This scene records the three forms of the field `axis` that draw the ends
+    # of the range inside the plot. A reader looks at the charts while they
+    # move: the labels stay at their cells, and the data moves under them.
+    "axis_inside": {
+        "program": "target/debug/thunderbox",
+        "dashboard": AXIS_INSIDE_DASHBOARD,
+        "cols": 80,
+        "rows": 12,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so each chart is full from the first frame.
+            (3.0, ""),
             (0.4, "q"),  # Stop the program.
         ],
     },

@@ -66,6 +66,8 @@ source = "test"
 expr = "sine"
 ```
 
+![Three charts with the axis inside the plot. The chart inside writes 100% and 0% at the left of the plot. The chart inside right writes them at the right. The chart inside with time writes them at the left, and it keeps a line and the labels of the axis of time.](../../media/axis_inside.gif)
+
 ## What to expect
 
 - The top label is the largest value of the axis, and it stands in the first
