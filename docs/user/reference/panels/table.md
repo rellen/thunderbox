@@ -61,12 +61,14 @@ each column holds one value for each row.
 
 - A cell shows `—` for a hole in the data, and for a value that is not finite.
 - A cell shows `—` when its column holds no value at that row.
-- A number takes the colour of the threshold that it reaches. An identifier
-  takes no threshold. Every other value
+- The digits of a number take the colour of the threshold that it reaches. An
+  identifier takes no threshold. Every other value
   is grey, and the symbol `—` is dark grey.
-- A panel that states the field `gradient` gives each number the colour of the
-  gradient at that number. Such a panel reads no threshold. An identifier, a
+- A panel that states the field `gradient` gives the digits of each number the
+  colour of the gradient at that number. Such a panel reads no threshold. An identifier, a
   time, a text, and the symbol `—` keep their colour.
+- The unit of a number takes the colour of plain text, unless the panel states
+  `unit_color`. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule.
 - The gradient divides one range for each column. The fields `min` and `max`
   of the panel give that range. A panel that states neither takes the range
   that the data source attached to the column. A column with no range takes
@@ -175,6 +177,7 @@ The panel gives the width in these steps:
 | `widths` | The panel gives the columns of these headers a fixed number of cells. |
 | `[[panel.threshold]]` | The panel colours each number with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
 | `gradient` | The panel colours each number with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
+| `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
 | `min` | The lower end of the range of the gradient. A panel with no gradient ignores this field. |
 | `max` | The upper end of the range of the gradient. A panel with no gradient ignores this field. |
 | `[[panel.target]]` | The panel shows the columns of the answer of each target. |

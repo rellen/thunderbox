@@ -36,8 +36,9 @@ value that reaches the bound takes that colour.
 The value takes the colour of the largest bound that it reaches. The colour
 `warning` is yellow, and the colour `critical` is red. A value that reaches no
 bound keeps its usual colour. A stat panel, a gauge panel, and a bar gauge
-panel draw that value in the colour of its series. A table panel and a top
-panel draw it in grey.
+panel draw the digits of that value in the colour of its series. A table panel
+and a top panel draw them in grey. The unit of the value takes the colour of
+plain text, unless the panel states `unit_color = true`.
 
 ## Select a panel that shows the colour
 

@@ -80,8 +80,11 @@ states the pattern.
 - The field `gradient` of the panel, with the fields `min` and `max` that give
   its range, applies to the column that gives the order alone. The gradient
   wins over each threshold that the data source attached to that column. The
-  panel writes each number of that column in the colour of the gradient at the
-  number. Every other column keeps the colour that its data source gives.
+  panel writes the digits of each number of that column in the colour of the
+  gradient at the number. Every other column keeps the colour that its data
+  source gives.
+- The unit of a number takes the colour of plain text, unless the panel states
+  `unit_color`. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule.
 - The fields `scale`, `short`, and `bits` apply to every column. A column that holds
   bytes reads them, and a column of another unit ignores them.
 - Every other column keeps the configuration that its data source states. A
@@ -166,6 +169,7 @@ The panel shares the layout of the [table panel](table.md):
 | `bits` | The panel writes each column of bytes in bits when the value is `true`. |
 | `[[panel.threshold]]` | The panel colours each number of the column that gives the order with the colour of the threshold that it reaches. The bound counts bits when the panel states `bits = true`. |
 | `gradient` | The panel colours each number of the column that gives the order with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
+| `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
 | `min` | The lower end of the range of the gradient. A panel with no gradient ignores this field. |
 | `max` | The upper end of the range of the gradient. A panel with no gradient ignores this field. |
 | `[[panel.target]]` | The panel puts the rows of the answer of each target into the list. |

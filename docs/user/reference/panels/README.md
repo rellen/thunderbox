@@ -38,11 +38,12 @@ and `grid`.
 | `rows` | | | | | | | x | |
 | `collapsed` | | | | | | | | x |
 | `[[panel.threshold]]` | | x | x | x | x | x | | |
+| `unit_color` | | x | x | x | x | x | | |
 | `[[panel.part]]` | | | | | | | x | |
 | `[[panel.target]]` | x | x | x | x | x | x | x | |
 
 A grid panel reads the fields `unit`, `decimals`, `scale`, `short`, `bits`,
-`min`, `max`, and the thresholds in its parts. It reads none of them on the
+`min`, `max`, `unit_color`, and the thresholds in its parts. It reads none of them on the
 panel itself. The program rejects these fields on a grid panel.
 
 ## Rules that every panel shares
@@ -106,8 +107,9 @@ keeps its colour of this list. The page
 [Time series panel](timeseries.md#diverging-chart) states that rule.
 
 A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` can state a
-gradient too. Each number then takes the colour of the gradient at its value,
-and the panel reads no threshold. The page
+gradient too. The digits of each number then take the colour of the gradient at
+its value, and the panel reads no threshold. The unit of a number takes the
+colour of plain text, unless the panel states `unit_color`. The page
 [Numbers and units](../numbers-and-units.md#gradient-of-a-number) states that
 rule.
 

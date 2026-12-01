@@ -205,6 +205,7 @@
   - [ADR 0126: A chart can draw the ends of its range inside the plot, with no axis](contributor/adr/0126-a-chart-can-draw-the-ends-of-its-range-inside-the-plot-with-no-axis.md)
   - [ADR 0127: The status row shows the footprint of the program, and the title bar keeps the load average](contributor/adr/0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md)
   - [ADR 0128: The key `=` makes the time range half as wide, as the key `+` does](contributor/adr/0128-the-key-equals-makes-the-time-range-half-as-wide-as-the-key-plus-does.md)
+  - [ADR 0129: The unit of a number takes the colour of plain text, and a panel can colour it](contributor/adr/0129-the-unit-of-a-number-takes-the-colour-of-plain-text-and-a-panel-can-colour-it.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

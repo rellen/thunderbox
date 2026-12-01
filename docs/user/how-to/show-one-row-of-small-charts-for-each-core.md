@@ -90,9 +90,9 @@ order:
    temperature.
 5. The temperature, as in `49°C`, in the same colour.
 
-![The panel core charts holds ten cells in two columns. Each cell shows the name of a core, a chart and the load in percent, and a chart and the temperature in degrees Celsius. Each number is green, yellow, or red. Each chart changes colour along its length, because each character takes the colour of its own value.](../../media/grid.gif)
+![The panel core charts holds ten cells in two columns. Each cell shows the name of a core, a chart and the load in percent, and a chart and the temperature in degrees Celsius. The digits of each number are green, yellow, or red, and its unit is grey. Each chart changes colour along its length, because each character takes the colour of its own value.](../../media/grid.gif)
 
-Look at one cell of the picture. Each cell holds the five parts in the order of the list above. A chart shows green, yellow, and red where its own values reach those bands. The number beside it shows the colour of the newest value. The picture shows the test data of this project, so its numbers are not the numbers of your machine. The grid takes two columns, because ten cells do not fit in the seven rows of the panel.
+Look at one cell of the picture. Each cell holds the five parts in the order of the list above. A chart shows green, yellow, and red where its own values reach those bands. The digits of the number beside it show the colour of the newest value. The unit takes the colour of plain text. Add `unit_color = true` to the part `value` to give the unit the colour of the digits. The picture shows the test data of this project, so its numbers are not the numbers of your machine. The grid takes two columns, because ten cells do not fit in the seven rows of the panel.
 
 ## How the panel joins the two queries
 

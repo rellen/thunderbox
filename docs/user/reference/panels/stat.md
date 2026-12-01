@@ -47,11 +47,15 @@ A tile holds these parts, from the top to the bottom:
 3. A small chart of the series. The tile draws the chart only when 3 rows or
    more remain below the number. The chart takes 3 rows or 4 rows.
 
-The colour of the number and of the small chart is the colour of the threshold
+The colour of the digits and of the small chart is the colour of the threshold
 that the number reaches. A number that reaches no threshold takes the colour of
 its series.
 
-A panel that states the field `gradient` gives the number and the small chart
+The unit beside the digits takes the colour of plain text, unless the panel
+states `unit_color`. The large form and the small form follow that rule. The
+section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states it.
+
+A panel that states the field `gradient` gives the digits and the small chart
 the colour of the gradient at the number. The gradient divides the range of the
 small chart: the fields `min` and `max` of the panel, then the range of the
 column, then the smallest and the largest value of the series. Such a panel
@@ -116,6 +120,7 @@ reads no threshold.
 | `reduce` | The panel reduces each series to one number with this step. |
 | `[[panel.threshold]]` | The panel colours each number and its small chart with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
 | `gradient` | The panel colours each number and its small chart with the colour of the gradient at the number. The program rejects a panel that states a gradient and a threshold. |
+| `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
 | `[[panel.target]]` | The panel shows one tile for each series of the answer of each target. |
 
 ## Texts that the panel can draw

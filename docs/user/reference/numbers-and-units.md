@@ -9,6 +9,7 @@ This page states how a panel writes a number. It lists these parts:
 - the steps of the field `reduce`;
 - the thresholds;
 - the gradient of a number;
+- the colour of the unit;
 - the symbol `—`.
 
 A terminal has few columns, so a panel keeps the text of a number short. It
@@ -476,14 +477,16 @@ The panels apply the colour of a threshold in these places:
 
 | kind | the part that takes the colour | the usual colour |
 |---|---|---|
-| `stat` | The number and its small chart. | the colour of the series |
+| `stat` | The digits of the number and its small chart. | the colour of the series |
 | `gauge` | The bar. | the colour of the series |
 | `bargauge` | The bar. | the colour of the series |
-| `table` | The text of each number. | grey |
-| `top` | The text of each number of the column that gives the order. | grey |
-| `grid` | The whole small chart of a part, and the text of a value part. | the colour of the series of the theme for a chart, and the colour of ordinary text for a value |
+| `table` | The digits of each number. | grey |
+| `top` | The digits of each number of the column that gives the order. | grey |
+| `grid` | The whole small chart of a part, and the digits of a value part. | the colour of the series of the theme for a chart, and the colour of ordinary text for a value |
 
-The panels `timeseries` and `row` read no threshold.
+The panels `timeseries` and `row` read no threshold. The unit of a number takes
+no colour of a threshold, unless the panel states `unit_color`. The section
+[Colour of the unit](#colour-of-the-unit) states that rule.
 
 The guide
 [Colour a value that reaches a bound](../how-to/colour-a-value-that-reaches-a-bound.md)
@@ -500,7 +503,7 @@ lists that part for each kind.
   panel give the range. A panel that states neither takes the range that the
   data source attached to the column. A column with no range takes the
   smallest and the largest value of its data, with zero added.
-- A gradient colours the text of the number of a bar gauge. A threshold
+- A gradient colours the digits of the number of a bar gauge. A threshold
   colours the bar of a bar gauge alone. A panel with no gradient writes the
   number in the colour of the text.
 - A top panel colours the numbers of the column that gives the order alone.
@@ -522,6 +525,52 @@ The page [Dashboard file](dashboard-file.md#field-gradient) lists the keys of
 a gradient. The guide
 [Colour a number by its value](../how-to/colour-a-number-by-its-value.md) adds
 a gradient to a panel.
+
+## Colour of the unit
+
+A number and its unit form one text, for example `53°C`. The unit is the part
+of the text after the digits. It is `°C`, `%`, the letter of the scale, the
+unit of a count of bytes, or the suffix `/s` of a rate. A gradient, a threshold,
+or the colour of the series colours the digits. The unit takes the colour of
+plain text.
+
+The field `unit_color` changes that rule. It has two values:
+
+| value | the colour of the unit |
+|---|---|
+| `false`, which is the default | The unit takes the style of plain text. That style is the style that the same place gives to a number that has no colour of its own. |
+| `true` | The unit takes the colour of the digits. |
+
+- A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` can state
+  the field. A part of the kind `value` of a grid panel can state it too. The
+  grid panel itself cannot state it.
+- The field changes the style of the unit alone. It does not change the symbol
+  of any cell, the width of a text, or the place of a text. It does not change
+  the rule that shortens a number to fit a column. It does not change the
+  colour of a bar, a chart, a label of an axis, a legend, a header, or the
+  title bar.
+- A stat panel draws the large digits in the colour, and it draws the unit
+  beside them in plain text. The small form follows the same rule. The small
+  chart of a tile does not change.
+- A number with no unit has no part to colour. The symbol `—` is not a unit,
+  and it keeps its style.
+- A gauge draws its number on the bar. When the field is `false`, a unit on the
+  filled part of the bar shows plain text on the colour of the bar. The digits
+  there show the colour that the gauge gives to the text of its label. A reader can find the unit hard to read on a light
+  bar colour such as yellow.
+- The value `false` is not an error on any panel. The program returns an error
+  for the value `true` on a panel that colours no number. The page
+  [Dashboard file](dashboard-file.md) lists the errors.
+- The built-in dashboard states no `unit_color`, so each unit takes the style of
+  plain text.
+
+A program that embeds a panel sets the field `unit_color` of `PanelOptions` to
+`true` to draw the unit in the colour of the digits.
+
+The guide [Colour a number by its value](../how-to/colour-a-number-by-its-value.md#colour-the-unit-too)
+shows how to set the field. The decision record
+[ADR 0129](../../contributor/adr/0129-the-unit-of-a-number-takes-the-colour-of-plain-text-and-a-panel-can-colour-it.md)
+states why the default is `false`.
 
 ## Symbol for a value that a panel cannot show
 

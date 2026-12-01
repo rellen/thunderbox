@@ -57,9 +57,9 @@ target = "heat"
 unit = "celsius"
 ```
 
-![The panel core charts holds ten cells in two columns. Each cell shows the name of a core, a chart and the load in percent, and a chart and the temperature in degrees Celsius. Each number is green, yellow, or red. Each chart changes colour along its length, because each character takes the colour of its own value.](../../../media/grid.gif)
+![The panel core charts holds ten cells in two columns. Each cell shows the name of a core, a chart and the load in percent, and a chart and the temperature in degrees Celsius. The digits of each number are green, yellow, or red, and its unit is grey. Each chart changes colour along its length, because each character takes the colour of its own value.](../../../media/grid.gif)
 
-Look at the colours of one cell. Each number takes the colour of its gradient at its number now. Each character of a chart takes the colour of its gradient at the value of that character. The picture shows the test data of this project, so its numbers are not the numbers of your machine.
+Look at the colours of one cell. The digits of each number take the colour of its gradient at its number now. The unit of each number takes the colour of plain text. Each character of a chart takes the colour of its gradient at the value of that character. The picture shows the test data of this project, so its numbers are not the numbers of your machine.
 
 The guide
 [Show one row of small charts for each core](../../how-to/show-one-row-of-small-charts-for-each-core.md)
@@ -91,7 +91,7 @@ grid, unless the field `border` draws a line there. The section
 | `label` | The text of the pattern `text`. Every label of the grid takes the width of the widest label. | `text`, `width`, `flex`, `min_width` |
 | `chart` | The series of a target, as a chart that is one cell tall. | `target`, `min`, `max`, `[[panel.part.threshold]]`, `gradient`, `width`, `flex`, `min_width` |
 | `bar` | The last number of the series of a target, as a bar of one row. | `target`, `min`, `max`, `bar`, `[[panel.part.threshold]]`, `gradient`, `width`, `flex`, `min_width` |
-| `value` | The last number of the series of a target, as text. | `target`, `min`, `max`, `unit`, `decimals`, `scale`, `short`, `bits`, `[[panel.part.threshold]]`, `gradient`, `width`, `flex`, `min_width` |
+| `value` | The last number of the series of a target, as text. | `target`, `min`, `max`, `unit`, `decimals`, `scale`, `short`, `bits`, `[[panel.part.threshold]]`, `gradient`, `unit_color`, `width`, `flex`, `min_width` |
 
 The program rejects a key that the kind of the part does not read.
 
@@ -177,11 +177,14 @@ takes up to three columns. A machine of 10 cores in a panel of 5 rows shows
   the unit of the column that the data source sends.
 - The panel rounds a number to fit its width, as a cell of a table does. A
   number that does not fit shows `—`. The panel never cuts a digit.
-- A value takes the colour of the threshold that its number reaches. A value
-  that reaches no threshold takes the colour of ordinary text.
-- A value that states `gradient` takes the colour of the gradient at its
-  number. The section [The gradient of a part](#the-gradient-of-a-part) states
-  the rule.
+- The digits of a value take the colour of the threshold that its number
+  reaches. A value that reaches no threshold takes the colour of ordinary text.
+- The digits of a value that states `gradient` take the colour of the gradient
+  at its number. The section [The gradient of a part](#the-gradient-of-a-part)
+  states the rule.
+- The unit of a value takes the colour of plain text, unless the part states
+  `unit_color = true`. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. Only a value
+  reads this key.
 
 ## The gradient of a part
 
@@ -191,7 +194,7 @@ key has three forms: `true`, `false`, or a table with the keys `colors`,
 `levels`, and `blend`. The page
 [The dashboard file](../dashboard-file.md#field-gradient) states each key.
 
-- A value takes the colour of the gradient at its last number, the last number
+- The digits of a value take the colour of the gradient at its last number, the last number
   that is not a hole. The colour changes when the last number reaches another
   band. A bar takes the colour of the gradient at its last number in the same
   way.

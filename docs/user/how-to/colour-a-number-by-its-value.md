@@ -2,8 +2,9 @@
 
 This guide gives a panel of numbers a gradient. A gradient is a list of
 colours, from the colour of a low value to the colour of a high value. The
-panel then draws each number, or the bar of each number, in the colour of its
-value.
+panel then draws the digits of each number, or the bar of each number, in the
+colour of its value. The unit takes the colour of plain text, unless you state
+the field `unit_color`.
 
 ## Use the default gradient
 
@@ -119,14 +120,28 @@ A panel that states `bits = true` states `min`, `max`, and the levels in bits.
 
 | kind | the part that takes the colour |
 |---|---|
-| `stat` | The number and its small chart. |
-| `gauge` | The bar, and the text of the number on it. |
-| `bargauge` | The bar, and the text of the number beside it. |
-| `table` | The text of each number. |
-| `top` | The text of each number of the column that gives the order. |
+| `stat` | The digits of the number and its small chart. |
+| `gauge` | The bar, and the digits of the number on it. |
+| `bargauge` | The bar, and the digits of the number beside it. |
+| `table` | The digits of each number. |
+| `top` | The digits of each number of the column that gives the order. |
 
 These parts keep their colour: a time, a text, an identifier such as the number
 of a process, and the symbol `—` of a value that is not there.
+
+## Colour the unit too
+
+A number such as `53°C` holds digits and a unit. The gradient colours the digits.
+The unit, here `°C`, takes the colour of plain text.
+
+1. Find the panel, or the part `value` of a grid panel.
+2. Add the field `unit_color = true`.
+3. Run the program. The unit now takes the colour of the digits.
+
+The field changes no symbol, no width, and no colour of a bar. A time series
+panel, a row panel, and a grid panel itself reject the value `true`. The page
+[Numbers and units](../reference/numbers-and-units.md#colour-of-the-unit) states
+the rule.
 
 A data source can attach thresholds to a column. The gradient of the panel wins
 over them. The list of the processes is an example: its column `cpu` carries

@@ -256,7 +256,7 @@ frame of thunderbox.
 
 A stat panel with the title `now` stands to the right of the chart. It shows the
 most recent value as one large number. The number is red each time that the
-value reaches 80 or more.
+value reaches 80 or more. The sign `%` stays grey, because a panel draws the unit in the colour of plain text. Set the field `unit_color` of `PanelOptions` to `true` to colour the sign too.
 
 Both panels read the same `PanelOptions` value. The field `unit` gives each
 number the symbol `%`. The field `thresholds` holds the bound of 80 and the

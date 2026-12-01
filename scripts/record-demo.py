@@ -729,7 +729,7 @@ SCENES = {
             (0.5, "\t"),  # Select the top panel, which lists the processes.
             (0.5, "\t"),  # Select the grid panel.
             (0.6, "\t"),  # Return to the first panel.
-            (1.0, "-"),  # Make the time range twice as wide.
+            (0.5, "-"),  # Make the time range twice as wide.
             # Move the range back by half of its width. The status row names the
             # window in the past.
             (1.0, "\x1b[D"),
@@ -738,7 +738,7 @@ SCENES = {
             (1.0, "f"),
             (1.0, "0"),  # Return to the range that the dashboard states.
             # Stop the program. The pause shows the range that the key returned.
-            (1.0, "q"),
+            (0.5, "q"),
         ],
     },
     # This scene draws the grid panel alone. The dashboard is the dashboard of

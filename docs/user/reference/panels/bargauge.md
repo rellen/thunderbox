@@ -62,10 +62,12 @@ A row holds these parts, from the left to the right:
 - The bar takes the colour of the threshold that the number reaches. A number
   that reaches no threshold takes the colour of its series.
 - A panel that states the field `gradient` gives each bar the colour of the
-  gradient at its number. The text of the number takes the same colour. The
+  gradient at its number. The digits of the number take the same colour. The
   gradient divides the range of the bar. Such a panel reads no threshold. A
   panel with a threshold and no gradient writes the number in the colour of the
   text.
+- The unit of the number takes the colour of plain text, unless the panel
+  states `unit_color`. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule.
 - A number below the range gives an empty bar. A number above the range gives a
   full bar.
 - The panel shows the name for one series as well.
@@ -153,6 +155,7 @@ The panel finds each end of the range with the first rule that applies:
 | `[[panel.threshold]]` | The panel colours each bar with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
 | `bar` | The panel draws each bar with this height. The value is `"full"`, `"half"`, `"third"`, or `"line"`. The default value is `"full"`. |
 | `gradient` | The panel colours each bar, and the text of its number, with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
+| `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
 | `[[panel.target]]` | The panel shows one row for each series of the answer of each target. |
 
 ## Texts that the panel can draw

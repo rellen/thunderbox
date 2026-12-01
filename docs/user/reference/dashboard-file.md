@@ -315,6 +315,7 @@ kind.
 | `bar` | `"full"`, `"half"`, `"third"`, or `"line"` | `"full"` | `bargauge` | The height of each bar. The value `"full"` fills the whole height of the row, and a bar ends on one eighth of a cell. The other values draw a bar in the middle of the row, and a bar ends on one half of a cell. The value `"half"` is half the height of the row, the value `"third"` is one third, and the value `"line"` is a heavy line. The value `"half"` needs a font that knows Unicode 16, and the value `"third"` needs Unicode 13. |
 | `step` | `"exact"` or `"round"` | `"exact"` | `timeseries` | The width of one step of the grid of time of the chart. The value `"exact"` divides the window by the columns of dots of the plot, so the plot shows the window. The value `"round"` takes a round time, such as 1 second, so the chart moves by the same count of columns on each refresh. The plot shows a little more than the window, and the program asks the data source for that time. The page [Time series panel](panels/timeseries.md#grid-of-time) states the rule. |
 | `gradient` | true or false, or a table | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The gradient that colours a chart of one series by the height of each cell, or a number by its value. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
+| `unit_color` | true or false | `false` | `stat`, `gauge`, `bargauge`, `table`, `top` | The value `true` gives the unit of each number the colour of the number. The value `false` draws the unit in the colour of plain text, and only the digits take the colour. The page [Numbers and units](numbers-and-units.md#colour-of-the-unit) states the rule. |
 | `by` | text | required for `grid` | `grid` | The name of the label that makes the cells of a grid panel. The panel makes one cell for each value of that label. The name must not be empty. |
 | `order` | `"rows"` or `"columns"` | `"rows"` | `grid` | The order in which the cells fill the panel. The value `"rows"` fills a row before it starts the next row. The value `"columns"` uses every row of the panel before it starts the next column. |
 | `columns` | whole number from 1 to 65535, or a table | none | `grid` | The limits of the count of columns of a grid panel. A number states an exact count. A table states `min`, `max`, or both, as in `columns = { min = 1, max = 4 }`. The panel takes the fewest columns that show every cell, inside the limits. The section [Limits of a grid](#limits-of-a-grid) lists the rules. |
@@ -350,7 +351,8 @@ These rules apply to the fields of a panel:
   panel. It rejects `value_labels` on a panel that states an `axis` other than
   `"full"`. It
   rejects `bar` on a panel that is not a bar gauge panel. It rejects
-  `gradient` on a row panel and on a grid panel. It rejects `collapsed` on a
+  `gradient` on a row panel and on a grid panel. It rejects `unit_color = true` on a
+  time series panel, on a row panel, and on a grid panel. It rejects `collapsed` on a
   panel that is not a row panel. It rejects `by`, `order`, `columns`, `rows`,
   `border`, and `[[panel.part]]` on a panel that is not a grid panel. It rejects a target
   on a row panel. It rejects a target that states `below = true` on a panel that
@@ -361,7 +363,7 @@ These rules apply to the fields of a panel:
   gradient or a threshold, and not both. One of the two decides the colour of
   a number.
 - A grid panel reads `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`,
-  the thresholds, and the gradient in its parts. The program rejects `unit`, `decimals`,
+  the thresholds, the gradient, and `unit_color` in its parts. The program rejects `unit`, `decimals`,
   `scale`, `short`, `bits`, `min`, `max`, `reduce`, `gradient`, and
   `[[panel.threshold]]` on the grid panel itself.
 - The program rejects a `min` that is not smaller than the `max` of the same
@@ -522,6 +524,7 @@ not read.
 | `min_width` | whole number | `4` | every kind | The smallest width of a part that has a flex, in cells. The value is 0 or more. A part whose share is under this number takes this number, and the other flex parts share the rest. The value `0` lets the part take no cell. The part then draws nothing and takes no gap. A chart or a bar can state the key with no `flex`. A label or a value must state a `flex` with it. A part must not state both `width` and `min_width`. |
 | `[[panel.part.threshold]]` | array of tables | none | `chart`, `bar`, `value` | One bound, and the colour of a chart, a bar, or a value that reaches it. The table has the fields of `[[panel.threshold]]`. A part states a threshold or a gradient, and not both. |
 | `gradient` | true or false, or a table | `false` | `chart`, `bar`, `value` | The gradient that colours the part. A value takes the colour at its last number, and a bar does the same. A chart takes the colour at the value of each character. The value `true` gives the default gradient, and a table has the keys of [Field `gradient`](#field-gradient). The range is the `min` and the `max` of the part. A part that states none takes the smallest and the largest last number of all the cells. A label cannot state this key. |
+| `unit_color` | true or false | `false` | `value` | The value `true` gives the unit of the number the colour of the number. The value `false` draws the unit in the colour of plain text. The page [Numbers and units](numbers-and-units.md#colour-of-the-unit) states the rule. Only a value reads this key. |
 
 The page [Grid panel](panels/grid.md) states how each part draws.
 
@@ -674,6 +677,8 @@ table `[time]`. Both texts name the same moment.
 | A level of a gradient is not a finite number. | `panel "NAME" states a gradient level that is not a finite number` |
 | A level of a gradient is not larger than the level before it. | `panel "NAME" states the gradient levels A and B in that order. Each level must be larger than the level before it` |
 | A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a gradient and a threshold. | `panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
+| A time series panel or a row panel states `unit_color = true`. | `panel "NAME" states the field unit_color. A panel of the kind KIND colours no number of its own`, where KIND is `timeseries` or `row` |
+| A grid panel states `unit_color = true` on the panel itself. | `panel "NAME" is a grid and states the field unit_color. A part of a grid of the kind value states it` |
 | A panel that is not a grid panel states the field `order`, `by`, `columns`, `rows`, `border`, or `part`. | `panel "NAME" states the field FIELD. Only a panel of the kind grid reads that field` |
 | A grid panel states the field `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `reduce`, or `threshold`. | `panel "NAME" is a grid and states the field FIELD. A grid reads that field in a part, and not on the panel` |
 | A grid panel states the field `gradient` on the panel itself. | `panel "NAME" is a grid and states the field gradient. A part of a grid states the gradient` |
@@ -720,6 +725,7 @@ table `[time]`. Both texts name the same moment.
 | A chart part, a bar part, or a value part states a `min` that is not smaller than its `max`. | `part N of panel "NAME" has min MIN and max MAX; min must be smaller than max` |
 | A chart part, a bar part, or a value part states a gradient and a threshold. | `part N of panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
 | A chart part, a bar part, or a value part states a gradient that the check of a panel rejects. | `part N of panel "NAME" states` and the fault, as the five rows for a gradient above state it |
+| A label part, a chart part, or a bar part states `unit_color = true`. | `part N of panel "NAME" is a KIND and states the field unit_color. A KIND does not read that field`, as the row for a part that states a key that its kind does not read |
 | A value part states a `unit` that is not one of the five names. | `part N of panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius.` |
 | A value part states `scale`, `short`, or `bits`, and its unit is `percent`, `seconds`, or `celsius`. | `part N of panel "NAME" states the field FIELD, and its unit is UNIT. Only a count of bytes has a NOUN` |
 | A value part states the unit `percent`, `seconds`, or `celsius`, and its target states an `input`. | `part N of panel "NAME" states the unit UNIT, and its target "TARGET" states the input unit "TEXT". An input unit gives a count of bytes` |
