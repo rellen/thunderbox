@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0137](0137-a-dashboard-can-show-its-clock-times-in-local-time.md) replaces the rule for the clock of a dashboard that states `clock = "local"`. |
 | Recorded | 2026-11-27 |
 | Source | new |
 | Code | `crates/thunderbox-widgets/src/timeseries.rs`, `crates/thunderbox-widgets/src/value.rs`, `crates/thunderbox-dashboard/src/view.rs` |

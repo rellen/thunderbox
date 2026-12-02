@@ -233,6 +233,8 @@ The page [The row panel](panels/row.md) states the rules of a row panel.
 - The title bar, the row of the variables, and the status row keep their rows.
   The panel takes exactly the lines and the columns that the panels of the
   dashboard take.
+- The panel on the full screen writes each time of day on the clock of the
+  dashboard. The title bar and the status row use the same clock.
 - The key works on a terminal that is too small for the dashboard. Press `Tab`
   to select a panel that the terminal cannot hold, and then press `z`.
 
@@ -268,7 +270,7 @@ Text 4 shows only for a dashboard that declares a data source of the kind
 | 2 | The time range that the panels show. | `now-2m to now` |
 | 3 | The refresh rate in milliseconds. A dashboard that states no `refresh` gets the text `no refresh`. | `refresh 1000 ms` |
 | 4 | The load average of the machine for 1, 5, and 15 minutes, with two decimal places. | `load 1.52 1.34 1.20` |
-| right end | The time now, on the clock of Coordinated Universal Time. The text changes once each second. | `14:03:22 UTC` |
+| right end | The time now, on the clock of the dashboard. The default clock is Coordinated Universal Time (UTC). The text changes once each second. | `14:03:22 UTC` |
 
 This row is an example at a width of 110 cells, for a dashboard that reads test
 data alone:
@@ -304,6 +306,17 @@ The title bar does not show the share of the processor or the memory of the
 program. The status row shows the two, and the section
 [Footprint of the program](#footprint-of-the-program) states the rule.
 
+The field `clock` of the dashboard file selects the clock of the title bar.
+[The dashboard file](dashboard-file.md#field-clock) states the two values. A
+dashboard that states `clock = "local"` shows the local time of the machine.
+The text of the time now then ends with the offset from UTC at this moment. The
+text `01:03:22 +11:00` is an example. This row is an example at a width of 110
+cells, for such a dashboard:
+
+```
+thunderbox  now-2m to now  refresh 1000 ms                                                     01:03:22 +11:00
+```
+
 The text of the time range follows the mode of the range:
 
 - A live range writes the two ends as a dashboard file writes them. The earlier
@@ -321,6 +334,13 @@ The text of the time range follows the mode of the range:
 - A range with one fixed end and one live end writes the fixed end on the clock,
   with the letters `UTC`. It writes the live end as a dashboard file writes it.
   The text `14:00:00 UTC to now` is an example.
+- A dashboard that states `clock = "local"` writes each such moment in local
+  time, and it writes the offset from UTC in place of the letters `UTC`. The
+  texts `01:00:00 to 01:02:00 +11:00` and `01:00:00 +11:00 to now` are
+  examples.
+- The offset belongs to each moment. A held range can start before a change of
+  the offset and end after it. Each moment then writes its own offset, as in
+  `02:30:00 +11:00 to 02:30:00 +10:00`.
 
 Each key that moves or scales the range changes this text at once.
 [Time ranges](time-ranges.md) states the modes.
@@ -337,6 +357,10 @@ Each key that moves or scales the range changes this text at once.
 - The time now leaves last. The row is empty on a terminal that is less than
   12 cells wide. A terminal that is too narrow for the time now with its line
   shows the time now with no line.
+- The time now of a dashboard that states `clock = "local"` holds 15 cells,
+  which is 3 cells more. Each other text of such a row therefore leaves at a
+  width that is 3 cells larger. The row is empty on a terminal that is less
+  than 15 cells wide.
 - The program never cuts a text in the middle.
 
 ### Rules of the height of the title bar
@@ -383,7 +407,7 @@ stands at the right end of the row. The section
 | 2 | `The terminal is too small for 1 panel.` or `The terminal is too small for N panels.` | The renderer drops one panel or more. The count holds no panel that a collapsed row panel hides. On the full screen, the count holds the panel of the full screen alone. The row then writes the first text only when the area of the panels is too small for that panel. |
 | 3 | `The variable "NAME" has no choice.` and the reason | The data source of a variable did not return the choices. The row names the first such variable. |
 | 4 | `The dashboard waits for an answer.` | A set of queries has waited for 1 second or more. |
-| 5 | `The panels hold START to END UTC. Press f to follow the clock behind, or 0 to return.` or `The panels show WIDTH that ended DISTANCE ago. Press f to hold, or 0 to return.` | The window ends before the present moment. A held range gets the first text, and a following range gets the second text. The text `The panels hold 14:00:00 to 14:02:00 UTC. Press f to follow the clock behind, or 0 to return.` is an example of the first, and `The panels show 5 minutes that ended 1 hour ago. Press f to hold, or 0 to return.` is an example of the second. The row writes the short form `Held 14:00:00 to 14:02:00. f follows, 0 returns.` of the first text, and the short form `f holds, 0 returns.` of the last sentence of the second text, when the complete text does not fit. |
+| 5 | `The panels hold START to END UTC. Press f to follow the clock behind, or 0 to return.` or `The panels show WIDTH that ended DISTANCE ago. Press f to hold, or 0 to return.` | The window ends before the present moment. A held range gets the first text, and a following range gets the second text. The text `The panels hold 14:00:00 to 14:02:00 UTC. Press f to follow the clock behind, or 0 to return.` is an example of the first, and `The panels show 5 minutes that ended 1 hour ago. Press f to hold, or 0 to return.` is an example of the second. The row writes the short form `Held 14:00:00 to 14:02:00. f follows, 0 returns.` of the first text, and the short form `f holds, 0 returns.` of the last sentence of the second text, when the complete text does not fit. A dashboard that states `clock = "local"` writes the first text in local time, with the offset from UTC in place of the letters `UTC`. The section [Held window on a local clock](#held-window-on-a-local-clock) states both forms. |
 | 6 | `The numbers are N seconds old.` | The answers on the screen come from a set of queries that started 5 seconds ago or more. |
 | 7 | `q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range` or `esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range` | The row always writes a list of the keys. The full screen gets the second list, and the dashboard gets the first. |
 
@@ -429,6 +453,37 @@ and it rounds the count to a whole number.
   therefore cuts the end of that list when the list is the only text of the
   row. Beside a sentence, the list gives way as a whole, as the list of the
   dashboard does.
+
+### Held window on a local clock
+
+A dashboard that states `clock = "local"` writes text 5 of a held range in the
+local time of the machine. The offset from UTC stands in place of the letters
+`UTC`:
+
+```
+The panels hold 01:00:00 to 01:02:00 +11:00. Press f to follow the clock behind, or 0 to return.
+```
+
+- The short form of a local clock also holds the offset, as in
+  `Held 01:00:00 to 01:02:00 +11:00. f follows, 0 returns.` The short form of
+  UTC names no clock. Each form therefore shows a reader which clock it
+  holds.
+- The complete sentence of a local clock holds 96 characters, and the short
+  form holds 55 characters. Each one is wider than the form of UTC, which holds
+  93 characters and 48 characters.
+- The rules of the width stay the same. The row draws the short form only when
+  the complete sentence does not fit. It drops the short form when that form
+  does not fit beside an earlier text.
+- A held range can start before a change of the offset and end after it. Each
+  moment then writes its own offset, as in
+  `Held 02:30:00 +11:00 to 02:30:00 +10:00. f follows, 0 returns.`
+- The sentence of a following range holds no time of day, so it is the same on
+  each clock.
+- The hints of the keys and the footprint follow the rules of this page on a
+  local clock too. Beside the complete local sentence, the whole footprint
+  needs 138 columns, and the short form of the footprint needs 116 columns.
+  On the full screen, the complete local sentence and the list of the keys
+  need 185 columns.
 
 ### Footprint of the program
 

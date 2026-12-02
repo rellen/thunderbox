@@ -928,7 +928,7 @@ fn the_measurement_reads_the_labels_that_the_chart_on_the_grid_draws() {
     let (mut plot, now) = panel.plot().expect("The frames hold data.");
     plot.label_bounds = window_labels(window);
     assert_eq!(
-        needed_label_width(&plot, TimeLabels::FromNow, now, 0),
+        needed_label_width(&plot, TimeLabels::FromNow, ClockZone::Utc, now, 0),
         3,
         "The label -50s needs 3 cells."
     );

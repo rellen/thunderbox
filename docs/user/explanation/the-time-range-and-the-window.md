@@ -141,6 +141,16 @@ the time of each place, as `14:00:00`. The time is in Coordinated Universal Time
 (UTC). A window that is one day wide or wider writes the date as well, as
 `01-02 14:02`. The labels then stand still with the trace.
 
+A person who studies an event often knows its local time. A dashboard file can
+therefore state `clock = "local"`. Each time of day of that dashboard is then a
+local time of the machine: the labels of a held window, the time column of a
+table, the title bar, and the status row. One field selects the clock of all of
+them, because a screen that mixes two clocks misleads a reader. The offset of a
+local time from UTC belongs to each moment, so a moment of last summer shows the
+offset of last summer.
+[ADR 0137](../../contributor/adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md)
+states those rules.
+
 [ADR 0091](../../contributor/adr/0091-a-held-window-labels-its-time-axis-with-clock-times.md)
 states that rule.
 

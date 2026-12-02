@@ -54,6 +54,9 @@ on `thunderbox-core`.
 |---|---|
 | `TimeSeriesPanel` | The panel of the kind `timeseries`. Its method `diverging` states that the chart holds a zero line, and a column that states `FieldConfig::below` draws below that line. Its method `window` states the window of the chart. A chart that holds a window puts each point on a grid of time that does not move with the window, and its method `step` selects the width of one step. |
 | `TimeLabels` | The choice of the labels of the axis of time of a `TimeSeriesPanel`: the distance from the present moment, or the clock time of each place. |
+| `ClockZone` | The clock that writes each time of day: `Utc`, which is the default, or `Local` with a `Zone`. The method `clock` of `TimeSeriesPanel`, of `TablePanel`, and of `TopPanel` takes it. Its methods write a time of day, a label of an axis, the name of the clock, the two ends of a window, and the sentence of a held window. |
+| `Zone` | The trait that gives the offset of a time zone from Coordinated Universal Time at one moment, in seconds. A program implements it to show a local time. A zone must be `Send` and `Sync`. This crate reads no zone of a machine. |
+| `FixedZone` | A `Zone` that holds one offset at every moment. |
 | `StatPanel` | The panel of the kind `stat`. |
 | `GaugePanel` | The panel of the kind `gauge`. |
 | `BarGaugePanel` | The panel of the kind `bargauge`. |
@@ -94,7 +97,8 @@ keeps its terminal and its event loop, and it binds its own keys.
 | item | what it is |
 |---|---|
 | `DashboardRuntime` | The dashboard runtime. It runs the queries of a dashboard, it refreshes them, and it holds the time range and the state of each panel. |
-| `DashboardView` | The view. It draws a dashboard from a snapshot, and it reads the keys `Tab`, `Shift+Tab`, and `m`. On the full screen, it draws one panel on the whole area. Its method `select` selects a panel. |
+| `DashboardView` | The view. It draws a dashboard from a snapshot, and it reads the keys `Tab`, `Shift+Tab`, and `m`. On the full screen, it draws one panel on the whole area. Its method `select` selects a panel. It draws each time of day on the clock that the field `clock` of the dashboard file states. Its method `with_zone` gives the zone of a local clock, and its method `clock_zone` returns the clock for a row that the program writes itself. |
+| `LocalZone` | The time zone of this machine, which is the default zone of a `DashboardView`. `LocalZone::from_tz` returns the zone that a text of the variable `TZ` names. The crate `tz-rs` reads the rules of the zone. |
 | `Snapshot` | The state of every panel at one moment. Its field `full_screen` names the panel that fills the whole area of the panels, or holds `None`. |
 | `PanelState` | The state of one panel: `Loading`, `Ready`, or `Error`. |
 | `Key` | A key that a program passes to thunderbox. The variant `Esc` names the key `Esc`. |

@@ -95,7 +95,9 @@ states the pattern.
 
 The panel shares the layout of the [table panel](table.md):
 
-- The panel writes each cell in the same form as the table panel.
+- The panel writes each cell in the same form as the table panel. A cell of a
+  time column therefore reads the clock of the dashboard, as the table panel
+  does.
 - A number stands at the right of its column, and so does an identifier. Every
   other value stands at the left.
 - The field `left` keeps chosen columns at the left, header and cells, even

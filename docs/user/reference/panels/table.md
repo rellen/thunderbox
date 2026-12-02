@@ -53,12 +53,17 @@ each column holds one value for each row.
 
 | the type of the column | the text of a cell | the place of the text |
 |---|---|---|
-| time | The time of day as `HH:MM:SS`, on the clock of Coordinated Universal Time. | left |
+| time | The time of day as `HH:MM:SS`, on the clock of the dashboard. | left |
 | numbers | The number in the unit, with the decimal places, the scale, and the form of the panel. | right |
 | numbers that are an identifier | Every digit of the number, with no letter of the scale and no unit. The unit, the decimal places, the scale, the form, and the thresholds of the panel do not apply. | right |
 | text | The text. Each control character becomes a space. | left |
 | true or false | `true` or `false` | left |
 
+- The clock of the dashboard is Coordinated Universal Time (UTC) by default. A
+  dashboard that states `clock = "local"` writes each time in the local time of
+  the machine. Each row takes the offset of its own moment. The cell holds the
+  time alone, and the title bar names the clock.
+  [The dashboard file](../dashboard-file.md#field-clock) states the field.
 - A cell shows `—` for a hole in the data, and for a value that is not finite.
 - A cell shows `—` when its column holds no value at that row.
 - The digits of a number take the colour of the threshold that it reaches. An
@@ -210,3 +215,5 @@ The panel ignores the field `reduce`.
 - [The top panel](top.md) puts the rows in order by one column, and it shows
   the largest values first.
 - [Numbers and units](../numbers-and-units.md) lists the units.
+- [Architecture decision record 0137](../../../contributor/adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md)
+  states why a dashboard can show its clock times in local time.

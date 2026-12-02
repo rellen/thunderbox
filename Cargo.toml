@@ -54,3 +54,10 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 toml = "0.9"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+
+# The library that reads the rules of a time zone. `thunderbox-dashboard` reads
+# the local time of the machine with it, for a dashboard that states
+# `clock = "local"`. The crate holds no `unsafe` code and no dependency, and it
+# calls no function of the C library. ADR 0137 in docs/contributor/adr and
+# docs/contributor/research.md state the evidence.
+tz-rs = "0.7"

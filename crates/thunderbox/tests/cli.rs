@@ -657,6 +657,25 @@ impl Screen {
     ///
     /// Panics when the test cannot open the pseudo-terminal or run the program.
     fn start(dashboard: &std::path::Path, columns: u16, rows: u16) -> Self {
+        Self::start_with(dashboard, columns, rows, &[])
+    }
+
+    /// Starts the program as [`Screen::start`] does, with these variables in
+    /// the environment of the program.
+    ///
+    /// A test of the local time sets the variable `TZ` here. The program then
+    /// reads a zone that the test invents, and it does not read the zone of
+    /// the machine that runs the test.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the test cannot open the pseudo-terminal or run the program.
+    fn start_with(
+        dashboard: &std::path::Path,
+        columns: u16,
+        rows: u16,
+        variables: &[(&str, &str)],
+    ) -> Self {
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY)
             .expect("The test must be able to open a pseudo-terminal.");
         grantpt(&master).expect("The test must be able to grant the slave.");
@@ -681,6 +700,7 @@ impl Screen {
         let mut command = program();
         command
             .arg(dashboard)
+            .envs(variables.iter().copied())
             .stdin(Stdio::from(slave))
             .stdout(Stdio::from(for_output))
             .stderr(Stdio::from(for_errors));
@@ -1426,6 +1446,237 @@ fn the_key_z_shows_one_panel_title_and_esc_shows_every_title_again() {
             .expect("The test must be able to ask about the program.")
             .is_none(),
         "The key Esc on the full screen must not stop the program."
+    );
+    screen.stop();
+}
+
+/// A text of the variable `TZ` for a zone that nobody uses. The standard time
+/// is 10 hours ahead of Coordinated Universal Time (UTC). The daylight saving
+/// time is 11 hours ahead. It starts on the first Sunday of October, and it
+/// ends on the first Sunday of April. The text names no file, so the test
+/// needs no zone file of the machine.
+const TWO_OFFSETS: &str = "AAA-10BBB,M10.1.0,M4.1.0/3";
+
+/// Returns the text of a dashboard that holds a chart and a table panel, for
+/// a held range of two minutes that starts at `from`. The argument `line` is
+/// one more line of the top level of the file.
+fn held_dashboard(line: &str, from: i64) -> String {
+    format!(
+        r#"
+title = "zone"
+{line}
+
+[time]
+from = "{from}"
+to = "{to}"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "wave"
+kind = "timeseries"
+grid = {{ x = 0, y = 0, w = 12, h = 8 }}
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "rows"
+kind = "table"
+grid = {{ x = 12, y = 0, w = 12, h = 8 }}
+[[panel.target]]
+source = "test"
+expr = "sine"
+"#,
+        to = from + 120_000
+    )
+}
+
+/// The moment 00:00:00 UTC on 2026-01-15, in milliseconds. The zone of
+/// [`TWO_OFFSETS`] is 11 hours ahead at that moment.
+const IN_JANUARY: i64 = 1_768_435_200_000;
+
+/// The moment 00:00:00 UTC on 2026-07-15, in milliseconds. The zone of
+/// [`TWO_OFFSETS`] is 10 hours ahead at that moment.
+const IN_JULY: i64 = 1_784_073_600_000;
+
+/// Starts the program on a held dashboard with the variable `TZ`, and returns
+/// the rows of a screen of 150 cells by 12 rows.
+fn held_screen(name: &str, line: &str, from: i64, zone: &str) -> Vec<String> {
+    let path = write_dashboard(name, &held_dashboard(line, from));
+    let screen = Screen::start_with(&path, 150, 12, &[("TZ", zone)]);
+    screen.after_a_tick();
+    let _ = std::fs::remove_file(&path);
+    screen.rows(150, 12)
+}
+
+/// The way from the file to the screen, for a dashboard that states
+/// `clock = "local"`. Each time of day of the screen is a local time: the
+/// range of the title bar, the labels of the chart, the time column of the
+/// table, and the sentence of the status row.
+#[test]
+fn a_local_dashboard_draws_each_time_of_day_in_the_zone_of_the_variable_tz() {
+    let rows = held_screen(
+        "zone-january.toml",
+        "clock = \"local\"",
+        IN_JANUARY,
+        TWO_OFFSETS,
+    );
+    assert!(
+        rows[0].starts_with("zone  11:00:00 to 11:02:00 +11:00  no refresh"),
+        "The title bar must name the range in local time. Row: {:?}",
+        rows[0]
+    );
+    let panels = rows[1..11].join("\n");
+    for label in ["11:00:00", "11:01:00", "11:02:00"] {
+        assert!(
+            panels.contains(label),
+            "The panels must hold the local time {label}.\n{panels}"
+        );
+    }
+    assert!(
+        !panels.contains("00:00:00") && !panels.contains("00:01:"),
+        "No panel holds a time of UTC.\n{panels}"
+    );
+    assert!(
+        rows[11].starts_with(
+            "The panels hold 11:00:00 to 11:02:00 +11:00. Press f to follow the clock behind, or 0 to return."
+        ),
+        "The status row must name the window in local time. Row: {:?}",
+        rows[11]
+    );
+    let now = rows[0].trim_end();
+    assert!(
+        now.ends_with(" +11:00") || now.ends_with(" +10:00"),
+        "The time now must name the offset of this moment. Row: {:?}",
+        rows[0]
+    );
+}
+
+/// A moment of July takes the offset of July, in the same zone.
+#[test]
+fn a_local_dashboard_gives_a_moment_of_another_season_its_own_offset() {
+    let rows = held_screen("zone-july.toml", "clock = \"local\"", IN_JULY, TWO_OFFSETS);
+    assert!(
+        rows[0].starts_with("zone  10:00:00 to 10:02:00 +10:00  no refresh"),
+        "The title bar must take the offset of July. Row: {:?}",
+        rows[0]
+    );
+    assert!(
+        rows[11].starts_with("The panels hold 10:00:00 to 10:02:00 +10:00."),
+        "The status row must take the offset of July. Row: {:?}",
+        rows[11]
+    );
+}
+
+/// A zone with one offset gives the time now a text that the test knows.
+#[test]
+fn the_time_now_of_a_local_dashboard_names_the_offset_of_the_zone() {
+    for (zone, offset) in [
+        ("XXX-11", " +11:00"),
+        ("XXX3:30", " -03:30"),
+        ("XXX0", " +00:00"),
+    ] {
+        let rows = held_screen("zone-fixed.toml", "clock = \"local\"", IN_JANUARY, zone);
+        assert!(
+            rows[0].trim_end().ends_with(offset),
+            "The zone {zone} must give the offset{offset}. Row: {:?}",
+            rows[0]
+        );
+        assert!(
+            !rows.iter().any(|row| row.contains("UTC")),
+            "A local dashboard names no time of UTC. {rows:?}"
+        );
+    }
+}
+
+/// A dashboard that states no clock, and a dashboard that states
+/// `clock = "utc"`, do not read the variable `TZ`.
+#[test]
+fn a_dashboard_of_utc_draws_utc_in_every_zone() {
+    for (name, line) in [("zone-none.toml", ""), ("zone-utc.toml", "clock = \"utc\"")] {
+        let rows = held_screen(name, line, IN_JANUARY, TWO_OFFSETS);
+        assert!(
+            rows[0].starts_with("zone  00:00:00 to 00:02:00 UTC  no refresh"),
+            "The title bar must name the range in UTC. Row: {:?}",
+            rows[0]
+        );
+        assert!(
+            rows[0].trim_end().ends_with(" UTC"),
+            "The time now must name UTC. Row: {:?}",
+            rows[0]
+        );
+        let panels = rows[1..11].join("\n");
+        for label in ["00:00:00", "00:01:00", "00:02:00"] {
+            assert!(
+                panels.contains(label),
+                "The panels must hold the time {label} of UTC.\n{panels}"
+            );
+        }
+        assert!(
+            rows[11].starts_with("The panels hold 00:00:00 to 00:02:00 UTC."),
+            "The status row must name the window in UTC. Row: {:?}",
+            rows[11]
+        );
+        assert!(
+            !rows
+                .iter()
+                .any(|row| row.contains("+11:00") || row.contains("11:00:00")),
+            "A dashboard of UTC holds no local time. {rows:?}"
+        );
+    }
+}
+
+/// The key `z` shows the chart of a local dashboard on the whole area of the
+/// panels. The title bar, the labels of the chart, and the status row then
+/// each name the local time. The status row names the key `Esc` after the
+/// sentence of the held window. ADR 0139 in `docs/contributor/adr` records the
+/// full screen.
+#[test]
+fn the_full_screen_of_a_local_dashboard_draws_each_time_of_day_in_the_zone_of_the_variable_tz() {
+    let path = write_dashboard(
+        "zone-full.toml",
+        &held_dashboard("clock = \"local\"", IN_JANUARY),
+    );
+    let mut screen = Screen::start_with(&path, 200, 12, &[("TZ", TWO_OFFSETS)]);
+    let started = screen.after_a_tick();
+    screen.type_bytes(b"z");
+    assert!(
+        screen.draws_more_than(started, Duration::from_millis(700)),
+        "The key z must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(200));
+    let rows = screen.rows(200, 12);
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        rows[0].starts_with("zone  11:00:00 to 11:02:00 +11:00  no refresh"),
+        "The title bar must name the range in local time. Row: {:?}",
+        rows[0]
+    );
+    let panels = rows[1..11].join("\n");
+    // The list of the keys holds the word "arrows", so the test reads the
+    // corner before each title.
+    assert!(
+        panels.contains("╭wave") && !panels.contains("╭rows"),
+        "The full screen must show the chart alone.\n{panels}"
+    );
+    for label in ["11:00:00", "11:01:00", "11:02:00"] {
+        assert!(
+            panels.contains(label),
+            "The chart must hold the local time {label}.\n{panels}"
+        );
+    }
+    assert!(
+        !panels.contains("00:00:00") && !panels.contains("00:02:00"),
+        "The chart holds no time of UTC.\n{panels}"
+    );
+    assert!(
+        rows[11].starts_with(
+            "The panels hold 11:00:00 to 11:02:00 +11:00. Press f to follow the clock behind, or 0 to return.    esc back  q quit"
+        ),
+        "The status row must name the window in local time, and then the key Esc. Row: {:?}",
+        rows[11]
     );
     screen.stop();
 }

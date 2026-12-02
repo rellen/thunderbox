@@ -186,19 +186,53 @@ of each place. The section "Labels of a held range" below describes that form.
 ### Labels of a held range
 
 A held range holds a fixed moment at each end, so its window stands still. The
-panel then writes the time of each place, in Coordinated Universal Time (UTC).
-The labels do not change on a refresh, because the window does not change.
+panel then writes the time of each place, on the clock of the dashboard. The
+default clock is Coordinated Universal Time (UTC). The labels do not change on
+a refresh, because the window does not change.
 
 | label | what it states |
 |---|---|
 | `14:02:10` | The time of day, for a window that is narrower than one day. |
 | `01-02 14:02` | The month, the day, and the time, for a window that is one day wide or wider. |
 
-- The project holds no time zone database, so a label never states local time.
-  The table panel also writes UTC times.
+- A dashboard that states `clock = "local"` writes each label in the local
+  time of the machine. The table panel writes its time column on the same
+  clock. The section [The clock of a dashboard](#clock-of-a-dashboard)
+  states the rules.
+- Each label takes the offset of its own moment. An axis that holds a change of
+  the offset can therefore show one time of day at two labels.
 - A live range and a following range keep the labels that state a distance.
 - The column of labels at the left edge of a held chart is wider. The label
   `14:00:00` holds more characters than the label `-2m` does.
+
+## Clock of a dashboard
+
+The field `clock` at the top level of a dashboard file selects the clock of
+every time of day that the dashboard writes.
+[The dashboard file](dashboard-file.md#field-clock) states the two values.
+
+| value | a moment | the same moment on the screen |
+|---|---|---|
+| `"utc"`, or no field | 14:03:22 UTC | `14:03:22 UTC` |
+| `"local"`, on a machine 11 hours ahead of UTC | 14:03:22 UTC | `01:03:22 +11:00` |
+| `"local"`, on a machine 3 hours and 30 minutes behind UTC | 14:03:22 UTC | `10:33:22 -03:30` |
+
+- These places write a time of day: the title bar, the status row, the labels
+  of a chart that shows a held range, and the time column of a table panel.
+  One dashboard writes all of them on one clock.
+- A chart can write its labels in the line of the axis of time, and those
+  labels take the same clock. The panel that the key `z` shows on the whole
+  screen takes the same clock as well.
+- A label and a cell of a table hold the time alone. The title bar names the
+  clock, and so does the sentence of the status row.
+- The offset from UTC belongs to each moment. A place that uses daylight saving
+  time holds one offset in summer and another offset in winter. A moment of
+  July shows the offset of July, also when a person reads it in January.
+- A window of one day or more writes the local date, in the form `MM-DD HH:MM`.
+- A local clock with an offset of 0 writes `+00:00`, and not `UTC`.
+- A moment that a dashboard file states is a count of milliseconds after the
+  Unix epoch, on each clock. The field `clock` changes only the text on the
+  screen.
 
 ## The text of the title bar
 
@@ -209,6 +243,10 @@ follows the clock behind writes each end in the unit of its width, for example
 `14:00:00 to 14:02:00 UTC`. A range with one fixed end writes that end on the
 clock, for example `14:00:00 UTC to now`. Each key of the range changes this text
 at once.
+A dashboard that states `clock = "local"` writes each such moment in local time,
+with the offset from UTC, for example `01:00:00 to 01:02:00 +11:00`.
+The text of a range that follows the clock behind holds no time of day, so it is
+the same on each clock.
 A line can go through the title bar. The line stands between the texts, and it
 does not change them.
 The section "Title bar" of [The command line](command-line.md) states the rules.
@@ -228,6 +266,14 @@ The row writes the short form
 `Held 14:00:00 to 14:02:00. f follows, 0 returns.` when the sentence does not
 fit. A window that is one day wide or wider writes each moment
 as `MM-DD HH:MM`.
+
+A dashboard that states `clock = "local"` writes the two moments in local time.
+The sentence and its short form then hold the offset from UTC:
+
+```
+The panels hold 01:00:00 to 01:02:00 +11:00. Press f to follow the clock behind, or 0 to return.
+Held 01:00:00 to 01:02:00 +11:00. f follows, 0 returns.
+```
 
 A following range ends before the present moment, and it moves with the clock.
 It writes a sentence of this form:

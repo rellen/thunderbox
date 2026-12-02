@@ -73,7 +73,7 @@ records the decision.
 | `thunderbox-source-testdata` | a data source that makes test data | `thunderbox-source` |
 | `thunderbox-source-sysinfo` | a data source that reads this machine | `thunderbox-source`, `sysinfo`, `rustix`, and `libc` on macOS |
 | `thunderbox-source-prometheus` | a data source that reads a Prometheus server | `thunderbox-source`, `prometheus-http-query`, `reqwest` |
-| `thunderbox-dashboard` | the runtime that runs the queries, the snapshot, the layout of the grid, and the view that draws a whole dashboard | `thunderbox-widgets`, `thunderbox-source`, `ratatui-core`, `ratatui-widgets`, `tokio` |
+| `thunderbox-dashboard` | the runtime that runs the queries, the snapshot, the layout of the grid, the view that draws a whole dashboard, and the reader of the time zone of this machine | `thunderbox-widgets`, `thunderbox-source`, `ratatui-core`, `ratatui-widgets`, `tokio`, `tz-rs` |
 | `thunderbox` | the program. It owns the terminal and the event loop, and it binds the keys. | every crate above, `ratatui`, `crossterm`, `tokio` |
 
 The feature `prometheus` of the program adds the Prometheus data source, and it
@@ -697,6 +697,25 @@ The kind is the title, the line, or plain text. `TitleBar::line` gives each kind
 its style when the program draws the row. [ADR 0124](adr/0124-a-line-can-go-through-the-title-bar-and-it-follows-the-padding-of-the-titles.md)
 records the rule.
 
+A dashboard writes each time of day on one clock. The field `clock` of the
+dashboard file selects Coordinated Universal Time (UTC), which is the default,
+or the local time of the machine. Three parts hold the rule:
+
+- `thunderbox-core` holds the enum `Clock`, which is the value of the field.
+- `thunderbox-widgets` holds the trait `Zone` and the value `ClockZone`. A
+  `Zone` gives the offset from UTC at one moment. A `ClockZone` writes each
+  text of a time of day, and a chart, a table panel, and a top panel each take
+  one. That crate reads no zone of a machine.
+- `thunderbox-dashboard` holds `LocalZone`, which reads the rules of the zone
+  of this machine with the crate `tz-rs`. `DashboardView::clock_zone` returns
+  the clock of a dashboard. The view gives that clock to each panel, and the
+  program reads the same clock for the title bar and for the status row.
+
+A test gives the view a zone that it invents, with `DashboardView::with_zone`.
+No test depends on the zone of the machine that runs it.
+[ADR 0137](adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md)
+records the rule.
+
 thunderbox consumes few keys. The program binds every key that changes what the
 runtime asks, and a function of `thunderbox-dashboard` holds the default map of
 each group:
@@ -730,6 +749,7 @@ the panels in both states. `screen_areas` of `main.rs` holds that rule.
 | ratatui, crossterm, and tokio | [ADR 0006](adr/0006-use-ratatui-crossterm-and-tokio.md) |
 | the dashboard file in TOML | [ADR 0014](adr/0014-the-file-format-of-a-dashboard-is-toml.md) |
 | the Nix flake | [ADR 0055](adr/0055-build-the-package-with-a-nix-flake.md), [ADR 0056](adr/0056-the-check-phase-of-the-package-reads-a-ca-file.md) |
+| `tz-rs`, which reads the rules of a time zone | [ADR 0137](adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md), [the evidence](research.md#time-zone-library-tz-rs) |
 | the licence | [ADR 0057](adr/0057-license-under-mit-or-apache.md) |
 | the style of every document | [ADR 0002](adr/0002-write-every-document-in-simplified-technical-english.md) |
 
@@ -824,6 +844,7 @@ documents of each feature that exists.
 | the title bar, which shows the title, the time range, the refresh rate, the load average, and the time now | [reference](../user/reference/command-line.md#title-bar), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0119, 0122 |
 | the footprint of the program, which the status row shows at its right end | [reference](../user/reference/command-line.md#footprint-of-the-program), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0122, 0127, 0133 |
 | the time range | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/time-ranges.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0035, 0036, 0037, 0038, 0073, 0074, 0075, 0076, 0077, 0091, 0092 |
+| the field `clock`, which shows each time of day in the local time of the machine | [reference of the dashboard file](../user/reference/dashboard-file.md#field-clock), [how-to](../user/how-to/show-the-local-time.md), [time ranges](../user/reference/time-ranges.md#clock-of-a-dashboard), [command line](../user/reference/command-line.md#title-bar), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0137 |
 | the key `f`, which makes a held window follow the clock behind the present moment | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/command-line.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0093 |
 | the variables | [how-to](../user/how-to/let-a-person-select-a-value.md), [reference](../user/reference/variables.md) | 0040, 0041, 0042, 0043, 0044 |
 | the legend pattern | [how-to](../user/how-to/name-each-series.md), [reference](../user/reference/legend-patterns.md) | 0017 |

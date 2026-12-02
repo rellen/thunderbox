@@ -3,7 +3,7 @@
 This document records the evidence for the choices of [the
 architecture](architecture.md) and of [the decision records](adr/README.md).
 Each download count is the count for 90 days, from crates.io, on 26 August
-2026.
+2026. The section of the time zone library states its own date.
 
 ---
 
@@ -213,6 +213,121 @@ records the decision.
 | `libc` 0.2.189 | Already in `Cargo.lock`. It declares `host_statistics64`, `vm_statistics64`, and `HOST_VM_INFO64`. It marks `mach_host_self` as deprecated, and it declares no `mach_port_deallocate`. |
 
 One call took 965 ns on one Mac, and the counts matched `vm_stat`.
+
+---
+
+## Time zone library: tz-rs
+
+A dashboard that states `clock = "local"` shows each time of day in the local
+time of the machine.
+[ADR 0137](adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md)
+records that decision. A time zone is the set of rules that gives a place its
+local time. The offset of a local time is its difference from Coordinated
+Universal Time (UTC), and it belongs to each moment. The program therefore
+needs the rules of the zone, and not one number. Each number of this section
+comes from crates.io, from `Cargo.lock`, or from the source of the crate, on 3
+December 2026.
+
+| crate | latest version | release date | downloads in 90 days | oldest release of Rust |
+|---|---|---|---|---|
+| **tz-rs** | 0.7.3 | 2026-01-29 | 10,119,587 | 1.85 |
+| jiff | 1.1.0 | 2026-12-02 | 144,927,568 | 1.85 |
+| chrono | 0.4.45 | 2026-06-04 | 266,675,910 | 1.62 |
+| time | 0.3.55 | 2026-08-01 | 273,588,780 | 1.88 |
+
+The workspace compiles with release 1.88 of Rust and with each later release,
+so each crate of the table passes that rule.
+
+This table holds what each choice adds to the program. The command
+`cargo add -p thunderbox-dashboard` added each crate in turn, and a comparison
+of `Cargo.lock` gave the packages. The count of lines is the count of the files
+under `src` of the crate. The last column is the count of those lines that hold
+the word `unsafe`, outside a comment line.
+
+| choice | new packages in `Cargo.lock` | lines of Rust | lines with `unsafe` |
+|---|---|---|---|
+| **tz-rs** | 1: `tz-rs` | 5,566 | 0. The crate states `#![forbid(unsafe_code)]`. |
+| jiff, with its default features | 6: `jiff`, `jiff-core`, `jiff-static`, `jiff-tzdb`, `jiff-tzdb-platform`, `portable-atomic-util` | 97,097 in `jiff`, and 15,422 in `jiff-core` | 79 in `jiff`, and 2 in `jiff-core` |
+| jiff, with the features `std`, `tz-system`, and `tzdb-zoneinfo` alone | 4: `jiff`, `jiff-core`, `jiff-static`, `portable-atomic-util` | the same | the same |
+| chrono, with the feature `clock` alone | 4: `chrono`, `iana-time-zone`, `iana-time-zone-haiku`, `android_system_properties` | 33,951 in `chrono`, and 3,055 in `iana-time-zone` | 11 in `chrono`, and 212 in `iana-time-zone` |
+| time, with the feature `local-offset` | 0. `ratatui-widgets` and `prometheus-http-query` already bring the crate, and `ratatui-widgets` already turns the feature on. | 33,184 | 272 |
+| a call of the function `localtime_r` of the C library, through the crate `libc` | 0. `Cargo.lock` already holds `libc`. | none | The call itself is `unsafe` code of this project. |
+
+**tz-rs is the smallest choice that is sound under every condition.** It holds
+no dependency and no `unsafe` code. It reads a zone file, which is a file in
+the format of the files under `/usr/share/zoneinfo` and of `/etc/localtime`. It
+also reads the rules that the environment variable `TZ` can hold, as in
+`AAA-10BBB,M10.1.0,M4.1.0/3`. The function
+`TimeZone::find_local_time_type` returns the offset of one moment. Linux and
+macOS both hold `/etc/localtime`, so one path serves both. The documentation of
+chrono states that chrono copied its reader of zone files from tz-rs.
+
+The measurement: a program of ten lines read these texts with
+`TimeZone::from_posix_tz`. No text needs a file of the machine.
+
+| text | offset on 2026-01-15 | offset on 2026-07-15 |
+|---|---|---|
+| `XXX-11` | 39,600 seconds | 39,600 seconds |
+| `XXX3:30` | -12,600 seconds | -12,600 seconds |
+| `AAA-10BBB,M10.1.0,M4.1.0/3` | 39,600 seconds | 36,000 seconds |
+| `No/Such_Zone` | an error | an error |
+
+**The parts of tz-rs that need care:**
+
+- `TimeZone::local` reads `/etc/localtime` alone. It does not read the variable
+  `TZ`. `thunderbox-dashboard` reads that variable with `std::env::var_os`, and
+  it gives the text to `TimeZone::from_posix_tz`.
+- `TimeZone::local` parses the file on each call, and it keeps nothing.
+  `LocalZone` keeps the rules, so the program reads the file one time.
+- `find_local_time_type` counts in seconds, and it returns an error for a
+  moment that its arithmetic cannot hold. The moments `i64::MIN` and `i64::MAX`
+  are examples. A timestamp of thunderbox counts in milliseconds, so such a
+  moment lies past the largest timestamp. The measurement: the rules
+  `AAA-10BBB,M10.1.0,M4.1.0/3` gave the offset 36,000 seconds for the first
+  and for the last timestamp, after the division by 1000. `LocalZone` still
+  takes the offset 0 for an error.
+- On a system that is not Unix, `TimeZone::local` returns the clock of UTC. The
+  workflow builds for Linux and for macOS alone.
+- One person maintains the crate. The download count and the copy in chrono
+  are the evidence that other projects depend on it.
+
+**The crates that this project rejected:**
+
+- **time, with the feature `local-offset`.** This choice adds no package, and
+  that fact makes it the smallest. The function `UtcOffset::local_offset_at`
+  calls `localtime_r` of the C library, in `src/sys/local_offset_at/unix.rs`.
+  The security advisory RUSTSEC-2020-0071 records the fault of that call. The C
+  function reads the variable `TZ`, and a thread that writes the environment at
+  the same moment causes undefined behaviour. Before release 0.3.37, the crate
+  returned an error in a process of more than one thread. The change log of
+  release 0.3.37 states that the call now succeeds in such a process. The
+  measurement: a program that started a second thread got an offset from
+  `local_offset_at` on macOS, with no error. The documentation of
+  `time::util::refresh_tz_unchecked` still states the condition. No other
+  thread must change the environment while a call reads the local offset. That
+  documentation also states that a library cannot check the condition, because
+  it binds every crate of the program. `thunderbox-dashboard` is a library that
+  another program embeds. Edition 2024 of Rust makes `std::env::set_var` an
+  `unsafe` function for this reason, but a crate of an earlier edition calls it
+  as a safe function.
+- **A call of `localtime_r` through `libc`.** It holds the same fault, and it
+  puts `unsafe` code into this project. The project holds no `unsafe` code of
+  its own outside its tests.
+- **jiff.** It is sound, and it reads no C function for the zone. It reads the
+  zone of the machine again after 5 minutes, so it follows a person who gives
+  the machine another zone. It adds four packages or more to `Cargo.lock`, and
+  about 112,000 lines of Rust to the build of each program that embeds a
+  dashboard. A date library of that size is more than one offset needs.
+- **chrono.** It is sound since release 0.4.20, which took its reader of zone
+  files from tz-rs. It adds four packages to `Cargo.lock`. Its crate
+  `iana-time-zone` finds the name of the zone, and this project needs no name.
+- **A reader of zone files inside this project.** The format of a zone file
+  holds more than one version, and the rules of the variable `TZ` hold their
+  own grammar. tz-rs
+  holds 5,566 lines for that work. A copy of a part of it would be code that
+  this project must then maintain.
+- **The program `date`.** A program that starts another program for each
+  moment is slow, and the project decided against that design on 2026-12-03.
 
 ---
 

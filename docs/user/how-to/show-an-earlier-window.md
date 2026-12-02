@@ -34,6 +34,10 @@ the complete sentence does not fit. A window of one day or more also names the
 date, as in `01-01 00:00 to 01-03 00:00`. A change of the width keeps the later
 end of the window where it is.
 
+A dashboard that states `clock = "local"` names the two moments in the local
+time of the machine, as in `01:00:00 to 01:02:00 +11:00`. The guide
+[Show the local time](show-the-local-time.md) gives the steps.
+
 A move forward that reaches the present moment makes the time range follow the
 clock again. The time range keeps the width that you selected.
 

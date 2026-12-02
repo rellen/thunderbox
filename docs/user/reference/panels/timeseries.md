@@ -71,6 +71,11 @@ each column holds one value for each row.
   `14:00:00` does. The page
   [Time ranges](../time-ranges.md#labels-of-the-axis-of-time) states both
   forms.
+- The labels of a held range read the clock of the dashboard, which is
+  Coordinated Universal Time (UTC) by default. A dashboard that states
+  `clock = "local"` writes each label in the local time of the machine, and
+  each label takes the offset of its own moment.
+  [The dashboard file](../dashboard-file.md#field-clock) states the field.
 - The axis of values holds three labels: the value at the bottom, the value in
   the middle, and the value at the top. A diverging chart holds the end of
   each side and the value 0 in their place.
@@ -656,7 +661,8 @@ A chart with the time labels in the line follows these rules:
   line do.
 - The labels hold the same texts as the labels below the line: the distance
   from the present moment for a live range or a following range, and the time
-  of day for a held range.
+  of day for a held range. The time of day takes the clock of the dashboard,
+  and a label stands in the same place on each clock.
 - The labels and the line do not move while the window moves. Each rule of the
   section [Grid of time](#grid-of-time) holds.
 - The gradient, the diverging chart, the fill, each marker, and the legend use
@@ -805,6 +811,8 @@ The legend names each series. The page
   states why each label names its distance from the present moment.
 - [Architecture decision record 0091](../../../contributor/adr/0091-a-held-window-labels-its-time-axis-with-clock-times.md)
   states why a held window labels its axis of time with clock times.
+- [Architecture decision record 0137](../../../contributor/adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md)
+  states why a dashboard can show its clock times in local time.
 - [Architecture decision record 0039](../../../contributor/adr/0039-a-stack-of-charts-can-share-one-width.md)
   states why a stack of charts can share one width.
 - [Architecture decision record 0140](../../../contributor/adr/0140-a-chart-can-stack-its-series.md)

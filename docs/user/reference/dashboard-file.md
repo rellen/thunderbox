@@ -76,6 +76,7 @@ the field.
 | `title_padding` | text or inline table | `"none"` | The padding on each side of the title of a panel. |
 | `title_bar_line` | text or inline table | the form of `title_padding` | The line that goes through the title bar. |
 | `marker` | text | `"braille"` | The marker that the charts draw with when the program starts. |
+| `clock` | text | `"utc"` | The clock that writes each time of day of the dashboard. |
 | `[time]` | table | the last 5 minutes | The time range that every panel shares. |
 | `[source.NAME]` | table | none | One data source. The file holds one such table for each data source. |
 | `[[variable]]` | array of tables | none | One variable. The page [Variables](variables.md) states its fields. |
@@ -123,6 +124,44 @@ its width or less to its labels.
 The guide
 [Start each chart of a stack at the same cell](../how-to/start-each-chart-of-a-stack-at-the-same-cell.md)
 uses this rule.
+
+### Field `clock`
+
+A dashboard writes a time of day in four places: the title bar, the status row,
+the labels of a chart that shows a held range, and the time column of a table.
+The field `clock` selects the clock of all four:
+
+| value | the clock | the time now of the title bar |
+|---|---|---|
+| `"utc"` | Coordinated Universal Time (UTC), which is the time of day at longitude 0. | `14:03:22 UTC` |
+| `"local"` | The local time of the machine that runs the program. | `01:03:22 +11:00` |
+
+```toml
+clock = "local"
+```
+
+- A local clock names itself by its offset from UTC. The offset `+11:00` states
+  that the local time is 11 hours ahead of UTC. The offset `-03:30` states that
+  the local time is 3 hours and 30 minutes behind UTC.
+- The offset belongs to each moment. Daylight saving time is a rule that moves
+  the clock of a place forward for the summer. A place with that rule holds two
+  offsets in one year. A time of last summer therefore shows the offset of last
+  summer.
+- A change of the offset reaches the screen while the program runs. The program
+  needs no restart.
+- The program reads the time zone of the machine one time, when it first draws
+  a local time. A time zone is the set of rules that gives a place its local
+  time. The guide [Show the local time](../how-to/show-the-local-time.md)
+  states where the program reads the zone.
+- A dashboard that states no field `clock` shows UTC, and the program then
+  reads no time zone.
+- The labels of a chart that state a distance from the present moment, as
+  `-5m`, do not change.
+
+The pages [The command line](command-line.md) and [Time ranges](time-ranges.md)
+state the form of each text.
+[ADR 0137](../../contributor/adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md)
+states the reason for each rule.
 
 ### Field `title_padding`
 
@@ -629,8 +668,8 @@ The program rejects each of these faults:
 - a whole number is outside the range of its field;
 - the field `kind` of a panel or of a part holds a value that is not in its
   list;
-- the field `order`, the field `align`, or the field `reduce` holds a value
-  that is not in its list;
+- the field `order`, the field `align`, the field `clock`, or the field
+  `reduce` holds a value that is not in its list;
 - the field `bar` of a panel or of a part holds a value that is not in its
   list;
 - the field `title_padding` holds a name that is not in its list;

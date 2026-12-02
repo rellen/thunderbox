@@ -34,7 +34,7 @@ use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
 use crate::table::{
     Column, Counted, Sheet, draw_sheet, dropped_text, entry, missing_entry, plain, weight_of,
 };
-use crate::{PanelData, PanelOptions, Theme, draws_a_panel};
+use crate::{ClockZone, PanelData, PanelOptions, Theme, draws_a_panel};
 
 /// A panel that draws a list of rows in order by one column, with the largest
 /// value first.
@@ -89,6 +89,8 @@ pub struct TopPanel<'a> {
     widths: Option<&'a BTreeMap<String, u16>>,
     /// The border changes colour when a person selects the panel.
     focused: bool,
+    /// The clock that writes each cell of a time column.
+    clock: ClockZone<'a>,
 }
 
 impl<'a> TopPanel<'a> {
@@ -104,7 +106,18 @@ impl<'a> TopPanel<'a> {
             left: &[],
             widths: None,
             focused: false,
+            clock: ClockZone::Utc,
         }
+    }
+
+    /// Sets the clock that writes each cell of a time column.
+    ///
+    /// The default is [`ClockZone::Utc`]. The table panel holds the same
+    /// method, and it states the form of a cell. ADR 0137 in
+    /// `docs/contributor/adr` records the rule.
+    pub fn clock(mut self, clock: ClockZone<'a>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Sets the column that puts the rows in order.
@@ -226,6 +239,7 @@ fn rank(
     options: &PanelOptions<'_>,
     theme: &Theme,
     limit: usize,
+    clock: ClockZone<'_>,
 ) -> Result<Option<Ranked>, String> {
     let total: usize = frames.iter().map(Frame::len).sum();
     if total == 0 {
@@ -315,7 +329,7 @@ fn rank(
                 entries: places[..shown]
                     .iter()
                     .map(|(_, frame, row)| match lookup[*frame][column] {
-                        Some(field) => entry(field, *row, settings, theme),
+                        Some(field) => entry(field, *row, settings, theme, clock),
                         None => missing_entry(theme),
                     })
                     .collect(),
@@ -368,7 +382,14 @@ impl Widget for &TopPanel<'_> {
         let inner = block.inner(area);
         // The header takes one row. The data takes every other row.
         let limit = usize::from(inner.height).saturating_sub(1);
-        let ranked = match rank(frames, self.sort, &self.options, self.theme, limit) {
+        let ranked = match rank(
+            frames,
+            self.sort,
+            &self.options,
+            self.theme,
+            limit,
+            self.clock,
+        ) {
             Ok(Some(ranked)) => ranked,
             Ok(None) => return render_message(block, NO_DATA, self.theme.muted, area, buf),
             Err(text) => return render_message(block, &text, self.theme.error, area, buf),
@@ -959,9 +980,16 @@ mod tests {
     fn rank_counts_the_rows_that_do_not_fit() {
         let theme = Theme::default();
         let f = processes();
-        let ranked = rank(&f, Some("cpu"), &PanelOptions::default(), &theme, 3)
-            .expect("The data holds the column cpu.")
-            .expect("The data holds rows.");
+        let ranked = rank(
+            &f,
+            Some("cpu"),
+            &PanelOptions::default(),
+            &theme,
+            3,
+            ClockZone::Utc,
+        )
+        .expect("The data holds the column cpu.")
+        .expect("The data holds rows.");
         assert_eq!(ranked.sheet.rows, 3);
         assert_eq!(ranked.dropped, 1);
         assert!(

@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted. [ADR 0128](0128-the-key-equals-makes-the-time-range-half-as-wide-as-the-key-plus-does.md) replaces the rule for the key `=`. |
+| Status | Accepted. [ADR 0128](0128-the-key-equals-makes-the-time-range-half-as-wide-as-the-key-plus-does.md) replaces the rule for the key `=`. [ADR 0137](0137-a-dashboard-can-show-its-clock-times-in-local-time.md) replaces the rule for the clock of a dashboard that states `clock = "local"`. |
 | Recorded | 2026-11-27 |
 | Source | new |
 | Code | `crates/thunderbox-core/src/time.rs`, `crates/thunderbox-dashboard/src/time.rs`, `crates/thunderbox/src/main.rs`, `crates/thunderbox-widgets/src/value.rs`, `scripts/record-demo.py` |

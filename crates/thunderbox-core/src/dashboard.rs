@@ -79,6 +79,11 @@ pub struct Dashboard {
     /// states the reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marker: Option<Marker>,
+    /// The clock that writes each time of day of the dashboard.
+    ///
+    /// ADR 0137 in `docs/contributor/adr` states the reason.
+    #[serde(default, skip_serializing_if = "Clock::is_default")]
+    pub clock: Clock,
     /// The time range that every panel shares.
     #[serde(default)]
     pub time: TimeRange,
@@ -1992,6 +1997,48 @@ impl Align {
     /// document when the answer is `true`.
     fn is_default(&self) -> bool {
         matches!(self, Self::None)
+    }
+}
+
+/// The clock that writes each time of day of a dashboard.
+///
+/// A dashboard writes a time of day in four places: the title bar, the status
+/// row, the labels of a chart that shows a held range, and the time column of
+/// a table. This value selects the clock of all four, so one dashboard never
+/// shows two clocks.
+///
+/// The TOML file takes one of two names:
+///
+/// ```toml
+/// clock = "utc"
+/// clock = "local"
+/// ```
+///
+/// This crate reads no time zone. The crate `thunderbox-dashboard` reads the
+/// zone of the machine for a dashboard that states [`Clock::Local`]. ADR 0137
+/// in `docs/contributor/adr` states the reason.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Clock {
+    /// Each time of day is a time of Coordinated Universal Time (UTC). This
+    /// value is the default value.
+    #[default]
+    Utc,
+    /// Each time of day is a local time of the machine that runs the program.
+    ///
+    /// The offset of a local time from UTC belongs to each moment. A time of
+    /// last summer therefore shows the offset of last summer.
+    Local,
+}
+
+impl Clock {
+    /// Returns `true` for the clock that a dashboard uses while it states no
+    /// clock.
+    ///
+    /// The TOML writer asks this question. It leaves the field out of the
+    /// document when the answer is `true`.
+    fn is_default(&self) -> bool {
+        matches!(self, Self::Utc)
     }
 }
 

@@ -28,8 +28,7 @@ use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
 use crate::theme::terminal_color;
 use crate::timecolumns::{TimeColumns, run_on_columns};
 use crate::{
-    Marker, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel, format_clock,
-    format_from_now,
+    ClockZone, Marker, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel, format_from_now,
 };
 
 /// The text that a panel writes at each label of its axis of time.
@@ -43,7 +42,8 @@ pub enum TimeLabels {
     /// the axis, as `-5m` or `now`.
     #[default]
     FromNow,
-    /// Each label states the time of its place on the axis, in Coordinated
+    /// Each label states the time of its place on the axis. The clock is the
+    /// clock of [`TimeSeriesPanel::clock`], and its default is Coordinated
     /// Universal Time. The text is `HH:MM:SS` for an axis that is narrower than
     /// one day, and `MM-DD HH:MM` for a wider axis. The text does not change
     /// when the present moment changes.
@@ -70,6 +70,7 @@ pub struct TimeSeriesPanel<'a> {
     axis: ChartAxis,
     time_labels: TimeLabels,
     time_label_place: TimeLabelPlace,
+    clock: ClockZone<'a>,
     gradient: Option<&'a Gradient>,
     diverging: bool,
     step: StepWidth,
@@ -94,6 +95,7 @@ impl<'a> TimeSeriesPanel<'a> {
             axis: ChartAxis::default(),
             time_labels: TimeLabels::default(),
             time_label_place: TimeLabelPlace::default(),
+            clock: ClockZone::Utc,
             gradient: None,
             diverging: false,
             step: StepWidth::default(),
@@ -290,6 +292,17 @@ impl<'a> TimeSeriesPanel<'a> {
     /// ADR 0142 in `docs/contributor/adr` states each rule.
     pub fn time_label_place(mut self, place: TimeLabelPlace) -> Self {
         self.time_label_place = place;
+        self
+    }
+
+    /// Sets the clock that writes each label of [`TimeLabels::Clock`].
+    ///
+    /// The default is [`ClockZone::Utc`]. Each label takes the offset of its
+    /// own moment, so two labels of one axis can hold two offsets. The panel
+    /// reads this value only when it draws labels of that kind. ADR 0137 in
+    /// `docs/contributor/adr` records the rule.
+    pub fn clock(mut self, clock: ClockZone<'a>) -> Self {
+        self.clock = clock;
         self
     }
 
@@ -491,7 +504,7 @@ impl<'a> TimeSeriesPanel<'a> {
         // The column has the width of its format, and a label that is wider
         // takes more.
         let values = values.max(format.widest_label());
-        needed_label_width(&plot, self.time_labels, now, values)
+        needed_label_width(&plot, self.time_labels, self.clock, now, values)
     }
 
     /// Returns the labels of the axis of values of a diverging chart, for a plot
@@ -764,6 +777,7 @@ impl<'a> TimeSeriesPanel<'a> {
     ) -> ChartParts<'a> {
         let time = axis_labels(
             self.time_labels,
+            self.clock,
             plot.label_bounds.unwrap_or(plot.x_bounds),
             now,
             self.theme.muted,
@@ -1805,11 +1819,18 @@ fn x_labels(bounds: [f64; 2], now: f64, style: Style) -> Vec<Line<'static>> {
 /// Returns the labels of the axis of time in the stated mode.
 ///
 /// The mode [`TimeLabels::FromNow`] gives the labels of [`x_labels`]. The mode
-/// [`TimeLabels::Clock`] gives the labels of [`clock_labels`].
-fn axis_labels(mode: TimeLabels, bounds: [f64; 2], now: f64, style: Style) -> Vec<Line<'static>> {
+/// [`TimeLabels::Clock`] gives the labels of [`clock_labels`], on the clock
+/// `clock`.
+fn axis_labels(
+    mode: TimeLabels,
+    clock: ClockZone<'_>,
+    bounds: [f64; 2],
+    now: f64,
+    style: Style,
+) -> Vec<Line<'static>> {
     match mode {
         TimeLabels::FromNow => x_labels(bounds, now, style),
-        TimeLabels::Clock => clock_labels(bounds, style),
+        TimeLabels::Clock => clock_labels(clock, bounds, style),
     }
 }
 
@@ -1817,14 +1838,15 @@ fn axis_labels(mode: TimeLabels, bounds: [f64; 2], now: f64, style: Style) -> Ve
 ///
 /// Each label states the time of its place on the axis. The function reads no
 /// present moment, so the labels stay the same while the axis stays the same.
-/// [`format_clock`] selects the form of the text from the width of the axis.
-fn clock_labels(bounds: [f64; 2], style: Style) -> Vec<Line<'static>> {
+/// [`ClockZone::label`] selects the form of the text from the width of the
+/// axis, and it gives each label the offset of its own moment.
+fn clock_labels(clock: ClockZone<'_>, bounds: [f64; 2], style: Style) -> Vec<Line<'static>> {
     let span = (bounds[1] - bounds[0]).max(0.0);
     let step = span / 2.0;
     (0..3)
         .map(|i| {
             let at = (bounds[0] + step * f64::from(i)).round() as i64;
-            Line::from(Span::styled(format_clock(at, span.round() as i64), style))
+            Line::from(Span::styled(clock.label(at, span.round() as i64), style))
         })
         .collect()
 }
@@ -1866,9 +1888,15 @@ fn y_labels(bounds: [f64; 2], format: NumberFormat<'_>, style: Style) -> Vec<Lin
 ///
 /// The argument `values` holds the width of the widest label of the axis of
 /// values.
-fn needed_label_width(plot: &Plot, time_labels: TimeLabels, now: f64, values: u16) -> u16 {
+fn needed_label_width(
+    plot: &Plot,
+    time_labels: TimeLabels,
+    clock: ClockZone<'_>,
+    now: f64,
+    values: u16,
+) -> u16 {
     let bounds = plot.label_bounds.unwrap_or(plot.x_bounds);
-    let first_time = axis_labels(time_labels, bounds, now, Style::default())
+    let first_time = axis_labels(time_labels, clock, bounds, now, Style::default())
         .first()
         .map_or(0, Line::width) as u16;
     values.max(first_time.saturating_sub(1))

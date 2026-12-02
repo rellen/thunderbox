@@ -2,6 +2,8 @@
 
 use thunderbox_core::{BITS_IN_A_BYTE, Scale, TimeWindow, Timestamp};
 
+use crate::ClockZone;
+
 /// A count of milliseconds in one second.
 const SECOND_MS: f64 = 1_000.0;
 
@@ -263,9 +265,9 @@ pub fn format_value(v: f64, unit: Option<&str>, decimals: Option<u8>) -> String 
 
 /// Returns the text of a moment in time, as a time of day.
 ///
-/// The function reads the clock of Coordinated Universal Time. It reads no
-/// other clock, because this crate holds no time zone database. A table panel
-/// uses this function.
+/// The function reads the clock of Coordinated Universal Time (UTC).
+/// [`ClockZone::time`] writes the same form on a local clock, and a table
+/// panel uses that method.
 ///
 /// # Examples
 ///
@@ -306,7 +308,7 @@ fn month_and_day(days: i64) -> (i64, i64) {
 /// function writes `HH:MM:SS` when that width is less than one day. It writes
 /// `MM-DD HH:MM` when that width is one day or more, because a time of day
 /// alone then names two moments. The function reads the clock of Coordinated
-/// Universal Time.
+/// Universal Time. [`ClockZone::label`] writes the same forms on a local clock.
 ///
 /// # Examples
 ///
@@ -445,6 +447,7 @@ pub fn format_window(window: TimeWindow) -> String {
 /// makes the window follow the clock behind. The key `0` returns to the range
 /// of the dashboard. The sentence does not change while the window stands
 /// still, because it holds no distance from the present moment.
+/// [`ClockZone::held_window`] writes the sentence on a local clock.
 ///
 /// # Examples
 ///
@@ -458,26 +461,18 @@ pub fn format_window(window: TimeWindow) -> String {
 /// );
 /// ```
 pub fn format_held_window(window: TimeWindow) -> String {
-    let span = window.span_ms();
-    format!(
-        "The panels hold {} to {} UTC. Press f to follow the clock behind, or 0 to return.",
-        format_clock(window.from, span),
-        format_clock(window.to, span)
-    )
+    ClockZone::Utc.held_window(window)
 }
 
 /// Returns the short form of the sentence of [`format_held_window`].
 ///
 /// A program draws this text only when the complete sentence does not fit.
 /// `CLAUDE.md` states that rule in the section `The rule for a short label
-/// inside a panel`.
+/// inside a panel`. The text names no clock, and it holds times of
+/// Coordinated Universal Time. [`ClockZone::held_window_short`] writes the
+/// short form of a local clock, which names its offset.
 pub fn format_held_window_short(window: TimeWindow) -> String {
-    let span = window.span_ms();
-    format!(
-        "Held {} to {}. f follows, 0 returns.",
-        format_clock(window.from, span),
-        format_clock(window.to, span)
-    )
+    ClockZone::Utc.held_window_short(window)
 }
 
 /// Returns the text of a length of time, in words.

@@ -27,7 +27,7 @@ use thunderbox_core::{Field, Frame, Values};
 
 use crate::panel::{NO_DATA, clip, frames_or_message, panel_block, render_message};
 use crate::smallchart::bounds_of;
-use crate::{MISSING, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel, format_time};
+use crate::{ClockZone, MISSING, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel};
 
 /// The smallest width that the panel gives to a column.
 ///
@@ -61,6 +61,8 @@ pub struct TablePanel<'a> {
     widths: Option<&'a BTreeMap<String, u16>>,
     /// The border changes colour when a person selects the panel.
     focused: bool,
+    /// The clock that writes each cell of a time column.
+    clock: ClockZone<'a>,
 }
 
 impl<'a> TablePanel<'a> {
@@ -74,7 +76,18 @@ impl<'a> TablePanel<'a> {
             left: &[],
             widths: None,
             focused: false,
+            clock: ClockZone::Utc,
         }
+    }
+
+    /// Sets the clock that writes each cell of a time column.
+    ///
+    /// The default is [`ClockZone::Utc`]. A cell holds the form `HH:MM:SS`
+    /// on each clock, and the panel writes no name of the clock. ADR 0137 in
+    /// `docs/contributor/adr` records the rule.
+    pub fn clock(mut self, clock: ClockZone<'a>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Gives the columns of these headers a fixed width.
@@ -363,7 +376,15 @@ pub(crate) fn shorter_pieces(
 /// A number takes the colour that [`PanelOptions::color_for`] returns. A
 /// gradient needs the smallest and the largest number of the column, so the
 /// function finds that range for a panel that states a gradient.
-pub(crate) fn entry(field: &Field, row: usize, options: &PanelOptions<'_>, theme: &Theme) -> Entry {
+///
+/// A cell of a time column holds the time of day on the clock `clock`.
+pub(crate) fn entry(
+    field: &Field,
+    row: usize,
+    options: &PanelOptions<'_>,
+    theme: &Theme,
+    clock: ClockZone<'_>,
+) -> Entry {
     let missing = || missing_entry(theme);
     let plain_entry = |text: String| Entry {
         text,
@@ -374,7 +395,7 @@ pub(crate) fn entry(field: &Field, row: usize, options: &PanelOptions<'_>, theme
     };
     match &field.values {
         Values::Time(values) => match values.get(row) {
-            Some(t) => plain_entry(format_time(*t)),
+            Some(t) => plain_entry(clock.time(*t)),
             None => missing(),
         },
         Values::F64(values) => match values.get(row).copied().flatten().filter(|v| v.is_finite()) {
@@ -449,6 +470,7 @@ fn collect(
     options: &PanelOptions<'_>,
     theme: &Theme,
     limit: usize,
+    clock: ClockZone<'_>,
 ) -> Option<Sheet> {
     let total = frames.iter().map(Frame::len).max().unwrap_or(0);
     if total == 0 {
@@ -473,7 +495,7 @@ fn collect(
                 header: plain(&header),
                 entries: (first..total)
                     .map(|row| match row.checked_sub(offset) {
-                        Some(index) => entry(field, index, options, theme),
+                        Some(index) => entry(field, index, options, theme, clock),
                         None => missing_entry(theme),
                     })
                     .collect(),
@@ -886,7 +908,7 @@ impl Widget for &TablePanel<'_> {
         let inner = block.inner(area);
         // The header takes one row. The data takes every other row.
         let limit = usize::from(inner.height).saturating_sub(1);
-        let Some(mut sheet) = collect(frames, &self.options, self.theme, limit) else {
+        let Some(mut sheet) = collect(frames, &self.options, self.theme, limit, self.clock) else {
             return render_message(block, NO_DATA, self.theme.muted, area, buf);
         };
         sheet.keep_left(self.left);
@@ -1633,9 +1655,9 @@ mod tests {
     fn collect_returns_none_for_frames_that_hold_no_row() {
         let theme = Theme::default();
         let options = PanelOptions::default();
-        assert!(collect(&[], &options, &theme, 10).is_none());
+        assert!(collect(&[], &options, &theme, 10, ClockZone::Utc).is_none());
         let f = vec![Frame::new(vec![Field::f64("x", vec![])])];
-        assert!(collect(&f, &options, &theme, 10).is_none());
+        assert!(collect(&f, &options, &theme, 10, ClockZone::Utc).is_none());
     }
 
     #[test]
@@ -1643,7 +1665,8 @@ mod tests {
         let theme = Theme::default();
         let options = PanelOptions::default();
         let f = frames(vec![Some(1.0), Some(2.0), Some(3.0)]);
-        let sheet = collect(&f, &options, &theme, 2).expect("The frames hold rows.");
+        let sheet =
+            collect(&f, &options, &theme, 2, ClockZone::Utc).expect("The frames hold rows.");
         assert_eq!(sheet.rows, 2);
         assert_eq!(sheet.columns.len(), 2);
         assert_eq!(sheet.columns[1].entries[0].text, "2");
@@ -1655,7 +1678,8 @@ mod tests {
         let theme = Theme::default();
         let options = PanelOptions::default();
         let f = frames(vec![Some(1.0)]);
-        let sheet = collect(&f, &options, &theme, 0).expect("The frames hold rows.");
+        let sheet =
+            collect(&f, &options, &theme, 0, ClockZone::Utc).expect("The frames hold rows.");
         assert_eq!(sheet.rows, 0);
         assert_eq!(sheet.columns[0].entries.len(), 0);
     }

@@ -31,8 +31,7 @@ use thunderbox_dashboard::{
 };
 use thunderbox_source_sysinfo::{KIND as SYSINFO_KIND, Usage, UsageReader};
 use thunderbox_widgets::{
-    NumberFormat, Theme, format_clock, format_from_now, format_held_window,
-    format_held_window_short, format_value, format_window,
+    ClockZone, NumberFormat, Theme, format_from_now, format_value, format_window,
 };
 
 /// The dashboard that the program shows when a person names no file.
@@ -373,9 +372,10 @@ fn row_width(parts: &[String]) -> usize {
 /// A window that ends before the present moment, and the kind of range that
 /// names it.
 #[derive(Clone, Copy)]
-enum Behind {
+enum Behind<'a> {
     /// The range holds a fixed moment at each end, so the window stands still.
-    Held(TimeWindow),
+    /// The row names the two moments on this clock.
+    Held(TimeWindow, ClockZone<'a>),
     /// The range follows the clock, and it ends before the present moment.
     Following(TimeWindow),
 }
@@ -383,12 +383,18 @@ enum Behind {
 /// Returns the window that the status row must name, with the kind of range.
 ///
 /// The function returns nothing for a window that ends at the present moment.
-fn behind(range: &TimeRange, window: Option<TimeWindow>) -> Option<Behind> {
+/// The argument `clock` is the clock of the dashboard, which names a window
+/// that stands still.
+fn behind<'a>(
+    range: &TimeRange,
+    window: Option<TimeWindow>,
+    clock: ClockZone<'a>,
+) -> Option<Behind<'a>> {
     let window = window.filter(|window| window.to < window.now)?;
     Some(if range.moves_with_the_clock() {
         Behind::Following(window)
     } else {
-        Behind::Held(window)
+        Behind::Held(window, clock)
     })
 }
 
@@ -472,8 +478,8 @@ fn status_text_of(facts: &StatusFacts<'_>, width: u16) -> String {
     // The complete sentence of a window, and its short form. The row swaps the
     // sentence for the short form when the sentence does not fit.
     let window_forms = match behind {
-        Some(Behind::Held(window)) => {
-            Some((format_held_window(window), format_held_window_short(window)))
+        Some(Behind::Held(window, clock)) => {
+            Some((clock.held_window(window), clock.held_window_short(window)))
         }
         Some(Behind::Following(window)) => Some((
             format!("{} {FOLLOWING_HINT}", format_window(window)),
@@ -527,7 +533,7 @@ fn status_text(
     variable: Option<&str>,
     age: Option<Duration>,
     waits: bool,
-    behind: Option<Behind>,
+    behind: Option<Behind<'_>>,
     width: u16,
 ) -> String {
     let facts = StatusFacts {
@@ -694,7 +700,7 @@ struct StatusFacts<'a> {
     waits: bool,
     /// The window of the panels, while that window ends before the present
     /// moment.
-    behind: Option<Behind>,
+    behind: Option<Behind<'a>>,
     /// `true` for a dashboard that holds a row panel.
     row_panel: bool,
     /// `true` while one panel fills the whole area of the panels. The list of
@@ -754,23 +760,25 @@ fn refresh_text(interval: Option<Duration>) -> String {
     }
 }
 
-/// Returns the label of the time now, in the clock of the program.
+/// Returns the label of the time now, on the clock of the dashboard.
 ///
-/// The program reads the clock of Coordinated Universal Time, so the label
-/// names it. The text changes once each second.
-fn clock_text(now: Timestamp) -> String {
-    format!("{} UTC", format_clock(now, 0))
+/// The label names the clock. The clock of Coordinated Universal Time writes
+/// the letters `UTC`, as in `14:03:22 UTC`. A local clock writes its offset
+/// from UTC at this moment, as in `01:03:22 +11:00`. The text changes once
+/// each second. ADR 0137 in `docs/contributor/adr` records the rule.
+fn clock_text(now: Timestamp, clock: ClockZone<'_>) -> String {
+    clock.named(now, 0)
 }
 
 /// Returns the label of one end of a time range.
 ///
-/// A fixed end names its moment on the clock, with the letters `UTC`. Every
-/// other end names itself as a dashboard file writes it, for example `now-2m`.
-/// The `span_ms` argument is the width of the window, which `format_clock`
-/// needs.
-fn end_text(end: RelativeTime, span_ms: i64) -> String {
+/// A fixed end names its moment on the clock of the dashboard, with the name
+/// of that clock. Every other end names itself as a dashboard file writes it,
+/// for example `now-2m`. The `span_ms` argument is the width of the window,
+/// which selects the form of the time.
+fn end_text(end: RelativeTime, span_ms: i64, clock: ClockZone<'_>) -> String {
     match end {
-        RelativeTime::Absolute(moment) => format!("{} UTC", format_clock(moment, span_ms)),
+        RelativeTime::Absolute(moment) => clock.named(moment, span_ms),
         other => other.to_string(),
     }
 }
@@ -778,9 +786,11 @@ fn end_text(end: RelativeTime, span_ms: i64) -> String {
 /// Returns the label of the time range that the panels show.
 ///
 /// A range that holds a fixed moment at each end is held. The label then names
-/// the two moments on the clock, with the letters `UTC` after the second
-/// moment. A range with one fixed end and one live end names the fixed end on
-/// the clock, with the letters `UTC`. It names the live end as a dashboard file
+/// the two moments on the clock of the dashboard, with the name of that clock
+/// after the second moment. [`ClockZone::ends`] writes that text, and it
+/// states the form for two ends that hold two offsets. A range with one fixed
+/// end and one live end names the fixed end on the clock, with the name of the
+/// clock. It names the live end as a dashboard file
 /// writes it. Every other range names its two ends as a dashboard file
 /// writes them, for example `now-2m to now`. The earlier end comes first. A key
 /// that moves or scales the range changes the range of the runtime at once. The
@@ -791,15 +801,9 @@ fn end_text(end: RelativeTime, span_ms: i64) -> String {
 /// of its width, as [`unit_of_width`] states, so the text does not hold
 /// milliseconds that nobody reads. ADR 0147 in `docs/contributor/adr` states
 /// the rule.
-fn range_text(range: &TimeRange, now: Timestamp) -> String {
+fn range_text(range: &TimeRange, now: Timestamp, clock: ClockZone<'_>) -> String {
     if !range.moves_with_the_clock() {
-        let window = range.window(now);
-        let span = window.span_ms();
-        return format!(
-            "{} to {} UTC",
-            format_clock(window.from, span),
-            format_clock(window.to, span)
-        );
+        return clock.ends(range.window(now));
     }
     let (first, last) = if range.from.resolve(now) <= range.to.resolve(now) {
         (range.from, range.to)
@@ -813,7 +817,11 @@ fn range_text(range: &TimeRange, now: Timestamp) -> String {
         let unit = unit_of_width(span);
         return format!("{} to {}", end_behind(early, unit), end_behind(late, unit));
     }
-    format!("{} to {}", end_text(first, span), end_text(last, span))
+    format!(
+        "{} to {}",
+        end_text(first, span, clock),
+        end_text(last, span, clock)
+    )
 }
 
 /// Returns the label of one end of a window that follows the clock behind. The
@@ -993,11 +1001,11 @@ struct BarFacts {
 
 impl BarFacts {
     /// Reads the facts of the title bar for the moment `now`, with no load
-    /// average.
-    fn new(range: &TimeRange, now: Timestamp) -> Self {
+    /// average. The argument `clock` is the clock of the dashboard.
+    fn new(range: &TimeRange, now: Timestamp, clock: ClockZone<'_>) -> Self {
         Self {
-            range: range_text(range, now),
-            clock: clock_text(now),
+            range: range_text(range, now, clock),
+            clock: clock_text(now, clock),
             load: String::new(),
         }
     }
@@ -1829,7 +1837,13 @@ fn draw_frame(
     // own. The row and the axis of time then name one window. The row names
     // that window while it ends before the present moment, and it stays quiet
     // at every other time.
-    let behind = behind(dash.time_range(), snapshot.window());
+    // The row names a held window on the clock of the dashboard, which is the
+    // clock of the panels. ADR 0137 in docs/contributor/adr records the rule.
+    let behind = behind(
+        dash.time_range(),
+        snapshot.window(),
+        view.clock_zone(dashboard),
+    );
     let has_rows = dashboard
         .panels
         .iter()
@@ -1967,7 +1981,8 @@ async fn draw_loop(
                 size,
                 events: event_count,
                 rows: RowFacts::new(dash.variables(), waits, age).with_footprint(usage.footprint()),
-                bar: BarFacts::new(dash.time_range(), now).with_load(usage.load.clone()),
+                bar: BarFacts::new(dash.time_range(), now, view.clock_zone(dash.dashboard()))
+                    .with_load(usage.load.clone()),
             };
             if must_draw(last.as_ref(), &facts) {
                 panel_area = draw_frame(
@@ -2008,6 +2023,10 @@ async fn draw_loop(
 mod tests {
     use super::*;
     use thunderbox_core::{Marker, PanelKind};
+
+    /// The clock of Coordinated Universal Time. Each test of this module reads
+    /// that clock. The module `clock_tests` holds the tests of a local clock.
+    const UTC: ClockZone<'static> = ClockZone::Utc;
 
     /// What a writer of the tests holds: the bytes, and the bytes that a flush
     /// has already passed on.
@@ -2354,7 +2373,7 @@ mod tests {
             None,
             None,
             false,
-            Some(Behind::Held(held_window())),
+            Some(Behind::Held(held_window(), UTC)),
             120,
         );
         assert!(
@@ -2394,7 +2413,7 @@ mod tests {
             None,
             None,
             false,
-            Some(Behind::Held(held_window())),
+            Some(Behind::Held(held_window(), UTC)),
             40,
         );
         assert_eq!(text, "Held 14:00:00 to 14:02:00. f follows, 0 returns.");
@@ -2404,7 +2423,7 @@ mod tests {
             None,
             None,
             false,
-            Some(Behind::Held(held_window())),
+            Some(Behind::Held(held_window(), UTC)),
             93,
         );
         assert!(
@@ -2417,7 +2436,7 @@ mod tests {
             None,
             None,
             false,
-            Some(Behind::Held(held_window())),
+            Some(Behind::Held(held_window(), UTC)),
             92,
         );
         assert!(
@@ -2503,7 +2522,7 @@ mod tests {
             None,
             None,
             false,
-            Some(Behind::Held(held_window())),
+            Some(Behind::Held(held_window(), UTC)),
             80,
         );
         assert_eq!(
@@ -2521,7 +2540,7 @@ mod tests {
             None,
             None,
             true,
-            Some(Behind::Held(held_window())),
+            Some(Behind::Held(held_window(), UTC)),
             90,
         );
         assert_eq!(
@@ -2562,7 +2581,7 @@ mod tests {
             None,
             None,
             false,
-            Some(Behind::Held(held_window())),
+            Some(Behind::Held(held_window(), UTC)),
             120,
         );
         assert!(
@@ -2578,7 +2597,15 @@ mod tests {
                 now,
                 ..held_window()
             };
-            status_text(0, 0, None, None, false, Some(Behind::Held(window)), 120)
+            status_text(
+                0,
+                0,
+                None,
+                None,
+                false,
+                Some(Behind::Held(window, UTC)),
+                120,
+            )
         };
         assert_eq!(at(60_000_000), at(90_000_000));
     }
@@ -2599,9 +2626,12 @@ mod tests {
             from: RelativeTime::Offset(-300_000),
             to: RelativeTime::Now,
         };
-        assert!(matches!(behind(&held, Some(window)), Some(Behind::Held(_))));
         assert!(matches!(
-            behind(&following, Some(window)),
+            behind(&held, Some(window), UTC),
+            Some(Behind::Held(..))
+        ));
+        assert!(matches!(
+            behind(&following, Some(window), UTC),
             Some(Behind::Following(_))
         ));
         assert!(
@@ -2610,7 +2640,8 @@ mod tests {
                 Some(TimeWindow {
                     to: window.now,
                     ..window
-                })
+                }),
+                UTC
             )
             .is_none()
         );
@@ -3068,7 +3099,7 @@ mod tests {
             size: Size::new(110, 32),
             events: 0,
             rows: RowFacts::new(variables, false, None),
-            bar: BarFacts::new(&TimeRange::default(), BAR_NOW),
+            bar: BarFacts::new(&TimeRange::default(), BAR_NOW, UTC),
         }
     }
 
@@ -3948,26 +3979,32 @@ mod tests {
 
     #[test]
     fn the_time_now_names_the_clock_in_utc() {
-        assert_eq!(clock_text(BAR_NOW), "14:03:22 UTC");
-        assert_eq!(clock_text(0), "00:00:00 UTC");
-        assert_eq!(clock_text(86_399_000), "23:59:59 UTC");
+        assert_eq!(clock_text(BAR_NOW, UTC), "14:03:22 UTC");
+        assert_eq!(clock_text(0, UTC), "00:00:00 UTC");
+        assert_eq!(clock_text(86_399_000, UTC), "23:59:59 UTC");
     }
 
     #[test]
     fn the_time_now_of_a_later_day_still_names_the_hour_of_that_day() {
         let next_day = BAR_NOW + 3 * 86_400_000;
-        assert_eq!(clock_text(next_day), "14:03:22 UTC");
+        assert_eq!(clock_text(next_day, UTC), "14:03:22 UTC");
     }
 
     #[test]
     fn a_live_range_names_its_two_ends_as_the_file_writes_them() {
-        assert_eq!(range_text(&live_range(), BAR_NOW), "now-2m to now");
-        assert_eq!(range_text(&TimeRange::default(), BAR_NOW), "now-5m to now");
+        assert_eq!(range_text(&live_range(), BAR_NOW, UTC), "now-2m to now");
+        assert_eq!(
+            range_text(&TimeRange::default(), BAR_NOW, UTC),
+            "now-5m to now"
+        );
     }
 
     #[test]
     fn a_range_that_follows_the_clock_behind_names_its_two_ends() {
-        assert_eq!(range_text(&following_range(), BAR_NOW), "now-5m to now-3m");
+        assert_eq!(
+            range_text(&following_range(), BAR_NOW, UTC),
+            "now-5m to now-3m"
+        );
     }
 
     /// Returns a range that follows the clock behind. Each end is an offset
@@ -3984,28 +4021,28 @@ mod tests {
         // The width is 4 minutes, and the ends of a held window are not whole
         // minutes.
         assert_eq!(
-            range_text(&trailing(-361_544, -121_544), BAR_NOW),
+            range_text(&trailing(-361_544, -121_544), BAR_NOW, UTC),
             "now-6m to now-2m"
         );
         // The width is 90 seconds. It is not a whole count of minutes, so the
         // unit is the second.
         assert_eq!(
-            range_text(&trailing(-360_400, -270_400), BAR_NOW),
+            range_text(&trailing(-360_400, -270_400), BAR_NOW, UTC),
             "now-360s to now-270s"
         );
         // The width is 36 hours. It is not a whole count of days.
         assert_eq!(
-            range_text(&trailing(-361_200_000, -231_600_000), BAR_NOW),
+            range_text(&trailing(-361_200_000, -231_600_000), BAR_NOW, UTC),
             "now-100h to now-64h"
         );
         // The width is 7 days.
         assert_eq!(
-            range_text(&trailing(-2_610_000_000, -2_005_200_000), BAR_NOW),
+            range_text(&trailing(-2_610_000_000, -2_005_200_000), BAR_NOW, UTC),
             "now-30d to now-23d"
         );
         // The width is 5 seconds.
         assert_eq!(
-            range_text(&trailing(-12_400, -7_400), BAR_NOW),
+            range_text(&trailing(-12_400, -7_400), BAR_NOW, UTC),
             "now-12s to now-7s"
         );
     }
@@ -4015,11 +4052,11 @@ mod tests {
         // The width is 1500 milliseconds, and the width of 1 second is not a
         // count of 2 or more.
         assert_eq!(
-            range_text(&trailing(-62_700, -61_200), BAR_NOW),
+            range_text(&trailing(-62_700, -61_200), BAR_NOW, UTC),
             "now-63s to now-61s"
         );
         assert_eq!(
-            range_text(&trailing(-62_700, -61_700), BAR_NOW),
+            range_text(&trailing(-62_700, -61_700), BAR_NOW, UTC),
             "now-63s to now-62s"
         );
     }
@@ -4029,7 +4066,7 @@ mod tests {
         // The width is 4 minutes. The end 20 seconds behind rounds to 0 minutes,
         // so it takes the unit s, as the label of an axis does.
         assert_eq!(
-            range_text(&trailing(-260_000, -20_000), BAR_NOW),
+            range_text(&trailing(-260_000, -20_000), BAR_NOW, UTC),
             "now-4m to now-20s"
         );
     }
@@ -4037,7 +4074,7 @@ mod tests {
     #[test]
     fn a_range_that_follows_the_clock_behind_names_the_earlier_end_first() {
         assert_eq!(
-            range_text(&trailing(-121_544, -361_544), BAR_NOW),
+            range_text(&trailing(-121_544, -361_544), BAR_NOW, UTC),
             "now-6m to now-2m"
         );
     }
@@ -4046,14 +4083,14 @@ mod tests {
     fn the_text_of_a_range_that_follows_the_clock_behind_stays_the_same_300_milliseconds_later() {
         let range = trailing(-361_544, -121_544);
         assert_eq!(
-            range_text(&range, BAR_NOW),
-            range_text(&range, BAR_NOW + 300)
+            range_text(&range, BAR_NOW, UTC),
+            range_text(&range, BAR_NOW + 300, UTC)
         );
         // A range that states a width of whole minutes also keeps its text.
         let range = trailing(-300_000, -180_000);
         assert_eq!(
-            range_text(&range, BAR_NOW),
-            range_text(&range, BAR_NOW + 300)
+            range_text(&range, BAR_NOW, UTC),
+            range_text(&range, BAR_NOW + 300, UTC)
         );
     }
 
@@ -4063,14 +4100,14 @@ mod tests {
             from: thunderbox_core::RelativeTime::Offset(-361_544),
             to: thunderbox_core::RelativeTime::Now,
         };
-        assert_eq!(range_text(&live, BAR_NOW), "now-361544ms to now");
+        assert_eq!(range_text(&live, BAR_NOW, UTC), "now-361544ms to now");
     }
 
     #[test]
     fn a_width_that_is_not_a_whole_count_of_a_unit_takes_a_shorter_unit() {
         // The width of 150 seconds is 2.5 minutes.
         assert_eq!(
-            range_text(&trailing(-361_000, -211_000), BAR_NOW),
+            range_text(&trailing(-361_000, -211_000), BAR_NOW, UTC),
             "now-361s to now-211s"
         );
     }
@@ -4078,18 +4115,18 @@ mod tests {
     #[test]
     fn a_range_that_ends_after_the_present_moment_keeps_the_text_of_the_file() {
         let live = trailing(-361_544, 5_000);
-        assert_eq!(range_text(&live, BAR_NOW), "now-361544ms to now+5s");
+        assert_eq!(range_text(&live, BAR_NOW, UTC), "now-361544ms to now+5s");
     }
 
     #[test]
     fn a_width_of_one_minute_takes_the_second_because_its_count_is_under_2() {
         assert_eq!(
-            range_text(&trailing(-125_400, -65_400), BAR_NOW),
+            range_text(&trailing(-125_400, -65_400), BAR_NOW, UTC),
             "now-125s to now-65s"
         );
         // The width of 1 hour is 60 minutes, so it takes the minute.
         assert_eq!(
-            range_text(&trailing(-7_500_000, -3_900_000), BAR_NOW),
+            range_text(&trailing(-7_500_000, -3_900_000), BAR_NOW, UTC),
             "now-125m to now-65m"
         );
     }
@@ -4100,13 +4137,16 @@ mod tests {
             from: thunderbox_core::RelativeTime::Offset(-361_544),
             to: thunderbox_core::RelativeTime::Absolute(50_520_000),
         };
-        assert_eq!(range_text(&mixed, BAR_NOW), "now-361544ms to 14:02:00 UTC");
+        assert_eq!(
+            range_text(&mixed, BAR_NOW, UTC),
+            "now-361544ms to 14:02:00 UTC"
+        );
     }
 
     #[test]
     fn a_held_range_names_its_two_moments_on_the_clock() {
         assert_eq!(
-            range_text(&held_range(), BAR_NOW),
+            range_text(&held_range(), BAR_NOW, UTC),
             "14:00:00 to 14:02:00 UTC"
         );
     }
@@ -4114,8 +4154,8 @@ mod tests {
     #[test]
     fn a_held_range_names_the_same_moments_at_every_time_now() {
         assert_eq!(
-            range_text(&held_range(), BAR_NOW),
-            range_text(&held_range(), BAR_NOW + 9_000_000)
+            range_text(&held_range(), BAR_NOW, UTC),
+            range_text(&held_range(), BAR_NOW + 9_000_000, UTC)
         );
     }
 
@@ -4125,7 +4165,7 @@ mod tests {
             from: thunderbox_core::RelativeTime::Now,
             to: thunderbox_core::RelativeTime::Offset(-120_000),
         };
-        assert_eq!(range_text(&reversed, BAR_NOW), "now-2m to now");
+        assert_eq!(range_text(&reversed, BAR_NOW, UTC), "now-2m to now");
     }
 
     /// Each key that moves or scales the range changes the label to the range
@@ -4136,7 +4176,7 @@ mod tests {
         let label_after = |code, range: &TimeRange| {
             let asked = time_key(translate(code), range, &declared, BAR_NOW)
                 .expect("The key must change the range.");
-            range_text(&asked, BAR_NOW)
+            range_text(&asked, BAR_NOW, UTC)
         };
         assert_eq!(label_after(KeyCode::Char('-'), &declared), "now-10m to now");
         assert_eq!(
@@ -4146,7 +4186,7 @@ mod tests {
         let back = time_key(translate(KeyCode::Left), &declared, &declared, BAR_NOW)
             .expect("The key must move the range.");
         assert_eq!(
-            range_text(&back, BAR_NOW),
+            range_text(&back, BAR_NOW, UTC),
             "13:55:52 to 14:00:52 UTC",
             "A range that a key moved stands still, so the label names the clock."
         );
@@ -4445,7 +4485,7 @@ mod tests {
         let variables = Variables::default();
         let last = facts(&variables).into_owned();
         let mut now = facts(&variables);
-        now.bar = BarFacts::new(&TimeRange::default(), BAR_NOW + 900);
+        now.bar = BarFacts::new(&TimeRange::default(), BAR_NOW + 900, UTC);
         assert!(!draws(&last, &now), "The bar shows the same text.");
     }
 
@@ -4454,7 +4494,7 @@ mod tests {
         let variables = Variables::default();
         let last = facts(&variables);
         let mut now = last.clone();
-        now.bar = BarFacts::new(&TimeRange::default(), BAR_NOW + 1_000);
+        now.bar = BarFacts::new(&TimeRange::default(), BAR_NOW + 1_000, UTC);
         assert!(draws(&last, &now), "A new second must draw a frame.");
     }
 
@@ -4466,7 +4506,7 @@ mod tests {
         let moved = time_key(translate(KeyCode::Left), &declared, &declared, BAR_NOW)
             .expect("The key must move the range.");
         let mut now = last.clone();
-        now.bar = BarFacts::new(&moved, BAR_NOW);
+        now.bar = BarFacts::new(&moved, BAR_NOW, UTC);
         assert!(draws(&last, &now), "A new range must draw a frame.");
         assert_eq!(now.bar.range, "13:55:52 to 14:00:52 UTC");
         assert_eq!(now.bar.clock, last.bar.clock, "The second stays the same.");
@@ -4477,14 +4517,14 @@ mod tests {
         let (_async_runtime, mut dash) = runtime_of(&four_panels());
         let mut view = DashboardView::new();
         let variables = Variables::default();
-        let last = BarFacts::new(dash.time_range(), BAR_NOW);
+        let last = BarFacts::new(dash.time_range(), BAR_NOW, UTC);
         let events = vec![press(KeyCode::Left); 3];
         assert_eq!(
             apply_events(events, &mut dash, &mut view),
             Outcome::Applied(3)
         );
         let after = Facts {
-            bar: BarFacts::new(dash.time_range(), BAR_NOW),
+            bar: BarFacts::new(dash.time_range(), BAR_NOW, UTC),
             ..facts(&variables)
         };
         let before = Facts {
@@ -4757,7 +4797,7 @@ mod tests {
             from: RelativeTime::Absolute(50_400_000),
             to: RelativeTime::Now,
         };
-        assert_eq!(range_text(&range, BAR_NOW), "14:00:00 UTC to now");
+        assert_eq!(range_text(&range, BAR_NOW, UTC), "14:00:00 UTC to now");
     }
 
     #[test]
@@ -4766,7 +4806,7 @@ mod tests {
             from: RelativeTime::Offset(-300_000),
             to: RelativeTime::Absolute(50_520_000),
         };
-        assert_eq!(range_text(&range, BAR_NOW), "now-5m to 14:02:00 UTC");
+        assert_eq!(range_text(&range, BAR_NOW, UTC), "now-5m to 14:02:00 UTC");
     }
 
     #[test]
@@ -4775,7 +4815,7 @@ mod tests {
             from: RelativeTime::Absolute(50_400_000),
             to: RelativeTime::Offset(-60_000),
         };
-        let text = range_text(&range, BAR_NOW);
+        let text = range_text(&range, BAR_NOW, UTC);
         assert_eq!(text, "14:00:00 UTC to now-1m");
         assert!(!text.contains("50400000"), "{text}");
     }
@@ -5450,7 +5490,7 @@ mod footprint_tests {
             case(
                 "a held window",
                 StatusFacts {
-                    behind: Some(Behind::Held(past_window())),
+                    behind: Some(Behind::Held(past_window(), ClockZone::Utc)),
                     ..quiet()
                 },
             ),
@@ -5692,7 +5732,7 @@ mod footprint_tests {
     #[test]
     fn the_status_text_keeps_its_form_and_the_footprint_takes_the_room_that_stays() {
         let held = StatusFacts {
-            behind: Some(Behind::Held(past_window())),
+            behind: Some(Behind::Held(past_window(), ClockZone::Utc)),
             ..quiet()
         };
         let sentence = "The panels hold 14:00:00 to 14:02:00 UTC. \
@@ -5767,7 +5807,7 @@ mod footprint_tests {
             ..quiet()
         };
         let held = StatusFacts {
-            behind: Some(Behind::Held(past_window())),
+            behind: Some(Behind::Held(past_window(), ClockZone::Utc)),
             ..quiet()
         };
         for (facts, short_at, whole_at) in
@@ -6114,3 +6154,6 @@ mod full_screen_row_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod clock_tests;

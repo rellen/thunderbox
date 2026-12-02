@@ -1,18 +1,21 @@
 //! The part that draws a whole dashboard, and that reads a key.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
 use ratatui_core::widgets::Widget;
-use thunderbox_core::{Align, Dashboard, GridPos, Panel, PanelKind};
+use thunderbox_core::{Align, Clock, Dashboard, GridPos, Panel, PanelKind};
 use thunderbox_widgets::{
-    BarGaugePanel, GaugePanel, GridPanel, GridPart, Marker, PanelData, PanelOptions, RowPanel,
-    StatPanel, TablePanel, Theme, TimeLabels, TimeSeriesPanel, TopPanel, draws_a_panel,
+    BarGaugePanel, ClockZone, GaugePanel, GridPanel, GridPart, Marker, PanelData, PanelOptions,
+    RowPanel, StatPanel, TablePanel, Theme, TimeLabels, TimeSeriesPanel, TopPanel, Zone,
+    draws_a_panel,
 };
 
 use crate::grid::{hidden, owners, places_of_screen};
 use crate::snapshot::{PanelState, Snapshot};
+use crate::zone::LocalZone;
 
 /// The answer that [`DashboardView::handle_key`] returns.
 ///
@@ -46,6 +49,8 @@ pub struct DashboardView {
     marker: Marker,
     selected: usize,
     focused: bool,
+    /// The zone of a dashboard that states `clock = "local"`.
+    zone: Arc<dyn Zone>,
 }
 
 impl Default for DashboardView {
@@ -55,6 +60,7 @@ impl Default for DashboardView {
             marker: Marker::default(),
             selected: 0,
             focused: true,
+            zone: Arc::new(LocalZone::new()),
         }
     }
 }
@@ -87,6 +93,34 @@ impl DashboardView {
     /// marker draws with it.
     pub fn marker(&self) -> Marker {
         self.marker
+    }
+
+    /// Sets the zone that gives the local time of a dashboard.
+    ///
+    /// The view reads the zone only for a dashboard that states
+    /// `clock = "local"`. The default is [`LocalZone::new`], which is the zone
+    /// of this machine. A program can give the zone of another place, and a
+    /// test gives a zone that it invents. ADR 0137 in `docs/contributor/adr`
+    /// records the rule.
+    pub fn with_zone(mut self, zone: impl Zone + 'static) -> Self {
+        self.zone = Arc::new(zone);
+        self
+    }
+
+    /// Returns the clock that writes each time of day of a dashboard.
+    ///
+    /// The value is [`ClockZone::Utc`] for a dashboard that states no clock,
+    /// and for a dashboard that states `clock = "utc"`. It is the zone of this
+    /// view for a dashboard that states `clock = "local"`.
+    ///
+    /// [`DashboardView::render`] gives this clock to each panel. A program
+    /// can write a time of day in a row of its own. It reads the clock here,
+    /// so one screen never shows two clocks.
+    pub fn clock_zone(&self, dashboard: &Dashboard) -> ClockZone<'_> {
+        match dashboard.clock {
+            Clock::Utc => ClockZone::Utc,
+            Clock::Local => ClockZone::Local(self.zone.as_ref()),
+        }
     }
 
     /// Returns the index of the panel that a person has selected.
@@ -201,7 +235,10 @@ impl DashboardView {
     /// Draws every panel of the dashboard.
     ///
     /// The method reads the snapshot and nothing else. It never waits, and it
-    /// never runs a query.
+    /// never runs a query. One exception exists. The default zone of the view
+    /// reads the time zone of this machine at the first offset that a panel or
+    /// a program asks for. A dashboard that states `clock = "local"` asks for
+    /// it. [`DashboardView::clock_zone`] returns the clock of each panel.
     ///
     /// The method draws no panel that a collapsed row panel hides. The field
     /// [`Snapshot::collapsed`] states which row panels are collapsed, and
@@ -218,6 +255,7 @@ impl DashboardView {
         let placed = places_of_screen(dashboard, &snapshot.collapsed, snapshot.full_screen, area);
         let owners = owners(dashboard);
         let widths = self.label_widths(dashboard, snapshot, &placed);
+        let clock = self.clock_zone(dashboard);
         for (index, panel) in dashboard.panels.iter().enumerate() {
             let Some(place) = placed[index] else {
                 continue;
@@ -238,7 +276,7 @@ impl DashboardView {
                 continue;
             }
             let width = widths.get(&column_of(panel.grid)).copied();
-            self.render_panel(panel, index, snapshot, place, width, buf);
+            self.render_panel(panel, index, snapshot, clock, place, width, buf);
         }
     }
 
@@ -299,6 +337,7 @@ impl DashboardView {
         if dashboard.align != Align::Column {
             return widths;
         }
+        let clock = self.clock_zone(dashboard);
         for (index, panel) in dashboard.panels.iter().enumerate() {
             if panel.kind != PanelKind::TimeSeries {
                 continue;
@@ -310,7 +349,7 @@ impl DashboardView {
                 continue;
             }
             let need = self
-                .time_series(panel, index, snapshot, false, None)
+                .time_series(panel, index, snapshot, clock, false, None)
                 .measure_label_width_in(place);
             let width = widths.entry(column_of(panel.grid)).or_insert(0);
             *width = (*width).max(need);
@@ -328,6 +367,7 @@ impl DashboardView {
         panel: &'p Panel,
         index: usize,
         snapshot: &'p Snapshot,
+        clock: ClockZone<'p>,
         selected: bool,
         label_width: Option<u16>,
     ) -> TimeSeriesPanel<'p> {
@@ -368,7 +408,7 @@ impl DashboardView {
         // measurement and the renderer both read this value, so both use one
         // mode.
         if !snapshot.range.moves_with_the_clock() {
-            chart = chart.time_labels(TimeLabels::Clock);
+            chart = chart.time_labels(TimeLabels::Clock).clock(clock);
         }
         if let Some(width) = label_width {
             chart = chart.label_width(width);
@@ -386,11 +426,17 @@ impl DashboardView {
     }
 
     /// Draws one panel.
+    ///
+    /// The argument `clock` is the clock of the dashboard, which
+    /// [`DashboardView::clock_zone`] returns. Every panel of one dashboard
+    /// takes the same clock.
+    #[allow(clippy::too_many_arguments)]
     fn render_panel(
         &self,
         panel: &Panel,
         index: usize,
         snapshot: &Snapshot,
+        clock: ClockZone<'_>,
         area: Rect,
         label_width: Option<u16>,
         buf: &mut Buffer,
@@ -405,7 +451,7 @@ impl DashboardView {
         let title = panel.title.as_str();
         match panel.kind {
             PanelKind::TimeSeries => self
-                .time_series(panel, index, snapshot, selected, label_width)
+                .time_series(panel, index, snapshot, clock, selected, label_width)
                 .render(area, buf),
             PanelKind::Stat => StatPanel::new(title, data, &self.theme)
                 .marker(self.marker)
@@ -423,6 +469,7 @@ impl DashboardView {
                 .render(area, buf),
             PanelKind::Table => TablePanel::new(title, data, &self.theme)
                 .options(options)
+                .clock(clock)
                 .left(&panel.left)
                 .widths(&panel.widths)
                 .focused(selected)
@@ -430,6 +477,7 @@ impl DashboardView {
             PanelKind::Top => {
                 let mut top = TopPanel::new(title, data, &self.theme)
                     .options(options)
+                    .clock(clock)
                     .left(&panel.left)
                     .widths(&panel.widths)
                     .focused(selected);

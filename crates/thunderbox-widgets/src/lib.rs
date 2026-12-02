@@ -36,6 +36,15 @@
 //! [`RowPanel`] draws the line of a row panel. A row panel shows no data, so
 //! that renderer takes a title and a theme alone.
 //!
+//! # The clock of a panel
+//!
+//! A chart with clock labels, a table panel, and a top panel each write a time
+//! of day. Each of the three holds a method `clock` that takes a
+//! [`ClockZone`]. The default is the clock of Coordinated Universal Time. A
+//! program gives [`ClockZone::Local`] a [`Zone`] to show a local time. This
+//! crate reads no zone of a machine, and it holds no library for time zones.
+//! ADR 0137 in `docs/contributor/adr` states the rule.
+//!
 //! # The area of a panel
 //!
 //! A caller can give a panel any area. The area can reach past the buffer, and
@@ -51,6 +60,7 @@ mod bar;
 mod bargauge;
 mod cells;
 mod cellvalue;
+mod clock;
 mod diverging;
 mod gauge;
 mod grid;
@@ -70,6 +80,7 @@ mod unit_color_tests;
 mod value;
 
 pub use bargauge::BarGaugePanel;
+pub use clock::{ClockZone, FixedZone, Zone};
 pub use gauge::GaugePanel;
 pub use grid::{GridBorder, GridLimit, GridOrder, GridPanel, GridPart};
 pub use marker::Marker;

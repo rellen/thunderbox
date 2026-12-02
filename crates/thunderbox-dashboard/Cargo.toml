@@ -17,6 +17,7 @@ thunderbox-widgets = { workspace = true }
 ratatui-core = { workspace = true }
 ratatui-widgets = { workspace = true }
 tokio = { workspace = true }
+tz-rs = { workspace = true }
 
 [dev-dependencies]
 async-trait = { workspace = true }

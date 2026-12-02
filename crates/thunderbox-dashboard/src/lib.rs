@@ -27,6 +27,11 @@
 //! run a task on a thread other than the thread that draws. See
 //! [`DashboardRuntime::new`] for the reason.
 //!
+//! [`DashboardView`] draws each time of day on the clock that the dashboard
+//! file states in its field `clock`. [`LocalZone`] reads the time zone of this
+//! machine for a dashboard that states `clock = "local"`. ADR 0137 in
+//! `docs/contributor/adr` states the rule.
+//!
 //! Use [`thunderbox_widgets`] alone when the program already holds its own data.
 //! That way needs no async runtime.
 
@@ -39,6 +44,7 @@ mod snapshot;
 mod time;
 mod variable;
 mod view;
+mod zone;
 
 pub use full_screen::full_screen_key;
 pub use grid::CollapsedRows;
@@ -49,6 +55,7 @@ pub use snapshot::{PanelState, Snapshot};
 pub use time::time_key;
 pub use variable::{VariableState, Variables, variable_key};
 pub use view::{Consumed, DashboardView, Key};
+pub use zone::LocalZone;
 
 /// A second name for `thunderbox_widgets`.
 ///
