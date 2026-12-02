@@ -24,6 +24,14 @@ use tokio::sync::Semaphore;
 
 mod common;
 
+// Each test runs on the runtime of one thread. There, a set of queries that
+// starts cannot answer before the next `await` of the test. A test can
+// therefore read `is_refreshing` at once after a key. The data source of these
+// tests answers at once. On the runtime of several threads, the set can then
+// end before the test reads the value. The workflow met that fault on Linux in
+// the test
+// `a_panel_that_the_dashboard_drops_fills_the_area_and_asks_its_data_source`.
+
 use common::settle;
 
 /// A dashboard of three panels that can fill the area, and one row panel.
@@ -256,7 +264,7 @@ fn asked(expr: &str, (points, span): (u32, i64)) -> Asked {
 ///   plot shows.
 /// - The key `Esc` shows the dashboard. Each panel then asks for the points of
 ///   its place on the grid again.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn each_key_gives_the_data_source_the_points_and_the_plot_of_the_screen() {
     let source = Arc::new(Seen::default());
     let mut dash = ready(&source).await;
@@ -300,7 +308,7 @@ async fn each_key_gives_the_data_source_the_points_and_the_plot_of_the_screen() 
 /// The runtime asks a data source for nothing about a panel that the screen
 /// does not show. It does the same for a panel that a collapsed row panel
 /// hides.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn the_full_screen_asks_no_data_source_about_a_panel_that_it_does_not_show() {
     let source = Arc::new(Seen::default());
     let mut dash = ready(&source).await;
@@ -319,7 +327,7 @@ async fn the_full_screen_asks_no_data_source_about_a_panel_that_it_does_not_show
 /// dashboard draws that answer at once, and no panel that held an answer reads
 /// `loading…`. The data source answers nothing here until the test lets it,
 /// so the screen of the return shows the answers that the panels kept.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn the_return_to_the_dashboard_shows_no_loading_in_a_panel_that_held_an_answer() {
     let gate = Arc::new(Semaphore::new(0));
     let source = Arc::new(Seen {
@@ -371,7 +379,7 @@ async fn the_return_to_the_dashboard_shows_no_loading_in_a_panel_that_held_an_an
 /// No set of queries reaches a panel that the screen does not show, so no set
 /// could clear its error. The status row would then count an error that
 /// nobody can see.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_panel_that_the_full_screen_hides_loses_its_error() {
     let source = Arc::new(Seen {
         broken: Some("charlie"),
@@ -393,7 +401,7 @@ async fn a_panel_that_the_full_screen_hides_loses_its_error() {
 /// A panel that holds the whole width already asks for the points of the whole
 /// area. Its full screen therefore starts no set of queries. The runtime still
 /// takes the error of each panel that the screen hides, at once.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_full_screen_that_changes_no_point_limit_starts_no_set_of_queries() {
     let source = Arc::new(Seen {
         broken: Some("alpha"),
@@ -429,7 +437,7 @@ async fn a_full_screen_that_changes_no_point_limit_starts_no_set_of_queries() {
 
 /// The full screen starts no set of queries here, so the set that runs answers
 /// after the change. That answer must keep the full screen.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_set_of_queries_that_started_before_the_full_screen_keeps_the_full_screen() {
     let gate = Arc::new(Semaphore::new(0));
     let source = Arc::new(Seen {
@@ -451,7 +459,7 @@ async fn a_set_of_queries_that_started_before_the_full_screen_keeps_the_full_scr
 
 /// A new time range puts every panel back to the state that has no answer. It
 /// must keep the full screen.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_new_time_range_keeps_the_full_screen() {
     let source = Arc::new(Seen::default());
     let mut dash = ready(&source).await;
@@ -471,7 +479,7 @@ async fn a_new_time_range_keeps_the_full_screen() {
 
 /// A row panel shows no data, so it cannot fill the area. The runtime ignores
 /// such a request, and a position that holds no panel.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn set_full_screen_ignores_a_row_panel_and_a_position_that_holds_no_panel() {
     let source = Arc::new(Seen::default());
     let mut dash = ready(&source).await;
@@ -498,7 +506,7 @@ async fn set_full_screen_ignores_a_row_panel_and_a_position_that_holds_no_panel(
 /// because a set that starts stops the set that runs. It must also write
 /// nothing into the channel. A write wakes each reader, and the program then
 /// draws a frame that changes no cell.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn the_same_full_screen_twice_starts_one_set_of_queries_and_writes_nothing() {
     let source = Arc::new(Seen::default());
     let mut dash = ready(&source).await;
@@ -525,7 +533,7 @@ async fn the_same_full_screen_twice_starts_one_set_of_queries_and_writes_nothing
 
 /// A terminal that is too small for the dashboard still shows one panel on the
 /// whole area. The panel appears, so it asks its data source at once.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_panel_that_the_dashboard_drops_fills_the_area_and_asks_its_data_source() {
     let source = Arc::new(Seen::default());
     let mut dash = runtime(&source);
