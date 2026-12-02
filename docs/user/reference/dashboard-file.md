@@ -480,7 +480,7 @@ border = { columns = true, join = true }
 
 | key | what the panel draws |
 |---|---|
-| `columns` | A line between two columns of cells. |
+| `columns` | A line between two columns of cells. The line stops after the last row that holds a cell, unless `join` or `outer` is true. |
 | `rows` | A line between two rows of cells. |
 | `join` | A tee where a line reaches the border of the panel. The key needs `columns` or `rows`. |
 | `outer` | A frame round the grid, inside the border of the panel. |

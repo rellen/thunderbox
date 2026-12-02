@@ -1094,10 +1094,14 @@ fn put(buf: &mut Buffer, x: u16, y: u16, symbol: &str, style: Style) {
 
 /// Draws the lines between the columns and between the rows of cells.
 ///
-/// A line between two columns stands in each row of the body of the plan. The
-/// body holds no row of the note. A line between two rows fills the width of
-/// the body, or the width inside the frame. It holds a cross where it meets a
-/// line between two columns.
+/// A line between two columns stands in each row from the first row of cells to
+/// the last row that holds a cell. With the key `join` or the key `outer`, the
+/// line stands in each row of the body of the plan. It then reaches the border
+/// or the frame. The body holds no row of the note. A line between two rows
+/// fills the width of the body, or the width inside the frame. It holds a cross
+/// where it meets a line between two columns. ADR 0131 in
+/// `docs/contributor/adr` states the rule for the rows of a line between two
+/// columns.
 fn draw_lines(
     plan: &cells::Plan,
     geometry: Geometry,
@@ -1116,8 +1120,18 @@ fn draw_lines(
         Vec::new()
     };
     let body = plan.body;
+    let reaches_an_edge = border.join || border.outer;
+    let end = if reaches_an_edge {
+        body.bottom()
+    } else {
+        plan.cells
+            .iter()
+            .map(|cell| cell.bottom())
+            .max()
+            .unwrap_or(body.y)
+    };
     for x in &columns {
-        for y in body.y..body.bottom() {
+        for y in body.y..end {
             put(buf, *x, y, "│", style);
         }
     }
@@ -4178,6 +4192,130 @@ mod tests {
         );
     }
 
+    // The tests below hold ADR 0131. A line between two columns stops after the
+    // last row that holds a cell. The key `join` and the key `outer` are the
+    // exceptions. They ask for a line that reaches the border or the frame.
+
+    #[test]
+    fn the_sketch_a_stops_the_line_after_the_last_row_of_cells() {
+        assert_eq!(
+            Setup::new(10).border(sketch('A')).text(20, 9),
+            [
+                "╭cores─────────────╮",
+                "│C0      │ C1      │",
+                "│C2      │ C3      │",
+                "│C4      │ C5      │",
+                "│C6      │ C7      │",
+                "│C8      │ C9      │",
+                "│                  │",
+                "│                  │",
+                "╰──────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_line_stands_in_the_last_row_of_cells_when_that_row_holds_fewer_cells_than_columns() {
+        assert_eq!(
+            Setup::new(10).border(sketch('A')).columns(3).text(20, 9),
+            [
+                "╭cores─────────────╮",
+                "│C0   │ C1   │ C2  │",
+                "│C3   │ C4   │ C5  │",
+                "│C6   │ C7   │ C8  │",
+                "│C9   │      │     │",
+                "│                  │",
+                "│                  │",
+                "│                  │",
+                "╰──────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_line_stops_after_the_last_row_of_cells_in_column_order() {
+        let mut setup = Setup::new(5).border(sketch('A'));
+        setup.order = GridOrder::Columns;
+        setup.rows = GridLimit {
+            min: None,
+            max: Some(3),
+        };
+        assert_eq!(
+            setup.text(20, 9),
+            [
+                "╭cores─────────────╮",
+                "│C0      │ C3      │",
+                "│C1      │ C4      │",
+                "│C2      │         │",
+                "│                  │",
+                "│                  │",
+                "│                  │",
+                "│                  │",
+                "╰──────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sketch_d_stops_the_line_and_the_crossings_after_the_last_row_of_cells() {
+        assert_eq!(
+            Setup::new(10).border(sketch('D')).text(20, 12),
+            [
+                "╭cores─────────────╮",
+                "│C0      │ C1      │",
+                "│────────┼─────────│",
+                "│C2      │ C3      │",
+                "│────────┼─────────│",
+                "│C4      │ C5      │",
+                "│────────┼─────────│",
+                "│C6      │ C7      │",
+                "│────────┼─────────│",
+                "│C8      │ C9      │",
+                "│                  │",
+                "╰──────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sketch_b_keeps_the_line_in_each_row_so_that_it_reaches_the_border() {
+        assert_eq!(
+            Setup::new(10).border(sketch('B')).text(20, 9),
+            [
+                "╭cores───┬─────────╮",
+                "│C0      │ C1      │",
+                "│C2      │ C3      │",
+                "│C4      │ C5      │",
+                "│C6      │ C7      │",
+                "│C8      │ C9      │",
+                "│        │         │",
+                "│        │         │",
+                "╰────────┴─────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sketch_g_keeps_the_line_in_each_row_so_that_it_reaches_the_frame() {
+        assert_eq!(
+            Setup::new(10).border(sketch('G')).text(20, 12),
+            [
+                "╭cores─────────────╮",
+                "│╭────┬────┬──────╮│",
+                "││ C0 │ C1 │ C2   ││",
+                "│├────┼────┼──────┤│",
+                "││ C3 │ C4 │ C5   ││",
+                "│├────┼────┼──────┤│",
+                "││ C6 │ C7 │ C8   ││",
+                "│├────┼────┼──────┤│",
+                "││ C9 │    │      ││",
+                "││    │    │      ││",
+                "│╰────┴────┴──────╯│",
+                "╰──────────────────╯",
+            ]
+        );
+    }
+
     #[test]
     fn the_sketch_b_joins_the_lines_between_the_columns_to_the_border() {
         assert_eq!(
@@ -4264,17 +4402,16 @@ mod tests {
     }
 
     #[test]
-    fn a_line_between_two_columns_stands_in_a_row_that_holds_no_cell() {
+    fn a_line_between_two_columns_does_not_stand_in_a_row_below_the_last_cell() {
+        // ADR 0131 replaced the rule of ADR 0125 that put the line in these rows.
         let out = Setup::new(6).columns(3).border(sketch('A')).text(20, 8);
         for y in 1..=2 {
             assert_eq!(out[y].chars().filter(|c| *c == '│').count(), 4, "{out:?}");
         }
         for (y, row) in out.iter().enumerate().take(7).skip(3) {
-            let chars: Vec<char> = row.chars().collect();
-            assert_eq!(
-                (chars[6], chars[13]),
-                ('│', '│'),
-                "The row {y} holds no cell. {out:?}"
+            assert!(
+                row.chars().skip(1).take(18).all(|c| c == ' '),
+                "The row {y} holds no cell and no line. {out:?}"
             );
         }
     }

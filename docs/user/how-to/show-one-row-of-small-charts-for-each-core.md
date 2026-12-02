@@ -176,6 +176,11 @@ The panel now draws a line between two columns of cells. The gap between two
 cells grows from 2 cells to 3 cells, so each chart can lose 1 cell of width. The
 built-in panel `core charts` states this field.
 
+The line stops after the last row that holds a cell. A panel that is taller than
+its cells draws no line in the empty rows below them. The key `join` and the
+key `outer` are the exceptions. They draw the line in each row, so that it
+reaches the border or the frame.
+
 The field takes five keys. Each key is `true` or `false`:
 
 | key | what the panel draws |

@@ -577,22 +577,32 @@ fn only_the_grid_of_the_core_charts_draws_a_line_between_its_columns() {
     }
 }
 
-/// The line stands between the cells of the grid `core charts`, and it stands
-/// in a row that holds no cell.
+/// The line stands between the cells of the grid `core charts`, and it stops
+/// after the last row that holds a cell. A machine of 8 cores fills 4 rows of
+/// the panel, and 2 empty rows stay below them. ADR 0131 states the rule.
 #[tokio::test]
 async fn the_grid_of_the_core_charts_draws_a_line_between_two_columns_of_cells() {
-    let all = draw_with_cores(10).await;
+    let all = draw_with_cores(8).await;
     let top = all
         .iter()
         .position(|l| l.contains("core charts"))
         .expect("The panel must keep its title.");
-    let row = &all[top + 1];
-    let chars: Vec<char> = row.chars().collect();
-    let inside = &chars[1..chars.len() - 1];
-    assert!(
-        inside.contains(&'│'),
-        "The row of C0 must hold a line. {row}"
-    );
+    let inside = |row: &String| -> String {
+        let chars: Vec<char> = row.chars().collect();
+        chars[1..chars.len() - 1].iter().collect()
+    };
+    for (y, row) in all.iter().enumerate().skip(top + 1).take(4) {
+        assert!(
+            inside(row).contains('│'),
+            "The row {y} holds cells, so it must hold a line. {row}"
+        );
+    }
+    for (y, row) in all.iter().enumerate().skip(top + 5).take(2) {
+        assert!(
+            !inside(row).contains('│'),
+            "The row {y} holds no cell, so it must hold no line. {row}"
+        );
+    }
 }
 
 /// The grid `cores` draws one cell for each core. A cell holds a label, a bar,

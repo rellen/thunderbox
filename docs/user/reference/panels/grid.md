@@ -511,8 +511,15 @@ data of this project. The title of each panel names its keys.
 
 - The gap between two cells of one row is 3 cells wide. It holds one space, the
   character `│`, and one space.
-- The line stands in each row of the grid, from the first row to the last row.
-  It also stands in a row that holds no cell.
+- The line stands in each row from the first row of cells to the last row that
+  holds a cell. The last row that holds a cell can hold fewer cells than there
+  are columns. The line stands in that row too.
+- The line stands in no row below the last row that holds a cell, because it
+  separates nothing there. With `join` or `outer`, the line stands in each row
+  of the grid, so that it reaches the border or the frame.
+- With `rows` also, the line stands in each row of a line between two rows, and
+  it ends at the last row of cells. [ADR 0131](../../../contributor/adr/0131-a-line-between-two-columns-of-a-grid-stops-after-the-last-row-of-cells.md)
+  states this rule.
 - The row of the note holds no line.
 - A line stands between two columns that hold a cell. No line stands after the
   last column that holds a cell.

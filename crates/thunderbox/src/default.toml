@@ -166,7 +166,8 @@ expr = "processes"
 # degrees, so a red part means a core that is near its limit. A machine that
 # reports no temperature shows the symbol of a missing number. The field
 # `border` draws a line between two columns of cells, so a reader sees where
-# one core ends and the next core starts. The panel `cores` draws no line,
+# one core ends and the next core starts. The line stops after the last row of
+# cells. The panel `cores` draws no line,
 # because a bar of that panel already marks its cell.
 [[panel]]
 title = "core charts"

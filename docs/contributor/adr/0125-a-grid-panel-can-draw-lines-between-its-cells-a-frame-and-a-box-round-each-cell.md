@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0131](0131-a-line-between-two-columns-of-a-grid-stops-after-the-last-row-of-cells.md) replaces the rule for the rows of a line between two columns. |
 | Recorded | 2026-12-01 |
 | Source | new |
 | Code | `GridBorder` and the field `Panel::border` in `crates/thunderbox-core/src/dashboard.rs`, `Request::row_gap` in `crates/thunderbox-widgets/src/cells.rs`, `GridPanel::border`, `Geometry`, `geometry`, `effective`, `column_lines`, `row_lines`, `draw_lines`, `draw_joins`, `draw_frame`, and `put_tee` in `crates/thunderbox-widgets/src/grid.rs`, `crates/thunderbox-dashboard/src/view.rs`, `crates/thunderbox/src/default.toml`, `scripts/record-demo.py`, `CLAUDE.md` |

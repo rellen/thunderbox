@@ -403,8 +403,11 @@ reads those values. A line between two columns is a gap of 3 cells, and a line b
 rows is a gap of 1 row. A box is a place of 3 rows, so the planner takes the
 smallest width of a cell plus 2. The functions `draw_lines`, `draw_joins`, and
 `draw_frame` draw the lines, the tees, the frame, and the boxes after the panel
-draws its cells. [ADR 0125](adr/0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md)
-states the rules.
+draws its cells. A line between two columns stops after the last row that holds a
+cell, unless the border has `join` or `outer`
+([ADR 0131](adr/0131-a-line-between-two-columns-of-a-grid-stops-after-the-last-row-of-cells.md)).
+[ADR 0125](adr/0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md)
+states the other rules.
 
 [ADR 0007](adr/0007-the-settings-of-a-panel-win-over-the-column.md) states how
 the settings of a panel and the configuration of a column combine.
