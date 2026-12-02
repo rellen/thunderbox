@@ -42,6 +42,14 @@ pub struct Theme {
     pub warning: Color,
     /// The colour of a value that reaches the critical threshold.
     pub critical: Color,
+    /// The colour of text that stands on the filled part of a bar.
+    ///
+    /// The gauge panel draws the number of a meter on the bar. A cell of the
+    /// number takes this colour as its foreground where it stands on the filled
+    /// part. It keeps the colour of the bar as its background. The default is
+    /// black, which a reader can read on the light colours that a bar takes.
+    /// ADR 0134 in `docs/contributor/adr` states the reason.
+    pub bar_text: Color,
 }
 
 impl Default for Theme {
@@ -70,6 +78,7 @@ impl Default for Theme {
             ],
             warning: Color::Yellow,
             critical: Color::Red,
+            bar_text: Color::Black,
         }
     }
 }

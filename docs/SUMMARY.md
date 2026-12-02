@@ -208,6 +208,7 @@
   - [ADR 0129: The unit of a number takes the colour of plain text, and a panel can colour it](contributor/adr/0129-the-unit-of-a-number-takes-the-colour-of-plain-text-and-a-panel-can-colour-it.md)
   - [ADR 0130: A picture stays under 250 kilobytes](contributor/adr/0130-a-picture-stays-under-250-kilobytes.md)
   - [ADR 0133: The footprint of the program takes a short form on a narrow terminal](contributor/adr/0133-the-footprint-of-the-program-takes-a-short-form-on-a-narrow-terminal.md)
+  - [ADR 0134: The number of a gauge is dark where it stands on the filled part of the bar](contributor/adr/0134-the-number-of-a-gauge-is-dark-where-it-stands-on-the-filled-part-of-the-bar.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

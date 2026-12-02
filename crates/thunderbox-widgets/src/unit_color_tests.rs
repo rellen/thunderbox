@@ -370,42 +370,33 @@ fn a_gauge_over_its_track_draws_the_digits_in_the_colour_and_the_unit_in_plain_t
 }
 
 #[test]
-fn a_gauge_over_its_filled_bar_draws_the_unit_with_the_text_colour_on_the_bar() {
+fn a_gauge_over_its_filled_bar_draws_every_cell_of_the_label_in_the_dark_colour() {
     let theme = Theme::default();
     for rule in all_rules() {
         // The range 0 to 60 fills the bar under the whole label.
         let colour = gauge_colour(&rule, &theme, 60.0);
-        let buf = gauge(gauge_options(&rule, false, 60.0), &theme);
-        let cells = run(&buf, "53°C");
-        for cell in &cells {
-            assert_eq!(cell.bg, colour, "The label stands on the bar.");
-        }
-        for cell in &cells[..2] {
-            assert_eq!(
-                cell.fg,
-                Color::Reset,
-                "The digit {:?} keeps the cell colours that the gauge gives it.",
-                cell.symbol()
-            );
-        }
-        for cell in &cells[2..] {
-            assert_eq!(
-                Some(cell.fg),
-                theme.text.fg,
-                "The unit cell {:?} holds the text colour.",
-                cell.symbol()
-            );
+        for unit_color in [false, true] {
+            let buf = gauge(gauge_options(&rule, unit_color, 60.0), &theme);
+            for cell in run(&buf, "53°C") {
+                assert_eq!(cell.bg, colour, "The label stands on the bar.");
+                assert_eq!(
+                    cell.fg,
+                    theme.bar_text,
+                    "The cell {:?} holds the dark colour, with unit_color {unit_color}.",
+                    cell.symbol()
+                );
+            }
         }
     }
 }
 
-/// Checks that a cell of the label has the colours that the gauge widget gives
-/// it. A cell on the filled part holds the colour of the bar as its background
-/// and the reset colour as its foreground. Any other cell holds the colour of
-/// the bar as its foreground.
-fn assert_widget_colours(cell: &Cell, colour: Color) {
+/// Checks that a cell of the label has the colours of a cell on the bar, or
+/// the colours of a cell on the track. A cell on the filled part holds the
+/// colour of the bar as its background. Its foreground is the dark colour of
+/// the theme. Any other cell holds the colour of the bar as its foreground.
+fn assert_label_colours(cell: &Cell, colour: Color, dark: Color) {
     if cell.bg == colour {
-        assert_eq!(cell.fg, Color::Reset, "The cell {:?}.", cell.symbol());
+        assert_eq!(cell.fg, dark, "The cell {:?}.", cell.symbol());
     } else {
         assert_eq!(cell.fg, colour, "The cell {:?}.", cell.symbol());
         assert_eq!(cell.bg, Color::Reset, "The cell {:?}.", cell.symbol());
@@ -413,7 +404,7 @@ fn assert_widget_colours(cell: &Cell, colour: Color) {
 }
 
 #[test]
-fn a_gauge_with_unit_color_draws_every_cell_of_the_label_as_the_widget_does() {
+fn a_gauge_with_unit_color_draws_every_cell_of_the_label_on_the_bar_or_on_the_track() {
     let theme = Theme::default();
     for rule in all_rules() {
         // The range 0 to 100 puts the end of the filled bar inside the label.
@@ -421,7 +412,7 @@ fn a_gauge_with_unit_color_draws_every_cell_of_the_label_as_the_widget_does() {
             let colour = gauge_colour(&rule, &theme, max);
             let buf = gauge(gauge_options(&rule, true, max), &theme);
             for cell in run(&buf, "53°C") {
-                assert_widget_colours(&cell, colour);
+                assert_label_colours(&cell, colour, theme.bar_text);
             }
         }
     }

@@ -170,7 +170,13 @@ impl<'a> GaugePanel<'a> {
         if no_label {
             fill_the_label_cell(bar, ratio, color, buf);
         } else {
-            self.restyle_unit(bar, label_width, &number, &unit, buf);
+            let label = LabelCells {
+                width: label_width,
+                number: &number,
+                unit: &unit,
+                ratio,
+            };
+            self.restyle_label(bar, label, color, buf);
         }
 
         if ranged {
@@ -191,37 +197,54 @@ impl<'a> GaugePanel<'a> {
 }
 
 impl GaugePanel<'_> {
-    /// Gives the cells of the unit in the label of a bar the style that the
-    /// option `unit_color` selects.
+    /// Gives each cell of the number in the label of a bar its final style.
     ///
     /// The gauge widget draws the whole label in one style, and it keeps the
     /// middle of the bar for the label. This method finds the cells of the
-    /// unit with the same rule as the widget. It then adds the style of plain
-    /// text to those cells. The widget keeps the background of each cell, so a
-    /// unit over the filled part of the bar stays on the colour of the bar. A
-    /// panel that states `unit_color` keeps every cell as the widget drew it.
-    fn restyle_unit(
-        &self,
-        bar: Rect,
-        label_width: u16,
-        number: &str,
-        unit: &str,
-        buf: &mut Buffer,
-    ) {
-        if unit.is_empty() || self.options.unit_follows_number() {
-            return;
-        }
+    /// label with the same rule as the widget. It then decides each cell by
+    /// itself:
+    ///
+    /// 1. A cell on the filled part of the bar takes the colour `bar_text` of
+    ///    the theme as its foreground. It keeps the colour of the bar as its
+    ///    background. The option `unit_color` changes nothing there.
+    /// 2. A cell of the unit on the empty part takes the style of plain text,
+    ///    unless the panel states `unit_color`.
+    /// 3. Any other cell keeps the style that the widget gave it.
+    ///
+    /// ADR 0134 in `docs/contributor/adr` states the first rule. ADR 0129
+    /// states the second rule.
+    fn restyle_label(&self, bar: Rect, label: LabelCells<'_>, color: Color, buf: &mut Buffer) {
         let plain = self.theme.text;
-        let shown = label_width.min(bar.width);
+        let shown = label.width.min(bar.width);
         let first = bar.x + (bar.width - shown) / 2;
         let row = bar.y + bar.height / 2;
-        let skipped = u16::try_from(number.chars().count()).unwrap_or(u16::MAX);
-        for k in skipped..shown {
-            if let Some(cell) = buf.cell_mut((first + k, row)) {
+        let edge = bar.x + filled_cells(bar.width, label.ratio);
+        let skipped = u16::try_from(label.number.chars().count()).unwrap_or(u16::MAX);
+        let unit_is_plain = !label.unit.is_empty() && !self.options.unit_follows_number();
+        for k in 0..shown {
+            let x = first + k;
+            let Some(cell) = buf.cell_mut((x, row)) else {
+                continue;
+            };
+            if x < edge {
+                cell.set_fg(self.theme.bar_text).set_bg(color);
+            } else if unit_is_plain && k >= skipped {
                 cell.set_style(plain);
             }
         }
     }
+}
+
+/// The facts that [`GaugePanel::restyle_label`] needs about the label of a bar.
+struct LabelCells<'a> {
+    /// The width of the label, in cells.
+    width: u16,
+    /// The part of the label that holds the sign and the digits.
+    number: &'a str,
+    /// The part of the label that holds the unit.
+    unit: &'a str,
+    /// The part of the range that the bar fills, from 0 to 1.
+    ratio: f64,
 }
 
 /// The rows that every meter of one panel holds.
@@ -1331,8 +1354,9 @@ mod tests {
     /// panel.
     ///
     /// The bar paints the cell of a number that it covers with its colour as
-    /// the background. The function therefore returns the background in that
-    /// cell, and the foreground in every other cell.
+    /// the background, and the number there takes a dark foreground. The
+    /// function therefore returns the background when the cell has one, and the
+    /// foreground in every other cell.
     fn number_color(value: f64, gradient: Option<&thunderbox_core::Gradient>) -> Option<Color> {
         let f = frames(&[("usage", value)]);
         let theme = Theme::default();
@@ -1346,13 +1370,13 @@ mod tests {
         let first = wanted.chars().next()?.to_string();
         buf.content
             .iter()
-            .find(|cell| cell.symbol() == first && cell.fg != Color::Reset)
-            .map(|cell| cell.fg)
-            .or_else(|| {
-                buf.content
-                    .iter()
-                    .find(|cell| cell.symbol() == first)
-                    .map(|cell| cell.bg)
+            .find(|cell| cell.symbol() == first)
+            .map(|cell| {
+                if cell.bg == Color::Reset {
+                    cell.fg
+                } else {
+                    cell.bg
+                }
             })
     }
 

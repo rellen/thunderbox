@@ -554,10 +554,17 @@ The field `unit_color` changes that rule. It has two values:
   chart of a tile does not change.
 - A number with no unit has no part to colour. The symbol `—` is not a unit,
   and it keeps its style.
-- A gauge draws its number on the bar. When the field is `false`, a unit on the
-  filled part of the bar shows plain text on the colour of the bar. The digits
-  there show the colour that the gauge gives to the text of its label. A reader can find the unit hard to read on a light
-  bar colour such as yellow.
+- A gauge draws its number on the bar, and it decides the colour of each cell of
+  the number by itself:
+  - A cell on the filled part of the bar takes a dark foreground. It keeps the
+    colour of the bar as its background. The digits and the unit both take the
+    dark colour, and the field `unit_color` changes nothing there. The field
+    `bar_text` of the theme states the dark colour. Its default is black.
+  - A digit on the empty part takes the colour of the bar.
+  - A unit on the empty part takes the colour of plain text when the field is
+    `false`. It takes the colour of the bar when the field is `true`.
+  - A number can stand over the end of the filled part. The digits can then be
+    dark while the unit is not.
 - The value `false` is not an error on any panel. The program returns an error
   for the value `true` on a panel that colours no number. The page
   [Dashboard file](dashboard-file.md) lists the errors.
@@ -570,7 +577,9 @@ A program that embeds a panel sets the field `unit_color` of `PanelOptions` to
 The guide [Colour a number by its value](../how-to/colour-a-number-by-its-value.md#colour-the-unit-too)
 shows how to set the field. The decision record
 [ADR 0129](../../contributor/adr/0129-the-unit-of-a-number-takes-the-colour-of-plain-text-and-a-panel-can-colour-it.md)
-states why the default is `false`.
+states why the default is `false`. The decision record
+[ADR 0134](../../contributor/adr/0134-the-number-of-a-gauge-is-dark-where-it-stands-on-the-filled-part-of-the-bar.md)
+states why the number of a gauge is dark on the filled part of the bar.
 
 ## Symbol for a value that a panel cannot show
 

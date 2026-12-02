@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0134](0134-the-number-of-a-gauge-is-dark-where-it-stands-on-the-filled-part-of-the-bar.md) replaces the rule for the unit of a gauge on the filled part of the bar. |
 | Recorded | 2026-12-01 |
 | Source | new |
 | Code | `crates/thunderbox-widgets/src/value.rs` (`NumberFormat::parts`), `crates/thunderbox-widgets/src/panel.rs` (`PanelOptions::unit_color`, `unit_style`), `stat.rs`, `gauge.rs`, `bargauge.rs`, `table.rs`, `grid.rs` of the same folder, `crates/thunderbox-core/src/dashboard.rs` |
