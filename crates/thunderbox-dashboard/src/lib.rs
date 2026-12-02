@@ -14,9 +14,10 @@
 //! [`time_key`] holds the rule that maps a key to a new time range.
 //! [`variable_key`] holds the rule that maps a key to a choice of a variable.
 //! [`row_key`] holds the rule that maps a key to the row panel that it
-//! collapses or expands. thunderbox consumes no key of these rules, so the
-//! program decides which key reaches them. A program that wants another map
-//! ignores these functions.
+//! collapses or expands. [`full_screen_key`] holds the rule that maps a key to
+//! the panel that fills the whole area of the panels. thunderbox consumes no
+//! key of these rules, so the program decides which key reaches them. A program
+//! that wants another map ignores these functions.
 //!
 //! The caller gives [`DashboardRuntime::new`] a `Handle` of its own async
 //! runtime. That runtime must hold the timer of tokio, because this crate holds
@@ -29,6 +30,7 @@
 //! Use [`thunderbox_widgets`] alone when the program already holds its own data.
 //! That way needs no async runtime.
 
+mod full_screen;
 mod grid;
 mod query;
 mod row;
@@ -38,6 +40,7 @@ mod time;
 mod variable;
 mod view;
 
+pub use full_screen::full_screen_key;
 pub use grid::CollapsedRows;
 pub use query::DEFAULT_ANSWER_LIMIT;
 pub use row::row_key;

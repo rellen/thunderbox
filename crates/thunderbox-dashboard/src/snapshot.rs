@@ -51,10 +51,14 @@ impl PanelState {
 ///
 /// A set of queries is the whole group of queries that one refresh sends. The
 /// fields `panels`, `range`, `variables` and `updated_at` always come from one
-/// set of queries, and a refresh never separates them. Two fields come from
-/// elsewhere. The field `refreshing` reports the set of queries which runs now.
-/// The field `collapsed` holds the row panels that the runtime holds collapsed
-/// now.
+/// set of queries, and a refresh never separates them. Three fields come from
+/// elsewhere:
+///
+/// - the field `refreshing` reports the set of queries which runs now;
+/// - the field `collapsed` holds the row panels that the runtime holds
+///   collapsed now;
+/// - the field `full_screen` holds the panel that the runtime shows on the
+///   whole area now.
 ///
 /// A panel that the renderer drops is the one exception. No query of such a
 /// panel ran, so its answer comes from an older set of queries. That answer
@@ -107,6 +111,17 @@ pub struct Snapshot {
     /// come from the set of queries in `panels`. The renderer reads it, so the
     /// renderer and the runtime hide the same panels.
     pub collapsed: CollapsedRows,
+    /// The panel that fills the whole area of the panels, or `None` while the
+    /// screen shows every panel.
+    ///
+    /// The full screen is the state in which one panel fills the whole area of
+    /// the panels. The runtime owns this field, as it owns `collapsed`, and it
+    /// writes each change into the channel at once.
+    /// [`crate::DashboardView::render`] reads it, so the renderer and the
+    /// runtime show the same panel. The runtime asks a data source about no
+    /// other panel in that state, and each other panel keeps the answer that
+    /// it holds.
+    pub full_screen: Option<usize>,
 }
 
 impl Snapshot {

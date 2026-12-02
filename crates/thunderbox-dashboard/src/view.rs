@@ -11,7 +11,7 @@ use thunderbox_widgets::{
     StatPanel, TablePanel, Theme, TimeLabels, TimeSeriesPanel, TopPanel, draws_a_panel,
 };
 
-use crate::grid::{hidden, owners, places};
+use crate::grid::{hidden, owners, places_of_screen};
 use crate::snapshot::{PanelState, Snapshot};
 
 /// The answer that [`DashboardView::handle_key`] returns.
@@ -87,6 +87,26 @@ impl DashboardView {
         self.selected
     }
 
+    /// Selects the panel at this position.
+    ///
+    /// The selection follows the panel of the full screen. The full screen is
+    /// the state in which one panel fills the whole area of the panels. On the
+    /// full screen, [`crate::full_screen_key`] takes the keys `Tab` and
+    /// `BackTab`, and it names the panel that the screen shows next. The
+    /// program passes that panel to this method. The selection then holds the
+    /// last panel of the full screen when a person returns to the dashboard.
+    ///
+    /// A program that does not call this method keeps a correct screen. The
+    /// panel of the full screen draws as the selected panel all the same.
+    /// After the return, the selection then holds the panel that the key `z`
+    /// showed first.
+    ///
+    /// A position past the last panel selects no panel. The next `Tab` selects
+    /// a panel again.
+    pub fn select(&mut self, index: usize) {
+        self.selected = index;
+    }
+
     /// States whether the dashboard has the attention of the person.
     ///
     /// The program decides this. A program that holds a dashboard beside its
@@ -127,6 +147,13 @@ impl DashboardView {
     /// The keys `Enter` and `Space` are not in the list above either. The
     /// program binds them, and it passes them to [`crate::row_key`]. This
     /// method reports that it used neither of them.
+    ///
+    /// The keys `z` and `Esc` are not in the list above either. The program
+    /// binds them, and it passes them to [`crate::full_screen_key`]. This
+    /// method reports that it used neither of them. On the full screen, the
+    /// program also passes `Tab` and `BackTab` to that function first. That
+    /// function takes both keys there, so they never reach this method in
+    /// that state.
     pub fn handle_key(&mut self, key: Key, dashboard: &Dashboard, snapshot: &Snapshot) -> Consumed {
         if !self.focused {
             return Consumed::No;
@@ -172,8 +199,16 @@ impl DashboardView {
     /// The method draws no panel that a collapsed row panel hides. The field
     /// [`Snapshot::collapsed`] states which row panels are collapsed, and
     /// [`crate::DashboardRuntime`] asks no data source about such a panel.
+    ///
+    /// The field [`Snapshot::full_screen`] can name one panel. The method then
+    /// draws that panel alone, and the panel fills the whole area. The panel
+    /// draws with every rule of its kind, at that size. The full screen shows
+    /// the panel that a person selected. That panel therefore draws as the
+    /// selected panel while the dashboard has the attention of the person.
+    /// [`crate::DashboardRuntime`] asks no data source about each other panel
+    /// in that state.
     pub fn render(&self, dashboard: &Dashboard, snapshot: &Snapshot, area: Rect, buf: &mut Buffer) {
-        let placed = places(dashboard, &snapshot.collapsed, area);
+        let placed = places_of_screen(dashboard, &snapshot.collapsed, snapshot.full_screen, area);
         let owners = owners(dashboard);
         let widths = self.label_widths(dashboard, snapshot, &placed);
         for (index, panel) in dashboard.panels.iter().enumerate() {
@@ -215,8 +250,13 @@ impl DashboardView {
     /// The count holds no panel that a collapsed row panel hides, because a
     /// person chose to hide it. It holds a row panel that takes no line of the
     /// terminal.
+    ///
+    /// On the full screen, the count describes that screen too. It holds the
+    /// panel of the full screen when the whole area is under 3 cells in a
+    /// direction, and it holds no other panel. A terminal that is too small for
+    /// the dashboard can therefore show one panel, and the count is then 0.
     pub fn dropped_panels(&self, dashboard: &Dashboard, snapshot: &Snapshot, area: Rect) -> usize {
-        places(dashboard, &snapshot.collapsed, area)
+        places_of_screen(dashboard, &snapshot.collapsed, snapshot.full_screen, area)
             .into_iter()
             .zip(&dashboard.panels)
             .filter(|(place, panel)| match place {
@@ -344,7 +384,11 @@ impl DashboardView {
         buf: &mut Buffer,
     ) {
         let data = self.data(index, snapshot);
-        let selected = self.focused && index == self.selected;
+        // The renderer draws one panel alone on the full screen, and that
+        // panel is the panel that a person selected. The field names only a
+        // panel that shows data, and this method draws no row panel.
+        let selected =
+            self.focused && (index == self.selected || snapshot.full_screen == Some(index));
         let options = PanelOptions::from_panel(panel);
         let title = panel.title.as_str();
         match panel.kind {
@@ -442,6 +486,11 @@ pub enum Key {
     /// [`DashboardView::handle_key`] never uses this key. The program keeps
     /// it, and it can pass the key to [`crate::row_key`].
     Enter,
+    /// The key `Esc`.
+    ///
+    /// [`DashboardView::handle_key`] never uses this key. The program keeps
+    /// it, and it can pass the key to [`crate::full_screen_key`].
+    Esc,
     /// A key that holds one character.
     Char(char),
     /// A key that thunderbox does not name.
@@ -468,7 +517,7 @@ fn draws_a_row(place: Rect) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grid::{CollapsedRows, panel_width};
+    use crate::grid::{CollapsedRows, panel_width, places};
 
     /// Returns the place of one panel, while every row panel is expanded.
     fn place_of(dashboard: &Dashboard, index: usize, area: Rect) -> Rect {
@@ -643,5 +692,155 @@ grid = { x = 0, y = 13, w = 24, h = 6 }
                 );
             }
         }
+    }
+
+    /// Returns the text that a buffer holds, one line for each row.
+    fn screen_text(buf: &Buffer) -> String {
+        (0..buf.area.height)
+            .map(|y| {
+                (buf.area.x..buf.area.x + buf.area.width)
+                    .map(|x| buf[(x, buf.area.y + y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Returns a snapshot of the dashboard of the widths, with this full
+    /// screen.
+    fn full(dashboard: &Dashboard, full_screen: Option<usize>) -> Snapshot {
+        Snapshot {
+            full_screen,
+            ..Snapshot::loading(dashboard.panels.len(), dashboard.time.clone())
+        }
+    }
+
+    /// Draws the dashboard of the widths, and returns the buffer.
+    fn drawn_with(view: &DashboardView, snapshot: &Snapshot, area: Rect) -> Buffer {
+        let dashboard = Dashboard::from_toml(WIDTHS).expect("The dashboard must be correct.");
+        let mut buf = Buffer::empty(area);
+        view.render(&dashboard, snapshot, area, &mut buf);
+        buf
+    }
+
+    /// The full screen draws one panel, and its border holds the four corners
+    /// of the area.
+    #[test]
+    fn the_full_screen_draws_one_panel_on_the_whole_area_and_no_other_title() {
+        let dashboard = Dashboard::from_toml(WIDTHS).expect("The dashboard must be correct.");
+        let titles: Vec<&str> = dashboard.panels.iter().map(|p| p.title.as_str()).collect();
+        for (index, title) in titles.iter().enumerate() {
+            let area = Rect::new(3, 1, 80, 24);
+            let buf = drawn_with(&DashboardView::new(), &full(&dashboard, Some(index)), area);
+            let text = screen_text(&buf);
+            assert!(
+                text.contains(title),
+                "The panel {title:?} must draw. {text}"
+            );
+            for other in titles.iter().filter(|other| *other != title) {
+                assert!(
+                    !text.contains(other),
+                    "The full screen of {title:?} must not draw {other:?}. {text}"
+                );
+            }
+            for (x, y) in [
+                (area.left(), area.top()),
+                (area.right() - 1, area.top()),
+                (area.left(), area.bottom() - 1),
+                (area.right() - 1, area.bottom() - 1),
+            ] {
+                assert_ne!(
+                    buf[(x, y)].symbol(),
+                    " ",
+                    "The border of {title:?} must reach the corner ({x}, {y}). {text}"
+                );
+            }
+        }
+    }
+
+    /// The renderer drops the panel of the full screen only when the whole area
+    /// is under 3 cells in a direction. The count then holds that one panel,
+    /// and no panel of the dashboard.
+    #[test]
+    fn the_count_of_the_dropped_panels_on_the_full_screen_counts_the_one_panel() {
+        let dashboard = Dashboard::from_toml(WIDTHS).expect("The dashboard must be correct.");
+        let view = DashboardView::default();
+        for width in 0..=12_u16 {
+            for height in 0..=12_u16 {
+                let area = Rect::new(2, 2, width, height);
+                let expected = usize::from(width < 3 || height < 3);
+                assert_eq!(
+                    view.dropped_panels(&dashboard, &full(&dashboard, Some(4)), area),
+                    expected,
+                    "A terminal of {width} cells by {height} cells."
+                );
+            }
+        }
+    }
+
+    /// A terminal that is too small for the dashboard still shows one panel on
+    /// the whole area. ADR 0139 in `docs/contributor/adr` states the rule.
+    #[test]
+    fn the_full_screen_draws_a_panel_that_the_dashboard_drops() {
+        let dashboard = Dashboard::from_toml(WIDTHS).expect("The dashboard must be correct.");
+        let area = Rect::new(0, 0, 40, 5);
+        let view = DashboardView::new();
+        assert_eq!(
+            view.dropped_panels(&dashboard, &full(&dashboard, None), area),
+            dashboard.panels.len(),
+            "The dashboard must drop every panel on this area."
+        );
+        let text = screen_text(&drawn_with(&view, &full(&dashboard, Some(1)), area));
+        assert!(
+            text.contains("narrow"),
+            "The full screen must draw the panel. {text}"
+        );
+        assert_eq!(
+            view.dropped_panels(&dashboard, &full(&dashboard, Some(1)), area),
+            0
+        );
+    }
+
+    /// A view that leaves the full screen draws the buffer that it drew before
+    /// it entered. ADR 0139 in `docs/contributor/adr` states the rule.
+    #[test]
+    fn a_view_that_enters_and_leaves_the_full_screen_draws_the_buffer_of_before() {
+        let dashboard = Dashboard::from_toml(WIDTHS).expect("The dashboard must be correct.");
+        let view = DashboardView::new();
+        for (width, height) in [(0, 0), (20, 6), (80, 24), (110, 32), (200, 60)] {
+            let area = Rect::new(1, 1, width, height);
+            let before = drawn_with(&view, &full(&dashboard, None), area);
+            let inside = drawn_with(&view, &full(&dashboard, Some(0)), area);
+            let after = drawn_with(&view, &full(&dashboard, None), area);
+            assert_eq!(before, after, "The area holds {width} by {height} cells.");
+            if width >= 3 && height >= 3 {
+                assert_ne!(before, inside, "The area holds {width} by {height} cells.");
+            }
+        }
+    }
+
+    /// The panel of the full screen is the panel that a person selected. It
+    /// draws as that panel, also when the program did not move the selection.
+    #[test]
+    fn the_panel_of_the_full_screen_draws_as_the_selected_panel() {
+        let dashboard = Dashboard::from_toml(WIDTHS).expect("The dashboard must be correct.");
+        let area = Rect::new(0, 0, 60, 20);
+        let mut follows = DashboardView::new();
+        follows.select(2);
+        assert_eq!(follows.selected(), 2, "The view must take the selection.");
+        let behind = DashboardView::new();
+        let snapshot = full(&dashboard, Some(2));
+        assert_eq!(
+            drawn_with(&follows, &snapshot, area),
+            drawn_with(&behind, &snapshot, area),
+            "The panel must draw as the selected panel in both views."
+        );
+        let mut elsewhere = DashboardView::new();
+        elsewhere.set_focused(false);
+        assert_ne!(
+            drawn_with(&elsewhere, &snapshot, area),
+            drawn_with(&behind, &snapshot, area),
+            "A view that does not have the attention selects no panel."
+        );
     }
 }

@@ -26,8 +26,8 @@ use thunderbox_core::{
     Dashboard, PanelKind, RelativeTime, TimeRange, TimeWindow, Timestamp, TitleBarLine, now_ms,
 };
 use thunderbox_dashboard::{
-    Consumed, DashboardRuntime, DashboardView, Key, Snapshot, Variables, row_key, time_key,
-    variable_key,
+    Consumed, DashboardRuntime, DashboardView, Key, Snapshot, Variables, full_screen_key, row_key,
+    time_key, variable_key,
 };
 use thunderbox_source_sysinfo::{KIND as SYSINFO_KIND, Usage, UsageReader};
 use thunderbox_widgets::{
@@ -61,7 +61,8 @@ Options:
     -V, --version    Write the version and stop.
 
 Keys:
-    q, Esc    Stop the program.
+    q         Stop the program.
+    Esc       Stop the program. While z shows one panel, show every panel again.
     Ctrl+C    Stop the program.
     Tab       Select the next panel.
     Shift+Tab Select the panel before.
@@ -78,6 +79,9 @@ Keys:
     [         Take the choice before it, on the variable that you selected.
     Enter     Collapse or expand the row panel that you selected.
     Space     Do what Enter does.
+    z         Show the selected panel alone, in the whole area of the panels.
+              Tab and Shift+Tab then show another panel. Press z or Esc to
+              show every panel again.
 ";
 
 /// The part of the sentence of a window that follows the clock behind, which
@@ -1210,6 +1214,35 @@ fn split_screen(area: Rect, variable_height: u16, dropped: impl Fn(Rect) -> usiz
     }
 }
 
+/// Divides the screen into its rows for the snapshot that the frame draws.
+///
+/// The full screen is the state in which one panel fills the whole area of the
+/// panels. That state keeps the rows of the dashboard. The function therefore
+/// decides the title bar by the panels that the dashboard drops, and not by
+/// the panels that the full screen drops. The panel of the full screen then
+/// takes exactly the area that the panels of the dashboard take. The program
+/// reports the same area to the runtime in both states, so a change of the
+/// state starts no wait of a new area. ADR 0139 in `docs/contributor/adr`
+/// states the rule.
+fn screen_areas(
+    area: Rect,
+    variable_height: u16,
+    view: &DashboardView,
+    dashboard: &Dashboard,
+    snapshot: &Snapshot,
+) -> ScreenAreas {
+    // A copy of the snapshot with no full screen counts the panels that the
+    // dashboard drops. The program makes the copy only on the full screen.
+    let every_panel = snapshot.full_screen.map(|_| Snapshot {
+        full_screen: None,
+        ..snapshot.clone()
+    });
+    let layout = every_panel.as_ref().unwrap_or(snapshot);
+    split_screen(area, variable_height, |area| {
+        view.dropped_panels(dashboard, layout, area)
+    })
+}
+
 /// Returns the text of the row that names each variable.
 ///
 /// The row writes the label of each variable and the value that it holds.
@@ -1238,8 +1271,8 @@ fn variable_row_text(variables: &Variables, width: u16) -> String {
 
 /// Returns the key of thunderbox that answers a key of the terminal.
 ///
-/// The program keeps `q`, `Esc`, `Ctrl+C`, and `r` before it calls this
-/// function. It reads the keys of the time range from the result. thunderbox
+/// The program keeps `q`, `Ctrl+C`, and `r` before it calls this function. It
+/// reads the keys of the time range from the result. thunderbox
 /// names the keys that it can read, and every other key becomes
 /// [`Key::Other`].
 fn translate(code: KeyCode) -> Key {
@@ -1249,6 +1282,7 @@ fn translate(code: KeyCode) -> Key {
         KeyCode::Left => Key::Left,
         KeyCode::Right => Key::Right,
         KeyCode::Enter => Key::Enter,
+        KeyCode::Esc => Key::Esc,
         KeyCode::Char(c) => Key::Char(c),
         _ => Key::Other,
     }
@@ -1366,7 +1400,8 @@ impl<'a> RowFacts<'a> {
 ///   moment that the refresh which made it read.
 /// - The selection, the marker, and the focus of the view change only when the
 ///   loop applies an event.
-/// - The row panels that a person collapsed belong to the snapshot.
+/// - The row panels that a person collapsed belong to the snapshot. The panel
+///   of the full screen belongs to the snapshot as well.
 /// - The window that the status row names comes from the time range and from
 ///   the snapshot. The time range changes only when the loop applies an
 ///   event. The title bar names the same range, and the bar facts hold it.
@@ -1509,10 +1544,16 @@ fn apply_events(
 /// The function reads the snapshot again for each key. An earlier key of the
 /// same burst can change the snapshot, and the key `Enter` that collapses a
 /// row panel is such a key. The next `Tab` must skip the panels that the row
-/// panel hides now.
+/// panel hides now. The key `z` changes the snapshot as well, and the next
+/// `Tab` must then show the next panel on the whole area.
+///
+/// The keys `q` and `Ctrl+C` stop the program in every state. The key `Esc`
+/// stops it only while the screen shows every panel. On the full screen, the
+/// rule of the full screen takes `Esc` first, and the screen then shows every
+/// panel again.
 fn apply_key(key: KeyEvent, dash: &mut DashboardRuntime, view: &mut DashboardView) -> bool {
     match key.code {
-        KeyCode::Char('q') | KeyCode::Esc => return true,
+        KeyCode::Char('q') => return true,
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             return true;
         }
@@ -1523,6 +1564,22 @@ fn apply_key(key: KeyEvent, dash: &mut DashboardRuntime, view: &mut DashboardVie
         _ => {}
     }
     let translated = translate(key.code);
+    // The program owns the keys of the full screen as well, and
+    // `thunderbox_dashboard::full_screen_key` holds the rule alone. On the
+    // full screen, that function takes `Tab` and `BackTab` before the view
+    // can read them. The selection then follows the panel on the screen.
+    // ADR 0139 in `docs/contributor/adr` states the rule.
+    let snapshot = dash.snapshot();
+    if let Some(full) = full_screen_key(translated, view.selected(), dash.dashboard(), &snapshot) {
+        dash.set_full_screen(full);
+        if let Some(panel) = full {
+            view.select(panel);
+        }
+        return false;
+    }
+    if key.code == KeyCode::Esc {
+        return true;
+    }
     // The program owns each key of the time range. thunderbox consumes none of
     // them, and `thunderbox_dashboard::time_key` holds the rule alone. ADR 0035
     // in `docs/contributor/adr` states that rule. That function asks for no
@@ -1645,9 +1702,7 @@ fn draw_frame(
             variables: top,
             body,
             status,
-        } = split_screen(frame.area(), variable_height, |area| {
-            view.dropped_panels(dashboard, snapshot, area)
-        });
+        } = screen_areas(frame.area(), variable_height, view, dashboard, snapshot);
         panel_area = body.as_size();
         view.render(dashboard, snapshot, body, frame.buffer_mut());
 
@@ -1673,6 +1728,9 @@ fn draw_frame(
         let text = status_row(
             &StatusFacts {
                 errors: snapshot.error_count(),
+                // On the full screen, the count holds the one panel of that
+                // screen. The row names it only when the area is too small for
+                // that panel.
                 dropped: view.dropped_panels(dashboard, snapshot, body),
                 variable: rows.variable_error.as_deref(),
                 age,
@@ -2647,6 +2705,22 @@ mod tests {
         }
     }
 
+    /// The key `Esc` stops the program only while the screen shows every
+    /// panel, so the help text must not name it beside `q` alone.
+    #[test]
+    fn the_help_text_names_the_keys_of_the_full_screen() {
+        for row in [
+            "    q         Stop the program.",
+            "    Esc       Stop the program. While z shows one panel, show every panel again.",
+            "    z         Show the selected panel alone, in the whole area of the panels.",
+        ] {
+            assert!(
+                HELP.contains(row),
+                "The help text must hold this row. {row}"
+            );
+        }
+    }
+
     /// Returns the arguments of one command line, as the program receives them.
     fn line(arguments: &[&str]) -> Vec<OsString> {
         arguments.iter().map(OsString::from).collect()
@@ -3277,6 +3351,294 @@ mod tests {
             snapshots.has_changed().unwrap_or(false),
             "The receiver must report the collapse."
         );
+    }
+
+    /// Returns the text of a dashboard of four stat panels and one variable.
+    fn four_panels_and_a_variable() -> String {
+        let mut text = four_panels();
+        text.push_str("[[variable]]\nname = \"job\"\noptions = [\"web\", \"db\"]\n");
+        text
+    }
+
+    /// Returns the text of a dashboard of two rows of two stat panels.
+    fn two_rows_of_two() -> String {
+        let mut text = "title = \"rows\"\n[source.test]\nkind = \"testdata\"\n".to_string();
+        for index in 0..4 {
+            text.push_str(&format!(
+                "[[panel]]\ntitle = \"p{index}\"\nkind = \"stat\"\n\
+                 grid = {{ x = {}, y = {}, w = 12, h = 4 }}\n\
+                 [[panel.target]]\nsource = \"test\"\nexpr = \"ramp\"\n",
+                (index % 2) * 12,
+                (index / 2) * 4
+            ));
+        }
+        text
+    }
+
+    /// The key `z` shows the selected panel on the whole area. The key `Esc`
+    /// then shows every panel again, and the program still runs. The key `Esc`
+    /// in the dashboard stops the program, as before.
+    #[test]
+    fn the_key_z_shows_the_selected_panel_and_esc_returns_and_a_second_esc_stops() {
+        let (_async_runtime, mut dash) = runtime_of(&four_panels());
+        let mut view = DashboardView::new();
+        let events = vec![press(KeyCode::Tab), press(KeyCode::Char('z'))];
+        assert_eq!(
+            apply_events(events, &mut dash, &mut view),
+            Outcome::Applied(2)
+        );
+        assert_eq!(
+            dash.full_screen(),
+            Some(1),
+            "The key z must show the panel 1."
+        );
+        assert_eq!(
+            apply_events(vec![press(KeyCode::Esc)], &mut dash, &mut view),
+            Outcome::Applied(1),
+            "The key Esc on the full screen must not stop the program."
+        );
+        assert_eq!(
+            dash.full_screen(),
+            None,
+            "The key Esc must show every panel."
+        );
+        assert_eq!(
+            apply_events(vec![press(KeyCode::Esc)], &mut dash, &mut view),
+            Outcome::Stop,
+            "The key Esc in the dashboard must stop the program."
+        );
+    }
+
+    #[test]
+    fn the_key_z_on_the_full_screen_shows_every_panel_again() {
+        let (_async_runtime, mut dash) = runtime_of(&four_panels());
+        let mut view = DashboardView::new();
+        let events = vec![press(KeyCode::Char('z')), press(KeyCode::Char('z'))];
+        assert_eq!(
+            apply_events(events, &mut dash, &mut view),
+            Outcome::Applied(2)
+        );
+        assert_eq!(dash.full_screen(), None);
+    }
+
+    #[test]
+    fn the_keys_q_and_control_c_stop_the_program_on_the_full_screen() {
+        for stop in [
+            press(KeyCode::Char('q')),
+            Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        ] {
+            let (_async_runtime, mut dash) = runtime_of(&four_panels());
+            let mut view = DashboardView::new();
+            let events = vec![press(KeyCode::Char('z')), stop, press(KeyCode::Tab)];
+            assert_eq!(apply_events(events, &mut dash, &mut view), Outcome::Stop);
+            assert_eq!(
+                dash.full_screen(),
+                Some(0),
+                "The key z came before the stop."
+            );
+            assert_eq!(
+                view.selected(),
+                0,
+                "The key after the stop must reach nothing."
+            );
+        }
+    }
+
+    /// The key `z` does nothing for a row panel. On the full screen, the key
+    /// `Tab` shows the next panel, it skips the row panel, and the selection
+    /// follows it. The key `Esc` leaves the selection on the last panel that
+    /// the screen showed.
+    #[test]
+    fn tab_on_the_full_screen_shows_the_next_panel_and_the_selection_follows_it() {
+        let (_async_runtime, mut dash) = runtime_of(&one_row_of_three());
+        let mut view = DashboardView::new();
+        assert_eq!(
+            apply_events(vec![press(KeyCode::Char('z'))], &mut dash, &mut view),
+            Outcome::Applied(1)
+        );
+        assert_eq!(
+            dash.full_screen(),
+            None,
+            "A row panel cannot fill the area."
+        );
+
+        let events = vec![
+            press(KeyCode::Tab),
+            press(KeyCode::Char('z')),
+            press(KeyCode::Tab),
+            press(KeyCode::Tab),
+        ];
+        apply_events(events, &mut dash, &mut view);
+        assert_eq!(dash.full_screen(), Some(3));
+        assert_eq!(view.selected(), 3);
+        apply_events(vec![press(KeyCode::Tab)], &mut dash, &mut view);
+        assert_eq!(
+            dash.full_screen(),
+            Some(1),
+            "The key Tab must skip the row panel."
+        );
+        assert_eq!(view.selected(), 1);
+        apply_events(vec![press(KeyCode::BackTab)], &mut dash, &mut view);
+        assert_eq!(
+            dash.full_screen(),
+            Some(3),
+            "The key BackTab must skip it too."
+        );
+        apply_events(vec![press(KeyCode::Esc)], &mut dash, &mut view);
+        assert_eq!(dash.full_screen(), None);
+        assert_eq!(
+            view.selected(),
+            3,
+            "The selection must stay on the last panel."
+        );
+    }
+
+    /// One burst of three keys is one wake, and it draws one frame. ADR 0094
+    /// in `docs/contributor/adr` states the rule.
+    #[test]
+    fn a_burst_of_z_and_two_tab_keys_shows_the_third_panel_in_one_frame() {
+        let (_async_runtime, mut dash) = runtime_of(&four_panels());
+        let mut view = DashboardView::new();
+        let events = read_burst(
+            WAKE,
+            queue_of(vec![
+                press(KeyCode::Char('z')),
+                press(KeyCode::Tab),
+                press(KeyCode::Tab),
+            ]),
+        )
+        .expect("The queue must not fail.");
+        assert_eq!(events.len(), 3, "One wake must read the whole burst.");
+        assert_eq!(
+            apply_events(events, &mut dash, &mut view),
+            Outcome::Applied(3)
+        );
+        assert_eq!(dash.full_screen(), Some(2));
+        assert_eq!(view.selected(), 2);
+
+        let variables = Variables::default();
+        let last = facts(&variables).into_owned();
+        let mut now = facts(&variables);
+        now.events += 3;
+        assert!(draws(&last, &now), "The burst must draw a frame.");
+        let drawn = now.into_owned();
+        let mut next_wake = facts(&variables);
+        next_wake.events += 3;
+        assert!(
+            !draws(&drawn, &next_wake),
+            "The next wake must draw no second frame for the same burst."
+        );
+    }
+
+    /// Each other key keeps its work on the full screen, and no such key
+    /// leaves the full screen.
+    #[test]
+    fn each_other_key_keeps_its_work_on_the_full_screen() {
+        let (async_runtime, mut dash) = runtime_of(&four_panels_and_a_variable());
+        let mut view = DashboardView::new();
+        let settle = || {
+            async_runtime.block_on(async { tokio::time::sleep(Duration::from_millis(300)).await });
+        };
+        apply_events(vec![press(KeyCode::Char('z'))], &mut dash, &mut view);
+        assert_eq!(dash.full_screen(), Some(0));
+        settle();
+
+        let mut snapshots = dash.subscribe();
+        let _ = snapshots.borrow_and_update();
+        apply_events(vec![press(KeyCode::Char('r'))], &mut dash, &mut view);
+        assert!(
+            snapshots.has_changed().unwrap_or(false),
+            "The key r must start a set of queries."
+        );
+
+        let declared = dash.time_range().clone();
+        apply_events(vec![press(KeyCode::Char('-'))], &mut dash, &mut view);
+        assert_ne!(
+            *dash.time_range(),
+            declared,
+            "The key - must widen the range."
+        );
+
+        let marker = view.marker();
+        apply_events(vec![press(KeyCode::Char('m'))], &mut dash, &mut view);
+        assert_ne!(view.marker(), marker, "The key m must change the marker.");
+
+        let values = dash.variables().values();
+        apply_events(vec![press(KeyCode::Char(']'))], &mut dash, &mut view);
+        assert_ne!(
+            dash.variables().values(),
+            values,
+            "The key ] must take another choice."
+        );
+        assert_eq!(
+            dash.full_screen(),
+            Some(0),
+            "No such key may leave the full screen."
+        );
+    }
+
+    /// The full screen keeps the rows of the program, so its panel takes
+    /// exactly the area of the panels of the dashboard. The panel then draws
+    /// its border round that whole area. The heights below include screens on
+    /// which the dashboard leaves no row to the title bar.
+    #[test]
+    fn the_panel_of_the_full_screen_takes_the_whole_area_of_the_panels() {
+        let dashboard =
+            Dashboard::from_toml(&two_rows_of_two()).expect("The dashboard is correct.");
+        let view = DashboardView::new();
+        let count = dashboard.panels.len();
+        let plain = Snapshot::loading(count, dashboard.time.clone());
+        let full = Snapshot {
+            full_screen: Some(3),
+            ..Snapshot::loading(count, dashboard.time.clone())
+        };
+        let mut title_bars = 0;
+        for (width, height) in [
+            (110, 32),
+            (80, 24),
+            (40, 12),
+            (40, 9),
+            (30, 8),
+            (30, 7),
+            (20, 6),
+            (12, 5),
+            (10, 4),
+            (8, 3),
+        ] {
+            for variable_height in [0, 1] {
+                let screen = Rect::new(0, 0, width, height);
+                let of_dashboard = screen_areas(screen, variable_height, &view, &dashboard, &plain);
+                let of_full = screen_areas(screen, variable_height, &view, &dashboard, &full);
+                assert_eq!(
+                    of_full, of_dashboard,
+                    "The full screen must keep each row. The screen holds {width} by \
+                     {height} cells, and the row of the variables holds {variable_height} \
+                     rows."
+                );
+                title_bars += usize::from(of_full.title.height > 0);
+                let body = of_full.body;
+                if body.width < 3 || body.height < 3 {
+                    continue;
+                }
+                let mut buf = ratatui::buffer::Buffer::empty(screen);
+                view.render(&dashboard, &full, body, &mut buf);
+                for (x, y) in [
+                    (body.left(), body.top()),
+                    (body.right() - 1, body.top()),
+                    (body.left(), body.bottom() - 1),
+                    (body.right() - 1, body.bottom() - 1),
+                ] {
+                    assert_ne!(
+                        buf[(x, y)].symbol(),
+                        " ",
+                        "The border must reach ({x}, {y}). The screen holds {width} by \
+                         {height} cells, and the row of the variables holds \
+                         {variable_height} rows."
+                    );
+                }
+            }
+        }
+        assert!(title_bars > 0, "Some screens must hold the title bar.");
     }
 
     /// Draws a dashboard that holds one panel into a buffer of 30 cells, and

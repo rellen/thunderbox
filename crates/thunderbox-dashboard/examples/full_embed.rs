@@ -8,11 +8,19 @@
 //! only the keys that it does not want. ADR 0015 in `docs/contributor/adr` states this
 //! promise.
 //!
-//! The program also binds the keys of the time range, the keys of a variable,
-//! and the keys of a row panel. thunderbox consumes none of them.
-//! `thunderbox_dashboard::time_key`, `thunderbox_dashboard::variable_key` and
-//! `thunderbox_dashboard::row_key` hold the rules that map such a key, and the
-//! program decides which key reaches each rule.
+//! The program also binds four groups of keys:
+//!
+//! - the keys of the time range;
+//! - the keys of a variable;
+//! - the keys of a row panel;
+//! - the keys of the full screen.
+//!
+//! The full screen is the state in which one panel fills the whole area of the
+//! panels. thunderbox consumes none of these keys.
+//! `thunderbox_dashboard::time_key`, `thunderbox_dashboard::variable_key`,
+//! `thunderbox_dashboard::row_key`, and `thunderbox_dashboard::full_screen_key`
+//! hold the rules that map such a key, and the program decides which key
+//! reaches each rule.
 //!
 //! The dashboard of this example declares no variable, so the row of the
 //! variables holds nothing and takes no line. A person who adds a
@@ -36,7 +44,8 @@ use ratatui::widgets::{Block, Paragraph};
 use thunderbox_core::{Dashboard, now_ms};
 use thunderbox_dashboard::widgets::Theme;
 use thunderbox_dashboard::{
-    Consumed, DashboardRuntime, DashboardView, Key, Variables, row_key, time_key, variable_key,
+    Consumed, DashboardRuntime, DashboardView, Key, Variables, full_screen_key, row_key, time_key,
+    variable_key,
 };
 use thunderbox_source::Registry;
 use thunderbox_source_testdata::TestData;
@@ -375,7 +384,7 @@ async fn run() -> io::Result<()> {
             // The program reads each key first, and it keeps the keys that it
             // wants. thunderbox never sees them.
             match key.code {
-                KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
+                KeyCode::Char('q') => return Ok(()),
                 KeyCode::Char('r') => {
                     own_message = "The program asked thunderbox to run the queries again.";
                     dash.refresh();
@@ -389,9 +398,36 @@ async fn run() -> io::Result<()> {
                 KeyCode::Left => Key::Left,
                 KeyCode::Right => Key::Right,
                 KeyCode::Enter => Key::Enter,
+                KeyCode::Esc => Key::Esc,
                 KeyCode::Char(c) => Key::Char(c),
                 _ => Key::Other,
             };
+            // The program binds the keys of the full screen itself, and
+            // `full_screen_key` holds that rule alone. The key `z` shows the
+            // selected panel alone, and the key `z` or `Esc` shows every panel
+            // again. On the full screen, the function takes `Tab` and
+            // `BackTab` before the view can read them, so it comes before the
+            // view. The selection follows the panel on the screen.
+            let snapshot = dash.snapshot();
+            if let Some(full) =
+                full_screen_key(translated, view.selected(), dash.dashboard(), &snapshot)
+            {
+                own_message = if full.is_some() {
+                    "The program showed one panel on the whole area of thunderbox."
+                } else {
+                    "The program showed every panel again."
+                };
+                dash.set_full_screen(full);
+                if let Some(panel) = full {
+                    view.select(panel);
+                }
+                continue;
+            }
+            // The key `Esc` stops the program while the screen shows every
+            // panel. The rule of the full screen took it in the other state.
+            if key.code == KeyCode::Esc {
+                return Ok(());
+            }
             // The program binds the keys of the time range itself. thunderbox
             // consumes none of them, and `time_key` holds the rule alone. That
             // function asks for no range when the key changes nothing.

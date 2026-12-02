@@ -239,6 +239,9 @@ pub async fn run_all(
         // the state that the channel holds into this snapshot, so a set of
         // queries never carries a state of its own.
         collapsed: CollapsedRows::default(),
+        // The runtime owns the full screen as well, and `publish` writes it in
+        // the same way.
+        full_screen: None,
     }
 }
 

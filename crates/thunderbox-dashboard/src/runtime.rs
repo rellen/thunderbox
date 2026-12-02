@@ -15,7 +15,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 
-use crate::grid::{CollapsedRows, hidden, panel_width, places};
+use crate::grid::{CollapsedRows, fill_panel, hidden, panel_width, places_of_screen};
 use crate::query::{PanelJob, PanelQueries, load_choices, run_all};
 use crate::snapshot::{PanelState, Snapshot};
 use crate::variable::{Choices, Variables};
@@ -148,6 +148,16 @@ pub struct DashboardRuntime {
     /// and the renderer reads that copy. [`DashboardRuntime::toggle_row`]
     /// changes it.
     collapsed: CollapsedRows,
+    /// The panel that fills the whole area of the panels, or `None` while the
+    /// screen shows every panel.
+    ///
+    /// The runtime asks a data source for nothing about each other panel in
+    /// that state. It asks for the points of the whole area for this panel.
+    /// Each snapshot carries a copy of this value, and the renderer
+    /// reads that copy. [`DashboardRuntime::set_full_screen`] changes it. The
+    /// value never names a row panel, and never a position past the last
+    /// panel.
+    full_screen: Option<usize>,
     range: TimeRange,
     /// The choices of each variable, and the value that each one holds.
     variables: Variables,
@@ -247,6 +257,7 @@ impl DashboardRuntime {
             area_changed_at: Instant::now(),
             area_wait_since: None,
             collapsed,
+            full_screen: None,
             range,
             variables,
             choices,
@@ -548,6 +559,75 @@ impl DashboardRuntime {
         &self.collapsed
     }
 
+    /// Shows one panel on the whole area of the panels, or every panel.
+    ///
+    /// The full screen is the state in which one panel fills the whole area of
+    /// the panels. The value `Some(panel)` shows the panel at that position
+    /// alone, and the value `None` shows every panel again.
+    /// [`crate::full_screen_key`] maps a key to this value. The method does
+    /// nothing for a row panel, which shows no data, and for a position past
+    /// the last panel. It also does nothing for a value that equals the state
+    /// that the runtime holds, so a program can pass the same state again.
+    ///
+    /// The method writes the new state into the snapshot that the channel
+    /// holds, so the next frame draws it. A set of queries that started before
+    /// the change keeps the new state when it answers. The method then compares
+    /// the point limit of each panel before and after the change:
+    ///
+    /// - A panel that the new screen draws, and whose point limit changed,
+    ///   starts a set of queries at once. The panel of the full screen takes
+    ///   the width of the whole area, so its point limit grows. The panels that
+    ///   a return to the dashboard shows held no point limit, so they count as
+    ///   well. Each panel keeps the answer that it holds, and it draws that
+    ///   answer at the new size until the set answers.
+    /// - A change that only hides panels starts no set of queries. A panel
+    ///   that holds the whole width of the grid already asks for the points of
+    ///   the whole area. The runtime clears the error of each panel that it
+    ///   hides, because no later set of queries reaches such a panel.
+    ///
+    /// The change starts its set of queries at once, and it does not wait as a
+    /// new area waits. The program reports the same area of the panels in both
+    /// states. One key is also one change, and not a stream of areas. A key
+    /// that a person holds down therefore costs one set for each repeat, as a
+    /// key of a row panel does.
+    ///
+    /// On the full screen, the runtime asks a data source for nothing about
+    /// each other panel. Each such panel keeps the answer that it holds, as a
+    /// panel that a collapsed row panel hides does. A return to the dashboard
+    /// therefore draws those answers at once.
+    ///
+    /// The panel of the full screen fills the area also when a collapsed row
+    /// panel hides it. [`crate::full_screen_key`] never asks for such a panel,
+    /// and a later collapse changes no place on the full screen.
+    pub fn set_full_screen(&mut self, panel: Option<usize>) {
+        if panel.is_some() && fill_panel(&self.dashboard, panel).is_none() {
+            return;
+        }
+        if panel == self.full_screen {
+            return;
+        }
+        let before = self.point_limits();
+        self.full_screen = panel;
+        self.tx
+            .send_modify(|held| Arc::make_mut(held).full_screen = panel);
+        let changed = self
+            .point_limits()
+            .iter()
+            .zip(&before)
+            .any(|(after, before)| after.is_some() && after != before);
+        if changed {
+            self.refresh();
+        } else {
+            self.clear_the_error_of_each_panel_that_the_area_drops();
+        }
+    }
+
+    /// Returns the panel that fills the whole area of the panels, or `None`
+    /// while the screen shows every panel.
+    pub fn full_screen(&self) -> Option<usize> {
+        self.full_screen
+    }
+
     /// Sets the time range that every panel shares, and starts the queries
     /// again.
     ///
@@ -588,10 +668,17 @@ impl DashboardRuntime {
     /// interval late starts one refresh. The next one is due at the first
     /// moment of the clock that lies after that wake.
     ///
-    /// A refresh that something else started sets the clock again. The key
-    /// for a refresh, a new variable, a new time range, a new area, and a
-    /// collapsed row each start one. The next refresh is then due one interval
-    /// after that start.
+    /// A refresh that something else started sets the clock again. Each of
+    /// these events starts one:
+    ///
+    /// - the key for a refresh;
+    /// - a new variable;
+    /// - a new time range;
+    /// - a new area;
+    /// - a collapsed row;
+    /// - a change of the full screen.
+    ///
+    /// The next refresh is then due one interval after that start.
     ///
     /// A caller that wakes only at its own period starts each refresh up to one
     /// period late, and the error does not add up. A caller can wake at the
@@ -856,6 +943,12 @@ impl DashboardRuntime {
     /// without one. The runtime knows which row panels are collapsed before
     /// any caller reports an area.
     ///
+    /// On the full screen, the value is `None` for each panel except the panel
+    /// of the full screen. That panel takes the width of the whole area, or
+    /// the width `ASSUMED_WIDTH` while no caller has reported an area.
+    /// [`crate::grid::places_of_screen`] holds the place, and the renderer
+    /// reads the same function.
+    ///
     /// A panel that holds few cells asks for few points. The default dashboard
     /// holds a panel of 8 grid columns of 24, and that panel asked for the
     /// points of the whole area before this rule. It asked for about three
@@ -876,10 +969,12 @@ impl DashboardRuntime {
     fn limits_for(&self, area: Option<Size>) -> Vec<Option<u32>> {
         let subcells = self.marker.horizontal_subcells();
         let hidden = hidden(&self.dashboard, &self.collapsed);
+        let full = fill_panel(&self.dashboard, self.full_screen);
         let placed = area.map(|area| {
-            places(
+            places_of_screen(
                 &self.dashboard,
                 &self.collapsed,
+                self.full_screen,
                 Rect::new(0, 0, area.width, area.height),
             )
         });
@@ -888,11 +983,19 @@ impl DashboardRuntime {
             .iter()
             .enumerate()
             .map(|(index, panel)| {
-                if panel.kind == PanelKind::Row || hidden[index] {
+                if panel.kind == PanelKind::Row {
                     return None;
                 }
                 let Some(placed) = &placed else {
-                    let width = panel_width(panel.grid, ASSUMED_WIDTH);
+                    // No caller has reported an area. The panel of the full
+                    // screen takes the whole assumed width, and the screen
+                    // shows no other panel.
+                    let width = match full {
+                        Some(full) if full == index => ASSUMED_WIDTH,
+                        Some(_) => return None,
+                        None if hidden[index] => return None,
+                        None => panel_width(panel.grid, ASSUMED_WIDTH),
+                    };
                     return Some(max_data_points(width, subcells));
                 };
                 let place = placed[index]?;
@@ -1066,6 +1169,7 @@ impl DashboardRuntime {
                     let mut no_answer = Snapshot::loading(panel_count, range.clone());
                     no_answer.variables = values.clone();
                     no_answer.collapsed = held.collapsed.clone();
+                    no_answer.full_screen = held.full_screen;
                     no_answer.refreshing = true;
                     *held = Arc::new(no_answer);
                 }
@@ -1250,6 +1354,9 @@ fn publish(
         // panels starts no set of queries, so the set that runs does not stop.
         // Its answer must not carry the state from before that collapse.
         snapshot.collapsed = held.collapsed.clone();
+        // The full screen follows the same rule. A change that only hides
+        // panels starts no set of queries either.
+        snapshot.full_screen = held.full_screen;
         *held = Arc::new(snapshot);
         true
     })
@@ -1871,5 +1978,74 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
             };
             assert_eq!(queries.plot_dots, None);
         }
+    }
+
+    /// Returns a runtime of two charts side by side, and a row panel below
+    /// them. Each chart states a round step and an axis inside the plot.
+    fn two_charts_beside_a_row(handle: Handle) -> DashboardRuntime {
+        let mut text = String::from("title = \"t\"\n[source.one]\nkind = \"testdata\"\n");
+        for i in 0..2_u16 {
+            text.push_str(&format!(
+                "[[panel]]\ntitle = \"p{i}\"\nkind = \"timeseries\"\n\
+                 step = \"round\"\naxis = \"inside\"\n\
+                 grid = {{ x = {}, y = 0, w = 12, h = 8 }}\n\
+                 [[panel.target]]\nsource = \"one\"\nexpr = \"sine\"\n",
+                i * 12
+            ));
+        }
+        text.push_str(
+            "[[panel]]\ntitle = \"r\"\nkind = \"row\"\ngrid = { x = 0, y = 8, w = 24, h = 1 }\n",
+        );
+        let dashboard = Dashboard::from_toml(&text).expect("The dashboard must be correct.");
+        DashboardRuntime::new(dashboard, Registry::new(), handle).expect("The runtime must start.")
+    }
+
+    /// Returns the columns of dots that a job asks for, or `None` for a job
+    /// that asks nothing.
+    fn asked_dots(job: &PanelJob) -> Option<Option<(u32, u32)>> {
+        match job {
+            PanelJob::Ask(queries) => Some(queries.plot_dots),
+            PanelJob::Skip(_) => None,
+        }
+    }
+
+    /// The panel of the full screen asks for the columns of the plot of the
+    /// whole area. The plot of an area of 100 cells holds 98 cells inside the
+    /// border, which are 196 columns of dots with the braille marker. On the
+    /// grid, the panel holds 50 cells, so its plot holds 96 columns of dots.
+    /// The other chart asks for nothing.
+    #[test]
+    fn the_full_screen_gives_the_plot_of_its_panel_the_columns_of_the_whole_area() {
+        let async_runtime = tokio::runtime::Runtime::new().expect("The test needs a runtime.");
+        let mut runtime = two_charts_beside_a_row(async_runtime.handle().clone());
+        runtime.set_panel_area(Size::new(100, 30));
+        let jobs = runtime.panel_jobs(Kept::Answers);
+        for job in &jobs[..2] {
+            assert_eq!(
+                asked_dots(job),
+                Some(Some((96, 96))),
+                "Each chart must ask for the plot of its place on the grid."
+            );
+        }
+
+        runtime.set_full_screen(Some(1));
+        let jobs = runtime.panel_jobs(Kept::Answers);
+        assert_eq!(asked_dots(&jobs[0]), None, "The screen does not show p0.");
+        assert_eq!(asked_dots(&jobs[1]), Some(Some((196, 196))));
+        assert_eq!(asked_dots(&jobs[2]), None, "A row panel asks nothing.");
+    }
+
+    /// A caller that reports no area keeps the width `ASSUMED_WIDTH`. The panel
+    /// of the full screen takes that whole width, and no other panel asks.
+    #[test]
+    fn a_runtime_with_no_area_gives_the_panel_of_the_full_screen_the_assumed_width() {
+        let async_runtime = tokio::runtime::Runtime::new().expect("The test needs a runtime.");
+        let mut runtime = two_charts_beside_a_row(async_runtime.handle().clone());
+        assert_eq!(runtime.point_limits(), vec![Some(80), Some(80), None]);
+        runtime.set_full_screen(Some(0));
+        assert_eq!(
+            runtime.point_limits(),
+            vec![Some(max_data_points(ASSUMED_WIDTH, 2)), None, None]
+        );
     }
 }

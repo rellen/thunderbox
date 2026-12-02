@@ -1348,3 +1348,70 @@ fn a_screen_of_four_rows_holds_no_title_bar() {
     );
     assert!(!rows.iter().any(|row| row.contains("UTC")), "{rows:?}");
 }
+
+/// Returns `true` when a row of the screen holds this title of a panel.
+///
+/// The title stands in the top border of the panel. The function reads each
+/// row of the screen, so it finds the title wherever the panel starts.
+fn shows_title(rows: &[String], title: &str) -> bool {
+    rows.iter().any(|row| row.contains(title))
+}
+
+/// The key `z` shows the selected panel on the whole area of the panels. The
+/// screen then holds the title of that panel and no other title. The key `Esc`
+/// shows every panel again, and the program still runs. ADR 0139 in
+/// `docs/contributor/adr` records the rule.
+#[test]
+fn the_key_z_shows_one_panel_title_and_esc_shows_every_title_again() {
+    let path = write_dashboard("quiet-full.toml", QUIET_DASHBOARD);
+    let mut screen = Screen::start(&path, 80, 24);
+    let started = screen.after_a_tick();
+    let rows = screen.rows(80, 24);
+    assert!(
+        shows_title(&rows, "ramp") && shows_title(&rows, "sine"),
+        "{rows:?}"
+    );
+
+    screen.type_bytes(b"z");
+    assert!(
+        screen.draws_more_than(started, Duration::from_millis(700)),
+        "The key z must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(200));
+    let rows = screen.rows(80, 24);
+    assert!(
+        shows_title(&rows, "ramp"),
+        "The selected panel must stay. {rows:?}"
+    );
+    assert!(
+        !shows_title(&rows, "sine"),
+        "The full screen must show no other panel. {rows:?}"
+    );
+    assert!(
+        rows[1].starts_with('╭') && rows[1].trim_end().ends_with('╮'),
+        "The panel must fill the width of the area. {rows:?}"
+    );
+
+    let shown = screen.frames();
+    screen.type_bytes(b"\x1b");
+    assert!(
+        screen.draws_more_than(shown, Duration::from_millis(700)),
+        "The key Esc must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(200));
+    let rows = screen.rows(80, 24);
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        shows_title(&rows, "ramp") && shows_title(&rows, "sine"),
+        "The key Esc must show every panel again. {rows:?}"
+    );
+    assert!(
+        screen
+            .child
+            .try_wait()
+            .expect("The test must be able to ask about the program.")
+            .is_none(),
+        "The key Esc on the full screen must not stop the program."
+    );
+    screen.stop();
+}

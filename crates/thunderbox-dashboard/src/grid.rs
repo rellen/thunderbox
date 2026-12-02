@@ -231,6 +231,57 @@ pub(crate) fn places(
         .collect()
 }
 
+/// Returns the panel that fills the whole area, or `None` when the screen
+/// shows the dashboard.
+///
+/// The full screen is the state in which one panel fills the whole area of the
+/// panels. The value `full_screen` names that panel. The function returns it
+/// when it names a panel that shows data. A row panel shows no data, so it
+/// cannot fill the area, and a position past the last panel names no panel.
+/// The screen shows the dashboard in both of those cases.
+///
+/// [`crate::DashboardRuntime::set_full_screen`] takes no such value, so the
+/// runtime never holds one. A program can still build a snapshot by hand, and
+/// this function keeps the renderer safe from it.
+pub(crate) fn fill_panel(dashboard: &Dashboard, full_screen: Option<usize>) -> Option<usize> {
+    full_screen.filter(|index| {
+        dashboard
+            .panels
+            .get(*index)
+            .is_some_and(|panel| panel.kind != PanelKind::Row)
+    })
+}
+
+/// Returns the place of each panel inside an area, for the screen that the
+/// state shows.
+///
+/// The screen shows the dashboard while `full_screen` names no panel that
+/// [`fill_panel`] accepts. The function then returns the places of [`places`],
+/// with no change.
+///
+/// On the full screen, the panel of the full screen takes the whole area, and
+/// every other panel takes no place. The renderer then draws no other panel,
+/// and the runtime asks a data source about no other panel. The panel of the
+/// full screen takes the area also when a collapsed row panel hides it. The
+/// collapse decides the places of the dashboard, and the full screen shows one
+/// panel alone.
+///
+/// The renderer and the runtime both read this function, so the two parts
+/// agree about the full screen as they agree about the grid.
+pub(crate) fn places_of_screen(
+    dashboard: &Dashboard,
+    collapsed: &CollapsedRows,
+    full_screen: Option<usize>,
+    area: Rect,
+) -> Vec<Option<Rect>> {
+    let Some(full) = fill_panel(dashboard, full_screen) else {
+        return places(dashboard, collapsed, area);
+    };
+    (0..dashboard.panels.len())
+        .map(|index| (index == full).then_some(area))
+        .collect()
+}
+
 /// Returns the number of grid rows that a dashboard holds.
 ///
 /// The rows of a grid belong to the dashboard, and the area holds none of them.
@@ -738,6 +789,80 @@ grid = { x = 12, y = 14, w = 12, h = 6 }
                         );
                     }
                 }
+            }
+        }
+    }
+
+    /// The areas that the tests of the full screen read. Each one starts at
+    /// another cell, so a place that ignored the start would fail.
+    fn areas_of_the_full_screen() -> Vec<Rect> {
+        let mut areas = Vec::new();
+        for width in [0_u16, 1, 2, 3, 7, 24, 80, 110, 200] {
+            for height in [0_u16, 1, 2, 3, 5, 24, 60] {
+                areas.push(Rect::new(4, 2, width, height));
+            }
+        }
+        areas
+    }
+
+    /// The panel of the full screen takes the whole area, and every other
+    /// panel takes no place. The renderer therefore draws one panel, and the
+    /// runtime asks about one panel.
+    #[test]
+    fn the_panel_of_the_full_screen_takes_the_whole_area_and_no_other_panel_takes_a_place() {
+        let dash = rows();
+        for state in [vec![], vec![1], vec![3]] {
+            for full in [0_usize, 2, 4, 5] {
+                for area in areas_of_the_full_screen() {
+                    let placed = places_of_screen(&dash, &collapsed(&state), Some(full), area);
+                    for (index, place) in placed.iter().enumerate() {
+                        let expected = (index == full).then_some(area);
+                        assert_eq!(
+                            *place, expected,
+                            "The panel {index} has a wrong place. The full screen names \
+                             {full}, the area is {area:?}, and the collapsed row panels \
+                             are {state:?}."
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A row panel shows no data, so it cannot fill the area. A position that
+    /// holds no panel cannot fill it either. The screen then shows the
+    /// dashboard. The runtime never holds such a state, and the renderer draws
+    /// a snapshot that a program built by hand in this way.
+    #[test]
+    fn a_full_screen_that_names_a_row_panel_or_no_panel_gives_the_places_of_the_dashboard() {
+        let dash = rows();
+        for state in [vec![], vec![1]] {
+            for full in [1_usize, 3, 6, 99] {
+                for area in areas_of_the_full_screen() {
+                    assert_eq!(
+                        places_of_screen(&dash, &collapsed(&state), Some(full), area),
+                        places(&dash, &collapsed(&state), area),
+                        "The full screen names {full}, the area is {area:?}, and the \
+                         collapsed row panels are {state:?}."
+                    );
+                }
+            }
+        }
+    }
+
+    /// A screen with no full screen draws the dashboard of before. This test
+    /// holds that rule at the step of the place. ADR 0139 in
+    /// `docs/contributor/adr` states the rule.
+    #[test]
+    fn no_full_screen_gives_the_places_of_the_dashboard() {
+        let dash = rows();
+        for state in [vec![], vec![1], vec![3], vec![1, 3]] {
+            for area in areas_of_the_full_screen() {
+                assert_eq!(
+                    places_of_screen(&dash, &collapsed(&state), None, area),
+                    places(&dash, &collapsed(&state), area),
+                    "The area is {area:?}, and the collapsed row panels are {state:?}."
+                );
             }
         }
     }
