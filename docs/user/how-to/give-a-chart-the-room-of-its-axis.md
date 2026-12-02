@@ -155,6 +155,8 @@ source = "test"
 expr = "sine"
 ```
 
+![Three charts of one sine. The first chart draws the line of the axis of time and a row of labels below it. The second chart writes the labels into the line, and its plot holds one row more. The third chart writes the labels into the line of the form inside with time.](../../media/time_labels.gif)
+
 What to expect:
 
 - The line of the axis of time stands in the last row inside the border. The

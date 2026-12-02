@@ -142,6 +142,60 @@ def stack_dashboard(align):
     return STACK_DASHBOARD.replace("ALIGN", line)
 
 
+# The dashboard of the time_labels scene. It is the dashboard of the how-to
+# guide "Give a chart the room of its axis". The first chart keeps the time
+# labels below the line of the axis of time. The second chart and the third
+# chart state `time_labels = "in the line"`, so each plot takes the row below
+# the line. The title of a panel names its axis and the row of its labels.
+TIME_LABELS_DASHBOARD = """
+title = "time labels"
+refresh = "1s"
+
+[time]
+from = "now-1m"
+to = "now"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "full, below"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+grid = { x = 0, y = 0, w = 8, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "full, in the line"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+time_labels = "in the line"
+grid = { x = 8, y = 0, w = 8, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "inside, in the line"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+axis = "inside with time"
+time_labels = "in the line"
+grid = { x = 16, y = 0, w = 8, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+"""
+
+
 # The dashboard of the axis_inside scene. It holds three time series panels, one
 # for each form of the field `axis` that draws the ends of the range inside the
 # plot. The title of a panel names its form. Each chart holds a sine over the
@@ -1002,6 +1056,21 @@ SCENES = {
             # The testdata data source builds the points of the whole window at
             # once, so each chart is full from the first frame.
             (4.0, ""),
+            (0.4, "q"),  # Stop the program.
+        ],
+    },
+    # This scene records the field `time_labels`. A reader compares the plot of
+    # the first chart with the two plots that take the row of the labels. The
+    # labels stay at their cells while the data moves.
+    "time_labels": {
+        "program": "target/debug/thunderbox",
+        "dashboard": TIME_LABELS_DASHBOARD,
+        "cols": 80,
+        "rows": 12,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so each chart is full from the first frame.
+            (3.0, ""),
             (0.4, "q"),  # Stop the program.
         ],
     },

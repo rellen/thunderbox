@@ -59,6 +59,7 @@ picture of that scene in place of `docs/media/demo.gif`.
 | `help` | The program with the option `--help`. The program writes the help text, and it stops. | [The command line](../user/reference/command-line.md) |
 | `full_screen` | A dashboard of four panels over the data source testdata. The key `Tab` selects the chart `load`, and the key `z` shows it on the whole area of the panels. The key `Tab` then shows the gauge `memory`, and the key `Esc` shows every panel again. The status row ends with the hint `z full screen` in the dashboard, and it starts with `esc back` on the full screen. | [Show one panel on the whole screen](../user/how-to/show-one-panel-on-the-whole-screen.md) |
 | `axis_inside` | Three time series panels over the data source testdata, one for each form of the field `axis` that draws the ends of the range inside the plot. The title of a panel names its form. | [Give a chart the room of its axis](../user/how-to/give-a-chart-the-room-of-its-axis.md) |
+| `time_labels` | Three time series panels over the data source testdata. The first panel draws its time labels below the line of the axis of time. The second panel and the third panel state `time_labels = "in the line"`, with the axis `full` and the axis `inside with time`. The title of a panel names its axis and the row of its labels. | [Give a chart the room of its axis](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) |
 | `wrong_unit` | A dashboard with a panel that states the unit "byte". The program writes one message to the error output, and it stops with the code 1. | [Numbers and units](../user/reference/numbers-and-units.md) |
 | `zero_refresh` | A dashboard that states `refresh = "0s"`. The program writes one message to the error output, and it stops with the code 1. | [The dashboard file](../user/reference/dashboard-file.md) |
 
@@ -76,6 +77,11 @@ takes the colour of its own value.
 The scene `axis_inside` also holds a dashboard of its own. Its three panels
 draw the same sine on the fixed axis from 0 to 100, so a reader compares the
 three forms of the field `axis`.
+
+The scene `time_labels` holds the dashboard of the how-to guide that shows the
+field `time_labels`. Its three panels draw the same sine on the fixed axis from
+0 to 100. A reader compares the plot of the first panel with the two plots that
+take the row of the labels.
 
 The scene `not_a_terminal` holds the key `output` with the value `file`. The
 script then sends the standard output of the program to a temporary file, and
