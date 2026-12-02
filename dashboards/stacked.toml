@@ -1,0 +1,77 @@
+# This file shows the stacked chart. A chart that states stack_series = true
+# draws each series on top of the sum of the series before it. The first target lies at the
+# bottom, and the upper edge of the last band is the sum of all the series.
+# ADR 0140 in docs/contributor/adr records the rules.
+#
+# Each panel reads the data source testdata, so the file shows no data of this
+# machine. The queries cpu.user and cpu.system of testdata have the names that
+# a later query of the data source sysinfo can take. ADR 0141 records why
+# sysinfo does not answer them yet.
+title = "stacked"
+refresh = "1s"
+
+[time]
+from = "now-2m"
+to = "now"
+
+[source.test]
+kind = "testdata"
+
+# The second data source returns three series for each query.
+[source.three]
+kind = "testdata"
+series = 3
+seed = 7
+
+# This panel shows the whole share of the processor as two bands. The share of
+# user code lies at the bottom, and the share of system code lies on top of it.
+# The upper edge is the whole share. The axis runs from 0 to 100 percent.
+[[panel]]
+title = "cpu"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+stack_series = true
+grid = { x = 0, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "cpu.user"
+legend = "user"
+[[panel.target]]
+source = "test"
+expr = "cpu.system"
+legend = "system"
+
+# This panel shows the same two series with no stack. Each area starts at the
+# bottom of the axis, and the areas lie one behind the other.
+[[panel]]
+title = "cpu with no stack"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+grid = { x = 12, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "cpu.user"
+legend = "user"
+[[panel.target]]
+source = "test"
+expr = "cpu.system"
+legend = "system"
+
+# This panel shows three series in three bands. The legend names the top band
+# first. Each series reaches 100, so the panel states a top of 300.
+[[panel]]
+title = "three series"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 300
+stack_series = true
+grid = { x = 0, y = 8, w = 24, h = 8 }
+[[panel.target]]
+source = "three"
+expr = "random_walk"
+legend = "walk {{series}}"

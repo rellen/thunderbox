@@ -57,6 +57,15 @@ enum Shape {
     /// and 100. It has the label `core` and the unit `percent`, as the query
     /// `cpu.cores` of the sysinfo data source has.
     CpuCores,
+    /// The share of the processor that user code takes, in percent. The
+    /// signal moves slowly between 5 and 65. A stacked chart draws it below
+    /// the share of system code (ADR 0141 in `docs/contributor/adr`).
+    CpuUser,
+    /// The share of the processor that system code takes, in percent. The
+    /// signal moves slowly between 2 and 27, so the sum of the two shares
+    /// stays between 7 and 92. The signal does not follow the share of user
+    /// code.
+    CpuSystem,
 }
 
 impl Shape {
@@ -73,9 +82,12 @@ impl Shape {
             "gappy" => Ok(Self::Gappy),
             "temperature.cores" => Ok(Self::Temperature),
             "cpu.cores" => Ok(Self::CpuCores),
+            "cpu.user" => Ok(Self::CpuUser),
+            "cpu.system" => Ok(Self::CpuSystem),
             other => Err(Error::Query(format!(
                 "The data source testdata knows no query {other:?}. The known queries are \
-                 random_walk, sine, ramp, gappy, cpu.cores, temperature.cores, and {PROCESSES}."
+                 random_walk, sine, ramp, gappy, cpu.cores, cpu.user, cpu.system, \
+                 temperature.cores, and {PROCESSES}."
             ))),
         }
     }
@@ -389,6 +401,10 @@ impl TestData {
                 // follow the signal `random_walk` of the same number.
                 35.0 + 60.0 * drift(self.seed, 10_000 + series, t_ms)
             }
+            // The series numbers move by 20 000 and by 30 000, so that no
+            // share follows another signal of the same series.
+            Shape::CpuUser => 5.0 + 60.0 * drift(self.seed, 20_000 + series, t_ms),
+            Shape::CpuSystem => 2.0 + 25.0 * drift(self.seed, 30_000 + series, t_ms),
             Shape::Ramp => {
                 // The rise follows absolute time, and not the window. Each
                 // period starts at 0 and reaches 100 at its end. The value
@@ -732,13 +748,15 @@ mod tests {
     /// One point of an answer: a time and a value that can be a hole.
     type Point = (Timestamp, Option<f64>);
 
-    const SIGNALS: [&str; 6] = [
+    const SIGNALS: [&str; 8] = [
         "random_walk",
         "sine",
         "ramp",
         "gappy",
         "cpu.cores",
         "temperature.cores",
+        "cpu.user",
+        "cpu.system",
     ];
 
     #[test]
@@ -897,6 +915,75 @@ mod tests {
             err.contains("cpu.cores"),
             "The message must list the query of the cores. {err}"
         );
+        assert!(
+            err.contains("cpu.user") && err.contains("cpu.system"),
+            "The message must list the two shares of the processor. {err}"
+        );
+    }
+
+    #[test]
+    fn the_share_of_user_code_and_the_share_of_system_code_add_to_no_more_than_92() {
+        let src = TestData::new();
+        let from = 1_764_500_000_000;
+        let user = answer(&src, "cpu.user", from, from + 600_000, 600);
+        let system = answer(&src, "cpu.system", from, from + 600_000, 600);
+        assert_eq!((user.len(), system.len()), (1, 1), "One series each.");
+        let (mut low_user, mut high_user) = (f64::MAX, f64::MIN);
+        let (mut low_system, mut high_system) = (f64::MAX, f64::MIN);
+        for ((at, user), (system_at, system)) in user[0].iter().zip(&system[0]) {
+            assert_eq!(at, system_at, "The two shares hold the same moments.");
+            let (user, system) = (user.unwrap(), system.unwrap());
+            assert!((5.0..=65.0).contains(&user), "{user}");
+            assert!((2.0..=27.0).contains(&system), "{system}");
+            assert!(user + system <= 92.0, "The sum stays inside 0 to 100.");
+            (low_user, high_user) = (low_user.min(user), high_user.max(user));
+            (low_system, high_system) = (low_system.min(system), high_system.max(system));
+        }
+        assert!(
+            high_user - low_user > 20.0,
+            "The share of user code moves. {low_user} to {high_user}"
+        );
+        assert!(
+            high_system - low_system > 8.0,
+            "The share of system code moves. {low_system} to {high_system}"
+        );
+    }
+
+    #[test]
+    fn the_shares_of_the_processor_carry_the_unit_percent_and_the_range_0_to_100() {
+        let src = TestData::new().with_series(2);
+        for expr in ["cpu.user", "cpu.system"] {
+            let frames = run(&src, expr, 50).unwrap();
+            let (_, numeric) = frames[0].time_series().unwrap();
+            assert_eq!(numeric.len(), 2, "One series for each count of series.");
+            for (series, field) in numeric.iter().enumerate() {
+                assert_eq!(field.name, expr);
+                assert_eq!(field.config.unit.as_deref(), Some("percent"));
+                assert_eq!(
+                    (field.config.min, field.config.max),
+                    (Some(0.0), Some(100.0))
+                );
+                assert_eq!(
+                    field.labels.get("series").map(String::as_str),
+                    Some(series.to_string().as_str())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_share_of_system_code_does_not_follow_the_share_of_user_code() {
+        let src = TestData::new();
+        let from = 1_764_500_000_000;
+        let user = answer(&src, "cpu.user", from, from + 300_000, 300);
+        let system = answer(&src, "cpu.system", from, from + 300_000, 300);
+        // Each share as a part of its own range, from 0 to 1.
+        let apart = user[0]
+            .iter()
+            .zip(&system[0])
+            .map(|((_, u), (_, s))| ((u.unwrap() - 5.0) / 60.0 - (s.unwrap() - 2.0) / 25.0).abs())
+            .fold(0.0, f64::max);
+        assert!(apart > 0.2, "The two shares take two shapes. {apart}");
     }
 
     /// Returns the list of invented processes for a window that ends at `at`.

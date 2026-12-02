@@ -14,6 +14,7 @@ use ratatui_core::style::Color;
 use thunderbox_core::{Dashboard, Field, Frame, QueryRequest, Result};
 use thunderbox_dashboard::{DashboardRuntime, DashboardView};
 use thunderbox_source::{DataSource, Registry, SourceDescriptor};
+use thunderbox_source_testdata::TestData;
 
 mod common;
 
@@ -157,4 +158,75 @@ async fn a_panel_that_does_not_stack_draws_both_series_from_the_bottom() {
             text(&buf)
         );
     }
+}
+
+/// The fixed moment that the test of the example file draws. The values of
+/// the data source testdata depend on the moment alone, so the screen is the
+/// same in each run.
+const MOMENT: i64 = 1_764_500_000_000;
+
+/// Returns the screen of the file `dashboards/stacked.toml`, with a fixed
+/// window of 2 minutes that ends at [`MOMENT`].
+async fn example_screen(w: u16, h: u16) -> Buffer {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dashboards/stacked.toml");
+    let text = std::fs::read_to_string(path).expect("The test must read the file.");
+    let text = text
+        .replace(
+            "from = \"now-2m\"",
+            &format!("from = \"{}\"", MOMENT - 120_000),
+        )
+        .replace("to = \"now\"", &format!("to = \"{MOMENT}\""));
+    let dashboard = Dashboard::from_toml(&text).expect("The example file must load.");
+    let mut sources = Registry::new();
+    for (name, declaration) in &dashboard.sources {
+        let source = TestData::from_declaration(declaration).expect("Each source is testdata.");
+        sources = sources.with(name, Arc::new(source));
+    }
+    let runtime = DashboardRuntime::new(
+        dashboard.clone(),
+        sources,
+        tokio::runtime::Handle::current(),
+    )
+    .expect("The runtime must start.");
+    settle(&runtime).await;
+    let area = Rect::new(0, 0, w, h);
+    let mut buf = Buffer::empty(area);
+    DashboardView::new().render(&dashboard, &runtime.snapshot(), area, &mut buf);
+    buf
+}
+
+#[tokio::test]
+async fn the_example_file_draws_the_share_of_system_code_on_top_of_the_share_of_user_code() {
+    let buf = example_screen(80, 24).await;
+    // The panel `cpu` stands at the top left. Its plot ends at the first corner
+    // of two axes.
+    let (axis_x, axis_y) = (0..buf.area.height)
+        .flat_map(|y| (0..buf.area.width / 2).map(move |x| (x, y)))
+        .find(|&(x, y)| buf[(x, y)].symbol() == "└")
+        .expect("The panel cpu must draw its axes.");
+    let mut both = 0;
+    for x in axis_x + 1..buf.area.width / 2 - 1 {
+        let cells: Vec<Color> = column(&buf, x)[..usize::from(axis_y)]
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        assert!(
+            cells
+                .iter()
+                .all(|c| Some(*c) == FIRST || Some(*c) == SECOND),
+            "The panel holds two colours alone.\n{}",
+            text(&buf)
+        );
+        if cells.first().map(|c| Some(*c)) == Some(SECOND)
+            && cells.last().map(|c| Some(*c)) == Some(FIRST)
+        {
+            both += 1;
+        }
+    }
+    assert!(
+        both > 10,
+        "The system band stands on top of the user band in most columns. {both}\n{}",
+        text(&buf)
+    );
 }

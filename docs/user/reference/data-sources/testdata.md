@@ -17,8 +17,9 @@ The data source has two properties:
 
 - The data does not change between two runs. One window and one seed always
   give the same values.
-- Each value of `random_walk`, `sine`, `ramp`, `gappy`, `cpu.cores`, and
-  `temperature.cores` depends on its own moment alone. A wider panel therefore
+- Each value of `random_walk`, `sine`, `ramp`, `gappy`, `cpu.cores`,
+  `cpu.user`, `cpu.system`, and `temperature.cores` depends on its own moment
+  alone. A wider panel therefore
   shows the same shape at a higher resolution. The same moment keeps its value
   while the window moves. The query `processes` reads the end of the window.
 
@@ -49,13 +50,15 @@ ignores the spaces around the name.
 | `ramp` | A straight rise from 0 to 100 in each period of 60 seconds. The value falls to 0 at the start of the next period. The periods follow the clock, and not the window. |
 | `gappy` | A signal that moves slowly between 0 and 100, with a hole of 10 seconds in each minute. The hole covers the seconds from 30 to 40 of each minute of the clock. |
 | `cpu.cores` | A load that moves slowly between 0 and 100 percent. Each series moves in its own way, and it stands for one core. The series have the label `core`, as the series of the sysinfo query `cpu.cores` have. |
+| `cpu.user` | A share of the processor that user code takes. It moves slowly between 5 and 65 percent. |
+| `cpu.system` | A share of the processor that system code takes. It moves slowly between 2 and 27 percent, and it does not follow `cpu.user`. The sum of the two shares stays between 7 and 92 percent, so a stacked chart of the two stays inside 0 to 100. |
 | `temperature.cores` | A temperature that moves slowly between 35 and 95 degrees Celsius. Each series moves in its own way, and it stands for one core. |
 | `processes` | A list of 12 invented processes. The section below states the list. |
 
 A query of another name gives this error in the panel:
 
 ```
-The data source returned an error. The data source testdata knows no query "NAME". The known queries are random_walk, sine, ramp, gappy, cpu.cores, temperature.cores, and processes.
+The data source returned an error. The data source testdata knows no query "NAME". The known queries are random_walk, sine, ramp, gappy, cpu.cores, cpu.user, cpu.system, temperature.cores, and processes.
 ```
 
 ## Answer of a signal
