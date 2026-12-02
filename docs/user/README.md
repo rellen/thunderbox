@@ -42,6 +42,7 @@ the need of the reader. A person who contributes to thunderbox reads
 | [Draw the download above and the upload below one line](how-to/draw-the-download-above-and-the-upload-below-one-line.md) | Add the field `below` to a target of a time series panel. |
 | [Draw thin bars with space between them](how-to/draw-thin-bars-with-space-between-them.md) | Give a bar gauge panel bars that are thinner than a row. |
 | [Show an earlier window](how-to/show-an-earlier-window.md) | Move and scale the time range with the keys. |
+| [Show one panel on the whole screen](how-to/show-one-panel-on-the-whole-screen.md) | Show the selected panel alone with the key `z`, and return with `Esc`. |
 | [Give a chart the room of its axis](how-to/give-a-chart-the-room-of-its-axis.md) | Add the field `axis` to a time series panel. |
 | [Start each chart of a stack at the same cell](how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | Use the rule `align = "column"`. |
 | [Put a space or a corner beside each panel title](how-to/put-a-space-or-a-corner-beside-each-panel-title.md) | Add the field `title_padding` to the dashboard. |

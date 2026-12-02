@@ -503,6 +503,7 @@ agree about the size of each panel.
 | a panel that the renderer drops | [0024](adr/0024-a-panel-that-the-renderer-drops-asks-for-nothing.md), [0026](adr/0026-panel-state-gains-no-fourth-variant.md), [0031](adr/0031-a-snapshot-waits-in-a-third-case.md) |
 | a stack of charts | [0039](adr/0039-a-stack-of-charts-can-share-one-width.md) |
 | row panels | [0050](adr/0050-a-row-panel-holds-panels-by-their-place.md), [0051](adr/0051-a-row-panel-takes-one-line.md), [0052](adr/0052-the-runtime-owns-the-collapse.md), [0053](adr/0053-a-panel-that-appears-costs-a-set-of-queries.md) |
+| the full screen, on which one panel fills the whole area | [0139](adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md) |
 
 ## 8. The number of points
 
@@ -615,8 +616,10 @@ adds the load average to the bar. [ADR 0119](adr/0119-the-program-draws-a-title-
 records the rule.
 
 The function `status_row` builds the status row from plain values, and it draws
-nothing. It writes the text of `status_text` first, then the hint of
-`with_row_key`, and then the footprint of the program. `with_footprint` adds the
+nothing. It writes the text of `status_text_of` first, then the hint of
+`with_row_key`, then the hint of `with_full_screen_key`, and then the footprint
+of the program. On the full screen, the list of the keys starts with `esc back`,
+and the row shows neither hint. `with_footprint` adds the
 footprint at the right end. It draws the whole footprint when the row holds the
 other texts, two spaces, and the whole footprint. Otherwise it draws the short
 form of `short_footprint`, which has no label, when that form fits. The
@@ -624,7 +627,9 @@ footprint is the share of the processor and the memory that the program takes,
 after the label `thunderbox footprint:`. `status_widget` draws the row as one
 text in one style. [ADR 0127](adr/0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md)
 and [ADR 0133](adr/0133-the-footprint-of-the-program-takes-a-short-form-on-a-narrow-terminal.md)
-record the rule.
+record the rule. [ADR 0139](adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md)
+adds the hint `z full screen`, and the footprint takes the room that the hints
+leave.
 
 The function `title_bar` builds the row. It takes the form of the line as an
 argument, and it draws nothing. The method `Dashboard::title_bar_line_in_effect`
@@ -644,9 +649,22 @@ each group:
 | the time range | `time_key` | [0035](adr/0035-the-program-binds-each-key-of-the-time-range.md), [0093](adr/0093-a-person-can-follow-the-clock-behind-the-present.md), [0076](adr/0076-a-key-that-would-pass-the-limit-leaves-the-range-as-it-was.md) |
 | a variable | `variable_key` | [0043](adr/0043-the-program-binds-each-key-of-a-variable.md) |
 | a row panel | `row_key` | [0054](adr/0054-the-program-binds-enter-and-space.md) |
+| the full screen | `full_screen_key` | [0139](adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md) |
 
 `DashboardView::handle_key` consumes `Tab`, `BackTab`, and `m`, because those
-keys change the view alone.
+keys change the view alone. On the full screen, `full_screen_key` takes `Tab`
+and `BackTab` first, because each one changes the panel that the runtime asks
+about.
+
+The full screen is the state in which one panel fills the whole area of the
+panels. The runtime owns that state, as it owns the collapse, and each snapshot
+carries it. `places_of_screen` of `grid.rs` gives that panel the whole area and
+every other panel no place. The renderer and the runtime both read that
+function. The runtime therefore asks about that panel alone, at the point limit
+of the whole width. A change of the state starts a set of queries at once when
+a panel that the new screen draws holds a new point limit. The program keeps
+the rows of the dashboard on the full screen, so it reports the same area of
+the panels in both states. `screen_areas` of `main.rs` holds that rule.
 
 ## 11. The libraries, the build, and the licence
 
@@ -742,6 +760,7 @@ documents of each feature that exists.
 | the field `axis` of a time series panel, which draws the ends of the range inside the plot | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#axes-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md) | 0126 |
 | the field `border` of a grid panel, which draws lines between the cells, a frame, and a box round each cell | [reference of the dashboard file](../user/reference/dashboard-file.md#border-of-a-grid), [reference](../user/reference/panels/grid.md#lines-between-the-cells), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#draw-lines-between-the-cells) | 0125 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |
+| the full screen, on which the key `z` shows the selected panel alone | [how-to](../user/how-to/show-one-panel-on-the-whole-screen.md), [reference](../user/reference/command-line.md#rules-of-the-keys-of-the-full-screen), [explanation](../user/explanation/two-ways-into-another-program.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0139 |
 | the field `title_bar_line`, which draws a line through the title bar | [reference of the dashboard file](../user/reference/dashboard-file.md#field-title_bar_line), [how-to](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md#draw-a-line-through-the-title-bar), [reference](../user/reference/command-line.md#title-bar) | 0124 |
 | the title bar, which shows the title, the time range, the refresh rate, the load average, and the time now | [reference](../user/reference/command-line.md#title-bar), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0119, 0122 |
 | the footprint of the program, which the status row shows at its right end | [reference](../user/reference/command-line.md#footprint-of-the-program), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0122, 0127, 0133 |

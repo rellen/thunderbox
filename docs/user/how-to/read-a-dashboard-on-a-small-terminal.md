@@ -34,6 +34,11 @@ Do one of these steps:
   of each panel below those two panels.
 - Put the panels that you do not read under a row panel, and collapse that row
   panel. The panels that remain then share the free rows.
+- Press `Tab` until the selection reaches the panel, and then press `z`. The
+  panel fills the whole area of the panels, and it asks its data source for its
+  data. Press `Esc` to show every panel again. The guide
+  [Show one panel on the whole screen](show-one-panel-on-the-whole-screen.md)
+  gives the steps.
 
 ## Calculate the height that a panel needs
 

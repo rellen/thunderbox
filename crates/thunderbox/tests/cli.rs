@@ -1256,18 +1256,19 @@ fn a_dashboard_that_reads_this_machine_shows_the_load_average_in_the_first_row_a
     );
 }
 
-/// A terminal of 100 columns holds the list of the keys and two spaces. It
-/// holds the short form of the footprint, and it does not hold the label. The
-/// short form ends at the last cell of the row. The test checks the form of
-/// each part and not its value. ADR 0133 in `docs/contributor/adr` records the
-/// rule.
+/// A terminal of 115 columns holds the list of the keys, the hint of the full
+/// screen, and two spaces. It holds the short form of the footprint, and it
+/// does not hold the label. The short form ends at the last cell of the row.
+/// The test checks the form of each part and not its value. ADR 0133 in
+/// `docs/contributor/adr` records the rule. ADR 0139 added the hint, which
+/// takes 15 cells before the footprint.
 #[test]
-fn a_terminal_of_100_columns_shows_the_short_form_of_the_footprint_with_no_label() {
+fn a_terminal_of_115_columns_shows_the_short_form_of_the_footprint_with_no_label() {
     let path = write_dashboard("machine-short.toml", MACHINE_DASHBOARD);
-    let screen = Screen::start(&path, 100, 24);
+    let screen = Screen::start(&path, 115, 24);
     screen.after_a_tick();
     let _ = std::fs::remove_file(&path);
-    let rows = screen.rows(100, 24);
+    let rows = screen.rows(115, 24);
     let last = &rows[23];
     assert!(
         last.starts_with("q quit"),
@@ -1359,17 +1360,22 @@ fn shows_title(rows: &[String], title: &str) -> bool {
 
 /// The key `z` shows the selected panel on the whole area of the panels. The
 /// screen then holds the title of that panel and no other title. The key `Esc`
-/// shows every panel again, and the program still runs. ADR 0139 in
-/// `docs/contributor/adr` records the rule.
+/// shows every panel again, and the program still runs. The status row names
+/// the key `z` in the dashboard, and it names the key `Esc` first on the full
+/// screen. ADR 0139 in `docs/contributor/adr` records the rule.
 #[test]
 fn the_key_z_shows_one_panel_title_and_esc_shows_every_title_again() {
     let path = write_dashboard("quiet-full.toml", QUIET_DASHBOARD);
-    let mut screen = Screen::start(&path, 80, 24);
+    let mut screen = Screen::start(&path, 100, 24);
     let started = screen.after_a_tick();
-    let rows = screen.rows(80, 24);
+    let rows = screen.rows(100, 24);
     assert!(
         shows_title(&rows, "ramp") && shows_title(&rows, "sine"),
         "{rows:?}"
+    );
+    assert!(
+        rows[23].starts_with("q quit") && rows[23].trim_end().ends_with("z full screen"),
+        "The status row of the dashboard must name the key z. {rows:?}"
     );
 
     screen.type_bytes(b"z");
@@ -1378,7 +1384,7 @@ fn the_key_z_shows_one_panel_title_and_esc_shows_every_title_again() {
         "The key z must draw a frame."
     );
     thread::sleep(Duration::from_millis(200));
-    let rows = screen.rows(80, 24);
+    let rows = screen.rows(100, 24);
     assert!(
         shows_title(&rows, "ramp"),
         "The selected panel must stay. {rows:?}"
@@ -1391,6 +1397,10 @@ fn the_key_z_shows_one_panel_title_and_esc_shows_every_title_again() {
         rows[1].starts_with('╭') && rows[1].trim_end().ends_with('╮'),
         "The panel must fill the width of the area. {rows:?}"
     );
+    assert!(
+        rows[23].starts_with("esc back  q quit") && !rows[23].contains("z full screen"),
+        "The status row of the full screen must name the key Esc first. {rows:?}"
+    );
 
     let shown = screen.frames();
     screen.type_bytes(b"\x1b");
@@ -1399,11 +1409,15 @@ fn the_key_z_shows_one_panel_title_and_esc_shows_every_title_again() {
         "The key Esc must draw a frame."
     );
     thread::sleep(Duration::from_millis(200));
-    let rows = screen.rows(80, 24);
+    let rows = screen.rows(100, 24);
     let _ = std::fs::remove_file(&path);
     assert!(
         shows_title(&rows, "ramp") && shows_title(&rows, "sine"),
         "The key Esc must show every panel again. {rows:?}"
+    );
+    assert!(
+        rows[23].starts_with("q quit") && rows[23].trim_end().ends_with("z full screen"),
+        "The status row of the dashboard must return. {rows:?}"
     );
     assert!(
         screen

@@ -71,8 +71,8 @@ Keys:
     Left      Move the time range back by half of its width.
     Right     Move the time range forward by half of its width.
     -         Make the time range twice as wide.
-    +         Make the time range half as wide.
-    0, =      Return to the time range that the dashboard states.
+    +, =      Make the time range half as wide.
+    0         Return to the time range that the dashboard states.
     f         Hold a time range that follows the clock behind, or make a held one follow it.
     v         Select the next variable of the dashboard.
     ]         Take the choice that follows, on the variable that you selected.
@@ -121,6 +121,24 @@ const KEYS: &str = "q quit  tab next panel  m marker  r refresh  arrows move  -+
 /// only while it fits. A dashboard that holds no row panel never shows it, so
 /// the status row of such a dashboard stays as it was.
 const ROW_KEY: &str = "enter fold";
+
+/// The key hint that the status row adds for the key of the full screen.
+///
+/// The full screen is the state in which one panel fills the whole area of the
+/// panels. The key `z` shows the selected panel in that way. The row adds this
+/// hint after the list of the keys, and after [`ROW_KEY`] when that hint
+/// shows. It adds the hint only while it fits, and only while the screen shows
+/// every panel. [`with_full_screen_key`] holds the rule. ADR 0139 in
+/// `docs/contributor/adr` records it.
+const FULL_SCREEN_KEY: &str = "z full screen";
+
+/// The key that the list of the keys names first on the full screen.
+///
+/// The key `Esc` shows every panel again on the full screen, and it stops the
+/// program at every other time. On the full screen, the list of the keys is
+/// this text, two spaces, and [`KEYS`]. The list then takes 85 cells. ADR 0139
+/// in `docs/contributor/adr` records the rule.
+const BACK_KEY: &str = "esc back";
 
 /// The keys that the row of the variables lists.
 ///
@@ -390,7 +408,7 @@ fn behind(range: &TimeRange, window: Option<TimeWindow>) -> Option<Behind> {
 /// queries waits. A data source that answers at once therefore writes nothing,
 /// and the row does not change on each refresh.
 ///
-/// The `behind` parameter holds the window while that window ends before the
+/// The field `behind` holds the window while that window ends before the
 /// present moment. A held range makes the row state the two moments of the
 /// window, and the sentence stays the same while the window stands still. A
 /// range that follows the clock behind makes the row state the width of the
@@ -402,27 +420,38 @@ fn behind(range: &TimeRange, window: Option<TimeWindow>) -> Option<Behind> {
 /// sentence why the panels are empty. A window that ends at the present moment
 /// writes no sentence, because nothing is out of the ordinary.
 ///
-/// The `variable` parameter holds the sentence of a variable that has no
+/// The field `variable` holds the sentence of a variable that has no
 /// choice. `Variables::error` writes that sentence. The row of the variables
 /// is a row of short labels, so the sentence belongs here.
 ///
-/// The `dropped` parameter holds the number of panels that the renderer drops.
+/// The field `dropped` holds the number of panels that the renderer drops.
 /// thunderbox draws no panel under 3 cells wide or under 3 cells high, and
 /// `DashboardView::dropped_panels` counts those panels. The row names that
 /// count, because such a panel holds no data and reaches no data source. A
-/// person who reads an empty screen learns nothing without that sentence.
+/// person who reads an empty screen learns nothing without that sentence. On
+/// the full screen, the count holds the one panel of that screen. The row
+/// therefore names that panel only when the area is too small for it.
 ///
-/// [`status_row`] calls this function. It then adds the hint of a row panel and
-/// the footprint of the program to this text.
-fn status_text(
-    errors: usize,
-    dropped: usize,
-    variable: Option<&str>,
-    age: Option<Duration>,
-    waits: bool,
-    behind: Option<Behind>,
-    width: u16,
-) -> String {
+/// The field `full_screen` states that one panel fills the whole area of the
+/// panels. The list of the keys then starts with [`BACK_KEY`], and [`KEYS`]
+/// follows it. That list keeps each rule of the list of the dashboard. It
+/// gives way as a whole beside a sentence, and the terminal cuts its end when
+/// it is the only text of a narrow row. ADR 0139 in `docs/contributor/adr`
+/// records the rule.
+///
+/// The function reads no other field of the facts. [`status_row`] calls it,
+/// and it then adds the hints of the keys and the footprint of the program to
+/// this text.
+fn status_text_of(facts: &StatusFacts<'_>, width: u16) -> String {
+    let StatusFacts {
+        errors,
+        dropped,
+        variable,
+        age,
+        waits,
+        behind,
+        ..
+    } = *facts;
     let mut parts: Vec<String> = Vec::new();
     if errors == 1 {
         parts.push("1 panel holds an error.".to_string());
@@ -458,7 +487,13 @@ fn status_text(
     if let Some(seconds) = old_seconds(age) {
         parts.push(format!("The numbers are {seconds} seconds old."));
     }
-    parts.push(KEYS.to_string());
+    // On the full screen, the list names the key that returns first. The list
+    // keeps the rule of the list of the dashboard: it gives way as a whole.
+    if facts.full_screen {
+        parts.push(format!("{BACK_KEY}  {KEYS}"));
+    } else {
+        parts.push(KEYS.to_string());
+    }
     // The row drops the last part while it is too wide. A part that names a
     // window becomes the short form first. A person who reads that the window
     // stands still, or that it moves on, needs the keys that change that. The
@@ -480,6 +515,35 @@ fn status_text(
     parts.join(GAP)
 }
 
+/// Returns the status text of the dashboard for these facts.
+///
+/// The tests of the status row name each fact as an argument. This function
+/// builds the facts of a dashboard that shows every panel, holds no row panel,
+/// and shows no footprint. It then returns the text of [`status_text_of`].
+#[cfg(test)]
+fn status_text(
+    errors: usize,
+    dropped: usize,
+    variable: Option<&str>,
+    age: Option<Duration>,
+    waits: bool,
+    behind: Option<Behind>,
+    width: u16,
+) -> String {
+    let facts = StatusFacts {
+        errors,
+        dropped,
+        variable,
+        age,
+        waits,
+        behind,
+        row_panel: false,
+        full_screen: false,
+        footprint: "",
+    };
+    status_text_of(&facts, width)
+}
+
 /// Adds the hint of the key of a row panel to the end of the status row.
 ///
 /// The function adds [`ROW_KEY`] when three conditions hold:
@@ -494,6 +558,32 @@ fn with_row_key(text: String, rows: bool, width: u16) -> String {
         return text;
     }
     let longer = format!("{text}  {ROW_KEY}");
+    if longer.chars().count() <= usize::from(width) {
+        longer
+    } else {
+        text
+    }
+}
+
+/// Adds the hint of the key of the full screen to the end of the status row.
+///
+/// The function adds [`FULL_SCREEN_KEY`] when three conditions hold:
+///
+/// - the screen shows every panel, so `full_screen` is `false`;
+/// - the row still ends with the list of the keys, or with the list and the
+///   hint of [`with_row_key`];
+/// - the longer row fits the width.
+///
+/// The hint then reads as one more part of that list. It follows the hint of a
+/// row panel, and it is the last hint of the row. The rule is the rule of
+/// [`with_row_key`]. A row too narrow for the hint of a row panel is also too
+/// narrow for this hint, because this hint is longer.
+fn with_full_screen_key(text: String, full_screen: bool, width: u16) -> String {
+    let after_the_keys = text.ends_with(KEYS) || text.ends_with(&format!("{KEYS}  {ROW_KEY}"));
+    if full_screen || !after_the_keys {
+        return text;
+    }
+    let longer = format!("{text}  {FULL_SCREEN_KEY}");
     if longer.chars().count() <= usize::from(width) {
         longer
     } else {
@@ -607,6 +697,9 @@ struct StatusFacts<'a> {
     behind: Option<Behind>,
     /// `true` for a dashboard that holds a row panel.
     row_panel: bool,
+    /// `true` while one panel fills the whole area of the panels. The list of
+    /// the keys then starts with [`BACK_KEY`], and the row shows no hint.
+    full_screen: bool,
     /// The footprint of the program. See [`footprint_text`]. The text is empty
     /// for a dashboard that does not read this machine.
     footprint: &'a str,
@@ -614,28 +707,27 @@ struct StatusFacts<'a> {
 
 /// Returns the whole text of the status row for one width.
 ///
-/// The function writes the three parts of the row in the order of their rank:
+/// The function writes the four parts of the row in the order of their rank:
 ///
-/// 1. [`status_text`] writes each sentence and the list of the keys.
+/// 1. [`status_text_of`] writes each sentence and the list of the keys.
 /// 2. [`with_row_key`] adds the hint of the key of a row panel.
-/// 3. [`with_footprint`] adds the footprint of the program at the right end,
+/// 3. [`with_full_screen_key`] adds the hint of the key of the full screen.
+/// 4. [`with_footprint`] adds the footprint of the program at the right end,
 ///    in its whole form or in its short form.
 ///
 /// Each step reads the whole width of the row. The status text therefore takes
 /// the form that it takes with no footprint, and the footprint gets only the
-/// room that stays. ADR 0127 and ADR 0133 in `docs/contributor/adr` record the
-/// rule. The function draws nothing. The caller draws the text.
+/// room that stays. The two hints come before the footprint, so they take
+/// their room first as well. ADR 0127, ADR 0133, and ADR 0139 in
+/// `docs/contributor/adr` record the rule. The function draws nothing. The
+/// caller draws the text.
 fn status_row(facts: &StatusFacts<'_>, width: u16) -> String {
-    let text = status_text(
-        facts.errors,
-        facts.dropped,
-        facts.variable,
-        facts.age,
-        facts.waits,
-        facts.behind,
-        width,
-    );
-    let text = with_row_key(text, facts.row_panel, width);
+    let text = status_text_of(facts, width);
+    // The full screen shows no row panel, so the key `Enter` does nothing
+    // there. The list of the full screen also ends with the list of the keys,
+    // so this step must name the state.
+    let text = with_row_key(text, facts.row_panel && !facts.full_screen, width);
+    let text = with_full_screen_key(text, facts.full_screen, width);
     with_footprint(text, facts.footprint, width)
 }
 
@@ -1737,6 +1829,7 @@ fn draw_frame(
                 waits: rows.waits,
                 behind,
                 row_panel: has_rows,
+                full_screen: snapshot.full_screen.is_some(),
                 footprint: &rows.footprint,
             },
             status.width,
@@ -2694,8 +2787,8 @@ mod tests {
             "    Left      Move the time range back by half of its width.",
             "    Right     Move the time range forward by half of its width.",
             "    -         Make the time range twice as wide.",
-            "    +         Make the time range half as wide.",
-            "    0, =      Return to the time range that the dashboard states.",
+            "    +, =      Make the time range half as wide.",
+            "    0         Return to the time range that the dashboard states.",
             "    f         Hold a time range that follows the clock behind, or make a held one follow it.",
         ] {
             assert!(
@@ -5054,18 +5147,13 @@ mod footprint_tests {
     impl Case {
         /// Returns the status text of the width, which is the whole row of a
         /// dashboard that shows no footprint. The test builds it from
-        /// [`status_text`] and [`with_row_key`], and not from [`status_row`].
+        /// [`status_text_of`], [`with_row_key`], and [`with_full_screen_key`],
+        /// and not from [`status_row`].
         fn status_text(&self, width: u16) -> String {
-            let text = status_text(
-                self.facts.errors,
-                self.facts.dropped,
-                self.facts.variable,
-                self.facts.age,
-                self.facts.waits,
-                self.facts.behind,
-                width,
-            );
-            with_row_key(text, self.facts.row_panel, width)
+            let facts = &self.facts;
+            let text = status_text_of(facts, width);
+            let text = with_row_key(text, facts.row_panel && !facts.full_screen, width);
+            with_full_screen_key(text, facts.full_screen, width)
         }
 
         /// Returns the status row of the program at the width.
@@ -5095,6 +5183,7 @@ mod footprint_tests {
             waits: false,
             behind: None,
             row_panel: false,
+            full_screen: false,
             footprint: FOOTPRINT,
         }
     }
@@ -5150,6 +5239,21 @@ mod footprint_tests {
                 "a window that follows the clock",
                 StatusFacts {
                     behind: Some(Behind::Following(past_window())),
+                    ..quiet()
+                },
+            ),
+            case(
+                "the full screen",
+                StatusFacts {
+                    full_screen: true,
+                    ..quiet()
+                },
+            ),
+            case(
+                "the full screen of a dashboard with a row panel",
+                StatusFacts {
+                    full_screen: true,
+                    row_panel: true,
                     ..quiet()
                 },
             ),
@@ -5388,9 +5492,10 @@ mod footprint_tests {
         );
     }
 
-    /// The list of the keys and the hint of a row panel take 87 cells. The row
-    /// with the whole footprint then needs 129 cells, and the row with the
-    /// short form needs 107 cells.
+    /// The list of the keys, the hint of a row panel, and the hint of the full
+    /// screen take 102 cells. The row with the whole footprint then needs 144
+    /// cells, and the row with the short form needs 122 cells. ADR 0139 in
+    /// `docs/contributor/adr` added the hint of the full screen.
     #[test]
     fn the_hint_of_a_row_panel_takes_its_room_before_the_footprint() {
         let facts = StatusFacts {
@@ -5398,30 +5503,35 @@ mod footprint_tests {
             ..quiet()
         };
         assert_eq!(
-            status_row(&facts, 129),
-            format!("{KEYS}  {ROW_KEY}  {FOOTPRINT}")
+            status_row(&facts, 144),
+            format!("{KEYS}  {ROW_KEY}  {FULL_SCREEN_KEY}  {FOOTPRINT}")
         );
         assert_eq!(
-            status_row(&facts, 128),
-            format!("{KEYS}  {ROW_KEY}{}{SHORT}", " ".repeat(23)),
-            "The hint stays, and the short form draws."
+            status_row(&facts, 143),
+            format!(
+                "{KEYS}  {ROW_KEY}  {FULL_SCREEN_KEY}{}{SHORT}",
+                " ".repeat(23)
+            ),
+            "The hints stay, and the short form draws."
         );
         assert_eq!(
-            status_row(&facts, 107),
-            format!("{KEYS}  {ROW_KEY}  {SHORT}")
+            status_row(&facts, 122),
+            format!("{KEYS}  {ROW_KEY}  {FULL_SCREEN_KEY}  {SHORT}")
         );
         assert_eq!(
-            status_row(&facts, 106),
-            format!("{KEYS}  {ROW_KEY}"),
-            "The hint stays, and the footprint leaves."
+            status_row(&facts, 121),
+            format!("{KEYS}  {ROW_KEY}  {FULL_SCREEN_KEY}"),
+            "The hints stay, and the footprint leaves."
         );
     }
 
     /// The test measures the smallest width of each form for three kinds of
-    /// status text. They are the list of the keys, the list with the hint of a
-    /// row panel, and a held window.
+    /// status text. They are the list of the keys with the hint of the full
+    /// screen, the list with both hints, and a held window. A held window
+    /// takes no hint, because its sentence ends the row.
     #[test]
-    fn the_form_of_the_footprint_changes_at_95_and_117_cells_and_at_107_and_129_with_a_row_panel() {
+    fn the_form_of_the_footprint_changes_at_110_and_132_cells_and_at_122_and_144_with_a_row_panel()
+    {
         let form = |facts: &StatusFacts<'_>, width| {
             let row = status_row(facts, width);
             if row.ends_with(FOOTPRINT) {
@@ -5442,7 +5552,7 @@ mod footprint_tests {
             ..quiet()
         };
         for (facts, short_at, whole_at) in
-            [(plain, 95, 117), (row_panel, 107, 129), (held, 113, 135)]
+            [(plain, 110, 132), (row_panel, 122, 144), (held, 113, 135)]
         {
             assert_eq!(form(&facts, short_at - 1), "none");
             assert_eq!(form(&facts, short_at), "short");
@@ -5559,16 +5669,229 @@ mod footprint_tests {
         let last = |width| status_row(&quiet(), width);
         assert_eq!(
             last(140),
-            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range                         thunderbox footprint: cpu 0.8%  mem 24Mi"
+            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen          thunderbox footprint: cpu 0.8%  mem 24Mi"
         );
         assert_eq!(
             last(100),
-            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range       cpu 0.8%  mem 24Mi"
+            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen",
+            "The hint takes its room first, and the short form needs 110 cells."
         );
         assert_eq!(
             last(70),
             "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range",
             "The list of the keys never leaves, and the terminal cuts it."
+        );
+    }
+}
+
+/// Tests for the keys of the full screen in the status row. The full screen is
+/// the state in which one panel fills the whole area of the panels. ADR 0139
+/// in `docs/contributor/adr` records the rules.
+#[cfg(test)]
+mod full_screen_row_tests {
+    use super::*;
+
+    /// The footprint of two invented values. It takes 40 cells.
+    const FOOTPRINT: &str = "thunderbox footprint: cpu 0.8%  mem 24Mi";
+    /// The short form of that footprint. It takes 18 cells.
+    const SHORT: &str = "cpu 0.8%  mem 24Mi";
+    /// The widest terminal that these tests measure.
+    const WIDEST: u16 = 180;
+
+    /// Returns the facts of a row that holds no sentence.
+    fn facts(row_panel: bool, full_screen: bool, footprint: &'static str) -> StatusFacts<'static> {
+        StatusFacts {
+            errors: 0,
+            dropped: 0,
+            variable: None,
+            age: None,
+            waits: false,
+            behind: None,
+            row_panel,
+            full_screen,
+            footprint,
+        }
+    }
+
+    /// Returns the list of the keys and its hints, as the dashboard writes them
+    /// at this width. The list itself never leaves a row that holds no
+    /// sentence. Each hint follows the one before it, and it shows only while
+    /// the row holds it.
+    fn keys_of_the_dashboard(row_panel: bool, width: u16) -> String {
+        let mut text = KEYS.to_string();
+        for (shows, hint) in [(row_panel, "enter fold"), (true, "z full screen")] {
+            let longer = format!("{text}  {hint}");
+            if !shows {
+                continue;
+            }
+            if longer.chars().count() > usize::from(width) {
+                break;
+            }
+            text = longer;
+        }
+        text
+    }
+
+    /// The exact row of the dashboard at a wide width. The two hints follow
+    /// the list of the keys, and the whole footprint stands at the right end.
+    #[test]
+    fn the_row_of_the_dashboard_holds_the_keys_and_both_hints_and_the_whole_footprint_at_150_cells()
+    {
+        assert_eq!(
+            status_row(&facts(true, false, FOOTPRINT), 150),
+            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  \
+             enter fold  z full screen        thunderbox footprint: cpu 0.8%  mem 24Mi"
+        );
+        assert_eq!(
+            status_row(&facts(false, false, ""), 150),
+            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  \
+             z full screen"
+        );
+    }
+
+    /// The exact row of the full screen at a wide width. The list of the keys
+    /// starts with `esc back`, and neither hint shows.
+    #[test]
+    fn the_row_of_the_full_screen_starts_with_esc_back_and_holds_no_hint_at_150_cells() {
+        assert_eq!(
+            status_row(&facts(true, true, FOOTPRINT), 150),
+            "esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  \
+             0 range                         thunderbox footprint: cpu 0.8%  mem 24Mi"
+        );
+        assert_eq!(
+            status_row(&facts(false, true, ""), 150),
+            "esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  \
+             0 range"
+        );
+    }
+
+    /// The hint of the full screen shows only while the row holds it. It
+    /// follows the hint of a row panel when that hint shows. The list of the
+    /// keys takes 75 cells, so the hint shows from 90 cells, and from 102 cells
+    /// beside the hint of a row panel.
+    #[test]
+    fn the_hint_of_the_full_screen_shows_only_while_it_fits_at_every_width_from_0_to_180() {
+        let mut shown = [0_u16; 2];
+        for (case, row_panel) in [false, true].into_iter().enumerate() {
+            for width in 0..=WIDEST {
+                let row = status_row(&facts(row_panel, false, ""), width);
+                assert_eq!(
+                    row,
+                    keys_of_the_dashboard(row_panel, width),
+                    "The row panel is {row_panel}, and the width is {width}."
+                );
+                if row.ends_with("z full screen") && shown[case] == 0 {
+                    shown[case] = width;
+                }
+            }
+        }
+        assert_eq!(
+            shown,
+            [90, 102],
+            "The hint must first show at these widths."
+        );
+    }
+
+    /// The full screen writes no hint at any width. The list of the keys is the
+    /// only text of this row, so the row keeps it. A terminal that is narrower
+    /// than the list cuts its end.
+    #[test]
+    fn the_full_screen_writes_no_hint_at_every_width_from_0_to_180() {
+        for row_panel in [false, true] {
+            for width in 0..=WIDEST {
+                assert_eq!(
+                    status_row(&facts(row_panel, true, ""), width),
+                    format!("esc back  {KEYS}"),
+                    "The row panel is {row_panel}, and the width is {width}."
+                );
+            }
+        }
+    }
+
+    /// The footprint takes the room that the status text and its hints leave.
+    /// The test measures the smallest width of the short form and of the whole
+    /// footprint for three status texts:
+    ///
+    /// - the list of the keys and the hint of the full screen, 90 cells;
+    /// - the list and both hints, 102 cells;
+    /// - the list of the full screen, 85 cells.
+    #[test]
+    fn the_footprint_takes_its_three_results_after_the_hints_at_every_width_from_0_to_180() {
+        for (row_panel, full_screen, short_at, whole_at) in [
+            (false, false, 110, 132),
+            (true, false, 122, 144),
+            (true, true, 105, 127),
+        ] {
+            let facts = facts(row_panel, full_screen, FOOTPRINT);
+            for width in 0..=WIDEST {
+                let row = status_row(&facts, width);
+                let text = status_row(
+                    &StatusFacts {
+                        footprint: "",
+                        ..facts
+                    },
+                    width,
+                );
+                let form = if width >= whole_at {
+                    FOOTPRINT
+                } else if width >= short_at {
+                    SHORT
+                } else {
+                    assert_eq!(
+                        row, text,
+                        "No footprint at {width}. {row_panel} {full_screen}"
+                    );
+                    continue;
+                };
+                let fill = usize::from(width) - text.chars().count() - form.chars().count();
+                assert!(fill >= 2, "Two spaces at least at {width}. {row}");
+                assert_eq!(
+                    row,
+                    format!("{text}{}{form}", " ".repeat(fill)),
+                    "The row panel is {row_panel}, the full screen is {full_screen}, and \
+                     the width is {width}."
+                );
+            }
+        }
+    }
+
+    /// Each sentence keeps its rule on the full screen. The list of the keys
+    /// still gives way first, as a whole. The list of the full screen takes 10
+    /// cells more, so it gives way on a wider row than the list of the
+    /// dashboard.
+    #[test]
+    fn the_full_screen_keeps_the_rule_of_each_sentence_and_the_list_gives_way_first() {
+        let error = StatusFacts {
+            errors: 1,
+            ..facts(false, true, "")
+        };
+        assert_eq!(
+            status_row(&error, 180),
+            format!("1 panel holds an error.    esc back  {KEYS}")
+        );
+        assert_eq!(
+            status_row(&error, 111),
+            "1 panel holds an error.",
+            "The sentence and the list of the full screen need 112 cells."
+        );
+        assert_eq!(
+            status_row(
+                &StatusFacts {
+                    full_screen: false,
+                    ..error
+                },
+                111
+            ),
+            format!("1 panel holds an error.    {KEYS}"),
+            "The dashboard keeps its list at the same width, and the hint does not fit."
+        );
+        let small = StatusFacts {
+            dropped: 1,
+            ..facts(false, true, "")
+        };
+        assert_eq!(
+            status_row(&small, 180),
+            format!("The terminal is too small for 1 panel.    esc back  {KEYS}")
         );
     }
 }

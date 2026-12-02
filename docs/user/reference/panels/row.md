@@ -80,6 +80,7 @@ The line of a collapsed row panel looks like this:
 |---|---|
 | `Tab`, `Shift+Tab` | Select a row panel, as any other panel. |
 | `Enter`, `Space` | Collapse or expand the row panel that you selected. |
+| `z` | Do nothing. A row panel shows no data, so it cannot fill the area of the panels. On the full screen, `Tab` skips each row panel. |
 
 The page [The command line](../command-line.md#the-keys) lists every key.
 

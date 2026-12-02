@@ -136,6 +136,11 @@ One limit remains. The key `Tab` still selects a panel that the renderer drops.
 A person then presses a key, and the screen shows no change. The dashboard layer
 does not know the size of the last frame when it reads a key.
 
+The key `z` uses that selection. It shows the selected panel alone, on the
+whole area of the panels. A small terminal can therefore show a panel that it
+drops from the dashboard. The runtime then asks the data source of that panel for its
+data. The status row counts the panels of that screen alone.
+
 ## Where to read more
 
 These records hold the detail:

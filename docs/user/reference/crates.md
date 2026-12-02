@@ -94,16 +94,17 @@ keeps its terminal and its event loop, and it binds its own keys.
 | item | what it is |
 |---|---|
 | `DashboardRuntime` | The dashboard runtime. It runs the queries of a dashboard, it refreshes them, and it holds the time range and the state of each panel. |
-| `DashboardView` | The view. It draws a dashboard from a snapshot, and it reads the keys `Tab`, `Shift+Tab`, and `m`. |
-| `Snapshot` | The state of every panel at one moment. |
+| `DashboardView` | The view. It draws a dashboard from a snapshot, and it reads the keys `Tab`, `Shift+Tab`, and `m`. On the full screen, it draws one panel on the whole area. Its method `select` selects a panel. |
+| `Snapshot` | The state of every panel at one moment. Its field `full_screen` names the panel that fills the whole area of the panels, or holds `None`. |
 | `PanelState` | The state of one panel: `Loading`, `Ready`, or `Error`. |
-| `Key` | A key that a program passes to thunderbox. |
+| `Key` | A key that a program passes to thunderbox. The variant `Esc` names the key `Esc`. |
 | `Consumed` | The answer of the view to a key: `Yes` or `No`. |
 | `Variables`, `VariableState` | The value and the choices of each variable. |
 | `CollapsedRows` | The row panels that are collapsed. |
 | `time_key` | The function that maps a key to a new time range. |
 | `variable_key` | The function that maps a key to a new choice of a variable. |
 | `row_key` | The function that maps a key to the row panel that it collapses or expands. |
+| `full_screen_key` | The function that maps a key to the full screen: the panel that fills the whole area of the panels, or every panel again. The program passes the answer to `DashboardRuntime::set_full_screen`. |
 | `DEFAULT_ANSWER_LIMIT` | The longest wait for a data source that states no wait of its own: 60 seconds. |
 | `AREA_QUIET_TIME`, `AREA_MAX_HOLD` | An area is the part of the terminal that holds the panels. A new area must stand still for 250 milliseconds before the dashboard runtime takes it. The dashboard runtime holds a new area for 1000 milliseconds or less. |
 | `widgets` | A second name for the crate `thunderbox-widgets`. |
@@ -126,10 +127,14 @@ These rules bind a program that uses this crate:
   add up, because the refreshes follow a fixed clock.
 - The program reports the area of the panels with
   `DashboardRuntime::set_panel_area`.
-- thunderbox consumes no key of the time range, no key of a variable, and no
-  key of a row panel. The program passes such a key to `time_key`,
-  `variable_key`, or `row_key`. A program that wants another map ignores those
-  functions.
+- thunderbox consumes no key of these four groups: the time range, a variable,
+  a row panel, and the full screen. The program passes such a key to
+  `time_key`, `variable_key`, `row_key`, or `full_screen_key`. A program
+  that wants another map ignores those functions.
+- The program passes each key to `full_screen_key` before it passes the key to
+  the view. On the full screen, that function takes `Tab` and `Shift+Tab`. The
+  program passes each new panel of the full screen to `DashboardView::select`,
+  so the selection follows the panel on the screen.
 
 This command runs a short example of this way:
 

@@ -196,12 +196,16 @@ The layer of the dashboard consumes three keys alone. The keys `Tab` and
 `Shift+Tab` move the selection between the panels, and the key `m` changes the
 marker. The marker is the set of characters that a chart draws its points with.
 The layer consumes those keys only while the dashboard has the focus of the
-person. Every other key belongs to the program.
+person. Every other key belongs to the program. On the full screen, the program
+passes `Tab` and `Shift+Tab` to the map of the full screen first, and the view
+then reads neither key.
 
-The keys of the time range, the keys of a variable, and the keys of a row panel
-follow one pattern. The layer of the dashboard offers a default map for each
-group: the functions `time_key`, `variable_key`, and `row_key`. Each map takes a
-key and returns the change that the key asks for. No map consumes a key.
+Four groups of keys follow one pattern: the keys of the time range, of a
+variable, of a row panel, and of the full screen. The full screen is the state
+in which one panel fills the whole area of the panels. The layer of the
+dashboard offers a default map for each group: the functions `time_key`,
+`variable_key`, `row_key`, and `full_screen_key`. Each map takes a key and
+returns the change that the key asks for. No map consumes a key.
 The program reads each key of its terminal, and it decides which key reaches a
 map. The program then passes the change to the runtime.
 
@@ -221,7 +225,14 @@ states the rule for the time range.
 [ADR 0043](../../contributor/adr/0043-the-program-binds-each-key-of-a-variable.md)
 applies it to a variable, and
 [ADR 0054](../../contributor/adr/0054-the-program-binds-enter-and-space.md)
-applies it to a row panel.
+applies it to a row panel, and
+[ADR 0139](../../contributor/adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md)
+applies it to the full screen.
+
+The full screen changes what the runtime asks, because the panel on the screen
+asks for the points of the whole width. The runtime therefore owns that state,
+as it owns the row panels that a person collapsed. The view reads the state
+from the snapshot, so the renderer and the runtime show the same panel.
 
 ## One cost of the widgets
 

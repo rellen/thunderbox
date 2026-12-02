@@ -189,6 +189,9 @@ the panel `cpu` holds the selection.
 
 1. Press `Tab`. The cyan border moves to the next panel.
 2. Press `Shift+Tab`. The cyan border moves to the panel before.
+3. Press `z`. The selected panel fills the area of the panels. The status row
+   starts with `esc back`.
+4. Press `Esc`. Every panel returns, and the program does not stop.
 
 ## Step 10: Stop thunderbox
 

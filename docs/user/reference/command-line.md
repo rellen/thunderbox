@@ -6,7 +6,9 @@ also lists each key, and each text of the status row.
 The tutorial [Watch this machine](../tutorials/watch-this-machine.md) runs the
 program for the first time. The guide
 [Show an earlier window](../how-to/show-an-earlier-window.md) uses the keys of
-the time range.
+the time range. The guide
+[Show one panel on the whole screen](../how-to/show-one-panel-on-the-whole-screen.md)
+uses the key `z`.
 
 ## Usage
 
@@ -115,7 +117,8 @@ three keys, and it uses them inside the dashboard.
 
 | key | what the key does |
 |---|---|
-| `q`, `Esc` | Stop the program. |
+| `q` | Stop the program. |
+| `Esc` | Stop the program. On the full screen, show every panel again, and keep the program open. |
 | `Ctrl+C` | Stop the program. |
 | `r` | Run the queries again. The key stops a set of queries that still runs, and it starts a new set at once. |
 | `Left` | Move the time range back by half of its width. |
@@ -128,13 +131,22 @@ three keys, and it uses them inside the dashboard.
 | `]` | Take the choice that follows, on the variable that you selected. |
 | `[` | Take the choice before it, on the variable that you selected. |
 | `Enter`, `Space` | Collapse or expand the row panel that you selected. |
+| `z` | Show the selected panel alone, on the whole area of the panels. On the full screen, show every panel again. |
+| `Tab`, `Shift+Tab` on the full screen | Show the next panel, or the panel before, on the whole area. |
+
+The full screen is the state in which one panel fills the whole area of the
+panels. The section [Rules of the keys of the full screen](#rules-of-the-keys-of-the-full-screen)
+states its rules.
 
 The crate `thunderbox-dashboard` holds the rule of each key of this table from
-`Left` to `Space`. The functions `time_key`, `variable_key`, and `row_key` hold
-those rules. The program passes each key except `q`, `Esc`, `Ctrl+C`, and `r`
-to those three functions, in that order. A key that no function takes then
-reaches the type `DashboardView`. The page [The crates](crates.md) lists these
-items.
+`Left` to `Shift+Tab`. It also holds the rule of `Esc` on the full screen. The
+functions `full_screen_key`, `time_key`, `variable_key`, and `row_key` hold
+those rules. The program keeps `q`, `Ctrl+C`, and `r` first. It passes each
+other key to `full_screen_key`. A key that this function does not take stops
+the program when the key is `Esc`. The program passes each other key to
+`time_key`, `variable_key`, and `row_key`, in that order. A key that no
+function takes then reaches the type `DashboardView`. The page
+[The crates](crates.md) lists these items.
 
 ### The keys that the crate thunderbox-dashboard binds
 
@@ -149,6 +161,10 @@ The type `DashboardView` of the crate `thunderbox-dashboard` uses these keys:
 The border of the selected panel is cyan. The guide
 [Change the glyph of a chart](../how-to/change-the-glyph-of-a-chart.md)
 describes each glyph.
+
+On the full screen, the program passes `Tab` and `Shift+Tab` to
+`full_screen_key` first, and that function takes them. The type
+`DashboardView` therefore reads neither key on the full screen.
 
 ### Rules of the keys of the time range
 
@@ -197,6 +213,32 @@ The page [Variables](variables.md) states the fields of a variable.
 
 The page [The row panel](panels/row.md) states the rules of a row panel.
 
+### Rules of the keys of the full screen
+
+- The key `z` does nothing for a row panel, because a row panel shows no data.
+  It also does nothing for a panel that a collapsed row panel hides.
+- On the full screen, `Tab` and `Shift+Tab` skip each row panel and each
+  hidden panel. The selection follows the panel on the screen. A dashboard
+  that holds one panel that can fill the area keeps that panel.
+- On the full screen, the program asks a data source about the panel on the
+  screen alone. That panel asks for the points of the whole width.
+- A key that shows a wider panel starts a new set of queries at once. The
+  panel draws the answer that it holds until the new answer arrives. A key
+  that shows a panel of the whole width of the grid starts no set of queries.
+- Each other panel keeps its answer. The key `Esc` or `z` therefore shows every
+  panel with its answer at once, and it starts a new set of queries.
+- Each other key keeps its work on the full screen: the keys of the time range,
+  `r`, `m`, and the keys of a variable. A new time range or a new value returns
+  every panel to `loading…`, as in the dashboard.
+- The title bar, the row of the variables, and the status row keep their rows.
+  The panel takes exactly the lines and the columns that the panels of the
+  dashboard take.
+- The key works on a terminal that is too small for the dashboard. Press `Tab`
+  to select a panel that the terminal cannot hold, and then press `z`.
+
+[ADR 0139](../../contributor/adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md)
+records the rules.
+
 ## Parts of the screen
 
 The program divides the terminal into four parts, from the top to the bottom:
@@ -207,7 +249,7 @@ The program divides the terminal into four parts, from the top to the bottom:
 2. The row of the variables takes one line. The program draws this row only
    for a dashboard that declares a variable.
 3. The panels take every other line. The program asks for 3 lines or more for
-   this part.
+   this part. On the full screen, one panel takes this whole part.
 4. The status row takes the last line.
 
 ## Title bar
@@ -332,12 +374,12 @@ stands at the right end of the row. The section
 | order | text | condition |
 |---|---|---|
 | 1 | `1 panel holds an error.` or `N panels hold an error.` | One panel or more holds an error. |
-| 2 | `The terminal is too small for 1 panel.` or `The terminal is too small for N panels.` | The renderer drops one panel or more. The count holds no panel that a collapsed row panel hides. |
+| 2 | `The terminal is too small for 1 panel.` or `The terminal is too small for N panels.` | The renderer drops one panel or more. The count holds no panel that a collapsed row panel hides. On the full screen, the count holds the panel of the full screen alone. The row then writes the first text only when the area of the panels is too small for that panel. |
 | 3 | `The variable "NAME" has no choice.` and the reason | The data source of a variable did not return the choices. The row names the first such variable. |
 | 4 | `The dashboard waits for an answer.` | A set of queries has waited for 1 second or more. |
 | 5 | `The panels hold START to END UTC. Press f to follow the clock behind, or 0 to return.` or `The panels show WIDTH that ended DISTANCE ago. Press f to hold, or 0 to return.` | The window ends before the present moment. A held range gets the first text, and a following range gets the second text. The text `The panels hold 14:00:00 to 14:02:00 UTC. Press f to follow the clock behind, or 0 to return.` is an example of the first, and `The panels show 5 minutes that ended 1 hour ago. Press f to hold, or 0 to return.` is an example of the second. The row writes the short form `Held 14:00:00 to 14:02:00. f follows, 0 returns.` of the first text, and the short form `f holds, 0 returns.` of the last sentence of the second text, when the complete text does not fit. |
 | 6 | `The numbers are N seconds old.` | The answers on the screen come from a set of queries that started 5 seconds ago or more. |
-| 7 | `q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range` | The row always writes this list of the keys. |
+| 7 | `q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range` or `esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range` | The row always writes a list of the keys. The full screen gets the second list, and the dashboard gets the first. |
 
 The renderer is the part of thunderbox that draws the panels. It drops a panel
 that is under 3 cells wide or under 3 cells high. It also drops a row panel that
@@ -372,6 +414,15 @@ and it rounds the count to a whole number.
 - The row adds the hint `enter fold` only while the row ends with the list of
   the keys. The longer row must also fit. The list and the hint need 87
   columns.
+- The row adds the hint `z full screen` after the list of the keys, and after
+  the hint `enter fold` when that hint shows. Two spaces stand before the hint.
+  The longer row must also fit. The list and the hint need 90 columns. The list
+  and both hints need 102 columns.
+- On the full screen, the row adds neither hint. The list of the keys starts
+  with `esc back`, and it holds 85 characters. A terminal of 80 columns
+  therefore cuts the end of that list when the list is the only text of the
+  row. Beside a sentence, the list gives way as a whole, as the list of the
+  dashboard does.
 
 ### Footprint of the program
 
@@ -381,14 +432,20 @@ for a dashboard that declares a data source of the kind `sysinfo`. This row is
 an example at a width of 140 cells. The numbers are invented:
 
 ```
-q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range                         thunderbox footprint: cpu 0.8%  mem 24Mi
+q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen          thunderbox footprint: cpu 0.8%  mem 24Mi
 ```
 
-This row is the same example at a width of 100 cells. The row holds the short
+This row is the same example at a width of 115 cells. The row holds the short
 form, because the whole footprint does not fit:
 
 ```
-q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range       cpu 0.8%  mem 24Mi
+q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen       cpu 0.8%  mem 24Mi
+```
+
+This row is the same example on the full screen, at a width of 140 cells:
+
+```
+esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range               thunderbox footprint: cpu 0.8%  mem 24Mi
 ```
 
 The footprint holds three parts, in the order of this table:
@@ -418,10 +475,12 @@ The footprint follows these rules:
   3. No footprint, when the row holds neither form.
 - The short form of the example is `cpu 0.8%  mem 24Mi`. It takes 18 columns.
   It ends at the last cell of the row, and it takes the style of the row.
-- The footprint of the example takes 40 columns. The list of the keys and the
-  short form need 95 columns. The list of the keys and the whole footprint
-  need 117 columns. With the hint `enter fold`, they need 107 columns and 129
-  columns.
+- The footprint of the example takes 40 columns. The hints of the keys take
+  their room before the footprint. The list of the keys, the hint
+  `z full screen`, and the short form need 110 columns. With the whole
+  footprint, they need 132 columns. With the hint `enter fold` as well, they
+  need 122 columns and 144 columns. On the full screen, they need 105 columns
+  and 127 columns.
 - The program measures the width in cells. A wide character takes two cells.
 - A dashboard that reads test data alone or Prometheus alone shows no
   footprint. The status row of such a dashboard is the row with no footprint,
@@ -434,7 +493,8 @@ The footprint follows these rules:
 
 [ADR 0127](../../contributor/adr/0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md)
 records the rule. [ADR 0133](../../contributor/adr/0133-the-footprint-of-the-program-takes-a-short-form-on-a-narrow-terminal.md)
-records the short form.
+records the short form. [ADR 0139](../../contributor/adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md)
+records the hint `z full screen` and the list of the full screen.
 
 ## Pages that give the reason
 
@@ -448,3 +508,5 @@ records the short form.
   states why the program binds each key of a variable.
 - [Architecture decision record 0054](../../contributor/adr/0054-the-program-binds-enter-and-space.md)
   states why the program binds `Enter` and `Space`.
+- [Architecture decision record 0139](../../contributor/adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md)
+  states why the program binds `z` and `Esc` for the full screen.
