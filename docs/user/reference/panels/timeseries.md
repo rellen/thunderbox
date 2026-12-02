@@ -74,6 +74,12 @@ each column holds one value for each row.
 - The axis of values holds three labels: the value at the bottom, the value in
   the middle, and the value at the top. A diverging chart holds the end of
   each side and the value 0 in their place.
+- A short plot writes fewer labels. A plot of 2 rows writes the value at the
+  bottom and the value at the top, and it writes no middle label. A plot of 1
+  row writes the value at the top alone. A plot of 3 rows or more writes all
+  three labels. The label column keeps its width at each height.
+  [ADR 0143](../../../contributor/adr/0143-a-short-plot-writes-the-ends-of-its-value-axis.md)
+  states the rule.
 - The labels of the axis of values stand at the right of their column by
   default. Each label then ends at the axis, and the labels end in the same
   cell. The field `value_labels` chooses the side.

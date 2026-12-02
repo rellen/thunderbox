@@ -116,6 +116,10 @@ The top row takes the last colour, and each row below it takes the colour
 before. A chart of 2 rows with the default gradient shows yellow below red, and
 it shows no green. Give the panel more height to see each colour.
 
+A chart of 2 rows writes two labels at the left. The top label states the
+highest value, and the bottom label states the lowest value. The chart writes
+no label for the middle of its axis.
+
 ## Pages for the facts and the reasons
 
 - [Time series panel](../reference/panels/timeseries.md#gradient) states each

@@ -486,6 +486,75 @@ impl<'a> TimeSeriesPanel<'a> {
         )
     }
 
+    /// Returns the labels of the axis of values for a plot of `rows` rows.
+    ///
+    /// ADR 0143 in docs/contributor/adr states the rules:
+    ///
+    /// - A plot of 3 rows or more takes the three labels of
+    ///   [`TimeSeriesPanel::value_axis_labels`].
+    /// - A plot of 2 rows takes the bottom label and the top label.
+    /// - A plot of 1 row takes the top label alone. The list holds that label
+    ///   two times, because ratatui draws no label for a list of one label.
+    ///
+    /// ratatui puts the label of index `i` of `n` labels at the row
+    /// `i * (rows - 1) / (n - 1)` from the bottom. A list of 3 labels
+    /// therefore puts the middle label in the bottom row of a plot of 2 rows,
+    /// and it hides the bottom label.
+    ///
+    /// The column of labels keeps the width of the three labels at each height
+    /// (ADR 0113 in docs/contributor/adr). The method pads each label to that
+    /// width.
+    fn value_labels_for_rows(&self, plot: &Plot, rows: u16) -> Vec<Line<'static>> {
+        let all = self.value_axis_labels(plot);
+        let width = widest(&all);
+        let mut labels = match rows {
+            0 | 1 => vec![all[2].clone(), all[2].clone()],
+            2 => vec![all[0].clone(), all[2].clone()],
+            _ => all,
+        };
+        pad_labels(&mut labels, width, self.theme.muted, self.value_labels);
+        labels
+    }
+
+    /// Writes the labels of a short plot into the parts of a settled chart.
+    ///
+    /// The count of the rows of a plot does not depend on the labels of the
+    /// axis of values. [`TimeSeriesPanel::settle`] therefore builds its charts
+    /// with three labels. This method then reads the rows of the plot. It
+    /// builds the parts again with the labels for those rows
+    /// ([`TimeSeriesPanel::value_labels_for_rows`]).
+    ///
+    /// The method changes nothing for a chart with an axis inside the plot,
+    /// because that chart writes the two ends itself. It also changes nothing
+    /// for a plot of 3 rows or more.
+    fn write_the_ends_of_a_short_plot(
+        &self,
+        settled: &mut Settled<'a>,
+        now: f64,
+        area: Rect,
+        block: &Block<'a>,
+    ) {
+        // The block, the axis line, and the labels of time take at most 4
+        // rows. A plot of 2 rows or less therefore needs an area of 6 rows or
+        // less. The limit holds 2 rows more, as a margin. A taller area needs
+        // no probe.
+        const SHORT_AREA: u16 = 8;
+        if self.axis != ChartAxis::Full || (settled.probed.is_none() && area.height > SHORT_AREA) {
+            return;
+        }
+        let cells = settled
+            .probed
+            .take()
+            .unwrap_or_else(|| plot_cells(&settled.parts, &settled.plot, area));
+        let rows = cells.as_ref().map(|(_, rows)| rows.end - rows.start);
+        settled.probed = Some(cells);
+        let Some(rows) = rows.filter(|rows| *rows <= 2) else {
+            return;
+        };
+        let labels = self.value_labels_for_rows(&settled.plot, rows);
+        settled.parts = self.parts_with_labels(&settled.plot, now, area, block.clone(), labels);
+    }
+
     /// Returns the plot on its last axis of time, with the parts of its
     /// chart.
     ///
@@ -1675,9 +1744,10 @@ impl Widget for &TimeSeriesPanel<'_> {
         // moves by whole cells. A chart of one series moves by one column of
         // dots.
         let several = plot.series.len() >= 2;
-        let settled = self.settle(plot, several, now, area, &block, &|plot| {
+        let mut settled = self.settle(plot, several, now, area, &block, &|plot| {
             self.value_axis_labels(plot)
         });
+        self.write_the_ends_of_a_short_plot(&mut settled, now, area, &block);
         let (plot, parts) = (&settled.plot, &settled.parts);
         if self.marker.is_line() {
             let gradient = self.gradient_of(plot);
@@ -6223,3 +6293,7 @@ mod line_tests;
 #[cfg(test)]
 #[path = "timeseries_inside_tests.rs"]
 mod inside_tests;
+
+#[cfg(test)]
+#[path = "timeseries_short_tests.rs"]
+mod short_tests;

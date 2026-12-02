@@ -551,6 +551,17 @@ pads each label to that width. `measure_label_width` reads it, so a stack of
 charts starts at one cell with no measure of each frame. A label that is
 wider than the width stays whole, and the column takes the width of that label.
 
+A short plot writes fewer labels of the axis of values. ratatui puts the label
+of index `i` of `n` labels at the row `i * (rows - 1) / (n - 1)`. The middle
+label of three would therefore replace the bottom label of a plot of 2 rows.
+`settle` builds the chart with three labels, because the rows of the plot do
+not change the width of the column. `write_the_ends_of_a_short_plot` then reads
+the rows of the plot. It builds the parts again with the bottom label and the
+top label for a plot of 2 rows. For a plot of 1 row it uses the top label
+alone. It pads those labels to the width of the three labels.
+[ADR 0143](adr/0143-a-short-plot-writes-the-ends-of-its-value-axis.md)
+states the rules.
+
 A chart can give that column, and the lines of its axes, to its plot. The field
 `axis` of a panel selects the form. `parts_with_labels` decides the form in one
 place: a form other than `full` gives ratatui no label of the axis of values,

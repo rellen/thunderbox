@@ -179,3 +179,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0134](0134-the-number-of-a-gauge-is-dark-where-it-stands-on-the-filled-part-of-the-bar.md) | The number of a gauge is dark where it stands on the filled part of the bar | Accepted | new |
 | [0135](0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md) | The process list asks the operating system for the name of a system user | Accepted | new |
 | [0139](0139-a-key-shows-the-selected-panel-on-the-whole-screen.md) | A key shows the selected panel on the whole screen | Accepted | new |
+| [0143](0143-a-short-plot-writes-the-ends-of-its-value-axis.md) | A short plot writes the ends of its value axis | Accepted | new |
