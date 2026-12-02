@@ -531,6 +531,67 @@ expr = "ramp"
 legend = "series {{series}}"
 """
 
+# The dashboard of the scene `full_screen`.
+#
+# The dashboard holds four panels over the data source testdata. The first
+# panel is a stat panel, so the first key Tab of the scene selects the chart
+# beside it. The scene shows that chart on the whole area, and then the gauge
+# that follows it.
+FULL_SCREEN_DASHBOARD = """
+title = "full screen"
+refresh = "1s"
+
+[time]
+from = "now-1m"
+to = "now"
+
+[source.test]
+kind = "testdata"
+series = 2
+
+[[panel]]
+title = "load now"
+kind = "stat"
+unit = "percent"
+grid = { x = 0, y = 0, w = 8, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "random_walk"
+legend = "series {{series}}"
+
+[[panel]]
+title = "load"
+kind = "timeseries"
+unit = "percent"
+grid = { x = 8, y = 0, w = 16, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "random_walk"
+legend = "series {{series}}"
+
+[[panel]]
+title = "memory"
+kind = "gauge"
+unit = "percent"
+min = 0.0
+max = 100.0
+grid = { x = 0, y = 8, w = 8, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+legend = "bank {{series}}"
+
+[[panel]]
+title = "network in"
+kind = "timeseries"
+unit = "bytes/s"
+grid = { x = 8, y = 8, w = 16, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "ramp"
+legend = "series {{series}}"
+"""
+
 # The dashboard of the scene `diverging_chart`.
 #
 # The one panel draws a diverging chart, which holds a zero line in the middle
@@ -979,6 +1040,28 @@ SCENES = {
             (0.4, "q"),  # Stop the program.
         ],
     },
+    # This scene records the full screen. The key Tab selects the chart `load`,
+    # and the key z shows it on the whole area of the panels. The chart then
+    # draws more points, and the status row starts with `esc back`. The key Tab
+    # shows the gauge `memory` on the whole area, and the key Esc shows every
+    # panel again. The terminal holds 100 columns, so the status row of the
+    # dashboard holds the hint `z full screen`.
+    "full_screen": {
+        "program": "target/debug/thunderbox",
+        "dashboard": FULL_SCREEN_DASHBOARD,
+        "cols": 100,
+        "rows": 24,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so each chart is full from the first frame.
+            (2.0, ""),
+            (1.0, "\t"),  # Select the chart `load`.
+            (1.5, "z"),  # Show the chart on the whole area.
+            (2.5, "\t"),  # Show the gauge `memory` on the whole area.
+            (2.5, "\x1b"),  # Show every panel again.
+            (2.0, "q"),  # Stop the program.
+        ],
+    },
     # This scene sends the standard output of thunderbox to a file. The program
     # loads the dashboard, finds that its standard output is not a terminal, and
     # writes one message to the error output. It draws no dashboard, and it
@@ -1009,14 +1092,15 @@ SCENES = {
         ],
     },
     # This scene gives thunderbox the option `--help`. The program writes the
-    # help text and stops. The help text holds 37 lines, so the terminal holds
-    # 39 rows.
+    # help text and stops. The help text holds 42 lines, and the row of the key
+    # `f` takes two rows of a terminal of 82 columns. The cursor then stands on
+    # one more row, so the terminal holds 44 rows.
     "help": {
         "program": "target/debug/thunderbox",
         "args": ["--help"],
         "dashboard": stack_dashboard(None),
         "cols": 82,
-        "rows": 39,
+        "rows": 44,
         "steps": [
             (2.0, ""),  # The program stops by itself.
         ],

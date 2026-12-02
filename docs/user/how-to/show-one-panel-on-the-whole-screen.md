@@ -13,6 +13,12 @@ The title bar, the row of the variables, and the status row keep their rows.
 The panel fills the area between the title bar and the status row. The status
 row then starts with `esc back`, which names the key that returns.
 
+![A dashboard of four panels. The key z shows the chart load on the whole area, and the status row starts with esc back. The key Tab then shows the gauge memory, and the key Esc shows every panel again.](../../media/full_screen.gif)
+
+In the picture, the chart `load` holds two thirds of the width of the dashboard.
+On the full screen it takes the whole width, and it draws more points. The
+status row ends with `z full screen` in the dashboard.
+
 On a wide terminal, the status row of the dashboard ends with the hint
 `z full screen`. The row shows the hint only while it fits.
 
