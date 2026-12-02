@@ -1256,6 +1256,53 @@ fn a_dashboard_that_reads_this_machine_shows_the_load_average_in_the_first_row_a
     );
 }
 
+/// A terminal of 100 columns holds the list of the keys and two spaces. It
+/// holds the short form of the footprint, and it does not hold the label. The
+/// short form ends at the last cell of the row. The test checks the form of
+/// each part and not its value. ADR 0133 in `docs/contributor/adr` records the
+/// rule.
+#[test]
+fn a_terminal_of_100_columns_shows_the_short_form_of_the_footprint_with_no_label() {
+    let path = write_dashboard("machine-short.toml", MACHINE_DASHBOARD);
+    let screen = Screen::start(&path, 100, 24);
+    screen.after_a_tick();
+    let _ = std::fs::remove_file(&path);
+    let rows = screen.rows(100, 24);
+    let last = &rows[23];
+    assert!(
+        last.starts_with("q quit"),
+        "The list of the keys must stay. Row: {last:?}"
+    );
+    for word in ["thunderbox", "footprint"] {
+        assert!(
+            !last.contains(word),
+            "The short form must hold no `{word}`. Row: {last:?}"
+        );
+    }
+    let (before, values) = last
+        .split_once("cpu ")
+        .unwrap_or_else(|| panic!("The last row must hold the share. Row: {last:?}"));
+    assert!(
+        before.ends_with("  "),
+        "Two spaces must stand before the short form. Row: {last:?}"
+    );
+    let words: Vec<&str> = values.split_whitespace().collect();
+    assert_eq!(words.len(), 3, "The short form holds two values. {last:?}");
+    assert!(
+        words[0].ends_with('%'),
+        "The share must end with a percent sign. Row: {last:?}"
+    );
+    assert_eq!(words[1], "mem", "Row: {last:?}");
+    assert!(
+        values.contains(&format!("{}  mem", words[0])),
+        "Two spaces must stand between the two values. Row: {last:?}"
+    );
+    assert!(
+        !last.ends_with(' '),
+        "The short form must end at the last cell of the row. Row: {last:?}"
+    );
+}
+
 /// A dashboard that reads no data source of the kind `sysinfo` shows no load
 /// average and no footprint.
 #[test]

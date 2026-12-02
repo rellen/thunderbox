@@ -384,6 +384,13 @@ an example at a width of 140 cells. The numbers are invented:
 q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range                         thunderbox footprint: cpu 0.8%  mem 24Mi
 ```
 
+This row is the same example at a width of 100 cells. The row holds the short
+form, because the whole footprint does not fit:
+
+```
+q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range       cpu 0.8%  mem 24Mi
+```
+
 The footprint holds three parts, in the order of this table:
 
 | order | part | example |
@@ -402,10 +409,18 @@ The footprint follows these rules:
   form that it writes with no footprint, for the same width.
 - The row shows the footprint only when it holds those texts, two spaces, and
   the whole footprint.
-- The row never cuts the footprint, and it writes no short form of it. A row
-  that is too narrow shows no footprint and no label.
-- The footprint of the example takes 40 columns. The list of the keys and that
-  footprint need 117 columns. With the hint `enter fold`, they need 129
+- The row never cuts the footprint. It shows one of three results, and it
+  tries them in this order:
+  1. The whole footprint, when the row holds the other texts, two spaces, and
+     the whole footprint.
+  2. The short form, when the row holds the other texts, two spaces, and the
+     short form. The short form is the footprint with no label.
+  3. No footprint, when the row holds neither form.
+- The short form of the example is `cpu 0.8%  mem 24Mi`. It takes 18 columns.
+  It ends at the last cell of the row, and it takes the style of the row.
+- The footprint of the example takes 40 columns. The list of the keys and the
+  short form need 95 columns. The list of the keys and the whole footprint
+  need 117 columns. With the hint `enter fold`, they need 107 columns and 129
   columns.
 - The program measures the width in cells. A wide character takes two cells.
 - A dashboard that reads test data alone or Prometheus alone shows no
@@ -418,7 +433,8 @@ The footprint follows these rules:
   the title bar leaves.
 
 [ADR 0127](../../contributor/adr/0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md)
-records the rule.
+records the rule. [ADR 0133](../../contributor/adr/0133-the-footprint-of-the-program-takes-a-short-form-on-a-narrow-terminal.md)
+records the short form.
 
 ## Pages that give the reason
 

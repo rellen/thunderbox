@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0133](0133-the-footprint-of-the-program-takes-a-short-form-on-a-narrow-terminal.md) replaces the rule for the short form. |
 | Recorded | 2026-12-01 |
 | Source | new |
 | Code | `FOOTPRINT_LABEL`, `FOOTPRINT_GAP`, `footprint_text`, `with_footprint`, `StatusFacts`, `status_row`, `status_widget`, `UsageTexts::footprint`, `RowFacts`, `BarFacts`, `title_bar`, `draw_frame`, and `draw_loop` in `crates/thunderbox/src/main.rs`, `crates/thunderbox/tests/cli.rs`, `CLAUDE.md` |

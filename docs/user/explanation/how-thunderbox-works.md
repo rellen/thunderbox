@@ -175,8 +175,9 @@ The status row of a dashboard that reads this machine also shows the footprint
 of the program at its right end. The footprint is the share of the processor
 and the memory that the program itself takes. The label `thunderbox footprint:`
 starts it, because the two numbers describe the program, and not the dashboard.
-The other texts of the row take their room first, so a narrow row shows no
-footprint. The load average and the footprint change at most one time each
+The other texts of the row take their room first. A narrow row shows the short
+form, which is the footprint with no label. A row that is narrower still shows
+no footprint. The load average and the footprint change at most one time each
 second, so they add one frame each second at most.
 
 ## A slow query or a query that returns an error changes one panel

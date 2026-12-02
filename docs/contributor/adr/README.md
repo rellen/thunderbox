@@ -169,7 +169,8 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0124](0124-a-line-can-go-through-the-title-bar-and-it-follows-the-padding-of-the-titles.md) | A line can go through the title bar, and it follows the padding of the titles | Accepted | new |
 | [0125](0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md) | A grid panel can draw lines between its cells, a frame, and a box round each cell | Accepted | new |
 | [0126](0126-a-chart-can-draw-the-ends-of-its-range-inside-the-plot-with-no-axis.md) | A chart can draw the ends of its range inside the plot, with no axis | Accepted | new |
-| [0127](0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md) | The status row shows the footprint of the program, and the title bar keeps the load average | Accepted | new |
+| [0127](0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md) | The status row shows the footprint of the program, and the title bar keeps the load average | Accepted. [0133](0133-the-footprint-of-the-program-takes-a-short-form-on-a-narrow-terminal.md) replaces the rule for the short form. | new |
 | [0128](0128-the-key-equals-makes-the-time-range-half-as-wide-as-the-key-plus-does.md) | The key `=` makes the time range half as wide, as the key `+` does | Accepted | new |
 | [0129](0129-the-unit-of-a-number-takes-the-colour-of-plain-text-and-a-panel-can-colour-it.md) | The unit of a number takes the colour of plain text, and a panel can colour it | Accepted | new |
 | [0130](0130-a-picture-stays-under-250-kilobytes.md) | A picture stays under 250 kilobytes | Accepted | `CLAUDE.md` section 6 |
+| [0133](0133-the-footprint-of-the-program-takes-a-short-form-on-a-narrow-terminal.md) | The footprint of the program takes a short form on a narrow terminal | Accepted | new |

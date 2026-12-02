@@ -529,33 +529,57 @@ fn footprint_text(cpu: &str, memory: &str) -> String {
     format!("{FOOTPRINT_LABEL} {}", values.join(FOOTPRINT_GAP))
 }
 
+/// Returns the short form of the footprint of the program.
+///
+/// The short form is the footprint with no label. The text
+/// `cpu 0.8%  mem 24Mi` is an example. The argument `footprint` holds the text
+/// that [`footprint_text`] returns. The function returns an empty text when
+/// `footprint` is empty or holds no label. The short form keeps each value
+/// that the whole footprint holds, so one value stands alone when the other
+/// value is not there. ADR 0133 in `docs/contributor/adr` records the rule.
+fn short_footprint(footprint: &str) -> &str {
+    footprint
+        .strip_prefix(FOOTPRINT_LABEL)
+        .map_or("", str::trim_start)
+}
+
 /// Adds the footprint of the program to the right end of the status row.
 ///
 /// The argument `text` holds the status text that the row writes for this
 /// width, with the hint of [`with_row_key`]. That text keeps its room and its
-/// form. The function adds the footprint only when the row holds the status
-/// text, two spaces, and the whole footprint. The footprint then ends at the
-/// last cell of the row, and spaces fill the room before it.
+/// form. The argument `footprint` holds the whole footprint. The function
+/// draws one of these forms at the right end of the row, in this order:
+///
+/// 1. The whole footprint, when the row holds the status text, two spaces,
+///    and the whole footprint.
+/// 2. The short form of [`short_footprint`], when the row holds the status
+///    text, two spaces, and the short form.
+///
+/// The footprint, in either form, ends at the last cell of the row. Spaces
+/// fill the room before it.
 ///
 /// The function returns `text` with no change in each of these conditions:
 ///
 /// - the footprint is empty;
-/// - the row is too narrow for the three parts.
+/// - the row is too narrow for the status text, two spaces, and the short
+///   form.
 ///
-/// The function cuts no part of the footprint, and it writes no short form of
-/// it. It counts cells, as [`cells`] does, and it does not count characters.
-/// The function draws nothing. The caller draws the text in one style, so the
-/// footprint takes the style of the status row.
+/// The function cuts no part of the footprint. It counts cells, as [`cells`]
+/// does, and it does not count characters. The function draws nothing. The
+/// caller draws the text in one style, so the footprint takes the style of the
+/// status row.
 fn with_footprint(text: String, footprint: &str, width: u16) -> String {
-    if footprint.is_empty() {
-        return text;
+    for form in [footprint, short_footprint(footprint)] {
+        if form.is_empty() {
+            continue;
+        }
+        let needs = cells(&text) + cells(FOOTPRINT_GAP) + cells(form);
+        if let Some(spare) = usize::from(width).checked_sub(needs) {
+            let fill = " ".repeat(cells(FOOTPRINT_GAP) + spare);
+            return format!("{text}{fill}{form}");
+        }
     }
-    let needs = cells(&text) + cells(FOOTPRINT_GAP) + cells(footprint);
-    let Some(spare) = usize::from(width).checked_sub(needs) else {
-        return text;
-    };
-    let fill = " ".repeat(cells(FOOTPRINT_GAP) + spare);
-    format!("{text}{fill}{footprint}")
+    text
 }
 
 /// The facts that the status row writes, as plain values.
@@ -590,12 +614,13 @@ struct StatusFacts<'a> {
 ///
 /// 1. [`status_text`] writes each sentence and the list of the keys.
 /// 2. [`with_row_key`] adds the hint of the key of a row panel.
-/// 3. [`with_footprint`] adds the footprint of the program at the right end.
+/// 3. [`with_footprint`] adds the footprint of the program at the right end,
+///    in its whole form or in its short form.
 ///
 /// Each step reads the whole width of the row. The status text therefore takes
 /// the form that it takes with no footprint, and the footprint gets only the
-/// room that stays. ADR 0127 in `docs/contributor/adr` records the rule. The
-/// function draws nothing. The caller draws the text.
+/// room that stays. ADR 0127 and ADR 0133 in `docs/contributor/adr` record the
+/// rule. The function draws nothing. The caller draws the text.
 fn status_row(facts: &StatusFacts<'_>, width: u16) -> String {
     let text = status_text(
         facts.errors,
@@ -613,8 +638,8 @@ fn status_row(facts: &StatusFacts<'_>, width: u16) -> String {
 /// Returns the widget that draws the status row.
 ///
 /// The row is one text in one style. The footprint of the program therefore
-/// takes the style of the status row, as ADR 0127 in `docs/contributor/adr`
-/// states.
+/// takes the style of the status row, in each of its two forms, as ADR 0127 in
+/// `docs/contributor/adr` states.
 fn status_widget(text: String) -> Paragraph<'static> {
     Paragraph::new(text)
 }
@@ -4653,6 +4678,8 @@ mod footprint_tests {
     const MEM: &str = "mem 24Mi";
     /// The footprint of the two invented values. It takes 40 cells.
     const FOOTPRINT: &str = "thunderbox footprint: cpu 0.8%  mem 24Mi";
+    /// The short form of that footprint, which has no label. It takes 18 cells.
+    const SHORT: &str = "cpu 0.8%  mem 24Mi";
     /// The widest terminal that the tests measure.
     const WIDEST: u16 = 160;
 
@@ -4867,6 +4894,30 @@ mod footprint_tests {
     }
 
     #[test]
+    fn the_short_form_of_the_footprint_is_the_footprint_with_no_label() {
+        assert_eq!(short_footprint(FOOTPRINT), SHORT);
+        assert_eq!(cells(SHORT), 18);
+    }
+
+    #[test]
+    fn the_short_form_draws_one_value_alone_when_the_other_value_is_not_there() {
+        assert_eq!(short_footprint(&footprint_text(CPU, "")), "cpu 0.8%");
+        assert_eq!(short_footprint(&footprint_text("", MEM)), "mem 24Mi");
+        assert_eq!(short_footprint(&footprint_text("", "")), "");
+        assert_eq!(short_footprint(""), "");
+    }
+
+    #[test]
+    fn the_short_form_of_a_number_that_the_machine_does_not_give_keeps_its_symbol() {
+        let texts = UsageTexts::new(&Usage {
+            load: [1.52, 1.34, 1.2],
+            cpu: f64::NAN,
+            memory: f64::NAN,
+        });
+        assert_eq!(short_footprint(&texts.footprint()), "cpu —  mem —");
+    }
+
+    #[test]
     fn the_footprint_ends_at_the_last_cell_of_the_row() {
         let row = with_footprint(KEYS.to_string(), FOOTPRINT, 140);
         assert_eq!(row, format!("{KEYS}{}{FOOTPRINT}", " ".repeat(25)));
@@ -4876,28 +4927,56 @@ mod footprint_tests {
         assert_eq!(buffer[(100, 0)].symbol(), "t", "The label starts here.");
     }
 
+    #[test]
+    fn the_short_form_ends_at_the_last_cell_of_the_row() {
+        let row = with_footprint(KEYS.to_string(), FOOTPRINT, 100);
+        assert_eq!(row, format!("{KEYS}{}{SHORT}", " ".repeat(7)));
+        assert_eq!(cells(&row), 100);
+        let buffer = drawn(&row, 100);
+        assert_eq!(buffer[(99, 0)].symbol(), "i", "The last cell holds `i`.");
+        assert_eq!(buffer[(82, 0)].symbol(), "c", "The short form starts here.");
+    }
+
     /// The list of the keys takes 75 cells and the footprint takes 40 cells, so
     /// the two and two spaces need 117 cells.
     #[test]
-    fn two_spaces_or_more_stand_between_the_status_text_and_the_footprint() {
+    fn two_spaces_or_more_stand_between_the_status_text_and_the_whole_footprint() {
         assert_eq!(
             with_footprint(KEYS.to_string(), FOOTPRINT, 117),
             format!("{KEYS}  {FOOTPRINT}")
         );
         assert_eq!(
             with_footprint(KEYS.to_string(), FOOTPRINT, 116),
+            format!("{KEYS}{}{SHORT}", " ".repeat(23)),
+            "One space is not enough for the whole footprint, so the short form draws."
+        );
+    }
+
+    /// The short form takes 18 cells, so the list of the keys, two spaces, and
+    /// the short form need 95 cells.
+    #[test]
+    fn two_spaces_or_more_stand_between_the_status_text_and_the_short_form() {
+        assert_eq!(
+            with_footprint(KEYS.to_string(), FOOTPRINT, 95),
+            format!("{KEYS}  {SHORT}")
+        );
+        assert_eq!(
+            with_footprint(KEYS.to_string(), FOOTPRINT, 94),
             KEYS,
-            "One space is not enough, so the footprint leaves."
+            "One space is not enough for the short form, so the footprint leaves."
         );
     }
 
     #[test]
-    fn the_row_writes_no_short_form_of_the_footprint_and_cuts_no_part_of_it() {
-        for width in 0..117 {
+    fn the_whole_footprint_wins_when_it_fits_and_the_short_form_wins_when_only_it_fits() {
+        for width in 0..95 {
             let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
-            for word in ["thunderbox", "footprint", "cpu", "mem"] {
-                assert!(!row.contains(word), "Width {width} holds `{word}`: {row}");
-            }
+            assert_eq!(row, KEYS, "Width {width}.");
+        }
+        for width in 95..117 {
+            let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
+            assert!(row.ends_with(SHORT), "Width {width}: {row}");
+            assert!(!row.contains("thunderbox"), "Width {width}: {row}");
         }
         for width in 117..=WIDEST {
             let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
@@ -4905,9 +4984,26 @@ mod footprint_tests {
         }
     }
 
+    /// The row writes the whole footprint or the short form, and never a part.
+    /// A part of the label, or a value that lost a character, is a cut.
+    #[test]
+    fn the_row_cuts_no_part_of_the_footprint_or_of_its_short_form() {
+        for width in 0..=WIDEST {
+            let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
+            let tail = row
+                .strip_prefix(KEYS)
+                .expect("The row starts with the keys.");
+            let shown = tail.trim_start();
+            assert!(
+                shown.is_empty() || shown == FOOTPRINT || shown == SHORT,
+                "Width {width} cut a part: {row}"
+            );
+        }
+    }
+
     /// The status row of a held window drops the list of the keys below 172
     /// cells. The sentence takes 93 cells, so the sentence, two spaces, and the
-    /// footprint need 135 cells.
+    /// whole footprint need 135 cells. The short form needs 113 cells.
     #[test]
     fn the_status_text_keeps_its_form_and_the_footprint_takes_the_room_that_stays() {
         let held = StatusFacts {
@@ -4919,13 +5015,20 @@ mod footprint_tests {
         assert_eq!(status_row(&held, 135), format!("{sentence}  {FOOTPRINT}"));
         assert_eq!(
             status_row(&held, 134),
+            format!("{sentence}{}{SHORT}", " ".repeat(23)),
+            "The short form draws, and the sentence keeps its complete form."
+        );
+        assert_eq!(status_row(&held, 113), format!("{sentence}  {SHORT}"));
+        assert_eq!(
+            status_row(&held, 112),
             sentence,
             "The footprint leaves, and the sentence keeps its complete form."
         );
     }
 
     /// The list of the keys and the hint of a row panel take 87 cells. The row
-    /// with the footprint then needs 129 cells.
+    /// with the whole footprint then needs 129 cells, and the row with the
+    /// short form needs 107 cells.
     #[test]
     fn the_hint_of_a_row_panel_takes_its_room_before_the_footprint() {
         let facts = StatusFacts {
@@ -4938,42 +5041,87 @@ mod footprint_tests {
         );
         assert_eq!(
             status_row(&facts, 128),
+            format!("{KEYS}  {ROW_KEY}{}{SHORT}", " ".repeat(23)),
+            "The hint stays, and the short form draws."
+        );
+        assert_eq!(
+            status_row(&facts, 107),
+            format!("{KEYS}  {ROW_KEY}  {SHORT}")
+        );
+        assert_eq!(
+            status_row(&facts, 106),
             format!("{KEYS}  {ROW_KEY}"),
             "The hint stays, and the footprint leaves."
         );
     }
 
+    /// The test measures the smallest width of each form for three kinds of
+    /// status text. They are the list of the keys, the list with the hint of a
+    /// row panel, and a held window.
     #[test]
-    fn the_status_row_holds_the_status_text_and_the_whole_footprint_or_no_footprint_at_every_width_from_0_to_160()
+    fn the_form_of_the_footprint_changes_at_95_and_117_cells_and_at_107_and_129_with_a_row_panel() {
+        let form = |facts: &StatusFacts<'_>, width| {
+            let row = status_row(facts, width);
+            if row.ends_with(FOOTPRINT) {
+                "whole"
+            } else if row.ends_with(SHORT) {
+                "short"
+            } else {
+                "none"
+            }
+        };
+        let plain = quiet();
+        let row_panel = StatusFacts {
+            row_panel: true,
+            ..quiet()
+        };
+        let held = StatusFacts {
+            behind: Some(Behind::Held(past_window())),
+            ..quiet()
+        };
+        for (facts, short_at, whole_at) in
+            [(plain, 95, 117), (row_panel, 107, 129), (held, 113, 135)]
+        {
+            assert_eq!(form(&facts, short_at - 1), "none");
+            assert_eq!(form(&facts, short_at), "short");
+            assert_eq!(form(&facts, whole_at - 1), "short");
+            assert_eq!(form(&facts, whole_at), "whole");
+        }
+    }
+
+    #[test]
+    fn the_status_row_holds_the_status_text_and_the_whole_footprint_or_the_short_form_or_no_footprint_at_every_width_from_0_to_160()
      {
         for case in cases() {
-            let (mut shown, mut hidden) = (0, 0);
+            let (mut whole, mut short, mut hidden) = (0, 0, 0);
             for width in 0..=WIDEST {
                 let plain = case.status_text(width);
                 let row = case.row(width);
                 let name = case.name;
-                if cells(&plain) + 2 + cells(FOOTPRINT) <= usize::from(width) {
-                    shown += 1;
-                    assert_eq!(cells(&row), usize::from(width), "{name} {width}: {row}");
-                    let gap = row
-                        .strip_prefix(plain.as_str())
-                        .and_then(|rest| rest.strip_suffix(FOOTPRINT))
-                        .unwrap_or_else(|| panic!("{name} {width} cut a part: {row}"));
-                    assert!(
-                        gap.len() >= 2 && gap.chars().all(|c| c == ' '),
-                        "{name} {width}: {row}"
-                    );
+                let room = usize::from(width).saturating_sub(cells(&plain) + 2);
+                let expected = if room >= cells(FOOTPRINT) {
+                    whole += 1;
+                    FOOTPRINT
+                } else if room >= cells(SHORT) {
+                    short += 1;
+                    SHORT
                 } else {
                     hidden += 1;
                     assert_eq!(row, plain, "{name} {width}");
-                }
-                assert_eq!(
-                    row.contains("thunderbox"),
-                    row.ends_with(FOOTPRINT),
-                    "{name} {width} cut the footprint: {row}"
+                    continue;
+                };
+                assert_eq!(cells(&row), usize::from(width), "{name} {width}: {row}");
+                let gap = row
+                    .strip_prefix(plain.as_str())
+                    .and_then(|rest| rest.strip_suffix(expected))
+                    .unwrap_or_else(|| panic!("{name} {width} cut a part: {row}"));
+                assert!(
+                    gap.len() >= 2 && gap.chars().all(|c| c == ' '),
+                    "{name} {width}: {row}"
                 );
             }
-            assert!(shown > 0, "{} must show the footprint.", case.name);
+            assert!(whole > 0, "{} must show the whole footprint.", case.name);
+            assert!(short > 0, "{} must show the short form.", case.name);
             assert!(hidden > 0, "{} must hide the footprint.", case.name);
         }
     }
@@ -4996,8 +5144,9 @@ mod footprint_tests {
     }
 
     /// Each of the six wide characters takes two cells. The text takes 12
-    /// cells, so the row with the footprint needs 54 cells. A count of
-    /// characters gives 48.
+    /// cells, so the row with the whole footprint needs 54 cells and the row
+    /// with the short form needs 32 cells. A count of characters gives 48 and
+    /// 26.
     #[test]
     fn the_status_row_counts_cells_and_a_text_of_wide_characters_never_passes_the_row() {
         let text = "中央処理装置";
@@ -5005,14 +5154,18 @@ mod footprint_tests {
             with_footprint(text.to_string(), FOOTPRINT, 54),
             format!("{text}  {FOOTPRINT}")
         );
-        for width in 0..54 {
+        assert_eq!(
+            with_footprint(text.to_string(), FOOTPRINT, 32),
+            format!("{text}  {SHORT}")
+        );
+        for width in 0..32 {
             assert_eq!(
                 with_footprint(text.to_string(), FOOTPRINT, width),
                 text,
                 "Width {width}."
             );
         }
-        for width in 54..=WIDEST {
+        for width in 32..=WIDEST {
             let row = with_footprint(text.to_string(), FOOTPRINT, width);
             assert_eq!(cells(&row), usize::from(width), "{row}");
         }
@@ -5020,18 +5173,21 @@ mod footprint_tests {
 
     #[test]
     fn the_footprint_takes_the_style_of_the_status_row() {
-        let row = with_footprint(KEYS.to_string(), FOOTPRINT, 140);
-        assert!(row.ends_with(FOOTPRINT), "The row holds the footprint.");
-        let buffer = drawn(&row, 140);
-        let style = buffer[(0, 0)].style();
-        for x in 0..140 {
-            assert_eq!(buffer[(x, 0)].style(), style, "Cell {x}.");
+        for width in [100, 140] {
+            let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
+            let tail = if width == 100 { SHORT } else { FOOTPRINT };
+            assert!(row.ends_with(tail), "The row holds the form at {width}.");
+            let buffer = drawn(&row, width);
+            let style = buffer[(0, 0)].style();
+            for x in 0..width {
+                assert_eq!(buffer[(x, 0)].style(), style, "Cell {x} at {width}.");
+            }
+            assert_eq!(
+                drawn_plain(KEYS, width)[(0, 0)].style(),
+                style,
+                "The row with the footprint keeps the style of a row with no footprint."
+            );
         }
-        assert_eq!(
-            drawn_plain(KEYS, 140)[(0, 0)].style(),
-            style,
-            "The row with the footprint keeps the style of a row with no footprint."
-        );
     }
 
     /// The first row and the last row of a dashboard that reads this machine,
@@ -5045,7 +5201,7 @@ mod footprint_tests {
         );
         assert_eq!(
             last(100),
-            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range"
+            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range       cpu 0.8%  mem 24Mi"
         );
         assert_eq!(
             last(70),

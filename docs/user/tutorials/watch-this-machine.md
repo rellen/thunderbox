@@ -63,7 +63,8 @@ wide terminal, the right end of that row shows the footprint of thunderbox. The
 footprint is the share of the processor and the memory that thunderbox itself
 takes. The text `thunderbox footprint: cpu 0.8%  mem 24Mi` is an example. The
 row needs 117 columns for the list of the keys and the footprint of that
-example. The picture shows test data, so it holds none of these three values.
+example. A terminal of 95 columns or more shows the short form, which holds no
+label. The picture shows test data, so it holds none of these three values.
 
 ## Step 3: Read the top row
 
