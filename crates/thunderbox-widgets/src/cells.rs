@@ -25,8 +25,14 @@
 //!   counts the rows that fit, so `n` rows of cells need `n` heights and
 //!   `n - 1` gaps.
 //! - In row order, cell `i` stands at column `i % columns`. In column order,
-//!   the planner uses every row of the area first, and cell `i` stands at row
-//!   `i % rows`.
+//!   cell `i` stands at row `i % rows`.
+//! - In column order with the choice [`Choice::Fewest`], the planner balances
+//!   the columns when every cell fits. It uses the fewest rows that hold every
+//!   cell in the chosen count of columns, so 10 cells in 2 columns fill 5 rows
+//!   and 5 rows. A stated smallest count of rows still holds. ADR 0132 in
+//!   `docs/contributor/adr` records this rule.
+//! - In column order, when some cells do not fit, or with the choice
+//!   [`Choice::Widest`], the planner uses every row of the area first.
 //! - When some cells do not fit, the last row of the area holds a note. The
 //!   planner returns the count of the cells that it dropped.
 
@@ -158,6 +164,21 @@ fn shape(request: &Request, area: Rect) -> Shape {
     }
 }
 
+/// Returns the count of rows of a grid in column order that holds every cell.
+///
+/// The count is the fewest rows that hold every cell in the chosen count of
+/// columns. A stated smallest count of rows raises the count, but never above
+/// `every_row`, which is the most rows that the area and the cells allow.
+fn balanced_rows(request: &Request, shape: Shape, every_row: u16) -> u16 {
+    let columns = usize::from(shape.columns.max(1));
+    let fewest = request.count.div_ceil(columns);
+    let floor = request.rows.min.map_or(1, |m| m.max(1));
+    u16::try_from(fewest)
+        .unwrap_or(every_row)
+        .max(floor)
+        .min(every_row)
+}
+
 /// Returns the plan for a request.
 ///
 /// The function returns no cell for a count of zero, for an area of zero width,
@@ -205,7 +226,12 @@ pub(crate) fn plan(request: &Request) -> Plan {
             (columns, u16::try_from(rows).unwrap_or(shape_of.rows))
         }
         Order::Columns => {
-            let rows = shape_of.rows.min(u16::try_from(shown).unwrap_or(u16::MAX));
+            let every_row = shape_of.rows.min(u16::try_from(shown).unwrap_or(u16::MAX));
+            let rows = if request.choice == Choice::Fewest && shown == request.count {
+                balanced_rows(request, shape_of, every_row)
+            } else {
+                every_row
+            };
             let columns = shown.div_ceil(usize::from(rows));
             (u16::try_from(columns).unwrap_or(shape_of.columns), rows)
         }
@@ -675,6 +701,156 @@ mod tests {
         let mut ask = request(Rect::new(0, 0, 100, 4), 8, Order::Rows);
         ask.columns = limit(None, Some(2));
         assert_eq!(plan(&ask).columns, 2);
+    }
+
+    // The tests below hold ADR 0132. A grid in column order balances its
+    // columns when every cell fits. A cell has 8 columns and a gap of 2.
+
+    /// Returns the count of cells in each column of a plan, from the left.
+    fn column_counts(plan: &Plan) -> Vec<usize> {
+        let mut xs: Vec<u16> = plan.cells.iter().map(|c| c.x).collect();
+        xs.dedup();
+        xs.iter()
+            .map(|x| plan.cells.iter().filter(|c| c.x == *x).count())
+            .collect()
+    }
+
+    #[test]
+    fn ten_cells_in_column_order_take_two_columns_of_five_cells() {
+        let plan = plan(&fewest(Rect::new(0, 0, 100, 6), 10, Order::Columns));
+        assert_eq!(shape_of(&plan), (2, 5));
+        assert_eq!(column_counts(&plan), [5, 5]);
+        assert_eq!((plan.cells.len(), plan.dropped, plan.note), (10, 0, None));
+    }
+
+    #[test]
+    fn sixteen_cells_in_column_order_take_three_columns_of_six_six_and_four_cells() {
+        let plan = plan(&fewest(Rect::new(0, 0, 100, 7), 16, Order::Columns));
+        assert_eq!(shape_of(&plan), (3, 6));
+        assert_eq!(column_counts(&plan), [6, 6, 4]);
+        assert_eq!(plan.dropped, 0);
+    }
+
+    #[test]
+    fn seven_cells_in_column_order_take_two_columns_of_four_and_three_cells() {
+        let plan = plan(&fewest(Rect::new(0, 0, 100, 6), 7, Order::Columns));
+        assert_eq!(shape_of(&plan), (2, 4));
+        assert_eq!(column_counts(&plan), [4, 3]);
+    }
+
+    #[test]
+    fn one_cell_in_column_order_takes_one_column_and_one_row() {
+        let plan = plan(&fewest(Rect::new(0, 0, 100, 6), 1, Order::Columns));
+        assert_eq!(shape_of(&plan), (1, 1));
+        assert_eq!(column_counts(&plan), [1]);
+    }
+
+    #[test]
+    fn a_column_that_holds_fewer_cells_is_the_last_column() {
+        let plan = plan(&fewest(Rect::new(0, 0, 100, 6), 7, Order::Columns));
+        for (index, cell) in plan.cells.iter().enumerate() {
+            assert_eq!(usize::from(cell.y), index % 4, "Cell {index} row.");
+        }
+        assert_eq!(plan.cells[4].x, plan.cells[6].x);
+        assert!(plan.cells[3].x < plan.cells[4].x);
+    }
+
+    #[test]
+    fn cells_that_do_not_fit_still_use_every_row_in_column_order() {
+        // Two columns fit, and the note takes one of four rows. The columns hold 3 cells.
+        let mut ask = fewest(Rect::new(0, 0, 100, 4), 10, Order::Columns);
+        ask.columns = limit(None, Some(2));
+        let plan = plan(&ask);
+        assert_eq!(shape_of(&plan), (2, 3));
+        assert_eq!(column_counts(&plan), [3, 3]);
+        assert_eq!((plan.cells.len(), plan.dropped), (6, 4));
+        assert!(plan.note.is_some());
+    }
+
+    #[test]
+    fn a_largest_count_of_rows_holds_in_column_order() {
+        // Four rows are the most, so 10 cells need 3 columns, and they fill 4, 4, and 2.
+        let mut ask = fewest(Rect::new(0, 0, 100, 8), 10, Order::Columns);
+        ask.rows = limit(None, Some(4));
+        let plan = plan(&ask);
+        assert_eq!(shape_of(&plan), (3, 4));
+        assert_eq!(column_counts(&plan), [4, 4, 2]);
+    }
+
+    #[test]
+    fn a_smallest_count_of_rows_holds_in_column_order() {
+        // Two columns hold 10 cells in 5 rows. The floor of 6 rows keeps 6 and 4.
+        let mut ask = fewest(Rect::new(0, 0, 100, 8), 10, Order::Columns);
+        ask.rows = limit(Some(6), None);
+        let plan = plan(&ask);
+        assert_eq!(shape_of(&plan), (2, 6));
+        assert_eq!(column_counts(&plan), [6, 4]);
+    }
+
+    #[test]
+    fn a_smallest_count_of_rows_above_the_area_does_not_raise_the_rows_above_the_area() {
+        // Four rows fit. The floor of 6 rows cannot raise the count above 4.
+        let mut ask = fewest(Rect::new(0, 0, 100, 4), 10, Order::Columns);
+        ask.rows = limit(Some(6), None);
+        let plan = plan(&ask);
+        assert_eq!(shape_of(&plan), (3, 4));
+        assert_eq!(column_counts(&plan), [4, 4, 2]);
+        assert!(plan.cells.iter().all(|c| c.bottom() <= 4));
+    }
+
+    #[test]
+    fn a_smallest_count_of_columns_holds_in_column_order() {
+        let mut ask = fewest(Rect::new(0, 0, 100, 8), 10, Order::Columns);
+        ask.columns = limit(Some(3), None);
+        let plan = plan(&ask);
+        assert_eq!(shape_of(&plan), (3, 4));
+        assert_eq!(column_counts(&plan), [4, 4, 2]);
+    }
+
+    #[test]
+    fn the_choice_widest_in_column_order_still_uses_every_row() {
+        // The stat panel uses the choice widest, and its tiles do not change.
+        let plan = plan(&request(Rect::new(0, 0, 100, 6), 10, Order::Columns));
+        assert_eq!(shape_of(&plan), (2, 6));
+        assert_eq!(column_counts(&plan), [6, 4]);
+    }
+
+    #[test]
+    fn row_order_does_not_change_with_the_choice_fewest() {
+        let plan = plan(&fewest(Rect::new(0, 0, 100, 6), 10, Order::Rows));
+        assert_eq!(shape_of(&plan), (2, 5));
+        let places: Vec<(bool, u16)> = plan.cells.iter().map(|c| (c.x > 0, c.y)).collect();
+        assert_eq!(places[0], (false, 0));
+        assert_eq!(places[1], (true, 0));
+        assert_eq!(places[9], (true, 4));
+    }
+
+    #[test]
+    fn balanced_columns_hold_every_cell_inside_the_area_for_each_size() {
+        for count in 0..40 {
+            for width in 0..60 {
+                for height in 0..9 {
+                    let area = Rect::new(1, 2, width, height);
+                    let plan = plan(&fewest(area, count, Order::Columns));
+                    assert_eq!(plan.cells.len() + plan.dropped, count);
+                    for cell in &plan.cells {
+                        assert!(
+                            area.contains(cell.as_position())
+                                && cell.right() <= area.right()
+                                && cell.bottom() <= area.bottom(),
+                            "{count} cells in {width} by {height}: {cell:?}"
+                        );
+                    }
+                    if plan.dropped == 0 && plan.cells.len() > 1 {
+                        let counts = column_counts(&plan);
+                        // Only the last column holds fewer cells.
+                        let first = counts[0];
+                        assert!(counts.iter().all(|c| *c <= first), "{counts:?}");
+                        assert!(counts[..counts.len() - 1].iter().all(|c| *c == first));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

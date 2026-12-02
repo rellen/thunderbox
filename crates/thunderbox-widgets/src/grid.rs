@@ -1542,7 +1542,7 @@ mod tests {
     }
 
     #[test]
-    fn sixteen_cells_in_column_order_fill_the_height_first() {
+    fn sixteen_cells_in_column_order_balance_their_columns_in_a_panel_of_6_rows() {
         let buf = grid(16, GridOrder::Columns, 110, 8);
         assert_eq!(
             label_rows(&buf),
@@ -4312,6 +4312,49 @@ mod tests {
                 "││    │    │      ││",
                 "│╰────┴────┴──────╯│",
                 "╰──────────────────╯",
+            ]
+        );
+    }
+
+    // The tests below hold ADR 0132. A grid in column order balances its
+    // columns when every cell fits.
+
+    #[test]
+    fn ten_cells_in_column_order_fill_two_columns_of_five_cells() {
+        let mut setup = Setup::new(10);
+        setup.order = GridOrder::Columns;
+        assert_eq!(
+            setup.text(20, 9),
+            [
+                "╭cores─────────────╮",
+                "│C0        C5      │",
+                "│C1        C6      │",
+                "│C2        C7      │",
+                "│C3        C8      │",
+                "│C4        C9      │",
+                "│                  │",
+                "│                  │",
+                "╰──────────────────╯",
+            ]
+        );
+    }
+
+    #[test]
+    fn sixteen_cells_in_column_order_fill_three_columns_of_six_six_and_four_cells() {
+        let mut setup = Setup::new(16);
+        setup.order = GridOrder::Columns;
+        assert_eq!(
+            setup.text(28, 9),
+            [
+                "╭cores─────────────────────╮",
+                "│C0       C6       C12     │",
+                "│C1       C7       C13     │",
+                "│C2       C8       C14     │",
+                "│C3       C9       C15     │",
+                "│C4       C10              │",
+                "│C5       C11              │",
+                "│                          │",
+                "╰──────────────────────────╯",
             ]
         );
     }

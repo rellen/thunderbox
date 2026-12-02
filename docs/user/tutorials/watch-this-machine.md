@@ -91,9 +91,11 @@ The middle row holds three panels:
   colour of a bar and of its number follows the share. A bar is green in the
   lowest third of the range from 0 to 100, yellow in the middle third, and red
   in the highest third. The cells fill one column from the top before they start
-  the next column, and the panel takes up to three columns. A machine of 10
-  cores and a panel of 5 rows shows `C0` to `C4` in the first column and `C5`
-  to `C9` in the second column.
+  the next column, and the panel takes up to three columns. The panel balances
+  its columns. A machine of 10 cores shows `C0` to `C4` in the first column and
+  `C5` to `C9` in the second column. On a terminal of 110 by 32 cells, a
+  machine of 16 cores shows 3 columns. The bars become narrow so that every
+  core fits.
 - The panel `network` draws a diverging chart, which holds a zero line in its
   middle. The chart above that line shows the bytes that the network cards
   received in each second. The chart below that line shows the bytes that they

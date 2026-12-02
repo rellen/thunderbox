@@ -142,10 +142,14 @@ rows and 8 cores gives 4 columns.
 
 1. Change the field `order` to `"columns"`.
 
-The panel now uses every row of the panel before it starts the next column. A
+The panel now fills a column from the top before it starts the next column. A
 panel of 4 rows inside the border and 8 cores gives two columns. The first
 column holds `C0` to `C3`, and the second column holds `C4` to `C7`. The order
 `"rows"` gives the same two columns, with `C0 C1` in the first row.
+
+The panel balances its columns. A panel of 6 rows inside the border and 10 cores
+gives two columns of 5 cores. It does not give 6 cores and 4 cores. The panel
+draws a note and uses every row only when some cores do not fit.
 
 ## Set limits for the columns and the rows
 
@@ -290,6 +294,13 @@ panel of 5 rows inside the border and 10 cores gives two columns. The first
 column holds `C0` to `C4`, and the second column holds `C5` to `C9`. The field
 `columns = { max = 3 }` lets the panel take a third column for a machine of
 more cores.
+
+The bar in the example states no smallest width, so it keeps 4 cells. A panel
+that has room for 2 columns of such cells can then draw a note for the cores
+that do not fit. Add the key `min_width = 0` to the bar. The bar can then give
+its room to the label and to the number, and the panel can take a third column.
+The built-in panel `cores` states this key. On a terminal of 110 by 32 cells it
+shows all 16 cores of a machine in 3 columns.
 
 A bar takes the form `"full"` in the example. The key `bar` selects another
 form, as in `bar = "half"`. The page

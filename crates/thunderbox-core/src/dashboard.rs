@@ -1321,9 +1321,9 @@ pub struct Panel {
     /// The order in which the cells of a grid panel fill the panel.
     ///
     /// The value `rows` fills a row from left to right before it starts the
-    /// next row. The value `columns` uses every row of the panel before it
-    /// starts the next column. A grid panel that states no order uses
-    /// [`GridOrder::Rows`].
+    /// next row. The value `columns` fills a column from the top before it
+    /// starts the next column, and it balances the columns when every cell
+    /// fits. A grid panel that states no order uses [`GridOrder::Rows`].
     ///
     /// Only a panel of the kind [`PanelKind::Grid`] reads this field.
     /// [`Dashboard::validate`] rejects the field on every other kind of panel.
@@ -1396,10 +1396,11 @@ pub struct Panel {
 /// The order in which the cells of a grid panel fill the panel.
 ///
 /// The variant [`GridOrder::Rows`] fills a row from left to right before it
-/// starts the next row. The variant [`GridOrder::Columns`] uses every row of
-/// the panel before it starts the next column. A panel of 4 rows and 8 cells
+/// starts the next row. The variant [`GridOrder::Columns`] fills a column from
+/// the top before it starts the next column. A panel of 4 rows and 8 cells
 /// shows the difference. In row order, the first row holds the cells 0 to 3.
-/// In column order, the first column holds the cells 0 to 3.
+/// In column order, the first column holds the cells 0 to 3. When every cell
+/// fits, column order balances the columns: 10 cells fill two columns of 5.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GridOrder {

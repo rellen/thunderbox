@@ -161,8 +161,11 @@ The program rejects a key that the kind of the part does not read.
 
 The built-in panel `cores` is a grid with a label, a bar, and a value. The cells
 fill a column from the top before they start the next column, and the panel
-takes up to three columns. A machine of 10 cores in a panel of 5 rows shows
-`C0` to `C4` in the first column and `C5` to `C9` in the second column.
+takes up to three columns. A machine of 10 cores in a panel of 6 rows shows
+`C0` to `C4` in the first column and `C5` to `C9` in the second column. The bar
+of the panel states `min_width = 0`, so the bar can leave room to the other
+parts. A machine of 16 cores then shows every core in 3 columns on a terminal
+of 110 by 32 cells, and each bar is 1 cell wide.
 
 ### Value
 
@@ -333,8 +336,17 @@ temperature is a flat line. It then leaves its room to the chart of the load.
   of the panel then holds the note.
 - The field `order` decides the place of cell `i`:
   - The value `"rows"` puts cell `i` at column `i % columns`.
-  - The value `"columns"` uses every row of the panel before it starts the next
+  - The value `"columns"` fills a column from the top before it starts the next
     column. It puts cell `i` at row `i % rows`.
+- The order `"columns"` balances its columns when every cell fits. The panel
+  uses the fewest rows that hold every cell in the chosen count of columns. A
+  stated smallest count of `rows` still holds. When some cells do not fit, the
+  panel uses every row, as it did before. [ADR 0132](../../../contributor/adr/0132-a-grid-in-column-order-balances-its-columns-and-the-bars-of-the-built-in-panel-cores-can-leave.md)
+  states this rule.
+- Take 10 cells in a panel of 6 rows. The order `"columns"` gives 2 columns of
+  5 cells, which are `C0` to `C4` and `C5` to `C9`. Take 16 cells in a panel of
+  7 rows. The order `"columns"` gives 3 columns of 6, 6, and 4 cells. The order
+  `"rows"` does not change.
 - Take 8 cells in a panel of 4 rows. Both orders give 2 columns. The order
   `"rows"` gives `C0 C1`, `C2 C3`, `C4 C5`, and `C6 C7` in four rows. The order
   `"columns"` gives `C0` to `C3` in the first column and `C4` to `C7` in the

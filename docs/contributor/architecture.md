@@ -363,7 +363,9 @@ two cells of a row, the gap between two rows, and the order.
 It takes the limits of the columns and of the rows, and the choice of the count
 of columns. The choice `Fewest` takes the fewest columns that show every cell,
 and the grid panel uses it. The choice `Widest` takes as many columns as fit,
-and the stat panel uses it. The planner returns the rectangle of each cell that fits, the
+and the stat panel uses it. In column order with the choice `Fewest`, the planner balances
+the columns when every cell fits: it uses the fewest rows that hold every cell in the chosen
+count of columns ([ADR 0132](adr/0132-a-grid-in-column-order-balances-its-columns-and-the-bars-of-the-built-in-panel-cores-can-leave.md)). The planner returns the rectangle of each cell that fits, the
 count of the cells that do not fit, and the row of the note. The stat panel uses
 the planner for the shape of its grid. The stat panel keeps its own rule for the
 size of a tile: it shares each spare cell across the tiles, so the tiles cover

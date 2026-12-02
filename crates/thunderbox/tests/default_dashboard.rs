@@ -223,6 +223,12 @@ async fn draw_with_cores(cores: usize) -> Vec<String> {
 /// Draws the default dashboard as `draw_with_cores` does, in a terminal of
 /// `width` cells.
 async fn draw_with_cores_and_width(cores: usize, width: u16) -> Vec<String> {
+    draw_with_cores_in(cores, width, 31).await
+}
+
+/// Draws the default dashboard as `draw_with_cores` does, in a terminal of
+/// `width` cells and `height` rows.
+async fn draw_with_cores_in(cores: usize, width: u16, height: u16) -> Vec<String> {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use thunderbox_dashboard::DashboardView;
@@ -248,10 +254,10 @@ async fn draw_with_cores_and_width(cores: usize, width: u16) -> Vec<String> {
         tokio::runtime::Handle::current(),
     )
     .expect("The runtime must start.");
-    runtime.set_panel_area(ratatui::layout::Size::new(width, 31));
+    runtime.set_panel_area(ratatui::layout::Size::new(width, height));
     settle(&runtime).await;
     let snapshot = runtime.snapshot();
-    let area = Rect::new(0, 0, width, 31);
+    let area = Rect::new(0, 0, width, height);
     let mut buf = Buffer::empty(area);
     DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
     (0..area.height)
@@ -758,4 +764,129 @@ fn only_the_panel_of_the_network_states_the_axis_inside() {
         let expected = (panel.title == "network").then_some(thunderbox_core::ChartAxis::Inside);
         assert_eq!(panel.axis, expected, "The panel {:?}.", panel.title);
     }
+}
+
+/// Returns the rows of the panel `cores` between its title row and its bottom
+/// row, cut to the width of the panel. The panel stands beside other panels, so
+/// the function cuts the columns of the panel out of each row of the screen.
+fn rows_of_the_panel_cores(screen: &[String]) -> Vec<String> {
+    let top = screen
+        .iter()
+        .position(|l| l.contains("╭cores"))
+        .expect("The screen must show the panel cores.");
+    let chars: Vec<char> = screen[top].chars().collect();
+    let left = (0..chars.len())
+        .find(|&x| chars[x..].iter().take(6).collect::<String>() == "╭cores")
+        .expect("The title row must start the panel.");
+    let right = (left..chars.len())
+        .find(|&x| chars[x] == '╮')
+        .expect("The title row must end the panel.");
+    screen[top + 1..]
+        .iter()
+        .map(|row| {
+            row.chars()
+                .skip(left)
+                .take(right - left + 1)
+                .collect::<String>()
+        })
+        .take_while(|row| !row.starts_with('╰'))
+        .collect()
+}
+
+/// Returns the count of cores that each row of the panel `cores` holds.
+fn cores_in_each_row(screen: &[String]) -> Vec<usize> {
+    rows_of_the_panel_cores(screen)
+        .iter()
+        .map(|row| core_labels(row).len())
+        .collect()
+}
+
+/// The grid `cores` balances its columns. On a terminal of 110 by 32 cells, 8
+/// cores fill 4 rows of 2 columns, and 10 cores fill 5 rows of 2 columns. The
+/// panel is 6 rows high, so the old rule put 6 cores in the first column. ADR
+/// 0132 records the rule.
+#[tokio::test]
+async fn the_grid_cores_balances_its_columns_on_a_terminal_of_110_by_32_cells() {
+    for (cores, expected) in [
+        (8, vec![2, 2, 2, 2, 0, 0]),
+        (10, vec![2, 2, 2, 2, 2, 0]),
+        (12, vec![2, 2, 2, 2, 2, 2]),
+    ] {
+        let screen = draw_with_cores(cores).await;
+        assert_eq!(
+            cores_in_each_row(&screen),
+            expected,
+            "{cores} cores. {}",
+            rows_of_the_panel_cores(&screen).join("\n")
+        );
+    }
+}
+
+/// The bar of the grid `cores` can leave a cell. A machine of 16 cores then
+/// shows every core in 3 columns, on a terminal of 110 by 32 cells. Without
+/// the key, the panel showed 10 cores and a note for 6 cells.
+#[tokio::test]
+async fn the_grid_cores_shows_16_cores_in_three_columns_on_a_terminal_of_110_by_32_cells() {
+    let screen = draw_with_cores(16).await;
+    let rows = rows_of_the_panel_cores(&screen);
+    let dump = rows.join("\n");
+    assert_eq!(cores_in_each_row(&screen), [3, 3, 3, 3, 2, 2], "{dump}");
+    let labels: Vec<String> = rows.iter().flat_map(|r| core_labels(r)).collect();
+    let mut sorted = labels.clone();
+    sorted.sort_by_key(|l| l[1..].parse::<usize>().unwrap_or(0));
+    let expected: Vec<String> = (0..16).map(|n| format!("C{n}")).collect();
+    assert_eq!(sorted, expected, "{dump}");
+    assert!(!dump.contains("do not fit"), "{dump}");
+    assert_eq!(
+        dump.matches('%').count(),
+        16,
+        "Each cell keeps its number. {dump}"
+    );
+}
+
+/// The bars of the grid `cores` stay where the panel has room for them. A
+/// machine of 8 cores shows a bar of 8 cells in each cell. The terminal of
+/// 160 by 45 cells gives a machine of 10 cores bars of 16 cells.
+#[tokio::test]
+async fn the_bars_of_the_grid_cores_stay_where_the_panel_has_room() {
+    let bar_widths = |rows: &[String]| -> Vec<usize> {
+        let mut widths = std::collections::BTreeSet::new();
+        for row in rows {
+            let mut run = 0;
+            for c in row.chars().chain(std::iter::once(' ')) {
+                if "▏▎▍▌▋▊▉█░".contains(c) {
+                    run += 1;
+                } else {
+                    if run > 0 {
+                        widths.insert(run);
+                    }
+                    run = 0;
+                }
+            }
+        }
+        widths.into_iter().collect()
+    };
+    let small = rows_of_the_panel_cores(&draw_with_cores(8).await);
+    assert_eq!(bar_widths(&small), [8], "{}", small.join("\n"));
+    let large = rows_of_the_panel_cores(&draw_with_cores_in(10, 160, 44).await);
+    assert_eq!(bar_widths(&large), [16], "{}", large.join("\n"));
+}
+
+/// The bar of the grid `cores` states `min_width = 0`, so it can leave a cell.
+#[test]
+fn the_bar_of_the_grid_cores_states_a_smallest_width_of_0() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let grid = dashboard
+        .panels
+        .iter()
+        .find(|p| p.title == "cores")
+        .expect("The default dashboard must hold the grid cores.");
+    let bars: Vec<_> = grid
+        .parts
+        .iter()
+        .filter(|p| p.kind == thunderbox_core::PartKind::Bar)
+        .collect();
+    assert_eq!(bars.len(), 1);
+    assert_eq!(bars[0].min_width, Some(0));
 }

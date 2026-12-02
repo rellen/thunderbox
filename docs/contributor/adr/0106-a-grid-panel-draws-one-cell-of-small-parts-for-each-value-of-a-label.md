@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0132](0132-a-grid-in-column-order-balances-its-columns-and-the-bars-of-the-built-in-panel-cores-can-leave.md) replaces the rule for the rows of a grid in column order. |
 | Recorded | 2026-11-30 |
 | Source | new |
 | Code | `crates/thunderbox-widgets/src/grid.rs`, `crates/thunderbox-widgets/src/cells.rs`, `crates/thunderbox-widgets/src/smallchart.rs`, the variant `Counted::Cell` and the function `share_weighted` in `crates/thunderbox-widgets/src/table.rs`, the types `GridOrder`, `Limit`, `Part`, and `PartKind` and the methods `validate_grid_fields` and `validate_parts` in `crates/thunderbox-core/src/dashboard.rs`, and the arm `PanelKind::Grid` in `crates/thunderbox-dashboard/src/view.rs` |
