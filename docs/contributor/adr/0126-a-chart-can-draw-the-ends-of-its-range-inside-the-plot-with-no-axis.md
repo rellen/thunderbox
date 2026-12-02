@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0142](0142-a-chart-can-write-its-time-labels-in-the-line-of-the-axis-of-time.md) replaces the rule for the row of the time labels. |
 | Recorded | 2026-12-01 |
 | Source | new |
 | Code | `ChartAxis` and the field `Panel::axis` in `crates/thunderbox-core/src/dashboard.rs`, `TimeSeriesPanel::axis`, `parts_with_labels`, `parts_inside`, `ChartParts::draw_ends`, `ChartParts::draw_time_labels`, and `Inside` in `crates/thunderbox-widgets/src/timeseries.rs`, `DashboardRuntime::plot_dots_of` in `crates/thunderbox-dashboard/src/runtime.rs`, `crates/thunderbox-dashboard/src/view.rs`, `crates/thunderbox/src/default.toml`, `scripts/record-demo.py`, `CLAUDE.md` |

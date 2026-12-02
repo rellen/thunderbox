@@ -766,6 +766,53 @@ fn only_the_panel_of_the_network_states_the_axis_inside() {
     }
 }
 
+/// The panel `cpu` states `time_labels = "in the line"`, so its plot takes the
+/// row of its time labels. No other panel states the field. ADR 0142 in
+/// `docs/contributor/adr` records the decision.
+#[test]
+fn only_the_panel_cpu_states_the_time_labels_in_the_line() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    for panel in &dashboard.panels {
+        let expected = (panel.title == "cpu").then_some(thunderbox_core::TimeLabelPlace::InTheLine);
+        assert_eq!(panel.time_labels, expected, "The panel {:?}.", panel.title);
+    }
+}
+
+#[tokio::test]
+async fn the_panel_cpu_writes_its_time_labels_in_the_line_of_its_axis_of_time() {
+    let screen = draw_with_cores(4).await;
+    let top = screen
+        .iter()
+        .position(|l| l.contains("╭cpu"))
+        .expect("The screen must show the panel cpu.");
+    let chars: Vec<char> = screen[top].chars().collect();
+    let left = (0..chars.len())
+        .find(|&x| chars[x..].iter().take(4).collect::<String>() == "╭cpu")
+        .expect("The title row must start the panel.");
+    let right = (left..chars.len())
+        .find(|&x| chars[x] == '╮')
+        .expect("The title row must end the panel.");
+    let rows: Vec<String> = screen[top..]
+        .iter()
+        .map(|row| row.chars().skip(left).take(right - left + 1).collect())
+        .collect();
+    let line = rows
+        .iter()
+        .position(|row| row.contains('└'))
+        .expect("The panel cpu must draw its corner.");
+    let labels: Vec<&str> = rows[line]
+        .split([' ', '─', '└', '│'])
+        .filter(|text| !text.is_empty())
+        .collect();
+    assert_eq!(labels, ["-2m", "-1m", "now"], "{:?}", rows[line]);
+    assert!(
+        rows[line + 1].starts_with('╰'),
+        "The bottom border follows the line. {:?}",
+        rows[line + 1]
+    );
+}
+
 /// Returns the rows of the panel `cores` between its title row and its bottom
 /// row, cut to the width of the panel. The panel stands beside other panels, so
 /// the function cuts the columns of the panel out of each row of the screen.

@@ -154,6 +154,10 @@ impl Dashboard {
     ///   `value_labels`;
     /// - a panel that is not a time series panel states the field `axis`;
     /// - a panel states the field `value_labels`, and its `axis` is not `full`;
+    /// - a panel that is not a time series panel states the field
+    ///   `time_labels`;
+    /// - a panel states the field `time_labels`, and its `axis` is `inside` or
+    ///   `inside right`. Such a chart draws no axis of time;
     /// - a panel that is not a bar gauge panel states the field `bar`;
     /// - a panel that is not a time series panel states the field `step`;
     /// - a row panel states the field `gradient`;
@@ -412,6 +416,32 @@ impl Dashboard {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field value_labels, and its axis is inside the \
                      chart. Such a chart has no label column",
+                    panel.title
+                )));
+            }
+            // A panel of another kind draws no axis of time. A person who
+            // writes the field on such a panel expects a change that the panel
+            // never draws.
+            if panel.time_labels.is_some() && panel.kind != PanelKind::TimeSeries {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the field time_labels. Only a panel of the kind \
+                     timeseries reads that field",
+                    panel.title
+                )));
+            }
+            // The forms inside and inside right draw no axis of time. The field
+            // time_labels would then change nothing (ADR 0142 in
+            // docs/contributor/adr).
+            if let (Some(_), Some(axis)) = (panel.time_labels, panel.axis)
+                && !axis.draws_the_axis_of_time()
+            {
+                let text = match axis {
+                    ChartAxis::InsideRight => "inside right",
+                    _ => "inside",
+                };
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the field time_labels, and its axis is {text:?}. Such \
+                     a chart draws no axis of time",
                     panel.title
                 )));
             }
@@ -1251,6 +1281,20 @@ pub struct Panel {
     /// than `full`, because such a chart has no label column.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axis: Option<ChartAxis>,
+    /// States the place of the labels of the axis of time of a chart.
+    ///
+    /// The value `below` draws the labels in a row below the line of the axis
+    /// of time. The value `in the line` writes the labels into that line, and
+    /// the plot takes the row below it. A panel that states no value uses
+    /// [`TimeLabelPlace::Below`]. ADR 0142 in `docs/contributor/adr` records
+    /// the rules.
+    ///
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// It also rejects the field on a panel whose `axis` is `inside` or
+    /// `inside right`, because such a chart draws no axis of time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_labels: Option<TimeLabelPlace>,
     /// States the height of the bars of a bar gauge panel.
     ///
     /// The value `full` fills the whole height of each row. The values `half`,
@@ -2285,6 +2329,35 @@ pub enum ChartAxis {
     InsideWithTime,
 }
 
+impl ChartAxis {
+    /// Returns `true` when a chart of this form draws an axis of time.
+    ///
+    /// The forms [`ChartAxis::Full`] and [`ChartAxis::InsideWithTime`] draw
+    /// the line and the labels of that axis. The other two forms draw neither.
+    pub fn draws_the_axis_of_time(self) -> bool {
+        matches!(self, Self::Full | Self::InsideWithTime)
+    }
+}
+
+/// The place of the labels of the axis of time of a chart.
+///
+/// A chart of the form [`ChartAxis::Full`] or [`ChartAxis::InsideWithTime`]
+/// draws a line for the axis of time. The labels of that axis stand in a row
+/// below the line, or in the line itself. ADR 0142 in `docs/contributor/adr`
+/// records the rules.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TimeLabelPlace {
+    /// The labels stand in a row below the line of the axis of time. This
+    /// value is the default value.
+    #[default]
+    #[serde(rename = "below")]
+    Below,
+    /// The labels stand in the line of the axis of time. The row below the
+    /// line then belongs to the plot.
+    #[serde(rename = "in the line")]
+    InTheLine,
+}
+
 /// The height of a bar that a bar gauge panel draws.
 ///
 /// A full bar fills the whole height of its row, so two bars in two rows touch.
@@ -2912,6 +2985,111 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
             "value_labels = \"left\"\naxis = \"full\"",
         ))
         .expect("The axis full keeps the label column, so value_labels has a meaning.");
+    }
+
+    #[test]
+    fn a_time_series_panel_reads_each_text_of_the_field_time_labels_and_writes_it_back() {
+        for (text, want) in [
+            ("below", TimeLabelPlace::Below),
+            ("in the line", TimeLabelPlace::InTheLine),
+        ] {
+            let dash = Dashboard::from_toml(&one_panel(
+                "timeseries",
+                &format!("time_labels = \"{text}\""),
+            ))
+            .expect("The reader must accept the field time_labels.");
+            assert_eq!(dash.panels[0].time_labels, Some(want), "{text}");
+            let written = dash.to_toml().unwrap();
+            assert!(
+                written.contains(&format!("time_labels = \"{text}\"")),
+                "The writer must write the text {text}. {written}"
+            );
+            let round = Dashboard::from_toml(&written).unwrap();
+            assert_eq!(round, dash, "The field must survive a round trip.");
+        }
+    }
+
+    #[test]
+    fn a_panel_that_states_no_time_labels_writes_no_field() {
+        let dash = Dashboard::from_toml(&one_panel("timeseries", "")).unwrap();
+        assert_eq!(dash.panels[0].time_labels, None);
+        let written = dash.to_toml().unwrap();
+        assert!(
+            !written.contains("time_labels"),
+            "The writer leaves out a field that the panel does not state. {written}"
+        );
+    }
+
+    #[test]
+    fn the_reader_rejects_a_text_of_time_labels_that_is_not_one_of_the_two_texts() {
+        let err = Dashboard::from_toml(&one_panel("timeseries", "time_labels = \"above\""))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            ["above", "below", "in the line"]
+                .iter()
+                .all(|name| err.contains(name)),
+            "The message must name the text and the two choices. {err}"
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_time_labels_on_a_panel_that_is_not_a_time_series() {
+        for kind in ["table", "top", "stat", "gauge", "bargauge"] {
+            let err = Dashboard::from_toml(&one_panel(kind, "time_labels = \"in the line\""))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                err,
+                "The dashboard is not correct. panel \"processes\" states the field \
+                 time_labels. Only a panel of the kind timeseries reads that field",
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_time_labels_with_an_axis_that_draws_no_axis_of_time() {
+        for axis in ["inside", "inside right"] {
+            for place in ["below", "in the line"] {
+                let err = Dashboard::from_toml(&one_panel(
+                    "timeseries",
+                    &format!("time_labels = \"{place}\"\naxis = \"{axis}\""),
+                ))
+                .unwrap_err()
+                .to_string();
+                assert_eq!(
+                    err,
+                    format!(
+                        "The dashboard is not correct. panel \"processes\" states the field \
+                         time_labels, and its axis is \"{axis}\". Such a chart draws no axis \
+                         of time"
+                    ),
+                    "{axis} {place}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validate_accepts_time_labels_with_each_axis_that_draws_an_axis_of_time() {
+        for axis in ["", "axis = \"full\"", "axis = \"inside with time\""] {
+            for place in ["below", "in the line"] {
+                Dashboard::from_toml(&one_panel(
+                    "timeseries",
+                    &format!("time_labels = \"{place}\"\n{axis}"),
+                ))
+                .expect("The axis full and the axis inside with time draw an axis of time.");
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_axis_full_and_the_axis_inside_with_time_draw_an_axis_of_time() {
+        assert!(ChartAxis::Full.draws_the_axis_of_time());
+        assert!(ChartAxis::InsideWithTime.draws_the_axis_of_time());
+        assert!(!ChartAxis::Inside.draws_the_axis_of_time());
+        assert!(!ChartAxis::InsideRight.draws_the_axis_of_time());
     }
 
     #[test]

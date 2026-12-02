@@ -333,6 +333,7 @@ impl DashboardView {
         .options(PanelOptions::from_panel(panel))
         .value_labels(panel.value_labels.unwrap_or_default())
         .axis(panel.axis.unwrap_or_default())
+        .time_label_place(panel.time_labels.unwrap_or_default())
         .step(panel.step.unwrap_or_default())
         .gradient(panel.gradient.as_ref())
         // A panel diverges when one of its targets draws below the zero

@@ -472,7 +472,8 @@ A chart with an axis inside the plot follows these rules:
 - The plot starts at the first column inside the border, and it ends at the last
   column. The plot of `"inside"` and of `"inside right"` takes every row inside
   the border. The plot of `"inside with time"` leaves two rows for the line and
-  the labels of the axis of time.
+  the labels of the axis of time. It leaves one row when the panel states
+  `time_labels = "in the line"`.
 - The top label is the text that the top label of the label column holds in
   the form `"full"`. It stands in the first row of the plot. The bottom label is
   the smallest value of the axis, and it stands in the last row. The chart
@@ -507,6 +508,81 @@ selects the form `"full"`.
 
 The page
 [Give a chart the room of its axis](../../how-to/give-a-chart-the-room-of-its-axis.md)
+shows the field in use.
+
+## Time labels in the line
+
+The field `time_labels` selects the row of the labels of the axis of time. The
+default value `"below"` draws the labels in a row below the line of that axis.
+The value `"in the line"` writes the labels into the line. The row below the
+line then belongs to the plot, so the plot gains one row.
+
+| value | what the chart draws |
+|---|---|
+| `"below"` | The line of the axis of time, and a row of time labels below it. This value is the default value. |
+| `"in the line"` | The line of the axis of time with the time labels in it. The plot takes the row below the line. |
+
+The axis `"full"` and the axis `"inside with time"` read the field. The sketches
+below show a panel `cpu` of 30 by 8 cells, with the range 0 to 100 percent and
+a live range of 2 minutes. The dots of the chart are not drawn.
+
+```text
+"full", "below"                    "full", "in the line"
+╭cpu─────────────────────────╮     ╭cpu─────────────────────────╮
+│100%│                       │     │100%│                       │
+│    │                       │     │    │                       │
+│ 50%│                       │     │ 50%│                       │
+│  0%│                       │     │    │                       │
+│    └───────────────────────│     │  0%│                       │
+│  -2m         -1m        now│     │    └ -2m ──── -1m ───── now│
+╰────────────────────────────╯     ╰────────────────────────────╯
+
+"inside with time", "below"        "inside with time", "in the line"
+╭cpu─────────────────────────╮     ╭cpu─────────────────────────╮
+│100%                        │     │100%                        │
+│                            │     │                            │
+│                            │     │                            │
+│0%                          │     │                            │
+│────────────────────────────│     │0%                          │
+│-2m         -1m          now│     │-2m ─────── -1m ──────── now│
+╰────────────────────────────╯     ╰────────────────────────────╯
+```
+
+A chart with the time labels in the line follows these rules:
+
+- The line stands in the last row inside the border, and the plot takes every
+  row above it. The plot keeps its columns, because the label column keeps its
+  width.
+- The axis `"full"` keeps the corner `└`. One space stands after the corner,
+  and the first label starts in the second column of the plot. The axis
+  `"inside with time"` starts the first label in the first column of the plot.
+- The last label ends in the last column of the plot. The middle label stands
+  in the middle of the plot.
+- One space stands between a label and each cell of the line beside it, so a
+  minus sign never touches the line. A space takes no style. A label takes the
+  style of a time label below the line.
+- A label stands whole, or it leaves. When the three labels do not fit, the
+  middle label leaves first. The last label leaves next, and the first label
+  leaves last. The line then stands alone.
+- An area of 2 rows inside the border holds a plot of 1 row and the line with
+  its labels. An area of 1 row holds the plot alone, as the labels below the
+  line do.
+- The labels hold the same texts as the labels below the line: the distance
+  from the present moment for a live range or a following range, and the time
+  of day for a held range.
+- The labels and the line do not move while the window moves. Each rule of the
+  section [Grid of time](#grid-of-time) holds.
+- The gradient, the diverging chart, the fill, each marker, and the legend use
+  the taller plot. A taller plot can show a legend that a shorter plot hides.
+- The field `align` gives the chart the same label width as the labels below
+  the line.
+
+The dashboard file returns an error when a panel states `time_labels` with the
+axis `"inside"` or `"inside right"`. Such a chart draws no axis of time. The
+built-in dashboard states `time_labels = "in the line"` for its panel `cpu`.
+
+The page
+[Give a chart the room of its axis](../../how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line)
 shows the field in use.
 
 ## The label column
@@ -571,6 +647,7 @@ explains the rule.
 | `max` | The panel puts this value at the top of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart puts this value at the end of each side. |
 | `value_labels` | The panel draws the labels of the axis of values at this side of their column. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. A panel that states no value uses `"right"`. |
 | `axis` | The panel draws the axes in this form. The value `"full"` draws the column of labels and the axis lines. The values `"inside"`, `"inside right"`, and `"inside with time"` write the two ends of the range inside the plot. A panel that states no value uses `"full"`. The section [Axes inside the plot](#axes-inside-the-plot) states the rule. |
+| `time_labels` | The panel draws the labels of the axis of time in this row. The value `"below"` draws them below the line of that axis. The value `"in the line"` writes them into the line, and the plot takes the row below it. A panel that states no value uses `"below"`. The section [Time labels in the line](#time-labels-in-the-line) states the rule. |
 | `step` | The panel takes this width for one step of its grid of time. The value `"exact"` divides the window by the columns of dots of the plot. The value `"round"` takes a round time, such as 1 second. A panel that states no value uses `"exact"`. The section [Grid of time](#grid-of-time) states the rule. |
 | `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. A diverging chart cannot state this field. |
 | `[[panel.target]]` | The panel draws the answer of each target. A target that states `below = true` draws its series below the zero line of a diverging chart. The section [Diverging chart](#diverging-chart) states the rule. |

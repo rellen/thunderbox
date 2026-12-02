@@ -75,7 +75,10 @@ The top row holds two panels:
   before it started, so the line starts at the right edge and grows to the left.
   The chart colours each cell by its height. The lowest third of the axis is
   green, the middle third is yellow, and the highest third is red. The axis
-  runs from 0 to 100, so red means a share of about 67 percent or more.
+  runs from 0 to 100, so red means a share of about 67 percent or more. The
+  panel states `time_labels = "in the line"`. The labels of the axis of time
+  therefore stand in the line of that axis, and the plot takes the row below
+  the line.
 - The panel `cpu now` shows the same share as one large number. The number is
   yellow at 60 or more, and it is red at 85 or more.
 

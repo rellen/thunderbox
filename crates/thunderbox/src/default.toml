@@ -20,6 +20,9 @@ unit = "percent"
 min = 0
 max = 100
 gradient = true
+# The labels of the axis of time stand in the line of that axis, so the plot
+# takes the row below the line.
+time_labels = "in the line"
 grid = { x = 0, y = 0, w = 16, h = 7 }
 [[panel.target]]
 source = "machine"

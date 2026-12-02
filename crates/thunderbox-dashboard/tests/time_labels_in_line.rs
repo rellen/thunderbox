@@ -1,0 +1,184 @@
+//! Tests of the field `time_labels` from the dashboard file to the screen.
+//!
+//! A panel that states `time_labels = "in the line"` writes the labels of its
+//! axis of time into the line of that axis. The row below the line then
+//! belongs to the plot. ADR 0142 in `docs/contributor/adr` records the rules.
+
+use std::sync::Arc;
+
+use ratatui_core::buffer::Buffer;
+use ratatui_core::layout::Rect;
+use thunderbox_core::{Dashboard, Field, Frame, RelativeTime, TimeRange};
+use thunderbox_dashboard::{DashboardView, PanelState, Snapshot};
+
+/// The width of the area that each test draws into.
+const WIDTH: u16 = 60;
+
+/// The height of the area that each test draws into.
+const HEIGHT: u16 = 12;
+
+/// The moment 14:00:00 UTC on 1970-01-02, in milliseconds.
+const TWO_PM: i64 = 86_400_000 + 50_400_000;
+
+/// Returns a dashboard of one chart that holds the whole area. The argument
+/// `lines` holds the lines of the fields `axis` and `time_labels`.
+fn dashboard(lines: &str) -> Dashboard {
+    Dashboard::from_toml(&format!(
+        r#"
+title = "time"
+
+[[panel]]
+title = "cpu"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+{lines}
+grid = {{ x = 0, y = 0, w = 24, h = 12 }}
+"#
+    ))
+    .expect("The test dashboard must be correct.")
+}
+
+/// Returns frames with a point in each 10 seconds of the hour after 14:00.
+fn frames() -> Vec<Frame> {
+    let stamps: Vec<i64> = (0..=360).map(|i| TWO_PM + i * 10_000).collect();
+    let values = (0..=360).map(|i| Some(f64::from(i % 50) + 25.0)).collect();
+    vec![Frame::named(
+        "s",
+        vec![Field::time("time", stamps), Field::f64("v", values)],
+    )]
+}
+
+/// Draws the dashboard for a range and a moment of the last refresh, and
+/// returns the text of each row.
+fn rows(dashboard: &Dashboard, range: TimeRange, updated_at: i64) -> Vec<String> {
+    let mut snapshot = Snapshot::loading(1, range);
+    snapshot.panels[0] = PanelState::Ready(Arc::new(frames()));
+    snapshot.updated_at = Some(updated_at);
+    let area = Rect::new(0, 0, WIDTH, HEIGHT);
+    let mut buf = Buffer::empty(area);
+    DashboardView::new().render(dashboard, &snapshot, area, &mut buf);
+    (0..HEIGHT)
+        .map(|y| {
+            (0..WIDTH)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// Returns the labels of a row: each text between the spaces, the cells of a
+/// line, the corner, and the border.
+fn labels_of(row: &str) -> Vec<String> {
+    row.split([' ', '─', '└', '│'])
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Returns the three ranges of the tests: a live range, a following range,
+/// and a held range. The function returns each range beside the moment of its
+/// refresh.
+fn ranges() -> [(&'static str, TimeRange, i64); 3] {
+    [
+        (
+            "live",
+            TimeRange {
+                from: RelativeTime::Offset(-120_000),
+                to: RelativeTime::Now,
+            },
+            TWO_PM + 1_800_000,
+        ),
+        (
+            "following",
+            TimeRange {
+                from: RelativeTime::Offset(-180_000),
+                to: RelativeTime::Offset(-60_000),
+            },
+            TWO_PM + 1_800_000,
+        ),
+        (
+            "held",
+            TimeRange {
+                from: RelativeTime::Absolute(TWO_PM + 600_000),
+                to: RelativeTime::Absolute(TWO_PM + 720_000),
+            },
+            TWO_PM + 3_000_000,
+        ),
+    ]
+}
+
+#[test]
+fn a_panel_that_states_the_labels_in_the_line_draws_them_in_the_last_row_inside_the_border() {
+    for axis in ["", "axis = \"full\"", "axis = \"inside with time\""] {
+        let in_line = dashboard(&format!("{axis}\ntime_labels = \"in the line\""));
+        let below = dashboard(axis);
+        for (what, range, updated_at) in ranges() {
+            let new = rows(&in_line, range.clone(), updated_at);
+            let old = rows(&below, range, updated_at);
+            // The program draws no title bar here, so the panel holds the
+            // whole area. The bottom border stands in the last row. The chart
+            // in the line draws its line in the row above the border. The
+            // chart below the line draws its labels in that row.
+            let last = usize::from(HEIGHT) - 1;
+            assert!(new[last].starts_with('╰'), "{axis} {what}: {:?}", new[last]);
+            let labels = labels_of(&old[last - 1]);
+            assert_eq!(labels.len(), 3, "{axis} {what}: {:?}", old[last - 1]);
+            assert_eq!(
+                labels_of(&new[last - 1]),
+                labels,
+                "{axis} {what}: the line must hold the labels of the row below it."
+            );
+            assert!(
+                new[last - 1].contains('─'),
+                "{axis} {what}: the row must hold the line. {:?}",
+                new[last - 1]
+            );
+            // The plot takes the row of the line of the old chart.
+            assert!(
+                !new[last - 2].contains('─'),
+                "{axis} {what}: the row above the line belongs to the plot. {:?}",
+                new[last - 2]
+            );
+        }
+    }
+}
+
+#[test]
+fn the_labels_in_the_line_of_a_live_range_and_of_a_following_range_count_from_now() {
+    let in_line = dashboard("time_labels = \"in the line\"");
+    let [(_, live, at), (_, following, later), (_, held, then)] = ranges();
+    let line = usize::from(HEIGHT) - 2;
+    assert_eq!(
+        labels_of(&rows(&in_line, live, at)[line]),
+        ["-2m", "-1m", "now"]
+    );
+    assert_eq!(
+        labels_of(&rows(&in_line, following, later)[line]),
+        ["-3m", "-2m", "-1m"]
+    );
+    let held_labels = labels_of(&rows(&in_line, held, then)[line]);
+    assert!(
+        held_labels.iter().all(|label| label.contains(':')),
+        "A held range writes clock times. {held_labels:?}"
+    );
+}
+
+#[test]
+fn the_labels_in_the_line_keep_the_column_of_the_axis_of_values() {
+    let corner = |rows: &[String]| {
+        rows.iter()
+            .find_map(|row| row.chars().position(|c| c == '└'))
+            .expect("The chart must draw its corner.")
+    };
+    for (what, range, updated_at) in ranges() {
+        let new = rows(
+            &dashboard("time_labels = \"in the line\""),
+            range.clone(),
+            updated_at,
+        );
+        let old = rows(&dashboard(""), range, updated_at);
+        assert_eq!(corner(&new), corner(&old), "{what}");
+    }
+}

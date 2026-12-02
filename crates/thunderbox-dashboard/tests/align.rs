@@ -276,3 +276,23 @@ fn a_chart_with_an_axis_inside_the_plot_gives_the_width_of_its_labels_to_no_stac
     // the panel holds the border. The axis therefore stands in column 5.
     assert_eq!(alone, Some(5));
 }
+
+/// ADR 0142 in `docs/contributor/adr`: the time labels in the line of the axis
+/// of time change no column of a chart. Each chart of the stack therefore
+/// keeps the cell of its axis of values, for each place of the labels.
+#[test]
+fn a_chart_with_the_time_labels_in_the_line_keeps_the_width_that_its_stack_gives() {
+    let below = axis_columns(&stack_with_a_second_chart(""));
+    for line in ["time_labels = \"below\"", "time_labels = \"in the line\""] {
+        assert_eq!(
+            axis_columns(&stack_with_a_second_chart(line)),
+            below,
+            "The chart network that states {line} must keep the axis of each chart."
+        );
+    }
+    assert!(below.iter().all(Option::is_some), "{below:?}");
+    assert_eq!(
+        below[0], below[1],
+        "The rule align gives one width. {below:?}"
+    );
+}

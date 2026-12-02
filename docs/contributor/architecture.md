@@ -575,6 +575,19 @@ of its plot.
 [ADR 0126](adr/0126-a-chart-can-draw-the-ends-of-its-range-inside-the-plot-with-no-axis.md)
 records the rules.
 
+A chart can also give the row of its time labels to its plot. The field
+`time_labels` of a panel selects the row. `parts_with_labels` decides the place
+in one step, `labels_in_the_line`, and `ChartParts` then holds the labels in its
+field `in_line`. `ChartParts::chart` gives ratatui a block with no bottom
+border, so ratatui puts its row of time labels on the row of the border. The
+plot takes the row above it. ratatui still measures the first time label, so
+the label column and the columns of the plot keep their width.
+`ChartParts::draw_ends` is the last step of each such chart. It draws the bottom
+border again, and it writes each label that `places_in_the_line` places into the
+line of the axis of time.
+[ADR 0142](adr/0142-a-chart-can-write-its-time-labels-in-the-line-of-the-axis-of-time.md)
+records the rules.
+
 A chart that holds two series or more on one side of its plot moves by whole
 cells. The last column of its plot is then always the last column of dots of a
 cell. A panel that holds no window takes no grid, and it draws as it did before
@@ -769,6 +782,7 @@ documents of each feature that exists.
 | the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107 |
 | the part `bar` of a grid panel, and the built-in panel `cores` | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md#bar), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0121 |
 | the field `axis` of a time series panel, which draws the ends of the range inside the plot | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#axes-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md) | 0126 |
+| the field `time_labels` of a time series panel, which writes the time labels in the line of the axis of time | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-labels-in-the-line), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) | 0142 |
 | the field `border` of a grid panel, which draws lines between the cells, a frame, and a box round each cell | [reference of the dashboard file](../user/reference/dashboard-file.md#border-of-a-grid), [reference](../user/reference/panels/grid.md#lines-between-the-cells), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#draw-lines-between-the-cells) | 0125 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |
 | the full screen, on which the key `z` shows the selected panel alone | [how-to](../user/how-to/show-one-panel-on-the-whole-screen.md), [reference](../user/reference/command-line.md#rules-of-the-keys-of-the-full-screen), [explanation](../user/explanation/two-ways-into-another-program.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0139 |

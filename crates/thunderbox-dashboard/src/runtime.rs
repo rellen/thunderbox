@@ -1969,6 +1969,52 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         assert_eq!(plot_dots(&jobs[5]), None, "the exact step needs no count");
     }
 
+    /// Returns the jobs of a dashboard of one chart for each line of `lines`.
+    /// Each chart takes the whole width of a panel area of 100 cells.
+    fn jobs_of_charts(lines: &[&str]) -> Vec<PanelJob> {
+        let mut text = String::from("title = \"t\"\n[source.one]\nkind = \"testdata\"\n");
+        for (i, line) in lines.iter().enumerate() {
+            text.push_str(&format!(
+                "[[panel]]\ntitle = \"p{i}\"\nkind = \"timeseries\"\n{line}\n\
+                 grid = {{ x = 0, y = {}, w = 24, h = 8 }}\n\
+                 [[panel.target]]\nsource = \"one\"\nexpr = \"sine\"\n",
+                i * 8
+            ));
+        }
+        let dashboard = Dashboard::from_toml(&text).expect("The dashboard must be correct.");
+        let runtime = tokio::runtime::Runtime::new().expect("The test needs a runtime.");
+        let mut runtime =
+            DashboardRuntime::new(dashboard, Registry::new(), runtime.handle().clone())
+                .expect("The runtime must start.");
+        runtime.set_panel_area(Size::new(100, 60));
+        runtime.panel_jobs(Kept::Answers)
+    }
+
+    /// ADR 0142 in `docs/contributor/adr`: the time labels in the line of the
+    /// axis of time change no column of the plot. The runtime therefore asks
+    /// for the counts of the columns of the labels below the line.
+    #[test]
+    fn a_chart_with_the_time_labels_in_the_line_asks_for_the_columns_of_the_same_plot() {
+        let jobs = jobs_of_charts(&[
+            "step = \"round\"",
+            "step = \"round\"\ntime_labels = \"in the line\"",
+            "step = \"round\"\naxis = \"inside with time\"",
+            "step = \"round\"\naxis = \"inside with time\"\ntime_labels = \"in the line\"",
+        ]);
+        let plot_dots = |job: &PanelJob| match job {
+            PanelJob::Ask(queries) => queries.plot_dots,
+            PanelJob::Skip(_) => panic!("The runtime must ask about this panel."),
+        };
+        assert_eq!(plot_dots(&jobs[0]), Some((170, 186)), "full, below");
+        assert_eq!(plot_dots(&jobs[1]), Some((170, 186)), "full, in the line");
+        assert_eq!(plot_dots(&jobs[2]), Some((196, 196)), "with time, below");
+        assert_eq!(
+            plot_dots(&jobs[3]),
+            Some((196, 196)),
+            "with time, in the line"
+        );
+    }
+
     #[test]
     fn a_chart_with_the_exact_step_and_a_gauge_ask_for_no_plot() {
         let jobs = two_forms_of_the_step();

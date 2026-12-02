@@ -7,7 +7,7 @@
 
 use super::*;
 use ratatui_core::symbols::pixel::OCTANTS;
-use thunderbox_core::{ChartAxis, Field, Frame, StepWidth};
+use thunderbox_core::{ChartAxis, Field, Frame, StepWidth, TimeLabelPlace};
 
 /// The first moment of the samples, in milliseconds after the Unix epoch. The
 /// moment is on no round step, so a grid that starts at a window shows.
@@ -32,6 +32,8 @@ struct Case {
     step: StepWidth,
     /// The form of the axes.
     axis: ChartAxis,
+    /// The place of the labels of the axis of time.
+    time_labels: TimeLabelPlace,
 }
 
 impl Case {
@@ -46,6 +48,7 @@ impl Case {
             holes: false,
             step: StepWidth::Exact,
             axis: ChartAxis::Full,
+            time_labels: TimeLabelPlace::Below,
         }
     }
 
@@ -272,6 +275,7 @@ fn panel_of<'a>(
         .window(window)
         .step(case.step)
         .axis(case.axis)
+        .time_label_place(case.time_labels)
 }
 
 /// Draws 30 frames of a case while a window of 90 seconds moves by one sample
@@ -302,7 +306,7 @@ fn units_that_change_while_the_window_moves(case: Case) -> (usize, usize, Vec<us
         let frames = frames_of(case, oldest, newest);
         let window = TimeWindow { from, to, now: to };
         let buf = render(&panel_of(case, &frames, &theme, window), 60, 14);
-        let cells = compared_cells(&buf, case.axis);
+        let cells = compared_cells_of(&buf, case);
         let now = units_in(&buf, case.marker, by_cells, cells.clone());
         marked = marks_in(&buf, cells);
         if let Some(before) = &before {
@@ -888,7 +892,7 @@ fn share_of_a_line_chart_that_changes(case: Case) -> (usize, usize) {
         let frames = frames_of(case, from, newest);
         let window = TimeWindow { from, to, now: to };
         let buf = render(&panel_of(case, &frames, &theme, window), 60, 14);
-        let cells = compared_cells(&buf, case.axis);
+        let cells = compared_cells_of(&buf, case);
         let now = units_in(&buf, case.marker, false, cells.clone());
         assert!(marks_in(&buf, cells) > 30, "The chart must hold marks.");
         if let Some(before) = &before {
@@ -1033,5 +1037,115 @@ fn the_two_labels_of_an_axis_inside_the_plot_do_not_move_while_the_window_moves(
             seen.iter().all(|cells| *cells == seen[0]),
             "{axis:?} moved a label. {seen:?}"
         );
+    }
+}
+
+/// Returns the columns and the rows of the cells that a case compares.
+///
+/// The function adds one rule to [`compared_cells`]. The form `inside with
+/// time` with the labels in the line has one row more in its plot, and the
+/// bottom label stands in that row. ADR 0142 in `docs/contributor/adr` states
+/// the rule.
+fn compared_cells_of(buf: &Buffer, case: Case) -> (Range<u16>, Range<u16>) {
+    let (w, h) = (buf.area.width, buf.area.height);
+    match (case.axis, case.time_labels) {
+        (ChartAxis::InsideWithTime, TimeLabelPlace::InTheLine) => (1..w - 1, 2..h - 3),
+        _ => compared_cells(buf, case.axis),
+    }
+}
+
+/// The two forms that draw an axis of time.
+const FORMS_WITH_TIME: [ChartAxis; 2] = [ChartAxis::Full, ChartAxis::InsideWithTime];
+
+/// ADR 0142 in `docs/contributor/adr`: a chart with the time labels in the
+/// line keeps the shape of ADR 0113. The plot has one more row, and the grid
+/// of time takes the same count of columns.
+#[test]
+fn a_chart_with_the_time_labels_in_the_line_keeps_each_column_of_dots_while_the_window_moves() {
+    for axis in FORMS_WITH_TIME {
+        let cases = [
+            ("one series", Case::of(Marker::Braille)),
+            (
+                "two series",
+                Case {
+                    series: 2,
+                    ..Case::of(Marker::Braille)
+                },
+            ),
+            (
+                "a diverging chart",
+                Case {
+                    series: 2,
+                    below: 1,
+                    ..Case::of(Marker::Braille)
+                },
+            ),
+            (
+                "a round step",
+                Case {
+                    step: StepWidth::Round,
+                    ..Case::of(Marker::Braille)
+                },
+            ),
+        ];
+        for (what, case) in cases {
+            let case = Case {
+                axis,
+                time_labels: TimeLabelPlace::InTheLine,
+                ..case
+            };
+            assert_steady(case, &format!("{what}, {axis:?}, in the line"));
+        }
+    }
+}
+
+#[test]
+fn a_line_with_the_time_labels_in_the_line_changes_no_column_but_the_oldest_and_the_newest() {
+    for axis in FORMS_WITH_TIME {
+        for marker in LINE_MARKERS {
+            let case = Case {
+                axis,
+                time_labels: TimeLabelPlace::InTheLine,
+                ..Case::of(marker)
+            };
+            let (changed, compared) = share_of_a_line_chart_that_changes(case);
+            assert!(compared > 1_000, "{axis:?} {marker:?}: {compared}");
+            assert_eq!(changed, 0, "{axis:?} {marker:?}: no column can change.");
+        }
+    }
+}
+
+#[test]
+fn the_line_of_the_axis_of_time_and_its_labels_do_not_move_while_the_window_moves() {
+    let theme = Theme::default();
+    for axis in FORMS_WITH_TIME {
+        for step in [StepWidth::Exact, StepWidth::Round] {
+            let case = Case {
+                axis,
+                step,
+                time_labels: TimeLabelPlace::InTheLine,
+                ..Case::of(Marker::Braille)
+            };
+            let mut seen: Vec<Vec<Cell>> = Vec::new();
+            for frame in 0..8_i64 {
+                let newest = 120 + frame;
+                let to = moment(newest, false);
+                let from = to - 90_000;
+                let frames = frames_of(case, from - 30_000, newest);
+                let window = TimeWindow { from, to, now: to };
+                let buf = render(&panel_of(case, &frames, &theme, window), 60, 14);
+                // The line stands in the last row inside the border.
+                seen.push((0..60).map(|x| buf[(x, 12)].clone()).collect());
+            }
+            let text: String = seen[0].iter().map(Cell::symbol).collect();
+            assert!(
+                text.contains("─") && text.contains("now"),
+                "{axis:?} {step:?}: the row must hold the line and its labels. {text:?}"
+            );
+            assert!(
+                seen.iter().all(|cells| *cells == seen[0]),
+                "{axis:?} {step:?} moved the line or a label. {text:?}"
+            );
+        }
     }
 }
