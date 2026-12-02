@@ -46,6 +46,7 @@
 //! ADR 0070 in `docs/contributor/adr` states this rule.
 
 mod axis;
+mod bands;
 mod bar;
 mod bargauge;
 mod cells;

@@ -349,6 +349,10 @@ impl DashboardView {
         // target holds no series. ADR 0111 in docs/contributor/adr records
         // the rule.
         .diverging(panel.diverges())
+        // A panel that states `stack_series = true` draws each series on top
+        // of the sum of the series before it. ADR 0140 in
+        // docs/contributor/adr records the rules.
+        .stack_series(panel.stacks())
         .focused(selected);
         // The panel draws the window that a person asked for, and not the
         // window that the data happens to cover. A snapshot that holds no

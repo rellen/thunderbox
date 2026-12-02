@@ -34,6 +34,12 @@ struct Case {
     axis: ChartAxis,
     /// The place of the labels of the axis of time.
     time_labels: TimeLabelPlace,
+    /// States whether the chart stacks its series (ADR 0140).
+    stacked: bool,
+    /// States whether each series after the first takes moments of its own:
+    /// 400 milliseconds after the moments of the first series, in a frame of
+    /// its own.
+    shifted: bool,
 }
 
 impl Case {
@@ -49,6 +55,8 @@ impl Case {
             step: StepWidth::Exact,
             axis: ChartAxis::Full,
             time_labels: TimeLabelPlace::Below,
+            stacked: false,
+            shifted: false,
         }
     }
 
@@ -92,7 +100,8 @@ fn frames_of(case: Case, from: i64, newest: i64) -> Vec<Frame> {
         .unwrap_or(0);
     let inside: Vec<i64> = (first.saturating_sub(1)..=newest).collect();
     let stamps: Vec<i64> = inside.iter().map(|k| moment(*k, case.loose)).collect();
-    let mut fields = vec![Field::time("time", stamps)];
+    let mut fields = vec![Field::time("time", stamps.clone())];
+    let mut frames = Vec::new();
     for s in 0..case.series {
         let values = inside
             .iter()
@@ -107,9 +116,15 @@ fn frames_of(case: Case, from: i64, newest: i64) -> Vec<Frame> {
         if s >= case.series - case.below {
             field.config.below = Some(true);
         }
-        fields.push(field);
+        if case.shifted && s > 0 {
+            let later = stamps.iter().map(|t| t + 400).collect();
+            frames.push(Frame::new(vec![Field::time("time", later), field]));
+        } else {
+            fields.push(field);
+        }
     }
-    vec![Frame::new(fields)]
+    frames.insert(0, Frame::new(fields));
+    frames
 }
 
 /// Draws a panel into a plain buffer.
@@ -266,7 +281,13 @@ fn panel_of<'a>(
     TimeSeriesPanel::new("p", PanelData::Frames(frames), theme)
         .options(PanelOptions {
             min: (case.below == 0).then_some(0.0),
-            max: Some(100.0),
+            // A stack reaches the sum of its series, and each series stays
+            // below 100.
+            max: Some(if case.stacked {
+                100.0 * case.series as f64
+            } else {
+                100.0
+            }),
             ..Default::default()
         })
         .marker(case.marker)
@@ -276,6 +297,7 @@ fn panel_of<'a>(
         .step(case.step)
         .axis(case.axis)
         .time_label_place(case.time_labels)
+        .stack_series(case.stacked)
 }
 
 /// Draws 30 frames of a case while a window of 90 seconds moves by one sample
@@ -412,6 +434,64 @@ fn a_diverging_chart_with_two_series_on_one_side_keeps_each_cell() {
         assert!(case.shares_cells());
         assert_steady(case, &format!("{marker:?}"));
     }
+}
+
+#[test]
+fn a_stacked_chart_of_two_series_keeps_each_cell_and_moves_by_whole_cells() {
+    for marker in MARKERS {
+        let case = Case {
+            series: 2,
+            stacked: true,
+            ..Case::of(marker)
+        };
+        // The case compares whole cells, so a move by one column of dots
+        // would change the cells.
+        assert!(case.shares_cells());
+        assert_steady(case, &format!("{marker:?}"));
+    }
+}
+
+#[test]
+fn a_stacked_chart_of_three_series_with_holes_keeps_each_cell() {
+    for marker in [Marker::Braille, Marker::HalfBlock, Marker::Line] {
+        let case = Case {
+            series: 3,
+            holes: true,
+            stacked: true,
+            ..Case::of(marker)
+        };
+        assert_steady(case, &format!("{marker:?}"));
+    }
+}
+
+#[test]
+fn a_stacked_chart_of_series_on_different_moments_keeps_each_cell() {
+    for marker in [Marker::Braille, Marker::Octant, Marker::HalfBlock] {
+        for loose in [false, true] {
+            let case = Case {
+                series: 2,
+                stacked: true,
+                shifted: true,
+                loose,
+                ..Case::of(marker)
+            };
+            assert_steady(case, &format!("{marker:?}, loose {loose}"));
+        }
+    }
+}
+
+#[test]
+fn a_stacked_chart_of_one_series_keeps_each_column_of_dots() {
+    let case = Case {
+        stacked: true,
+        ..Case::of(Marker::Braille)
+    };
+    assert!(!case.shares_cells());
+    let shifts = assert_steady(case, "one series");
+    assert!(
+        shifts.iter().any(|shift| shift % 2 == 1),
+        "A chart of one series moves by one column of dots. {shifts:?}"
+    );
 }
 
 #[test]

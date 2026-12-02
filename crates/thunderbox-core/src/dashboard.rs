@@ -182,6 +182,8 @@ impl Dashboard {
     /// - a panel that is not a bar gauge panel states the field `bar`;
     /// - a panel that is not a time series panel states the field `step`;
     /// - a panel that is not a time series panel states the field `marker`;
+    /// - a panel that is not a time series panel states the field
+    ///   `stack_series`;
     /// - a row panel states the field `gradient`;
     /// - a panel states a gradient that [`Gradient::check`] rejects. That
     ///   method lists the five conditions;
@@ -256,7 +258,10 @@ impl Dashboard {
     /// - a panel states the field `min`, and one of its targets draws below
     ///   the zero line;
     /// - a panel states a gradient, and one of its targets draws below the
-    ///   zero line.
+    ///   zero line;
+    /// - a panel states `stack_series = true`, and one of its targets draws
+    ///   below the zero line;
+    /// - a panel states `stack_series = true` and a gradient.
     ///
     /// Both checks read the data sources that the dashboard declares. This
     /// method therefore accepts any name in a dashboard that declares no data
@@ -495,6 +500,15 @@ impl Dashboard {
                     panel.title
                 )));
             }
+            // A panel of another kind draws no series against time, so it has
+            // no series to stack.
+            if panel.stack_series.is_some() && panel.kind != PanelKind::TimeSeries {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the field stack_series. Only a panel of the kind \
+                     timeseries reads that field",
+                    panel.title
+                )));
+            }
             // A gradient colours a chart or a number. A row panel shows
             // neither. The list names each kind, so the compiler asks for a
             // decision when a new kind arrives.
@@ -601,6 +615,27 @@ impl Dashboard {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states a gradient, and a target of it draws below the \
                          zero line. That chart keeps the colour of each series",
+                        panel.title
+                    )));
+                }
+            }
+            // A stack starts at the bottom of the axis, and a diverging chart
+            // starts each side at the zero line. A gradient colours a cell by
+            // its height, and a reader tells the bands of a stack apart by the
+            // colour of each series. ADR 0140 in docs/contributor/adr records
+            // the two checks.
+            if panel.stacks() {
+                if panel.diverges() {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field stack_series, and a target of it draws \
+                         below the zero line. A stack starts at the bottom of the axis",
+                        panel.title
+                    )));
+                }
+                if panel.gradient.is_some() {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field stack_series and a gradient. Each band \
+                         of a stack keeps the colour of its series",
                         panel.title
                     )));
                 }
@@ -1361,6 +1396,22 @@ pub struct Panel {
     /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marker: Option<Marker>,
+    /// States whether a chart stacks its series.
+    ///
+    /// The value `true` draws each series on top of the sum of the series
+    /// before it. The upper edge of the last series is then the sum of all of
+    /// them. The first series lies at the bottom. Each series shows as a band
+    /// of its own colour. A panel that states no value, or `false`, draws each
+    /// series from the bottom of the axis, and the areas lie one behind the
+    /// other. [`Panel::stacks`] tells the fact. ADR 0140 in
+    /// `docs/contributor/adr` records the rules.
+    ///
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// It also rejects a stack with a target that draws below the zero line,
+    /// and a stack with a gradient.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack_series: Option<bool>,
     /// The gradient that colours a chart by the height of each cell, or a
     /// number by its value.
     ///
@@ -1812,6 +1863,14 @@ impl Panel {
     /// ```
     pub fn diverges(&self) -> bool {
         self.targets.iter().any(|target| target.below == Some(true))
+    }
+
+    /// Returns `true` when the panel states `stack_series = true`.
+    ///
+    /// A panel that returns `true` here draws a stacked chart. ADR 0140 in
+    /// `docs/contributor/adr` states the rules.
+    pub fn stacks(&self) -> bool {
+        self.stack_series == Some(true)
     }
 }
 
@@ -4283,6 +4342,129 @@ expr = "q"
             .is_ok(),
             "A gradient that is off draws no gradient."
         );
+    }
+
+    #[test]
+    fn a_time_series_panel_reads_the_field_stack_series() {
+        for (text, want, stacks) in [("true", Some(true), true), ("false", Some(false), false)] {
+            let dash =
+                Dashboard::from_toml(&one_panel("timeseries", &format!("stack_series = {text}")))
+                    .expect("The reader must accept the field stack_series.");
+            assert_eq!(dash.panels[0].stack_series, want);
+            assert_eq!(dash.panels[0].stacks(), stacks, "{text}");
+            let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
+            assert_eq!(round, dash, "The field must survive a round trip.");
+        }
+    }
+
+    #[test]
+    fn a_panel_that_states_no_stack_series_writes_no_field_and_does_not_stack() {
+        let dash = Dashboard::from_toml(&one_panel("timeseries", "")).unwrap();
+        assert_eq!(dash.panels[0].stack_series, None);
+        assert!(!dash.panels[0].stacks());
+        let written = dash.to_toml().unwrap();
+        assert!(
+            !written.contains("stack_series"),
+            "The writer leaves out a field that the panel does not state. {written}"
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_stack_series_on_a_panel_that_is_not_a_time_series() {
+        for kind in ["table", "top", "stat", "gauge", "bargauge"] {
+            for value in ["true", "false"] {
+                let err =
+                    Dashboard::from_toml(&one_panel(kind, &format!("stack_series = {value}")))
+                        .unwrap_err()
+                        .to_string();
+                assert_eq!(
+                    err,
+                    "The dashboard is not correct. panel \"processes\" states the field \
+                     stack_series. Only a panel of the kind timeseries reads that field",
+                    "{kind} {value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_stack_series_with_a_target_below_the_zero_line() {
+        let error = Dashboard::from_toml(&two_targets_below(
+            "timeseries",
+            "stack_series = true",
+            "below = true",
+        ))
+        .expect_err("A stack starts at the bottom of the axis, and not at a zero line.")
+        .to_string();
+        assert_eq!(
+            error,
+            "The dashboard is not correct. panel \"net\" states the field stack_series, and a \
+             target of it draws below the zero line. A stack starts at the bottom of the axis"
+        );
+        for (panel, target) in [
+            ("stack_series = false", "below = true"),
+            ("stack_series = true", "below = false"),
+            ("stack_series = true", ""),
+        ] {
+            assert!(
+                Dashboard::from_toml(&two_targets_below("timeseries", panel, target)).is_ok(),
+                "{panel} and {target} make no stack below a zero line."
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_stack_series_with_a_gradient() {
+        let error = Dashboard::from_toml(&two_targets_below(
+            "timeseries",
+            "stack_series = true\ngradient = true",
+            "",
+        ))
+        .expect_err("Each band of a stack keeps the colour of its series.")
+        .to_string();
+        assert_eq!(
+            error,
+            "The dashboard is not correct. panel \"net\" states the field stack_series and a \
+             gradient. Each band of a stack keeps the colour of its series"
+        );
+        assert!(
+            Dashboard::from_toml(&two_targets_below(
+                "timeseries",
+                "stack_series = true\ngradient = false",
+                ""
+            ))
+            .is_ok(),
+            "A gradient that is off draws no gradient."
+        );
+        assert!(
+            Dashboard::from_toml(&two_targets_below(
+                "timeseries",
+                "stack_series = false\ngradient = true",
+                ""
+            ))
+            .is_ok(),
+            "A panel that does not stack can state a gradient."
+        );
+    }
+
+    #[test]
+    fn validate_accepts_stack_series_with_each_other_field_of_a_chart() {
+        let lines = [
+            "axis = \"inside\"",
+            "axis = \"inside with time\"",
+            "value_labels = \"left\"",
+            "step = \"round\"",
+            "min = 0\nmax = 100",
+            "unit = \"percent\"",
+        ];
+        for line in lines {
+            Dashboard::from_toml(&two_targets_below(
+                "timeseries",
+                &format!("stack_series = true\n{line}"),
+                "",
+            ))
+            .unwrap_or_else(|error| panic!("A stack accepts {line}. {error}"));
+        }
     }
 
     #[test]

@@ -5,6 +5,7 @@ use std::ops::Range;
 use ratatui_core::buffer::{Buffer, Cell};
 use ratatui_core::layout::{Alignment, Constraint, Rect};
 use ratatui_core::style::{Color, Style};
+use ratatui_core::symbols::half_block;
 use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
 use ratatui_widgets::block::Block;
@@ -16,6 +17,9 @@ use thunderbox_core::{
 };
 
 use crate::axis::{axis_ends, round_up};
+use crate::bands::{
+    self, LOWER_HALF, Runs, UPPER_HALF, column_owners, dot_owners, dots_of, symbol_of,
+};
 use crate::cellvalue::{carry_values, values_of_cells};
 use crate::diverging::{self, DotAxis, LOWER_BASE, UPPER_BASE};
 use crate::linemarker::{Level, draw_line, levels, line_set};
@@ -69,6 +73,7 @@ pub struct TimeSeriesPanel<'a> {
     gradient: Option<&'a Gradient>,
     diverging: bool,
     step: StepWidth,
+    stack_series: bool,
 }
 
 impl<'a> TimeSeriesPanel<'a> {
@@ -92,7 +97,51 @@ impl<'a> TimeSeriesPanel<'a> {
             gradient: None,
             diverging: false,
             step: StepWidth::default(),
+            stack_series: false,
         }
+    }
+
+    /// States whether the chart stacks its series.
+    ///
+    /// A stacked chart draws each series on top of the sum of the series
+    /// before it. The first series lies at the bottom, and the upper edge of
+    /// the last series is the sum of all series. The band of a series is the
+    /// part of the plot between the upper edge of the series below it and its
+    /// own upper edge. The band takes the colour of its series. The legend lists
+    /// the series from the top band down. ADR 0140 in `docs/contributor/adr`
+    /// states each rule:
+    ///
+    /// - The chart adds the series at each moment where one series holds a
+    ///   point. A series with no point at that moment adds the value of its
+    ///   own line there.
+    /// - A hole of a series is a hole of its band and of each band above it.
+    /// - A value below 0 adds nothing.
+    /// - The axis of values starts at 0, and it covers the largest sum.
+    /// - A cell takes the colour of the band that owns the most of its dots.
+    ///   A cell of half blocks shows the band of each half.
+    /// - A stacked chart is a filled chart, so [`TimeSeriesPanel::filled`]
+    ///   changes nothing. A line marker draws the upper edge of each band.
+    /// - A stacked chart draws no gradient. A diverging chart does not stack.
+    ///
+    /// The default is `false`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use thunderbox_core::{Field, Frame};
+    /// # use thunderbox_widgets::{PanelData, Theme, TimeSeriesPanel};
+    /// # let theme = Theme::default();
+    /// let frames = vec![Frame::new(vec![
+    ///     Field::time("time", vec![0, 1000]),
+    ///     Field::f64("user", vec![Some(30.0), Some(40.0)]),
+    ///     Field::f64("system", vec![Some(10.0), Some(5.0)]),
+    /// ])];
+    /// let panel = TimeSeriesPanel::new("cpu", PanelData::Frames(&frames), &theme)
+    ///     .stack_series(true);
+    /// ```
+    pub fn stack_series(mut self, stack: bool) -> Self {
+        self.stack_series = stack;
+        self
     }
 
     /// States whether the chart is a diverging chart.
@@ -941,6 +990,35 @@ impl<'a> TimeSeriesPanel<'a> {
         drawn.paint_owners(buf, area);
     }
 
+    /// Draws a stacked chart of two series or more.
+    ///
+    /// Series `k` of the plot holds the upper edge of band `k`
+    /// ([`stack_plot`]). The panel draws the area of each band into a scratch
+    /// buffer: the edge of the band, filled down to the base of the stack. The
+    /// areas therefore lie one inside the other. [`Stack::paint`] then chooses
+    /// the dots and the colour of each cell. ADR 0140 in docs/contributor/adr
+    /// states the rules.
+    ///
+    /// The draw holds `n + 3` charts for `n` series:
+    ///
+    /// - the reference;
+    /// - the blank frame, which holds the legend;
+    /// - one area chart for each series;
+    /// - the real frame.
+    fn render_stacked(&self, parts: &ChartParts<'a>, plot: &Plot, area: Rect, buf: &mut Buffer) {
+        let draw = |datasets: Vec<Dataset<'_>>| parts.scratch(datasets, area);
+        let stack = Stack {
+            empty: draw(Vec::new()),
+            frame: draw(self.legend_datasets(plot)),
+            areas: (0..plot.series.len())
+                .map(|k| draw(self.datasets(plot, k..k + 1, Layer::Area, false)))
+                .collect(),
+            marker: self.marker,
+        };
+        parts.chart(self.legend_datasets(plot)).render(area, buf);
+        stack.paint(buf, area, &|k| self.theme.series_color(k));
+    }
+
     /// Draws a chart as a line of box drawing characters.
     ///
     /// The markers [`Marker::Line`] and [`Marker::HeavyLine`] draw through
@@ -953,7 +1031,9 @@ impl<'a> TimeSeriesPanel<'a> {
     /// - A column of the plot holds one point of each series. The value of a
     ///   column is the largest value of its step ([`levels`]).
     /// - The panel draws no fill, whatever [`TimeSeriesPanel::filled`] holds.
-    /// - A later series replaces each cell that an earlier series drew.
+    /// - A later series replaces each cell that an earlier series drew. A
+    ///   stacked chart draws the upper edge of each band from the top band
+    ///   down. A lower series then replaces the cell of a later series.
     /// - A cell of the legend keeps its text.
     /// - A chart of one series with a gradient colours each cell by the height
     ///   of its row. A plot of one row colours each cell by the value of its
@@ -999,7 +1079,16 @@ impl<'a> TimeSeriesPanel<'a> {
                 0
             }
         };
-        for (k, series) in plot.series.iter().enumerate() {
+        // A stacked chart draws the edges from the top band down. A lower
+        // series then wins a cell that two edges share, and a band that adds
+        // nothing hides no edge below it (ADR 0140 in docs/contributor/adr).
+        let order: Vec<usize> = if plot.stacked {
+            (0..plot.series.len()).rev().collect()
+        } else {
+            (0..plot.series.len()).collect()
+        };
+        for k in order {
+            let series = &plot.series[k];
             let runs: Vec<Vec<(i64, f64)>> = series
                 .runs
                 .iter()
@@ -1022,32 +1111,40 @@ impl<'a> TimeSeriesPanel<'a> {
 
     /// Returns the datasets that hold the name and the colour of each series
     /// and no point. A chart that draws them shows the legend and no data.
+    ///
+    /// The legend of a stacked chart names the top band first. Its order is
+    /// then the order of the bands on the screen (ADR 0140 in
+    /// docs/contributor/adr).
     fn legend_datasets(&self, plot: &Plot) -> Vec<Dataset<'static>> {
-        plot.series
-            .iter()
-            .enumerate()
-            .map(|(i, s)| {
-                Dataset::default()
-                    .style(Style::default().fg(self.theme.series_color(i)))
-                    .name(s.name.clone())
-            })
-            .collect()
+        let named = |(i, s): (usize, &Series)| {
+            Dataset::default()
+                .style(Style::default().fg(self.theme.series_color(i)))
+                .name(s.name.clone())
+        };
+        let all = plot.series.iter().enumerate();
+        if plot.stacked {
+            all.rev().map(named).collect()
+        } else {
+            all.map(named).collect()
+        }
     }
 
     /// Returns the gradient of this chart on its axis of values, or `None`
     /// when the chart draws no gradient.
     ///
-    /// A chart draws no gradient in each of these three conditions:
+    /// A chart draws no gradient in each of these four conditions:
     ///
     /// - the caller stated no gradient, with [`TimeSeriesPanel::gradient`] or
     ///   in the field `gradient` of [`PanelOptions`];
     /// - the chart draws two series or more, so each series keeps its colour;
+    /// - the chart stacks its series, so each band keeps the colour of its
+    ///   series;
     /// - [`Gradient::check`] rejects the gradient.
     ///
     /// A panel that shows bits states its levels in bits. The method divides
     /// them by 8 before it compares them with the axis, which holds bytes.
     fn gradient_of(&self, plot: &Plot) -> Option<AxisGradient> {
-        if plot.series.len() != 1 {
+        if plot.series.len() != 1 || plot.stacked {
             return None;
         }
         let gradient = self.gradient.or(self.options.gradient)?;
@@ -1295,6 +1392,12 @@ impl<'a> TimeSeriesPanel<'a> {
             return None;
         };
         let mut plot = collect(frames)?;
+        // A stacked chart draws the sum of the series below each band. A
+        // diverging chart does not stack, because each of its sides starts at
+        // the zero line (ADR 0140 in docs/contributor/adr).
+        if self.stack_series && !self.diverges(&plot) {
+            plot = stack_plot(&plot);
+        }
         // The axis of values has round ends, so that it scales again only when
         // the data passes a round number.
         let format = self.options.format_for(&plot.config);
@@ -1337,6 +1440,9 @@ struct Plot {
     /// States whether the points stand on the axis of a diverging chart.
     /// [`diverge`] returns such a plot.
     diverged: bool,
+    /// States whether each series holds the upper edge of a band of a stacked
+    /// chart. [`stack_plot`] returns such a plot.
+    stacked: bool,
 }
 
 impl Plot {
@@ -1344,9 +1450,12 @@ impl Plot {
     /// starts.
     ///
     /// The fill of a chart starts at the bottom of the axis. The fill of a
-    /// diverging chart starts at the zero line of the side of the series.
+    /// diverging chart starts at the zero line of the side of the series. The
+    /// fill of a stacked chart starts at the base of the stack. The base is 0,
+    /// or the bottom of the axis when that bottom lies above 0.
     fn base_of(&self, series: &Series) -> f64 {
         match (self.diverged, series.below) {
+            (false, _) if self.stacked => self.y_bounds[0].max(0.0),
             (false, _) => self.y_bounds[0],
             (true, false) => UPPER_BASE,
             (true, true) => LOWER_BASE,
@@ -1450,13 +1559,35 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
         }
     }
 
-    let (mut x0, mut x1) = x?;
-    let (mut y0, mut y1) = y?;
+    let (x0, mut x1) = x?;
+    let (y0, y1) = y?;
     let data_y = [y0, y1];
     // A range that has no width would make the chart divide by zero.
     if (x1 - x0).abs() < f64::EPSILON {
         x1 = x0 + 1.0;
     }
+    let declared_y = [declared_min, declared_max];
+    Some(Plot {
+        series,
+        x_bounds: [x0, x1],
+        label_bounds: None,
+        y_bounds: padded_bounds(data_y, declared_y),
+        data_y,
+        declared_y,
+        config,
+        diverged: false,
+        stacked: false,
+    })
+}
+
+/// Returns the ends of the axis of values from the ends of the data and the
+/// limits that a data source declares.
+///
+/// [`TimeSeriesPanel::plot`] replaces these ends with round ends. It keeps
+/// them when the round ends have no height ([`round_ends`]).
+fn padded_bounds(data_y: [f64; 2], declared: [Option<f64>; 2]) -> [f64; 2] {
+    let [mut y0, mut y1] = data_y;
+    // A range that has no height would make the chart divide by zero.
     if (y1 - y0).abs() < f64::EPSILON {
         y0 -= 0.5;
         y1 += 0.5;
@@ -1465,7 +1596,7 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
     // share of use therefore reaches 100, and it does not stop at the largest
     // value that the machine happened to reach. The data still widens the axis
     // when a value passes the limit.
-    match declared_max {
+    match declared[1] {
         Some(high) => y1 = y1.max(high),
         None => {
             // Add space above the largest value, so that the peak does not
@@ -1473,7 +1604,7 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
             y1 += (y1 - y0) * 0.05;
         }
     }
-    match declared_min {
+    match declared[0] {
         Some(low) => y0 = y0.min(low),
         None => {
             if y0 > 0.0 {
@@ -1481,17 +1612,58 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
             }
         }
     }
-    let _ = &mut x0;
-    Some(Plot {
+    [y0, y1]
+}
+
+/// Returns the plot of a stacked chart.
+///
+/// Series `k` of the result holds the upper edge of band `k`, which is the
+/// sum of the series `0` to `k`. [`bands::stack`] adds the series, and it
+/// states the rules of a hole, of a value below 0, and of two series on
+/// different moments. Each series keeps its name and its place, so it keeps
+/// its colour.
+///
+/// The data of the axis of values runs from 0 to the largest sum. The axis
+/// therefore starts at 0, and it covers the whole stack. A limit that a data
+/// source declares holds as for each other chart.
+fn stack_plot(plot: &Plot) -> Plot {
+    let runs: Vec<Runs> = plot
+        .series
+        .iter()
+        .map(|s| Runs {
+            points: s.points.clone(),
+            runs: s.runs.clone(),
+        })
+        .collect();
+    let edges = bands::stack(&runs);
+    let top = edges
+        .iter()
+        .flat_map(|edge| edge.points.iter().map(|point| point.1))
+        .fold(0.0, f64::max);
+    let series = plot
+        .series
+        .iter()
+        .zip(edges)
+        .map(|(s, edge)| Series {
+            name: s.name.clone(),
+            points: edge.points,
+            runs: edge.runs,
+            below: s.below,
+            declared_max: s.declared_max,
+        })
+        .collect();
+    let data_y = [0.0, top];
+    Plot {
         series,
-        x_bounds: [x0, x1],
-        label_bounds: None,
-        y_bounds: [y0, y1],
+        x_bounds: plot.x_bounds,
+        label_bounds: plot.label_bounds,
+        y_bounds: padded_bounds(data_y, plot.declared_y),
         data_y,
-        declared_y: [declared_min, declared_max],
-        config,
+        declared_y: plot.declared_y,
+        config: plot.config.clone(),
         diverged: false,
-    })
+        stacked: true,
+    }
 }
 
 /// The largest value that each side of a diverging chart shows.
@@ -1600,6 +1772,7 @@ fn diverge(plot: &Plot, ends: &Ends, axis: &DotAxis) -> Plot {
         declared_y: plot.declared_y,
         config: plot.config.clone(),
         diverged: true,
+        stacked: false,
     }
 }
 
@@ -1804,10 +1977,13 @@ impl Widget for &TimeSeriesPanel<'_> {
             }
             return parts.draw_ends(&cells, area, buf);
         }
-        if self.filled && several {
+        if plot.stacked && several {
+            self.render_stacked(parts, plot, area, buf);
+        } else if self.filled && several {
             self.render_composed(parts, plot, None, area, buf);
         } else {
-            let layer = if self.filled {
+            // A stacked chart is a filled chart, whatever `filled` holds.
+            let layer = if self.filled || plot.stacked {
                 Layer::Area
             } else {
                 Layer::Line
@@ -1998,6 +2174,7 @@ fn on_columns(plot: &Plot, columns: &TimeColumns, window: TimeWindow) -> Plot {
         declared_y: plot.declared_y,
         config: plot.config.clone(),
         diverged: plot.diverged,
+        stacked: plot.stacked,
     }
 }
 
@@ -2410,6 +2587,118 @@ impl Drawn {
                 }
             }
         }
+    }
+}
+
+/// The scratch buffers of a stacked chart of several series.
+///
+/// Each buffer holds the area of one chart, starts blank, and holds no cell of
+/// the real buffer. All charts draw the same block, axes, labels, and area.
+struct Stack {
+    /// The chart with no dataset. A cell that differs from `empty` holds data,
+    /// or it belongs to the legend.
+    empty: Buffer,
+    /// The chart with the name of each series and no point. A cell that
+    /// differs from `empty` belongs to the legend.
+    frame: Buffer,
+    /// The area of each band, in the order of the series: the upper edge of
+    /// the band, filled down to the base of the stack.
+    areas: Vec<Buffer>,
+    /// The marker of the chart. It gives the dots of a symbol.
+    marker: Marker,
+}
+
+impl Stack {
+    /// Writes into `buf` the dots and the colour of each cell of the stack.
+    ///
+    /// The function applies these rules to each cell that does not belong to
+    /// the legend. ADR 0140 in docs/contributor/adr records them.
+    ///
+    /// 1. The dots of a cell are the dots of the last area that holds a dot
+    ///    there. The areas lie one inside the other, so these are the dots of
+    ///    every band. A column with no hole then holds the dots of the chart
+    ///    of the sum.
+    /// 2. Each dot belongs to the band of the first series whose area holds
+    ///    it ([`dot_owners`]).
+    /// 3. A cell of half blocks takes the colour of the owner of each half: the
+    ///    upper half in the foreground and the lower half in the background.
+    /// 4. A cell of blocks holds one dot, and it takes the colour of its owner.
+    /// 5. A cell of braille or of octants holds one colour for 8 dots.
+    ///    [`column_owners`] chooses that colour for each cell of a column. A
+    ///    band of one row of dots or more then keeps a cell of its own colour
+    ///    where the column has room for it.
+    ///
+    /// The function replaces the whole cell that `buf` held, and it keeps no
+    /// part of it. A cell that no area holds stays as it is.
+    fn paint(&self, buf: &mut Buffer, area: Rect, colour: &dyn Fn(usize) -> Color) {
+        let across = u32::from(self.marker.horizontal_subcells());
+        for x in area.left()..area.right() {
+            let cells: Vec<Vec<u8>> = (area.top()..area.bottom())
+                .map(|y| self.dots_at(x, y))
+                .collect();
+            let owners = column_owners(&cells, across);
+            for ((y, dots), owner) in (area.top()..area.bottom()).zip(&cells).zip(owners) {
+                let at = self.empty.index_of(x, y);
+                let plain = &self.empty.content()[at];
+                let Some(outer) = dots.iter().rposition(|mask| *mask != 0) else {
+                    continue;
+                };
+                let Some(symbol) = symbol_of(dots[outer], self.marker) else {
+                    continue;
+                };
+                let mut cell = self.areas[outer].content()[at].clone();
+                cell.set_char(symbol);
+                if self.marker == Marker::HalfBlock {
+                    let owners = dot_owners(dots);
+                    let half = |mask: u8, bit: usize| {
+                        (dots[outer] & mask != 0).then(|| owners[bit]).flatten()
+                    };
+                    let upper = half(UPPER_HALF, UPPER_HALF.trailing_zeros() as usize);
+                    let lower = half(LOWER_HALF, LOWER_HALF.trailing_zeros() as usize);
+                    // These are the four forms of a cell of half blocks that
+                    // ratatui draws.
+                    let (symbol, fg, bg) = match (upper, lower) {
+                        (Some(u), Some(l)) if u == l => (half_block::FULL, colour(u), colour(u)),
+                        (Some(u), Some(l)) => (half_block::UPPER, colour(u), colour(l)),
+                        (Some(u), None) => (half_block::UPPER, colour(u), plain.bg),
+                        (None, Some(l)) => (half_block::LOWER, colour(l), plain.bg),
+                        (None, None) => continue,
+                    };
+                    cell.set_char(symbol).set_fg(fg).set_bg(bg);
+                } else if let Some(owner) = owner {
+                    // The marker of blocks colours the background too. The
+                    // colour goes to each part that the area changed.
+                    if cell.fg != plain.fg {
+                        cell.set_fg(colour(owner));
+                    }
+                    if cell.bg != plain.bg {
+                        cell.set_bg(colour(owner));
+                    }
+                }
+                buf[(x, y)] = cell;
+            }
+        }
+    }
+
+    /// Returns the dots that the area of each series holds in one cell, as
+    /// masks of [`dots_of`]. A cell of the legend holds no dot.
+    fn dots_at(&self, x: u16, y: u16) -> Vec<u8> {
+        let at = self.empty.index_of(x, y);
+        let plain = &self.empty.content()[at];
+        if &self.frame.content()[at] != plain {
+            return vec![0; self.areas.len()];
+        }
+        self.areas
+            .iter()
+            .map(|layer| {
+                let cell = &layer.content()[at];
+                if cell == plain {
+                    0
+                } else {
+                    dots_of(cell.symbol(), self.marker)
+                }
+            })
+            .collect()
     }
 }
 
@@ -6468,3 +6757,7 @@ mod short_tests;
 #[cfg(test)]
 #[path = "timeseries_in_line_tests.rs"]
 mod in_line_tests;
+
+#[cfg(test)]
+#[path = "timeseries_stack_tests.rs"]
+mod stack_tests;
