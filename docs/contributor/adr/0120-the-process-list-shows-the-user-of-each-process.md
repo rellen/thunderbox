@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0135](0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md) replaces the rule for the reads of the list of the users. |
 | Recorded | 2026-12-01 |
 | Source | new |
 | Code | `FieldConfig::flex` in `crates/thunderbox-core/src/frame.rs`, `plan_weighted` and `weight_of` in `crates/thunderbox-widgets/src/table.rs`, `user_text`, `read_users`, `UserNames`, `ProcessSampler::with_users`, and `ProcessSampler::frame` in `crates/thunderbox-source-sysinfo/src/process.rs`, `PROCESS_TABLE` and `TestData::processes` in `crates/thunderbox-source-testdata/src/lib.rs`, the comment before the panel `processes` in `crates/thunderbox/src/default.toml` |

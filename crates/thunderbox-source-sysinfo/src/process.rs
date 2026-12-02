@@ -5,6 +5,7 @@
 //! the list of the last sample alone.
 
 use std::collections::{HashMap, HashSet};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, Users};
@@ -63,13 +64,47 @@ fn user_text(uid: Option<u32>, names: &HashMap<u32, String>) -> String {
 /// a user to the name of that user.
 ///
 /// The machine gives no name for some accounts, as for an account that has no
-/// shell. This table holds no entry for such an account.
+/// shell. This table holds no entry for such an account. [`lookup_user`] asks
+/// for the name of such an account.
 fn read_users() -> HashMap<u32, String> {
     Users::new_with_refreshed_list()
         .list()
         .iter()
         .filter_map(|user| Some((uid_number(user.id())?, user.name().to_string())))
         .collect()
+}
+
+/// Asks the operating system for the name of one user.
+///
+/// The function starts the program `id` with the options `-un` and the number
+/// of the user. The program reads the user database of the machine, and the
+/// program finds a system user that [`read_users`] leaves out. The function
+/// returns no name when the system has no such program, when the program returns
+/// an error, or when it writes no text.
+#[cfg(unix)]
+fn lookup_user(uid: u32) -> Option<String> {
+    let output = Command::new("id")
+        .arg("-un")
+        .arg(uid.to_string())
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    let name = text.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// Asks the operating system for the name of one user.
+///
+/// This system names a user by a value that is not a number, so the function
+/// has no number to ask for. It returns no name.
+#[cfg(not(unix))]
+fn lookup_user(_uid: u32) -> Option<String> {
+    None
 }
 
 /// Returns the number of a user, when the operating system gives a number.
@@ -87,24 +122,27 @@ fn uid_number(_uid: &sysinfo::Uid) -> Option<u32> {
     None
 }
 
-/// The names of the users, and the rule that says when to read them again.
+/// The names of the users, and the rule that says when to ask for a name.
 ///
 /// A read of the list of the users is slow, and it opens files of the machine.
-/// The list changes seldom. This type therefore holds these rules:
+/// A lookup of one name starts a program of the system. The list changes
+/// seldom. This type therefore holds these rules:
 ///
 /// - It reads the list one time, at the first sample of the processes.
-/// - It reads the list again when a process holds a number that the table does
-///   not hold, and that no earlier read named.
-/// - It never reads the list for a number that an earlier read did not name.
-///   The machine lists no name for some accounts, so such a process shows its
-///   number at each sample. A read at each sample would give no new name.
+/// - It asks the lookup for a number that the list does not hold.
+/// - It asks the lookup one time for each number, and it keeps the answer. The
+///   answer "no name" is also an answer. The process then shows its number at
+///   each sample, and the lookup does not run again for it.
+/// - It never reads the list again.
 struct UserNames {
     /// The reader of the list. A test gives a double that reads no machine.
     read: Box<dyn FnMut() -> HashMap<u32, String> + Send>,
-    /// The table of the last read.
+    /// The lookup of one name. A test gives a double that reads no machine.
+    lookup: Box<dyn FnMut(u32) -> Option<String> + Send>,
+    /// The names that the list and the lookup gave.
     names: HashMap<u32, String>,
-    /// The numbers that the last reads did not name.
-    unnamed: HashSet<u32>,
+    /// The numbers that the lookup already answered, with a name or with none.
+    asked: HashSet<u32>,
     /// True after the first read.
     loaded: bool,
 }
@@ -112,37 +150,44 @@ struct UserNames {
 impl UserNames {
     /// Returns a table that uses `read` to read the list of the users.
     ///
-    /// The table reads nothing until the first call of
+    /// The table uses `lookup` to ask for the name of a number that the list
+    /// does not hold.
+    ///
+    /// The table reads nothing and asks nothing until the first call of
     /// [`UserNames::resolve`].
-    fn new(read: impl FnMut() -> HashMap<u32, String> + Send + 'static) -> Self {
+    fn new(
+        read: impl FnMut() -> HashMap<u32, String> + Send + 'static,
+        lookup: impl FnMut(u32) -> Option<String> + Send + 'static,
+    ) -> Self {
         Self {
             read: Box::new(read),
+            lookup: Box::new(lookup),
             names: HashMap::new(),
-            unnamed: HashSet::new(),
+            asked: HashSet::new(),
             loaded: false,
         }
     }
 
-    /// Returns a table that reads the users of this machine.
+    /// Returns a table that asks the operating system of this machine.
     fn system() -> Self {
-        Self::new(read_users)
+        Self::new(read_users, lookup_user)
     }
 
     /// Returns the text of the column `user` for each number in `uids`.
     ///
-    /// The function reads the list of the users when it is due, as the type
-    /// states.
+    /// The function reads the list and asks the lookup when it is due, as the
+    /// type states.
     fn resolve(&mut self, uids: &[Option<u32>]) -> Vec<String> {
-        let known =
-            |this: &Self, uid: u32| this.names.contains_key(&uid) || this.unnamed.contains(&uid);
-        let due = !self.loaded || uids.iter().flatten().any(|uid| !known(self, *uid));
-        if due {
+        if !self.loaded {
             self.names = (self.read)();
             self.loaded = true;
-            for uid in uids.iter().flatten() {
-                if !self.names.contains_key(uid) {
-                    self.unnamed.insert(*uid);
-                }
+        }
+        for uid in uids.iter().flatten() {
+            if self.names.contains_key(uid) || !self.asked.insert(*uid) {
+                continue;
+            }
+            if let Some(name) = (self.lookup)(*uid) {
+                self.names.insert(*uid, name);
             }
         }
         uids.iter()
@@ -565,10 +610,33 @@ mod tests {
         assert_eq!(user_text(None, &HashMap::new()), "");
     }
 
+    /// Returns a lookup that is a double. It names each number that `answers`
+    /// holds, and it adds the asked number to `asked` at each call. It reads no
+    /// data of this machine.
+    fn counted_lookup(
+        answers: HashMap<u32, String>,
+        asked: &Arc<Mutex<Vec<u32>>>,
+    ) -> impl FnMut(u32) -> Option<String> + Send + 'static {
+        let asked = Arc::clone(asked);
+        move |uid| {
+            asked.lock().unwrap().push(uid);
+            answers.get(&uid).cloned()
+        }
+    }
+
+    /// Returns a table of one name that only the lookup holds.
+    fn lookup_answers() -> HashMap<u32, String> {
+        HashMap::from([(777, "mail".to_string())])
+    }
+
     #[test]
     fn the_list_of_the_users_is_read_one_time_for_many_samples() {
         let count = Arc::new(AtomicUsize::new(0));
-        let mut names = UserNames::new(counted_reader(two_users(), &count));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut names = UserNames::new(
+            counted_reader(two_users(), &count),
+            counted_lookup(HashMap::new(), &asked),
+        );
         assert_eq!(
             count.load(Ordering::SeqCst),
             0,
@@ -586,74 +654,127 @@ mod tests {
     }
 
     #[test]
-    fn the_list_of_the_users_is_read_again_for_an_identifier_that_it_does_not_know() {
+    fn an_identifier_of_the_first_list_does_not_reach_the_lookup() {
         let count = Arc::new(AtomicUsize::new(0));
-        let mut names = UserNames::new(counted_reader(two_users(), &count));
-        names.resolve(&[Some(0)]);
-        assert_eq!(count.load(Ordering::SeqCst), 1);
-        // The machine can add a user while the program runs. A new process of
-        // that user then holds an identifier that the list does not know.
-        let texts = names.resolve(&[Some(0), Some(1000)]);
-        assert_eq!(texts, vec!["root", "build"]);
-        assert_eq!(
-            count.load(Ordering::SeqCst),
-            1,
-            "The list names both identifiers, so no second read is due."
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut names = UserNames::new(
+            counted_reader(two_users(), &count),
+            counted_lookup(lookup_answers(), &asked),
         );
-        let texts = names.resolve(&[Some(0), Some(777)]);
-        assert_eq!(texts, vec!["root", "777"]);
-        assert_eq!(
-            count.load(Ordering::SeqCst),
-            2,
-            "A new identifier that the list does not know must cause one read."
+        let texts = names.resolve(&[Some(0), Some(1000), None]);
+        assert_eq!(texts, vec!["root", "build", ""]);
+        assert!(
+            asked.lock().unwrap().is_empty(),
+            "The list names 0 and 1000, and a process with no number has nothing to ask."
         );
     }
 
     #[test]
-    fn a_read_that_names_a_new_user_gives_the_name_at_once() {
-        let users = Arc::new(Mutex::new(two_users()));
-        let source = Arc::clone(&users);
-        let mut names = UserNames::new(move || source.lock().unwrap().clone());
-        assert_eq!(names.resolve(&[Some(777)]), vec!["777"]);
-        users.lock().unwrap().insert(888, "guest".to_string());
+    fn an_identifier_that_the_lookup_names_gives_the_name() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut names = UserNames::new(
+            counted_reader(two_users(), &count),
+            counted_lookup(lookup_answers(), &asked),
+        );
         assert_eq!(
-            names.resolve(&[Some(888)]),
-            vec!["guest"],
-            "The identifier 888 is new, so the reader must read the list again."
+            names.resolve(&[Some(777)]),
+            vec!["mail"],
+            "The list does not hold 777, so the lookup must name it."
         );
     }
 
     #[test]
-    fn an_identifier_that_a_read_did_not_name_causes_no_read_at_the_next_samples() {
-        // The machine lists no name for some users, as for an account that
-        // has no shell. Such a process shows its number at each sample. The
-        // reader must not read the whole list at each sample for it.
+    fn an_identifier_that_the_lookup_does_not_name_gives_the_number() {
         let count = Arc::new(AtomicUsize::new(0));
-        let mut names = UserNames::new(counted_reader(two_users(), &count));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut names = UserNames::new(
+            counted_reader(two_users(), &count),
+            counted_lookup(lookup_answers(), &asked),
+        );
+        assert_eq!(names.resolve(&[Some(241)]), vec!["241"]);
+    }
+
+    #[test]
+    fn one_call_gives_the_name_the_number_and_the_empty_text_for_the_three_cases() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut names = UserNames::new(
+            counted_reader(two_users(), &count),
+            counted_lookup(lookup_answers(), &asked),
+        );
+        let texts = names.resolve(&[Some(0), Some(777), Some(241), None]);
+        assert_eq!(texts, vec!["root", "mail", "241", ""]);
+    }
+
+    #[test]
+    fn the_lookup_runs_one_time_for_an_identifier_across_many_samples() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut names = UserNames::new(
+            counted_reader(two_users(), &count),
+            counted_lookup(lookup_answers(), &asked),
+        );
         for _ in 0..10 {
-            assert_eq!(names.resolve(&[Some(0), Some(241)]), vec!["root", "241"]);
+            let texts = names.resolve(&[Some(0), Some(777), Some(241), Some(241)]);
+            assert_eq!(texts, vec!["root", "mail", "241", "241"]);
         }
+        let mut asked = asked.lock().unwrap().clone();
+        asked.sort_unstable();
+        assert_eq!(
+            asked,
+            vec![241, 777],
+            "Each identifier must reach the lookup one time, also the one with no name."
+        );
+    }
+
+    #[test]
+    fn a_new_identifier_does_not_read_the_list_again() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut names = UserNames::new(
+            counted_reader(two_users(), &count),
+            counted_lookup(lookup_answers(), &asked),
+        );
+        names.resolve(&[Some(0)]);
+        names.resolve(&[Some(0), Some(777), Some(241)]);
         assert_eq!(
             count.load(Ordering::SeqCst),
             1,
-            "The first read did not name 241, and the next samples must not read again."
+            "The lookup names a new identifier, so the list needs no second read."
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_machine_names_the_identifier_0_root() {
+        assert_eq!(lookup_user(0).as_deref(), Some("root"));
     }
 
     #[test]
     fn a_sampler_reads_the_list_of_the_users_one_time_for_many_samples() {
         let count = Arc::new(AtomicUsize::new(0));
-        let mut sampler =
-            ProcessSampler::with_users(UserNames::new(counted_reader(HashMap::new(), &count)));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut sampler = ProcessSampler::with_users(UserNames::new(
+            counted_reader(HashMap::new(), &count),
+            counted_lookup(HashMap::new(), &asked),
+        ));
         for at in 0..5 {
             sampler.sample_if_due(1_000 * at, Duration::ZERO);
         }
-        let reads = count.load(Ordering::SeqCst);
-        // Each process that the double does not name causes at most one read,
-        // and the first sample reads the list.
-        assert!(
-            (1..=2).contains(&reads),
-            "Five samples must not read the list five times. {reads}"
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            1,
+            "Five samples must read the list one time."
+        );
+        let asked = asked.lock().unwrap();
+        let mut once = asked.clone();
+        once.sort_unstable();
+        once.dedup();
+        assert_eq!(
+            asked.len(),
+            once.len(),
+            "Five samples must ask for an identifier one time. {asked:?}"
         );
     }
 
@@ -707,8 +828,11 @@ mod tests {
     #[test]
     fn the_column_user_holds_the_text_that_the_rule_gives_for_each_process() {
         let count = Arc::new(AtomicUsize::new(0));
-        let mut sampler =
-            ProcessSampler::with_users(UserNames::new(counted_reader(HashMap::new(), &count)));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut sampler = ProcessSampler::with_users(UserNames::new(
+            counted_reader(HashMap::new(), &count),
+            counted_lookup(HashMap::new(), &asked),
+        ));
         sampler.sample_if_due(1_000, GAP);
         let Values::Str(texts) = &sampler.frame(0, 2_000).fields[2].values else {
             panic!("The column user must hold text.");

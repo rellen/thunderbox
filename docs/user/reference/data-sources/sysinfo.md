@@ -177,12 +177,20 @@ The query `processes` reads no store. Its answer holds one frame, named
   in order by this column. The page [Numbers and units](../numbers-and-units.md)
   states the rules for an identifier.
 - The column `user` holds the name of the user who owns the process. The data
-  source reads the list of the users of the machine at the first sample. It
-  reads the list again only when a process holds a number that no earlier read
-  named. A process whose user has no name in that list shows the number of the
-  user, for example `241`. The list holds no name for some accounts, for example
-  an account whose shell is `false`. A process that has no number of a user
-  shows an empty cell. The column has the weight 1, and the column `name` has the
+  source reads the list of the users of the machine at the first sample. The
+  list holds no name for some accounts. An example is an account whose shell is
+  `false`. A system user of macOS is such an account. The data source then
+  asks the operating system for the name of each number that the list does not
+  hold. It starts the program `id` for this, one time for each number, and it
+  keeps the answer. A process whose user has no name at all shows the number of
+  the user, for example `241`.
+- On macOS, the operating system gives no user number for a process of another
+  user, when the program runs with no root rights. The cell of such a process
+  stays empty, and the data source does not look for the number by another way.
+  The column `user` therefore shows no name for the processes of other users
+  there. Linux gives each number.
+- The column `user` shows an empty cell for a process that has no number of a
+  user. The column has the weight 1, and the column `name` has the
   weight 3. They share the free room of a panel in the ratio 3 to 1. A panel
   cuts a name that does not fit, and it ends the cut text with a full stop. A top panel never puts the rows in order by this column. The page
   [The top panel](../panels/top.md) states what happens when a panel names it.
