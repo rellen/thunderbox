@@ -4,6 +4,7 @@ use sysinfo::{MemoryRefreshKind, Networks, RefreshKind, System};
 use thunderbox_core::{Error, Result, Timestamp};
 
 use crate::history::History;
+use crate::kernel::{self, KernelNumbers, SwapCounters, swap_rate};
 use crate::memory::layers;
 use crate::process::PROCESSES;
 use crate::temperature::SensorReader;
@@ -52,6 +53,15 @@ pub enum Signal {
     Swap,
     /// The swap area in use, in bytes.
     SwapBytes,
+    /// The bytes in each second that the kernel moved into memory from the swap
+    /// area. Only Linux gives this number.
+    SwapIn,
+    /// The bytes in each second that the kernel moved out of memory into the
+    /// swap area. Only Linux gives this number.
+    SwapOut,
+    /// The share of time in which at least one task waited for memory. Only
+    /// Linux gives this number.
+    MemoryPressure,
     /// The bytes that the network cards received in each second.
     NetworkRx,
     /// The bytes that the network cards sent in each second.
@@ -71,6 +81,9 @@ impl Signal {
             "memory.free",
             "swap",
             "swap.bytes",
+            "swap.in",
+            "swap.out",
+            "memory.pressure",
             "network.rx",
             "network.tx",
         ]
@@ -92,6 +105,9 @@ impl Signal {
             "memory.free" => Ok(Self::MemoryFree),
             "swap" => Ok(Self::Swap),
             "swap.bytes" => Ok(Self::SwapBytes),
+            "swap.in" => Ok(Self::SwapIn),
+            "swap.out" => Ok(Self::SwapOut),
+            "memory.pressure" => Ok(Self::MemoryPressure),
             "network.rx" => Ok(Self::NetworkRx),
             "network.tx" => Ok(Self::NetworkTx),
             other => Err(Error::Query(format!(
@@ -149,6 +165,9 @@ impl Signal {
             Self::MemoryFree => "memory.free",
             Self::Swap => "swap",
             Self::SwapBytes => "swap.bytes",
+            Self::SwapIn => "swap.in",
+            Self::SwapOut => "swap.out",
+            Self::MemoryPressure => "memory.pressure",
             Self::NetworkRx => "network.rx",
             Self::NetworkTx => "network.tx",
         }
@@ -167,10 +186,12 @@ impl Signal {
     /// Returns the name of the unit that a panel uses to format a value.
     pub fn unit(self) -> &'static str {
         match self {
-            Self::Cpu | Self::CpuCores | Self::Memory | Self::Swap => "percent",
+            Self::Cpu | Self::CpuCores | Self::Memory | Self::Swap | Self::MemoryPressure => {
+                "percent"
+            }
             Self::TemperatureCores => "celsius",
             Self::MemoryBytes | Self::MemoryCache | Self::MemoryFree | Self::SwapBytes => "bytes",
-            Self::NetworkRx | Self::NetworkTx => "bytes/s",
+            Self::NetworkRx | Self::NetworkTx | Self::SwapIn | Self::SwapOut => "bytes/s",
         }
     }
 
@@ -188,9 +209,12 @@ impl Signal {
     /// states the limit of a count of bytes that has a total.
     pub fn max(self) -> Option<f64> {
         match self {
-            Self::Cpu | Self::CpuCores | Self::TemperatureCores | Self::Memory | Self::Swap => {
-                Some(100.0)
-            }
+            Self::Cpu
+            | Self::CpuCores
+            | Self::TemperatureCores
+            | Self::Memory
+            | Self::Swap
+            | Self::MemoryPressure => Some(100.0),
             _ => None,
         }
     }
@@ -301,6 +325,34 @@ pub fn record_memory(history: &mut History, at: Timestamp, numbers: MemoryNumber
     }
 }
 
+/// Adds the samples of the kernel numbers to the store.
+///
+/// `last` holds the counters of the swap traffic from the sample before. The
+/// first sample adds no point to `swap.in` and `swap.out`, because one counter
+/// gives no rate. A system that gives no number adds no point, so a query of
+/// these signals returns an empty series and no error.
+pub fn record_kernel(
+    history: &mut History,
+    at: Timestamp,
+    numbers: KernelNumbers,
+    last: &mut Option<(Timestamp, SwapCounters)>,
+    page_size: u64,
+) {
+    if let Some(pressure) = numbers.pressure {
+        history.push("memory.pressure", at, pressure);
+    }
+    match numbers.swap {
+        Some(counters) => {
+            if let Some((bytes_in, bytes_out)) = swap_rate(*last, (at, counters), page_size) {
+                history.push("swap.in", at, bytes_in);
+                history.push("swap.out", at, bytes_out);
+            }
+            *last = Some((at, counters));
+        }
+        None => *last = None,
+    }
+}
+
 /// The reader that takes one sample of the machine.
 pub struct Sampler {
     system: System,
@@ -314,6 +366,13 @@ pub struct Sampler {
     sensors: Option<SensorReader>,
     /// The totals of the last sample.
     totals: Totals,
+    /// The counters of the swap traffic at the last sample.
+    last_swap: Option<(Timestamp, SwapCounters)>,
+    /// The size of a memory page, in bytes.
+    page_size: u64,
+    /// The numbers of the kernel that a test states in place of the machine.
+    #[cfg(test)]
+    pub(crate) kernel_override: Option<KernelNumbers>,
     /// The numbers that a test states in place of the machine.
     #[cfg(test)]
     pub(crate) memory_override: Option<MemoryNumbers>,
@@ -347,6 +406,10 @@ impl Sampler {
             last_at: None,
             sensors: None,
             totals: Totals::default(),
+            last_swap: None,
+            page_size: kernel::page_size(),
+            #[cfg(test)]
+            kernel_override: None,
             #[cfg(test)]
             memory_override: None,
         }
@@ -355,6 +418,15 @@ impl Sampler {
     /// Returns the totals of the last sample.
     pub fn totals(&self) -> Totals {
         self.totals
+    }
+
+    /// Reads the kernel, or the numbers that a test stated.
+    fn read_kernel(&self) -> KernelNumbers {
+        #[cfg(test)]
+        if let Some(numbers) = self.kernel_override {
+            return numbers;
+        }
+        kernel::read()
     }
 
     /// Reads the memory of the machine, or the numbers that a test stated.
@@ -427,6 +499,8 @@ impl Sampler {
         }
 
         self.totals = record_memory(history, at, self.read_memory());
+        let kernel = self.read_kernel();
+        record_kernel(history, at, kernel, &mut self.last_swap, self.page_size);
 
         self.sample_network(history, at);
     }
@@ -587,6 +661,9 @@ mod tests {
             Signal::MemoryFree,
             Signal::Swap,
             Signal::SwapBytes,
+            Signal::SwapIn,
+            Signal::SwapOut,
+            Signal::MemoryPressure,
             Signal::NetworkRx,
             Signal::NetworkTx,
         ] {
@@ -706,6 +783,106 @@ mod tests {
         assert_eq!(Signal::NetworkRx.declared_max(totals), None);
         assert_eq!(Signal::SwapBytes.declared_max(Totals::default()), None);
         assert_eq!(Signal::MemoryFree.declared_max(Totals::default()), None);
+    }
+
+    fn counters(pages_in: u64, pages_out: u64) -> SwapCounters {
+        SwapCounters {
+            pages_in,
+            pages_out,
+        }
+    }
+
+    fn range_of(history: &History, name: &str) -> Vec<(Timestamp, f64)> {
+        history.range(name, i64::MIN, i64::MAX, 100)
+    }
+
+    #[test]
+    fn the_first_kernel_sample_adds_a_pressure_and_no_swap_rate() {
+        let mut history = History::new();
+        let mut last = None;
+        let numbers = KernelNumbers {
+            swap: Some(counters(10, 20)),
+            pressure: Some(4.5),
+        };
+        record_kernel(&mut history, 1_000, numbers, &mut last, 4096);
+        assert_eq!(range_of(&history, "memory.pressure"), vec![(1_000, 4.5)]);
+        assert!(range_of(&history, "swap.in").is_empty());
+        assert!(range_of(&history, "swap.out").is_empty());
+        assert_eq!(last, Some((1_000, counters(10, 20))));
+    }
+
+    #[test]
+    fn the_second_kernel_sample_adds_a_swap_rate_in_bytes_for_each_second() {
+        let mut history = History::new();
+        let mut last = None;
+        for (at, pages_in, pages_out) in [(1_000, 10, 20), (3_000, 110, 40)] {
+            let numbers = KernelNumbers {
+                swap: Some(counters(pages_in, pages_out)),
+                pressure: None,
+            };
+            record_kernel(&mut history, at, numbers, &mut last, 4096);
+        }
+        assert_eq!(
+            range_of(&history, "swap.in"),
+            vec![(3_000, 100.0 * 4096.0 / 2.0)]
+        );
+        assert_eq!(
+            range_of(&history, "swap.out"),
+            vec![(3_000, 20.0 * 4096.0 / 2.0)]
+        );
+        assert!(range_of(&history, "memory.pressure").is_empty());
+    }
+
+    #[test]
+    fn a_counter_that_goes_back_adds_no_point_and_starts_a_new_baseline() {
+        let mut history = History::new();
+        let mut last = None;
+        for (at, pages_in) in [(1_000, 500), (2_000, 5), (3_000, 15)] {
+            let numbers = KernelNumbers {
+                swap: Some(counters(pages_in, 0)),
+                pressure: None,
+            };
+            record_kernel(&mut history, at, numbers, &mut last, 1);
+        }
+        assert_eq!(
+            range_of(&history, "swap.in"),
+            vec![(3_000, 10.0)],
+            "The step after the restart must add no point."
+        );
+    }
+
+    #[test]
+    fn a_system_with_no_kernel_numbers_adds_no_point() {
+        let mut history = History::new();
+        let mut last = Some((0, counters(1, 1)));
+        record_kernel(
+            &mut history,
+            1_000,
+            KernelNumbers::default(),
+            &mut last,
+            4096,
+        );
+        for name in ["swap.in", "swap.out", "memory.pressure"] {
+            assert!(range_of(&history, name).is_empty(), "{name}");
+        }
+        assert_eq!(last, None, "A lost number must drop the baseline.");
+    }
+
+    #[test]
+    fn the_signals_of_the_kernel_state_their_unit_and_their_limits() {
+        let totals = Totals::default();
+        for signal in [Signal::SwapIn, Signal::SwapOut] {
+            assert_eq!(signal.unit(), "bytes/s");
+            assert_eq!(signal.min(), Some(0.0));
+            assert_eq!(signal.declared_max(totals), None);
+        }
+        assert_eq!(Signal::MemoryPressure.unit(), "percent");
+        assert_eq!(Signal::MemoryPressure.min(), Some(0.0));
+        assert_eq!(Signal::MemoryPressure.declared_max(totals), Some(100.0));
+        for name in ["swap.in", "swap.out", "memory.pressure"] {
+            assert!(Signal::names().contains(&name), "{name}");
+            assert!(Signal::parse(name).is_ok(), "{name}");
+        }
     }
 
     /// The moment of a sample comes from the request, so it can be any number.

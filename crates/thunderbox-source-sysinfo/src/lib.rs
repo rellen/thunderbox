@@ -52,6 +52,14 @@
 //! `swap.bytes`, and no error. The module `memory` holds the rule, and ADR 0144
 //! in `docs/contributor/adr` records it.
 //!
+//! # The swap traffic and the pressure
+//!
+//! The signals `swap.in`, `swap.out`, and `memory.pressure` read the files
+//! `/proc/vmstat` and `/proc/pressure/memory`. Only Linux gives them. Every
+//! other system returns an empty series for these signals, and no error. The
+//! module `kernel` holds the parsers and the rate rule. Nobody measured these
+//! rules on a Linux machine, and ADR 0144 marks them as not measured.
+//!
 //! Every other signal returns one series, so no property separates one series
 //! of that signal from another. Those signals therefore carry no label.
 //!
@@ -102,6 +110,7 @@
 //! ADR 0122 in `docs/contributor/adr` records the rule.
 
 mod history;
+mod kernel;
 mod memory;
 mod process;
 mod sample;
@@ -662,6 +671,9 @@ mod tests {
             "memory.free",
             "swap",
             "swap.bytes",
+            "swap.in",
+            "swap.out",
+            "memory.pressure",
             "network.rx",
             "network.tx",
         ] {
@@ -877,6 +889,92 @@ mod tests {
         let frames = ask(&source, "memory.cache", 1_000_000).expect("The query must answer.");
         let (_, config) = only_series(&frames);
         assert_eq!(config.max, None, "A total of 0 is no limit.");
+    }
+
+    /// Makes the sampler of a source report made-up numbers of the kernel.
+    fn pretend_kernel(source: &SysinfoSource, numbers: crate::kernel::KernelNumbers) {
+        source.inner.lock().unwrap().sampler.kernel_override = Some(numbers);
+    }
+
+    fn kernel_numbers(
+        pages_in: u64,
+        pages_out: u64,
+        pressure: f64,
+    ) -> crate::kernel::KernelNumbers {
+        crate::kernel::KernelNumbers {
+            swap: Some(crate::kernel::SwapCounters {
+                pages_in,
+                pages_out,
+            }),
+            pressure: Some(pressure),
+        }
+    }
+
+    #[test]
+    fn the_swap_traffic_needs_two_samples_and_then_answers_in_bytes_for_each_second() {
+        let source = SysinfoSource::new();
+        pretend_kernel(&source, kernel_numbers(100, 10, 1.0));
+        let first = ask(&source, "swap.in", 1_000_000).expect("The query must answer.");
+        assert!(first[0].is_empty(), "One counter gives no rate.");
+
+        std::thread::sleep(MIN_SAMPLE_GAP);
+        pretend_kernel(&source, kernel_numbers(300, 30, 1.0));
+        let page = crate::kernel::page_size();
+        let rx = ask(&source, "swap.in", 1_002_000).expect("The query must answer.");
+        let (values, config) = only_series(&rx);
+        assert_eq!(values, vec![Some(200.0 * page as f64 / 2.0)]);
+        assert_eq!(config.unit.as_deref(), Some("bytes/s"));
+        assert_eq!(config.max, None);
+        let tx = ask(&source, "swap.out", 1_002_000).expect("The query must answer.");
+        let (values, _) = only_series(&tx);
+        assert_eq!(values, vec![Some(20.0 * page as f64 / 2.0)]);
+    }
+
+    #[test]
+    fn the_pressure_answers_a_percent_from_zero_to_one_hundred() {
+        let source = SysinfoSource::new();
+        pretend_kernel(&source, kernel_numbers(0, 0, 12.5));
+        let frames = ask(&source, "memory.pressure", 1_000_000).expect("The query must answer.");
+        let (values, config) = only_series(&frames);
+        assert_eq!(values, vec![Some(12.5)]);
+        assert_eq!(config.unit.as_deref(), Some("percent"));
+        assert_eq!((config.min, config.max), (Some(0.0), Some(100.0)));
+    }
+
+    #[test]
+    fn a_system_with_no_kernel_numbers_answers_an_empty_series_and_no_error() {
+        let source = SysinfoSource::new();
+        pretend_kernel(&source, crate::kernel::KernelNumbers::default());
+        for expr in ["swap.in", "swap.out", "memory.pressure"] {
+            let frames = ask(&source, expr, 1_000_000)
+                .unwrap_or_else(|error| panic!("{expr} must not return an error. {error}"));
+            assert_eq!(frames.len(), 1, "{expr}");
+            assert!(frames[0].is_empty(), "{expr} must answer no point.");
+        }
+    }
+
+    /// The real machine, on a system that is not Linux.
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_system_that_is_not_linux_answers_an_empty_series_for_the_kernel_signals() {
+        let source = SysinfoSource::new();
+        for expr in ["swap.in", "swap.out", "memory.pressure"] {
+            let frames = ask(&source, expr, 1_000_000)
+                .unwrap_or_else(|error| panic!("{expr} must not return an error. {error}"));
+            assert!(frames[0].is_empty(), "{expr} must answer no point.");
+        }
+    }
+
+    #[test]
+    fn the_list_of_the_queries_holds_the_new_names_of_the_kernel() {
+        let names = block_on(SysinfoSource::new().label_values("")).unwrap();
+        for name in ["swap.in", "swap.out", "memory.pressure"] {
+            assert!(names.contains(&name.to_string()), "{name} is missing.");
+        }
+        let error = ask(&SysinfoSource::new(), "cheese", 1_000_000)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("memory.pressure"), "{error}");
     }
 
     #[test]

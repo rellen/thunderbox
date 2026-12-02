@@ -39,6 +39,9 @@ ignores the spaces around the name.
 | `memory.free` | The memory that holds nothing. | `bytes` | 0 to the total memory | none |
 | `swap` | The share of the swap area in use. | `percent` | 0 to 100 | none |
 | `swap.bytes` | The swap area in use. | `bytes` | 0 to the swap total | none |
+| `swap.in` | The bytes in each second that moved into memory from the swap area. Linux only. The section "The swap traffic and the pressure" below states the rule. | `bytes/s` | 0 and more | none |
+| `swap.out` | The bytes in each second that moved out of memory into the swap area. Linux only. | `bytes/s` | 0 and more | none |
+| `memory.pressure` | The share of time in which at least one task waited for memory. Linux only. | `percent` | 0 to 100 | none |
 | `network.rx` | The sum of the bytes that each network card received in one second. | `bytes/s` | 0 and more | none |
 | `network.tx` | The sum of the bytes that each network card sent in one second. | `bytes/s` | 0 and more | none |
 | `processes` | One row for each process of the machine. The section below states the columns. | `percent` and `bytes` | 0 and more | none |
@@ -46,7 +49,7 @@ ignores the spaces around the name.
 A query of another name gives this error in the panel:
 
 ```
-The data source returned an error. The sysinfo data source does not hold a signal named "NAME". It holds cpu, cpu.cores, temperature.cores, memory, memory.bytes, memory.cache, memory.free, swap, swap.bytes, network.rx, network.tx, processes.
+The data source returned an error. The sysinfo data source does not hold a signal named "NAME". It holds cpu, cpu.cores, temperature.cores, memory, memory.bytes, memory.cache, memory.free, swap, swap.bytes, swap.in, swap.out, memory.pressure, network.rx, network.tx, processes.
 ```
 
 ## Answer of a signal
@@ -113,6 +116,41 @@ crate computes it so that it overlaps the memory in use.
 
 [Architecture decision record 0144](../../../contributor/adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md)
 states the reason for each rule.
+
+## The swap traffic and the pressure
+
+The queries `swap.in`, `swap.out`, and `memory.pressure` read the kernel of
+Linux. No other system gives them. A query of these names on another system
+returns an empty series and no error, so a panel that draws it shows `no data`.
+
+- `swap.in` and `swap.out` read the counters `pswpin` and `pswpout` of the file
+  `/proc/vmstat`. A counter holds the pages that moved since the machine
+  started. The data source takes the difference between two samples. It
+  multiplies the difference by the size of a page, and it divides the result by
+  the seconds between the samples. The unit is `bytes/s`.
+- The first sample adds no point, because one counter gives no rate.
+- A counter that goes back adds no point. A restart of the machine makes a
+  counter go back. The next step uses the new counter as its start.
+- `memory.pressure` reads the value `avg10` of the line `some` in the file
+  `/proc/pressure/memory`. The line `some` states the share of time in which at
+  least one task waited for memory. The value `avg10` is the mean of the last 10
+  seconds, in percent. The data source cuts it to the range 0 to 100. The
+  kernel computes it, so the first sample already gives a point.
+- A kernel before version 4.20, and a kernel built without the pressure files,
+  give no pressure. The query then returns an empty series.
+
+The size of a page comes from the system, and the data source reads it one
+time. It is 4096 bytes on most machines.
+
+Nobody measured these rules on a Linux machine. The format of the pressure
+file comes from the kernel documentation. No document lists the fields of
+`/proc/vmstat`, so it is INFERRED that `pswpin` and `pswpout` count pages. A
+person who owns a Linux machine can help. Report the first lines of
+`/proc/pressure/memory`, and the lines `pswpin` and `pswpout` of
+`/proc/vmstat`, when a chart looks wrong.
+
+On macOS the crate `sysinfo` gives neither number. A later record decides how
+the data source reads them there.
 
 ## The temperature of a core
 
@@ -200,6 +238,8 @@ Some signals need two samples:
   machine needs two samples to measure a share.
 - The first sample adds no point to `network.rx` and `network.tx`. A rate needs
   two totals.
+- The first sample adds no point to `swap.in` and `swap.out`. A rate needs two
+  counters.
 - A machine that holds no swap area adds no point to `swap` and to
   `swap.bytes`. The answer holds a time column and an empty column of numbers,
   and it holds no error. A panel of that signal then shows `no data`.

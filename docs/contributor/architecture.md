@@ -71,7 +71,7 @@ records the decision.
 | `thunderbox-widgets` | one renderer for each kind of panel | `thunderbox-core`, `ratatui-core`, `ratatui-widgets` alone |
 | `thunderbox-source` | the trait `DataSource`, and the registry of data sources | `thunderbox-core`, `async-trait` |
 | `thunderbox-source-testdata` | a data source that makes test data | `thunderbox-source` |
-| `thunderbox-source-sysinfo` | a data source that reads this machine | `thunderbox-source`, `sysinfo` |
+| `thunderbox-source-sysinfo` | a data source that reads this machine | `thunderbox-source`, `sysinfo`, `rustix` |
 | `thunderbox-source-prometheus` | a data source that reads a Prometheus server | `thunderbox-source`, `prometheus-http-query`, `reqwest` |
 | `thunderbox-dashboard` | the runtime that runs the queries, the snapshot, the layout of the grid, and the view that draws a whole dashboard | `thunderbox-widgets`, `thunderbox-source`, `ratatui-core`, `ratatui-widgets`, `tokio` |
 | `thunderbox` | the program. It owns the terminal and the event loop, and it binds the keys. | every crate above, `ratatui`, `crossterm`, `tokio` |

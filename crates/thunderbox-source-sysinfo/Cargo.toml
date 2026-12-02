@@ -14,6 +14,10 @@ async-trait = { workspace = true }
 # Version 0.39 asks for rustc 1.95, and the workspace asks for 1.88. Move to
 # 0.39 when the workspace raises its own limit.
 sysinfo = "0.38.4"
+# The function `page_size` of the feature `param` gives the size of a page with
+# no `unsafe` code. The crate `crossterm` already uses `rustix`, so the lock file
+# holds no new package.
+rustix = { version = "1", features = ["param"] }
 
 [lints]
 workspace = true
