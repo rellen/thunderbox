@@ -34,8 +34,11 @@ ignores the spaces around the name.
 | `cpu.cores` | The share of each core in use. The data source returns one series for each core that the machine reports. | `percent` | 0 to 100 | `core` |
 | `temperature.cores` | The temperature of each core. The section "The temperature of a core" below states the rule. The data source returns one series for each core that `cpu.cores` returns. | `celsius` | 0 to 100 | `core` |
 | `memory` | The share of the memory in use. | `percent` | 0 to 100 | none |
-| `memory.bytes` | The memory in use. | `bytes` | 0 and more | none |
+| `memory.bytes` | The memory in use. The section "The layers of the memory" below states the rule. | `bytes` | 0 to the total memory | none |
+| `memory.cache` | The memory that holds data of files and that the system can take back. | `bytes` | 0 to the total memory | none |
+| `memory.free` | The memory that holds nothing. | `bytes` | 0 to the total memory | none |
 | `swap` | The share of the swap area in use. | `percent` | 0 to 100 | none |
+| `swap.bytes` | The swap area in use. | `bytes` | 0 to the swap total | none |
 | `network.rx` | The sum of the bytes that each network card received in one second. | `bytes/s` | 0 and more | none |
 | `network.tx` | The sum of the bytes that each network card sent in one second. | `bytes/s` | 0 and more | none |
 | `processes` | One row for each process of the machine. The section below states the columns. | `percent` and `bytes` | 0 and more | none |
@@ -43,7 +46,7 @@ ignores the spaces around the name.
 A query of another name gives this error in the panel:
 
 ```
-The data source returned an error. The sysinfo data source does not hold a signal named "NAME". It holds cpu, cpu.cores, temperature.cores, memory, memory.bytes, swap, network.rx, network.tx, processes.
+The data source returned an error. The sysinfo data source does not hold a signal named "NAME". It holds cpu, cpu.cores, temperature.cores, memory, memory.bytes, memory.cache, memory.free, swap, swap.bytes, network.rx, network.tx, processes.
 ```
 
 ## Answer of a signal
@@ -67,6 +70,49 @@ frame:
 The machine decides what the list of the cores holds. It reports one entry for
 each stream of instructions that it can run. A machine that runs two streams on
 one piece of hardware therefore reports two entries for that piece.
+
+## The layers of the memory
+
+The queries `memory.bytes`, `memory.cache`, and `memory.free` split the memory
+into three layers. The three layers add up to the total memory at each sample.
+A chart can stack them, and the empty space above the stack does not exist.
+
+The data source takes the total, the memory in use, and the free memory from
+the crate `sysinfo`. The crate uses a different rule on each system.
+
+| layer | Linux | macOS |
+|---|---|---|
+| total | `MemTotal` | `hw.memsize` |
+| `memory.bytes` | `MemTotal - MemAvailable` | App Memory + Wired + Compressed, which is the rule of Activity Monitor |
+| `memory.free` | `MemFree` | the free pages less the speculative pages |
+| `memory.cache` | the total less the two layers above. It holds the page cache and the memory of the kernel that the system can take back. | the total less the two layers above. It holds the cached files, the speculative pages, and the pages that stand in no category. |
+
+The data source also holds a rule for a sample where the memory in use and the
+free memory together are larger than the total. The data source keeps the memory
+in use. It cuts the free memory, so that the cache is 0 and the sum stays equal
+to the total. It never writes a layer that is below 0.
+
+- Each answer of `memory.bytes`, `memory.cache`, and `memory.free` declares the
+  total memory as the largest value of its column. A chart can use that value as
+  the top of its axis.
+- The answer of `swap.bytes` declares the swap total as the largest value of its
+  column. The swap total is not the memory total.
+- A column declares no largest value when its total is 0.
+- On macOS the swap total grows when the system adds a swap file. The answer
+  declares the total of the last sample, also for a point from before the growth.
+
+The Linux rule is not measured. No Linux machine measured the layers, and the
+cache is INFERRED from the kernel documentation. The macOS cache is larger than
+the cached files, because it also holds the pages that stand in no category. One
+Mac held between 0.9 GiB and 1.1 GiB of such pages. A person who owns a Linux
+machine can help. Report a case where a layer looks wrong, together with the
+fields `MemTotal`, `MemFree`, and `MemAvailable` of the file `/proc/meminfo`.
+
+The data source does not give the available memory as a query. On macOS the
+crate computes it so that it overlaps the memory in use.
+
+[Architecture decision record 0144](../../../contributor/adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md)
+states the reason for each rule.
 
 ## The temperature of a core
 
@@ -154,8 +200,9 @@ Some signals need two samples:
   machine needs two samples to measure a share.
 - The first sample adds no point to `network.rx` and `network.tx`. A rate needs
   two totals.
-- A machine that holds no swap area adds no point to `swap`. A panel of that
-  signal then shows `no data`.
+- A machine that holds no swap area adds no point to `swap` and to
+  `swap.bytes`. The answer holds a time column and an empty column of numbers,
+  and it holds no error. A panel of that signal then shows `no data`.
 
 ## List of the processes
 
@@ -271,5 +318,8 @@ The data source states no longest wait. thunderbox therefore waits 60 seconds.
 - [Architecture decision record 0104](../../../contributor/adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md)
   states why a core takes its own sensor or the average of the processor
   sensors.
+- [Architecture decision record 0144](../../../contributor/adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md)
+  states why the data source gives the layers of the memory and the swap area
+  in bytes.
 - [Architecture decision record 0083](../../../contributor/adr/0083-a-column-can-hold-identifiers.md)
   states why the number of a process is an identifier.

@@ -4,6 +4,7 @@ use sysinfo::{MemoryRefreshKind, Networks, RefreshKind, System};
 use thunderbox_core::{Error, Result, Timestamp};
 
 use crate::history::History;
+use crate::memory::layers;
 use crate::process::PROCESSES;
 use crate::temperature::SensorReader;
 
@@ -42,8 +43,15 @@ pub enum Signal {
     Memory,
     /// The memory in use, in bytes.
     MemoryBytes,
+    /// The memory that holds data of files and that the system can take back,
+    /// in bytes.
+    MemoryCache,
+    /// The memory that holds nothing, in bytes.
+    MemoryFree,
     /// The share of the swap area in use.
     Swap,
+    /// The swap area in use, in bytes.
+    SwapBytes,
     /// The bytes that the network cards received in each second.
     NetworkRx,
     /// The bytes that the network cards sent in each second.
@@ -59,7 +67,10 @@ impl Signal {
             "temperature.cores",
             "memory",
             "memory.bytes",
+            "memory.cache",
+            "memory.free",
             "swap",
+            "swap.bytes",
             "network.rx",
             "network.tx",
         ]
@@ -77,7 +88,10 @@ impl Signal {
             "temperature.cores" => Ok(Self::TemperatureCores),
             "memory" => Ok(Self::Memory),
             "memory.bytes" => Ok(Self::MemoryBytes),
+            "memory.cache" => Ok(Self::MemoryCache),
+            "memory.free" => Ok(Self::MemoryFree),
             "swap" => Ok(Self::Swap),
+            "swap.bytes" => Ok(Self::SwapBytes),
             "network.rx" => Ok(Self::NetworkRx),
             "network.tx" => Ok(Self::NetworkTx),
             other => Err(Error::Query(format!(
@@ -131,7 +145,10 @@ impl Signal {
             Self::TemperatureCores => TEMPERATURE_PREFIX,
             Self::Memory => "memory",
             Self::MemoryBytes => "memory.bytes",
+            Self::MemoryCache => "memory.cache",
+            Self::MemoryFree => "memory.free",
             Self::Swap => "swap",
+            Self::SwapBytes => "swap.bytes",
             Self::NetworkRx => "network.rx",
             Self::NetworkTx => "network.tx",
         }
@@ -152,7 +169,7 @@ impl Signal {
         match self {
             Self::Cpu | Self::CpuCores | Self::Memory | Self::Swap => "percent",
             Self::TemperatureCores => "celsius",
-            Self::MemoryBytes => "bytes",
+            Self::MemoryBytes | Self::MemoryCache | Self::MemoryFree | Self::SwapBytes => "bytes",
             Self::NetworkRx | Self::NetworkTx => "bytes/s",
         }
     }
@@ -162,11 +179,13 @@ impl Signal {
         Some(0.0)
     }
 
-    /// Returns the largest value that an axis shows.
+    /// Returns the largest value that an axis shows, when the value does not
+    /// depend on the machine.
     ///
     /// A share of use always reaches 100, and a temperature that a person
     /// reads stays below 100 degrees. A count of bytes has no fixed limit, so
-    /// the panel takes its limit from the data.
+    /// the panel takes its limit from the data. [`Signal::declared_max`]
+    /// states the limit of a count of bytes that has a total.
     pub fn max(self) -> Option<f64> {
         match self {
             Self::Cpu | Self::CpuCores | Self::TemperatureCores | Self::Memory | Self::Swap => {
@@ -174,6 +193,22 @@ impl Signal {
             }
             _ => None,
         }
+    }
+
+    /// Returns the largest value that the answer of this signal declares.
+    ///
+    /// The three layers of the memory and the memory in use stay under the
+    /// total memory, so each of them declares that total. The swap area in use
+    /// stays under the swap total. A total of 0 means that the machine has no
+    /// such memory, and the answer then declares no limit. Every other signal
+    /// declares the value of [`Signal::max`].
+    pub fn declared_max(self, totals: Totals) -> Option<f64> {
+        let total = match self {
+            Self::MemoryBytes | Self::MemoryCache | Self::MemoryFree => totals.memory,
+            Self::SwapBytes => totals.swap,
+            other => return other.max(),
+        };
+        (total > 0).then_some(total as f64)
     }
 }
 
@@ -208,6 +243,64 @@ fn logical_number(name: &str) -> Option<u32> {
     name.strip_prefix("cpu").unwrap_or(name).parse().ok()
 }
 
+/// The totals of the memory and of the swap area, in bytes.
+///
+/// The answer of a query declares them as the top of an axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Totals {
+    /// The total memory.
+    pub memory: u64,
+    /// The total swap area. It is 0 on a machine that has no swap area.
+    pub swap: u64,
+}
+
+/// The numbers of the memory at one moment, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MemoryNumbers {
+    /// The total memory.
+    pub total: u64,
+    /// The memory in use, by the rule of the crate `sysinfo` for this system.
+    pub used: u64,
+    /// The memory that holds nothing, by the rule of the same crate.
+    pub free: u64,
+    /// The total swap area.
+    pub swap_total: u64,
+    /// The swap area in use.
+    pub swap_used: u64,
+}
+
+/// Adds the samples of the memory and of the swap area to the store.
+///
+/// The function returns the totals of these numbers. A machine with no swap
+/// area gets no sample of `swap` and no sample of `swap.bytes`. A query of them
+/// then returns an empty series and no error.
+pub fn record_memory(history: &mut History, at: Timestamp, numbers: MemoryNumbers) -> Totals {
+    let parts = layers(numbers.total, numbers.used, numbers.free);
+    history.push("memory.bytes", at, parts.used as f64);
+    history.push("memory.cache", at, parts.cache as f64);
+    history.push("memory.free", at, parts.free as f64);
+    if numbers.total > 0 {
+        history.push(
+            "memory",
+            at,
+            parts.used as f64 / numbers.total as f64 * 100.0,
+        );
+    }
+    if numbers.swap_total > 0 {
+        let used_swap = numbers.swap_used.min(numbers.swap_total);
+        history.push("swap.bytes", at, used_swap as f64);
+        history.push(
+            "swap",
+            at,
+            used_swap as f64 / numbers.swap_total as f64 * 100.0,
+        );
+    }
+    Totals {
+        memory: numbers.total,
+        swap: numbers.swap_total,
+    }
+}
+
 /// The reader that takes one sample of the machine.
 pub struct Sampler {
     system: System,
@@ -219,6 +312,11 @@ pub struct Sampler {
     /// temperature, because a read of the sensors costs 61 ms on the machine
     /// that measured it.
     sensors: Option<SensorReader>,
+    /// The totals of the last sample.
+    totals: Totals,
+    /// The numbers that a test states in place of the machine.
+    #[cfg(test)]
+    pub(crate) memory_override: Option<MemoryNumbers>,
 }
 
 /// The bytes that every network card had carried at one moment.
@@ -248,6 +346,29 @@ impl Sampler {
             last: None,
             last_at: None,
             sensors: None,
+            totals: Totals::default(),
+            #[cfg(test)]
+            memory_override: None,
+        }
+    }
+
+    /// Returns the totals of the last sample.
+    pub fn totals(&self) -> Totals {
+        self.totals
+    }
+
+    /// Reads the memory of the machine, or the numbers that a test stated.
+    fn read_memory(&self) -> MemoryNumbers {
+        #[cfg(test)]
+        if let Some(numbers) = self.memory_override {
+            return numbers;
+        }
+        MemoryNumbers {
+            total: self.system.total_memory(),
+            used: self.system.used_memory(),
+            free: self.system.free_memory(),
+            swap_total: self.system.total_swap(),
+            swap_used: self.system.used_swap(),
         }
     }
 
@@ -305,18 +426,7 @@ impl Sampler {
             }
         }
 
-        let total = self.system.total_memory() as f64;
-        let used = self.system.used_memory() as f64;
-        history.push("memory.bytes", at, used);
-        if total > 0.0 {
-            history.push("memory", at, used / total * 100.0);
-        }
-
-        let total_swap = self.system.total_swap() as f64;
-        if total_swap > 0.0 {
-            let used_swap = self.system.used_swap() as f64;
-            history.push("swap", at, used_swap / total_swap * 100.0);
-        }
+        self.totals = record_memory(history, at, self.read_memory());
 
         self.sample_network(history, at);
     }
@@ -473,7 +583,10 @@ mod tests {
             Signal::Cpu,
             Signal::Memory,
             Signal::MemoryBytes,
+            Signal::MemoryCache,
+            Signal::MemoryFree,
             Signal::Swap,
+            Signal::SwapBytes,
             Signal::NetworkRx,
             Signal::NetworkTx,
         ] {
@@ -496,6 +609,103 @@ mod tests {
             Some("cpu.core.spare"),
             "A name that holds no position must come last. {names:?}"
         );
+    }
+
+    #[test]
+    fn a_set_of_numbers_gives_the_store_one_sample_for_each_layer() {
+        let mut history = History::new();
+        let numbers = MemoryNumbers {
+            total: 1000,
+            used: 600,
+            free: 100,
+            swap_total: 400,
+            swap_used: 100,
+        };
+        let totals = record_memory(&mut history, 5_000, numbers);
+        let last = |name: &str| history.range(name, i64::MIN, i64::MAX, 10)[0].1;
+        assert_eq!(last("memory.bytes"), 600.0);
+        assert_eq!(last("memory.cache"), 300.0);
+        assert_eq!(last("memory.free"), 100.0);
+        assert_eq!(last("memory"), 60.0);
+        assert_eq!(last("swap.bytes"), 100.0);
+        assert_eq!(last("swap"), 25.0);
+        assert_eq!(
+            totals,
+            Totals {
+                memory: 1000,
+                swap: 400
+            }
+        );
+    }
+
+    #[test]
+    fn a_set_of_numbers_with_no_swap_area_adds_no_swap_sample() {
+        let mut history = History::new();
+        let numbers = MemoryNumbers {
+            total: 1000,
+            used: 600,
+            free: 100,
+            ..Default::default()
+        };
+        let totals = record_memory(&mut history, 5_000, numbers);
+        assert!(history.range("swap", i64::MIN, i64::MAX, 10).is_empty());
+        assert!(
+            history
+                .range("swap.bytes", i64::MIN, i64::MAX, 10)
+                .is_empty()
+        );
+        assert_eq!(totals.swap, 0);
+    }
+
+    #[test]
+    fn a_set_of_numbers_where_used_and_free_overlap_still_adds_up_to_the_total() {
+        let mut history = History::new();
+        let numbers = MemoryNumbers {
+            total: 100,
+            used: 90,
+            free: 20,
+            ..Default::default()
+        };
+        record_memory(&mut history, 5_000, numbers);
+        let last = |name: &str| history.range(name, i64::MIN, i64::MAX, 10)[0].1;
+        assert_eq!(last("memory.cache"), 0.0, "The cache must not be below 0.");
+        assert_eq!(
+            last("memory.bytes") + last("memory.cache") + last("memory.free"),
+            100.0
+        );
+    }
+
+    #[test]
+    fn a_swap_in_use_above_the_swap_total_is_cut_to_the_total() {
+        let mut history = History::new();
+        let numbers = MemoryNumbers {
+            total: 100,
+            swap_total: 10,
+            swap_used: 15,
+            ..Default::default()
+        };
+        record_memory(&mut history, 5_000, numbers);
+        assert_eq!(
+            history.range("swap.bytes", i64::MIN, i64::MAX, 10)[0].1,
+            10.0
+        );
+    }
+
+    #[test]
+    fn a_count_of_bytes_with_a_total_declares_that_total() {
+        let totals = Totals {
+            memory: 1000,
+            swap: 400,
+        };
+        for signal in [Signal::MemoryBytes, Signal::MemoryCache, Signal::MemoryFree] {
+            assert_eq!(signal.declared_max(totals), Some(1000.0), "{signal:?}");
+        }
+        assert_eq!(Signal::SwapBytes.declared_max(totals), Some(400.0));
+        assert_eq!(Signal::Memory.declared_max(totals), Some(100.0));
+        assert_eq!(Signal::Swap.declared_max(totals), Some(100.0));
+        assert_eq!(Signal::NetworkRx.declared_max(totals), None);
+        assert_eq!(Signal::SwapBytes.declared_max(Totals::default()), None);
+        assert_eq!(Signal::MemoryFree.declared_max(Totals::default()), None);
     }
 
     /// The moment of a sample comes from the request, so it can be any number.

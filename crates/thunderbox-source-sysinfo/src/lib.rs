@@ -42,6 +42,16 @@
 //! query asked for a temperature. It then reads them one time each 5 seconds,
 //! and each sample in between writes the last numbers again.
 //!
+//! # The layers of the memory
+//!
+//! The signals `memory.bytes`, `memory.cache`, and `memory.free` split the
+//! memory into three layers that add up to the total memory. The answer of each
+//! layer declares the total memory as the largest value of its column. The
+//! signal `swap.bytes` gives the swap area in use, and its answer declares the
+//! swap total. A machine with no swap area answers an empty series for
+//! `swap.bytes`, and no error. The module `memory` holds the rule, and ADR 0144
+//! in `docs/contributor/adr` records it.
+//!
 //! Every other signal returns one series, so no property separates one series
 //! of that signal from another. Those signals therefore carry no label.
 //!
@@ -92,6 +102,7 @@
 //! ADR 0122 in `docs/contributor/adr` records the rule.
 
 mod history;
+mod memory;
 mod process;
 mod sample;
 mod temperature;
@@ -243,6 +254,7 @@ impl DataSource for SysinfoSource {
         Self::sample_if_due(&mut inner, req.now);
 
         let names = signal.series_names(&inner.history);
+        let totals = inner.sampler.totals();
         let mut fields = Vec::with_capacity(names.len() + 1);
         let mut times: Vec<Timestamp> = Vec::new();
 
@@ -259,7 +271,7 @@ impl DataSource for SysinfoSource {
             let mut column = Field::f64(signal.field_name(name), values).with_config(FieldConfig {
                 unit: Some(signal.unit().to_string()),
                 min: signal.min(),
-                max: signal.max(),
+                max: signal.declared_max(totals),
                 ..Default::default()
             });
             let labels = signal.series_labels(name);
@@ -298,6 +310,7 @@ impl DataSource for SysinfoSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sample::MemoryNumbers;
     use thunderbox_core::{Query, RelativeTime, TimeRange};
 
     fn request(expr: &str, now: Timestamp) -> QueryRequest {
@@ -645,7 +658,10 @@ mod tests {
             "cpu",
             "memory",
             "memory.bytes",
+            "memory.cache",
+            "memory.free",
             "swap",
+            "swap.bytes",
             "network.rx",
             "network.tx",
         ] {
@@ -732,6 +748,148 @@ mod tests {
         assert!(names.contains(&"cpu".to_string()));
         assert!(names.contains(&"network.tx".to_string()));
         assert!(names.contains(&"processes".to_string()));
+    }
+
+    /// The numbers of a made-up machine of 16 Gi of memory.
+    fn machine_with_swap() -> MemoryNumbers {
+        MemoryNumbers {
+            total: 16 << 30,
+            used: 6 << 30,
+            free: 4 << 30,
+            swap_total: 8 << 30,
+            swap_used: 3 << 30,
+        }
+    }
+
+    /// Makes the sampler of a source report made-up numbers for the memory.
+    fn pretend(source: &SysinfoSource, numbers: MemoryNumbers) {
+        source.inner.lock().unwrap().sampler.memory_override = Some(numbers);
+    }
+
+    /// Returns the numbers of the only series of an answer.
+    fn only_series(frames: &[Frame]) -> (Vec<Option<f64>>, FieldConfig) {
+        let (_, numbers) = frames[0].time_series().expect("The frame must hold data.");
+        (
+            numbers[0].values.as_f64().unwrap().to_vec(),
+            numbers[0].config.clone(),
+        )
+    }
+
+    #[test]
+    fn the_three_layers_of_the_memory_add_up_to_the_total_in_the_answer() {
+        let source = SysinfoSource::new();
+        pretend(&source, machine_with_swap());
+        let mut sum = 0.0;
+        for expr in ["memory.bytes", "memory.cache", "memory.free"] {
+            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let (values, config) = only_series(&frames);
+            assert_eq!(config.unit.as_deref(), Some("bytes"), "{expr}");
+            sum += values[0].expect("The answer must hold a number.");
+        }
+        assert_eq!(
+            sum,
+            (16u64 << 30) as f64,
+            "The layers must add up to the total."
+        );
+    }
+
+    #[test]
+    fn the_answers_of_the_three_layers_declare_the_total_memory_as_their_max() {
+        let source = SysinfoSource::new();
+        pretend(&source, machine_with_swap());
+        for expr in ["memory.bytes", "memory.cache", "memory.free"] {
+            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let (_, config) = only_series(&frames);
+            assert_eq!(
+                config.max,
+                Some((16u64 << 30) as f64),
+                "The answer of {expr} must declare the total memory."
+            );
+            assert_eq!(config.min, Some(0.0), "{expr}");
+        }
+    }
+
+    #[test]
+    fn the_answer_of_the_swap_in_bytes_declares_the_swap_total_as_its_max() {
+        let source = SysinfoSource::new();
+        pretend(&source, machine_with_swap());
+        let frames = ask(&source, "swap.bytes", 1_000_000).expect("The query must answer.");
+        let (values, config) = only_series(&frames);
+        assert_eq!(values, vec![Some((3u64 << 30) as f64)]);
+        assert_eq!(config.unit.as_deref(), Some("bytes"));
+        assert_eq!(
+            config.max,
+            Some((8u64 << 30) as f64),
+            "The answer must declare the swap total, and not the memory total."
+        );
+    }
+
+    #[test]
+    fn a_machine_with_no_swap_area_answers_an_empty_series_and_no_error() {
+        let source = SysinfoSource::new();
+        pretend(
+            &source,
+            MemoryNumbers {
+                swap_total: 0,
+                swap_used: 0,
+                ..machine_with_swap()
+            },
+        );
+        for expr in ["swap", "swap.bytes"] {
+            let frames = ask(&source, expr, 1_000_000)
+                .unwrap_or_else(|error| panic!("{expr} must not return an error. {error}"));
+            assert_eq!(frames.len(), 1, "{expr}");
+            assert!(
+                frames[0].is_empty(),
+                "A machine with no swap area must answer no point for {expr}."
+            );
+            let column = frames[0]
+                .numeric_fields()
+                .next()
+                .expect("The answer must hold the column.");
+            assert_eq!(
+                column.config.max,
+                if expr == "swap" { Some(100.0) } else { None }
+            );
+        }
+    }
+
+    /// This test reads the real machine, and it states no number of the
+    /// machine. It holds the rule for each system that runs the test.
+    #[test]
+    fn on_this_machine_the_layers_add_up_to_the_declared_total() {
+        let source = SysinfoSource::new();
+        let mut sum = 0.0;
+        let mut declared = None;
+        for expr in ["memory.bytes", "memory.cache", "memory.free"] {
+            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let (values, config) = only_series(&frames);
+            sum += values[0].expect("The answer must hold a number.");
+            declared = config.max;
+        }
+        assert_eq!(Some(sum), declared, "The layers must add up to the total.");
+    }
+
+    #[test]
+    fn the_answer_of_a_memory_layer_declares_no_max_for_a_machine_with_no_memory() {
+        let source = SysinfoSource::new();
+        pretend(&source, MemoryNumbers::default());
+        let frames = ask(&source, "memory.cache", 1_000_000).expect("The query must answer.");
+        let (_, config) = only_series(&frames);
+        assert_eq!(config.max, None, "A total of 0 is no limit.");
+    }
+
+    #[test]
+    fn the_list_of_the_queries_holds_the_new_names_of_the_memory() {
+        let names = block_on(SysinfoSource::new().label_values("")).unwrap();
+        for name in ["memory.cache", "memory.free", "swap.bytes"] {
+            assert!(names.contains(&name.to_string()), "{name} is missing.");
+            Signal::parse(name).expect("The name must parse.");
+        }
+        let error = ask(&SysinfoSource::new(), "cheese", 1_000_000)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("swap.bytes"), "{error}");
     }
 
     /// Runs a future to completion. This function lets the tests of this crate
