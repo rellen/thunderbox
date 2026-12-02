@@ -243,6 +243,7 @@ impl DashboardRuntime {
         let variables = Variables::new(&dashboard.variables);
         let choices = ask_for_choices(&dashboard, &sources, &handle);
         let collapsed = CollapsedRows::of(&dashboard);
+        let marker = dashboard.marker_in_effect();
         let mut first = Snapshot::loading(dashboard.panels.len(), range.clone());
         first.variables = variables.values();
         first.collapsed = collapsed.clone();
@@ -251,7 +252,7 @@ impl DashboardRuntime {
             dashboard,
             sources,
             handle,
-            marker: Marker::default(),
+            marker,
             area: None,
             pending_area: None,
             area_changed_at: Instant::now(),
@@ -276,7 +277,13 @@ impl DashboardRuntime {
         Ok(runtime)
     }
 
-    /// Sets the glyph that a chart draws a point with.
+    /// Sets the marker of the dashboard, which is the glyph that a chart draws a
+    /// point with.
+    ///
+    /// The runtime starts with the marker that the field `marker` of the
+    /// dashboard states, or with braille when the dashboard states none. A panel
+    /// that states a marker of its own draws with that marker, and this method
+    /// does not change it. ADR 0138 in `docs/contributor/adr` states the rule.
     ///
     /// The marker decides how many points a panel asks for, so a change here
     /// starts the queries again. The panels keep the answers that they hold,
@@ -287,9 +294,9 @@ impl DashboardRuntime {
     /// below is the reason that such a call is safe: an equal marker starts
     /// nothing. Keep that comparison. Without it, ten wakes over 200
     /// milliseconds start ten sets of queries, and no panel ever leaves
-    /// [`crate::PanelState::Loading`]. No test of this repository holds this
-    /// rule today, because each test that calls this method calls it once with
-    /// a marker that differs.
+    /// [`crate::PanelState::Loading`]. The test
+    /// `the_first_wake_of_a_program_that_starts_with_the_marker_of_the_file_starts_no_set_of_queries`
+    /// holds this rule.
     pub fn set_marker(&mut self, marker: Marker) {
         if self.marker != marker {
             self.marker = marker;
@@ -967,7 +974,6 @@ impl DashboardRuntime {
     /// queries which runs now carries, and this method reads any area. A caller
     /// can therefore ask what an area would cost before it takes that area.
     fn limits_for(&self, area: Option<Size>) -> Vec<Option<u32>> {
-        let subcells = self.marker.horizontal_subcells();
         let hidden = hidden(&self.dashboard, &self.collapsed);
         let full = fill_panel(&self.dashboard, self.full_screen);
         let placed = area.map(|area| {
@@ -986,6 +992,7 @@ impl DashboardRuntime {
                 if panel.kind == PanelKind::Row {
                     return None;
                 }
+                let subcells = self.marker_of(panel).horizontal_subcells();
                 let Some(placed) = &placed else {
                     // No caller has reported an area. The panel of the full
                     // screen takes the whole assumed width, and the screen
@@ -1002,6 +1009,16 @@ impl DashboardRuntime {
                 draws_a_panel(place.as_size()).then(|| max_data_points(place.width, subcells))
             })
             .collect()
+    }
+
+    /// Returns the marker that a panel draws with.
+    ///
+    /// A panel that states a marker draws with it. Each other panel draws with
+    /// the marker of the dashboard. The point limit of a panel reads this
+    /// marker. So does the count of the columns of dots of a panel. Each of them
+    /// therefore agrees with the renderer.
+    fn marker_of(&self, panel: &Panel) -> Marker {
+        panel.marker.unwrap_or(self.marker)
     }
 
     /// Returns the least and the most columns of dots that the plot of a panel
@@ -1027,7 +1044,7 @@ impl DashboardRuntime {
         if panel.kind != PanelKind::TimeSeries || panel.step != Some(StepWidth::Round) {
             return None;
         }
-        let subcells = u32::from(self.marker.horizontal_subcells().max(1));
+        let subcells = u32::from(self.marker_of(panel).horizontal_subcells().max(1));
         let width = budget / subcells;
         let inner = width.saturating_sub(2);
         // A chart with an axis inside the plot has no label column and no line

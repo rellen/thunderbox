@@ -213,6 +213,7 @@
   - [ADR 0133: The footprint of the program takes a short form on a narrow terminal](contributor/adr/0133-the-footprint-of-the-program-takes-a-short-form-on-a-narrow-terminal.md)
   - [ADR 0134: The number of a gauge is dark where it stands on the filled part of the bar](contributor/adr/0134-the-number-of-a-gauge-is-dark-where-it-stands-on-the-filled-part-of-the-bar.md)
   - [ADR 0135: The process list asks the operating system for the name of a system user](contributor/adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md)
+  - [ADR 0138: The dashboard file can state the marker of a chart](contributor/adr/0138-the-dashboard-file-can-state-the-marker-of-a-chart.md)
   - [ADR 0139: A key shows the selected panel on the whole screen](contributor/adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md)
   - [ADR 0142: A chart can write its time labels in the line of the axis of time](contributor/adr/0142-a-chart-can-write-its-time-labels-in-the-line-of-the-axis-of-time.md)
   - [ADR 0143: A short plot writes the ends of its value axis](contributor/adr/0143-a-short-plot-writes-the-ends-of-its-value-axis.md)

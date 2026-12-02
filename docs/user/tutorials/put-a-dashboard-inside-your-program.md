@@ -258,7 +258,8 @@ The chart draws each point with another glyph. A glyph is the set of
 characters that draws the points of a chart. Press `m` three more times, and
 the chart returns to the first glyph. The program reports the glyph to
 thunderbox with the method `set_marker`, because the glyph changes the number
-of points that each panel asks for.
+of points that each panel asks for. A time series panel whose file states a
+`marker` keeps that glyph, and the key does not change it.
 
 6. Press `q` to stop the program.
 

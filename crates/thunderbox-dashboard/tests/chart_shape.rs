@@ -162,6 +162,67 @@ async fn a_chart_with_a_round_step_holds_a_point_in_each_column_of_its_plot() {
     assert_eq!(empty, 0, "{empty} columns of the plot hold no point.");
 }
 
+/// Returns one text for each cell column of the plot of a chart that draws
+/// with a line marker, from the oldest to the newest. A line marker holds one
+/// column for each cell.
+fn columns_of_cells(buf: &Buffer) -> Vec<String> {
+    let (axis_x, axis_y) = corner(buf);
+    (axis_x + 1..buf.area.width - 1)
+        .map(|x| (1..axis_y).map(|y| buf[(x, y)].symbol()).collect())
+        .collect()
+}
+
+/// Runs the dashboard for each window, and returns the cell columns of the
+/// plot of the chart of each window. Each window is 60 seconds wide.
+async fn cell_screens(dashboard: &Dashboard, starts: &[i64]) -> Vec<Vec<String>> {
+    let registry =
+        Registry::new().with("one", Arc::new(thunderbox_source_testdata::TestData::new()));
+    let mut runtime = DashboardRuntime::new(
+        dashboard.clone(),
+        registry,
+        tokio::runtime::Handle::current(),
+    )
+    .expect("The runtime must start.");
+    runtime.set_panel_area(Size::new(AREA.width, AREA.height));
+    settle(&runtime).await;
+    let view = DashboardView::new().with_marker(dashboard.marker_in_effect());
+    let mut out = Vec::new();
+    for from in starts {
+        runtime.set_time_range(TimeRange {
+            from: RelativeTime::Absolute(*from),
+            to: RelativeTime::Absolute(from + 60_000),
+        });
+        settle(&runtime).await;
+        let mut buf = Buffer::empty(AREA);
+        view.render(dashboard, &runtime.snapshot(), AREA, &mut buf);
+        out.push(columns_of_cells(&buf));
+    }
+    out
+}
+
+#[tokio::test]
+async fn a_panel_that_states_a_line_marker_changes_no_column_but_the_edges() {
+    for text in ["line", "heavy line"] {
+        let starts: Vec<i64> = (0..12).map(|i| START + i * 1_130).collect();
+        let screens = cell_screens(&dashboard(&format!("marker = \"{text}\"")), &starts).await;
+        let marked = screens[0]
+            .iter()
+            .filter(|c| c.chars().any(|ch| "─━│┃╭╮╯╰┏┓┛┗".contains(ch)))
+            .count();
+        assert!(marked > 50, "The chart must hold a line. {text} {marked}");
+        let mut shifts = Vec::new();
+        for pair in screens.windows(2) {
+            let (count, shift) = changed(&pair[0], &pair[1], 4);
+            assert_eq!(count, 0, "{text}: a column changed. The shift was {shift}.");
+            shifts.push(shift);
+        }
+        assert!(
+            shifts.iter().any(|shift| *shift > 0),
+            "The chart must move with its window. {text} {shifts:?}"
+        );
+    }
+}
+
 /// Returns the row of the labels of the axis of time of a chart that runs over
 /// the window from `START`.
 async fn time_labels(lines: &str) -> String {

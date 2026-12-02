@@ -156,7 +156,7 @@ The type `DashboardView` of the crate `thunderbox-dashboard` uses these keys:
 |---|---|
 | `Tab` | Select the next panel. The selection skips each panel that a collapsed row panel hides. |
 | `Shift+Tab` | Select the panel before. This key also skips each hidden panel. |
-| `m` | Change the glyph that a chart draws a point with. The key selects braille, octant, half block, block, line, and heavy line, in that order. Braille then follows heavy line. |
+| `m` | Change the marker of the dashboard, which is the glyph that a chart draws a point with. The key selects braille, octant, half block, block, line, and heavy line, in that order. Braille then follows heavy line. The program starts with the marker that the field `marker` of the dashboard file states, or with braille. A time series panel that states its own `marker` keeps it. |
 
 The border of the selected panel is cyan. The guide
 [Change the glyph of a chart](../how-to/change-the-glyph-of-a-chart.md)

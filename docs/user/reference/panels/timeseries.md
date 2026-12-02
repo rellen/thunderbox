@@ -170,8 +170,9 @@ A panel that a program draws with no window also takes no grid. The page
 
 The glyphs `line` and `heavy line` draw a series as one line of box drawing
 characters. A box drawing character is a character that holds a part of a line.
-The key `m` selects these glyphs after the glyph `block`. No field of the
-dashboard file selects a glyph.
+The key `m` selects these glyphs after the glyph `block`. The field `marker` of
+the dashboard file also selects them. The section [Field `marker`](#field-marker)
+states the field.
 
 | glyph | horizontal | vertical | rise ends the old row | rise starts the new row | fall leaves the old row | fall starts the new row |
 |---|---|---|---|---|---|---|
@@ -622,6 +623,36 @@ column start at the same cell with no measure of each frame. The first label of
 the axis of time can need more cells than the column. The column then takes
 that width. A chart gives no more than a third of its width to the labels.
 
+## Field `marker`
+
+The field `marker` states the marker that this chart draws with. A marker is the
+set of characters that a chart draws its points with. The field takes one of six
+texts: `"braille"`, `"octant"`, `"half block"`, `"block"`, `"line"`, and
+`"heavy line"`.
+
+```toml
+[[panel]]
+title = "network"
+kind = "timeseries"
+marker = "line"
+grid = { x = 12, y = 0, w = 12, h = 8 }
+```
+
+- A chart that states a marker always draws with that marker. The key `m` does
+  not change it, and neither does the field `marker` of the top level.
+- A chart that states no marker draws with the marker of the dashboard. That
+  marker is the value of the field `marker` of the top level, and the key `m`
+  changes it. The page [The dashboard file](../dashboard-file.md#field-marker)
+  states the field of the top level.
+- The panel asks for the points of its own marker. A panel of 50 cells that
+  states `"block"` asks for 50 points, and its neighbour of 50 cells that draws
+  with braille asks for 100.
+- A chart that states `"line"` or `"heavy line"` keeps the shape of its
+  columns while the window moves, as the section
+  [Line glyphs](#line-glyphs) states.
+- Only a time series panel reads this field. The program rejects the field on
+  each other kind of panel.
+
 ## The point limit
 
 The point limit of the panel is its width in cells, times the sub-cells across
@@ -649,6 +680,7 @@ explains the rule.
 | `axis` | The panel draws the axes in this form. The value `"full"` draws the column of labels and the axis lines. The values `"inside"`, `"inside right"`, and `"inside with time"` write the two ends of the range inside the plot. A panel that states no value uses `"full"`. The section [Axes inside the plot](#axes-inside-the-plot) states the rule. |
 | `time_labels` | The panel draws the labels of the axis of time in this row. The value `"below"` draws them below the line of that axis. The value `"in the line"` writes them into the line, and the plot takes the row below it. A panel that states no value uses `"below"`. The section [Time labels in the line](#time-labels-in-the-line) states the rule. |
 | `step` | The panel takes this width for one step of its grid of time. The value `"exact"` divides the window by the columns of dots of the plot. The value `"round"` takes a round time, such as 1 second. A panel that states no value uses `"exact"`. The section [Grid of time](#grid-of-time) states the rule. |
+| `marker` | The panel draws its chart with this marker. A panel that states no value uses the marker of the dashboard. The section [Field `marker`](#field-marker) states the rule. |
 | `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. A diverging chart cannot state this field. |
 | `[[panel.target]]` | The panel draws the answer of each target. A target that states `below = true` draws its series below the zero line of a diverging chart. The section [Diverging chart](#diverging-chart) states the rule. |
 

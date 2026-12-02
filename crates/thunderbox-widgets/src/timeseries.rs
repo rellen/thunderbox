@@ -19,6 +19,7 @@ use crate::axis::{axis_ends, round_up};
 use crate::cellvalue::{carry_values, values_of_cells};
 use crate::diverging::{self, DotAxis, LOWER_BASE, UPPER_BASE};
 use crate::linemarker::{Level, draw_line, levels, line_set};
+use crate::marker::MarkerDraw;
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
 use crate::theme::terminal_color;
 use crate::timecolumns::{TimeColumns, run_on_columns};
@@ -856,7 +857,7 @@ impl<'a> TimeSeriesPanel<'a> {
                     Layer::Identified => series_id(i),
                     Layer::Line | Layer::Area => self.theme.series_color(i),
                 };
-                let marker = self.marker.into();
+                let marker = self.marker.to_symbol();
                 s.runs.iter().enumerate().map(move |(r, run)| {
                     let ds = Dataset::default()
                         .data(&s.points[run.clone()])
@@ -1153,7 +1154,7 @@ impl<'a> TimeSeriesPanel<'a> {
             vec![
                 Dataset::default()
                     .data(&ends)
-                    .marker(Marker::Block.into())
+                    .marker(Marker::Block.to_symbol())
                     .graph_type(GraphType::Line),
             ],
             area,
@@ -1868,7 +1869,7 @@ fn plot_cells(parts: &ChartParts<'_>, plot: &Plot, area: Rect) -> PlotCells {
         vec![
             Dataset::default()
                 .data(&ends)
-                .marker(Marker::Block.into())
+                .marker(Marker::Block.to_symbol())
                 .graph_type(GraphType::Line)
                 .style(Style::default().fg(PROBE)),
         ],
@@ -2818,7 +2819,7 @@ mod tests {
             .map(|points| {
                 Dataset::default()
                     .data(points)
-                    .marker(panel.marker.into())
+                    .marker(panel.marker.to_symbol())
                     .style(Style::default().fg(panel.theme.series_color(0)))
                     .graph_type(GraphType::Area)
                     .fill_to_y(floor)
@@ -3530,7 +3531,7 @@ ________________________________________________________________________________
             .map(|run| {
                 Dataset::default()
                     .data(&s.points[run.clone()])
-                    .marker(panel.marker.into())
+                    .marker(panel.marker.to_symbol())
                     .style(Style::default().fg(panel.theme.series_color(series)))
                     .graph_type(GraphType::Area)
                     .fill_to_y(floor)
@@ -3951,7 +3952,7 @@ ________________________________________________________________________________
             for (r, run) in s.runs.iter().enumerate() {
                 let ds = Dataset::default()
                     .data(&s.points[run.clone()])
-                    .marker(panel.marker.into())
+                    .marker(panel.marker.to_symbol())
                     .style(Style::default().fg(panel.theme.series_color(i)))
                     .graph_type(GraphType::Line);
                 datasets.push(if r == 0 { ds.name(s.name.clone()) } else { ds });

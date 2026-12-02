@@ -67,7 +67,7 @@ records the decision.
 
 | crate | what it holds | what it depends on |
 |---|---|---|
-| `thunderbox-core` | the frame, the query, the time range, the dashboard document, the legend pattern, the variables | `serde`, `toml`, `thiserror`. No `ratatui`, no `tokio`. |
+| `thunderbox-core` | the frame, the query, the time range, the dashboard document, the marker, the legend pattern, the variables | `serde`, `toml`, `thiserror`. No `ratatui`, no `tokio`. |
 | `thunderbox-widgets` | one renderer for each kind of panel | `thunderbox-core`, `ratatui-core`, `ratatui-widgets` alone |
 | `thunderbox-source` | the trait `DataSource`, and the registry of data sources | `thunderbox-core`, `async-trait` |
 | `thunderbox-source-testdata` | a data source that makes test data | `thunderbox-source` |
@@ -125,9 +125,10 @@ wake:
    A frame gives the snapshot to `DashboardView::render`, which draws each
    panel with a renderer of `thunderbox-widgets`.
 3. The program reports the area of the panels with
-   `DashboardRuntime::set_panel_area`, and the marker with
+   `DashboardRuntime::set_panel_area`, and the marker of the dashboard with
    `DashboardRuntime::set_marker`. It reports the area of the last frame, also
-   on a wake that drew no frame.
+   on a wake that drew no frame. A panel that states its own marker keeps it,
+   and the runtime reads that field itself.
 4. The program calls `DashboardRuntime::tick`. That method starts a set of
    queries in three conditions. A refresh is due, an area waited long enough,
    or the choices of a variable arrived. Section 5.2 states when a refresh is
@@ -437,6 +438,16 @@ A chart draws each point with a marker. A terminal cell holds one character, and
 some characters divide the cell into smaller parts. This document calls each
 such part a sub-cell.
 
+`thunderbox-core` holds the type `Marker`, because the dashboard file states it.
+`thunderbox-widgets` exports the type again. It also holds the two rules that
+need `ratatui-core`. The top level of the file states the marker of
+the dashboard, and a time series panel can state a marker of its own. The view
+and the runtime both choose the marker of a panel with the same rule: the marker
+of the panel, else the marker of the dashboard. The key `m` changes the marker of
+the dashboard alone.
+[ADR 0138](adr/0138-the-dashboard-file-can-state-the-marker-of-a-chart.md)
+records the rule.
+
 | marker | sub-cells in one cell | note |
 |---|---|---|
 | `Braille` (default) | 2 across, 4 down | Most fonts hold these characters. |
@@ -498,7 +509,7 @@ agree about the size of each panel.
 
 | subject | records |
 |---|---|
-| the width of each panel, and its point limit | [0023](adr/0023-each-panel-asks-for-the-points-of-its-own-width.md) |
+| the width of each panel, and its point limit | [0023](adr/0023-each-panel-asks-for-the-points-of-its-own-width.md), [0138](adr/0138-the-dashboard-file-can-state-the-marker-of-a-chart.md) |
 | the rows of the grid | [0025](adr/0025-the-rows-of-the-grid-belong-to-the-dashboard.md) |
 | a panel that the renderer drops | [0024](adr/0024-a-panel-that-the-renderer-drops-asks-for-nothing.md), [0026](adr/0026-panel-state-gains-no-fourth-variant.md), [0031](adr/0031-a-snapshot-waits-in-a-third-case.md) |
 | a stack of charts | [0039](adr/0039-a-stack-of-charts-can-share-one-width.md) |
@@ -509,8 +520,8 @@ agree about the size of each panel.
 
 A panel states how many points it can draw, and the data source reduces the
 points to that number. The formula is the width of the panel in cells, times
-the sub-cells of the marker across one cell. `thunderbox_core::max_data_points`
-holds it. [ADR 0009](adr/0009-the-data-source-reduces-the-points.md) records
+the sub-cells across one cell of the marker that the panel draws with.
+`thunderbox_core::max_data_points` holds it. [ADR 0009](adr/0009-the-data-source-reduces-the-points.md) records
 the decision, and [ADR 0062](adr/0062-downsamples-promises-a-step-that-no-code-takes.md)
 records the step that thunderbox does not take.
 
@@ -800,6 +811,7 @@ documents of each feature that exists.
 | the field `title_padding`, which puts padding on each side of the title of a panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-title_padding), [how-to](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md) | 0112, 0116 |
 | one width for a stack of charts | [how-to](../user/how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | 0039, 0089 |
 | the marker | [how-to](../user/how-to/change-the-glyph-of-a-chart.md) | 0009 |
+| the field `marker` of the dashboard and of a time series panel, which states the marker of a chart | [reference of the dashboard file](../user/reference/dashboard-file.md#field-marker), [reference of the panel](../user/reference/panels/timeseries.md#field-marker), [how-to](../user/how-to/change-the-glyph-of-a-chart.md#start-with-a-glyph-that-the-file-states), [reference](../user/reference/command-line.md) | 0138 |
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |
 | the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135 |
 | the data source prometheus | [tutorial](../user/tutorials/read-a-prometheus-server.md), [how-to](../user/how-to/give-the-prometheus-source-a-ca-file.md), [reference](../user/reference/data-sources/prometheus.md) | 0009, 0033, 0064, 0073 |

@@ -64,7 +64,7 @@ on `thunderbox-core`.
 | `PanelData` | The data that a panel shows: `Loading`, `Frames`, or `Error`. |
 | `PanelOptions` | The unit, the decimal places, the scale, the short form, the form in bits, the range, the step of `reduce`, the thresholds, and the gradient of a panel. |
 | `Theme` | The colours and the styles that a panel uses. The default theme draws a title and a table header in bold. Its field `title_padding` states the padding on each side of the title of a panel, and its default is none. The type `TitlePadding` holds the forms `None`, `Space`, `Corners`, `Square`, and `Text`. Its field `bar_text` states the colour of the number of a gauge where it stands on the filled part of the bar, and its default is black. A program that builds a `Theme` with every field written out must state each field. |
-| `Marker` | The glyph that a chart draws a point with. |
+| `Marker` | The glyph that a chart draws a point with. The crate `thunderbox-core` holds the type, and this crate exports it again. |
 | `draws_a_panel` | The function that states whether a panel of one size holds a cell for its data. |
 | `NumberFormat` | The value that states how to write a number: the unit, the decimal places, the scale, the short form, and the form in bits. `NumberFormat::text` writes the number. |
 | `format_value`, `format_time`, `format_clock`, `format_from_now`, `format_window`, `format_held_window`, `format_held_window_short` | The functions that write a number, a time of day, a time of day with a date for a long span, a label of the axis of time, the sentence of a window, the sentence of a held window, and the short form of that sentence. |
@@ -127,6 +127,10 @@ These rules bind a program that uses this crate:
   add up, because the refreshes follow a fixed clock.
 - The program reports the area of the panels with
   `DashboardRuntime::set_panel_area`.
+- The program starts its view with the marker of the dashboard file. It calls
+  `DashboardView::with_marker` with `Dashboard::marker_in_effect`. A panel that
+  states its own `marker` keeps it, and the runtime and the view both read that
+  field.
 - thunderbox consumes no key of these four groups: the time range, a variable,
   a row panel, and the full screen. The program passes such a key to
   `time_key`, `variable_key`, `row_key`, or `full_screen_key`. A program
@@ -162,6 +166,7 @@ cargo run -p thunderbox-dashboard --example full_embed
 | `InputUnit`, `INPUT_UNITS` | The input unit of a target, with its factor, and the list of the twenty texts that a target can state. |
 | `TimeGrid` | A grid of time that does not move with a window. `TimeGrid::exact` and `TimeGrid::round` build it. `step_of` returns the step that holds a moment, and `reduce_to_largest` keeps the largest sample of each step. The data sources `sysinfo` and `testdata` use it to reduce their points, and the time series panel uses it to put each point on a column. |
 | `StepWidth` | The width of one step of the grid of time of a chart: the exact step, or a round step. The field `step` of a `Panel` holds it. |
+| `Marker` | The glyph that a chart draws a point with. The field `marker` of a `Dashboard` and the field `marker` of a time series `Panel` hold it, and `Dashboard::marker_in_effect` returns the marker that the dashboard starts with. The crate `thunderbox-widgets` exports the type again. |
 | `TimeRange`, `RelativeTime`, `TimeWindow`, `Timestamp` | The time range, a moment, a window, and a count of milliseconds after the Unix epoch. |
 | `MIN_SPAN_MS`, `MAX_SPAN_MS` | The narrowest and the widest time range that the keys give, and that `TimeRange::validate` accepts. |
 | `now_ms`, `parse_duration_ms` | The functions that read the clock, and that read a duration. `parse_duration_ms` returns an error for a duration that does not fit. |

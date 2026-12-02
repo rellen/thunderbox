@@ -18,6 +18,7 @@ use ratatui_widgets::sparkline::{RenderDirection, Sparkline};
 
 use crate::Marker;
 use crate::cellvalue::values_of_cells;
+use crate::marker::MarkerDraw;
 
 /// The largest bar height that the bar chart uses.
 ///
@@ -255,7 +256,7 @@ impl<'a> SmallChart<'a> {
             .iter()
             .map(|run| {
                 Dataset::default()
-                    .marker(self.marker.into())
+                    .marker(self.marker.to_symbol())
                     .graph_type(GraphType::Area)
                     .fill_to_y(min)
                     .style(Style::default().fg(self.color))

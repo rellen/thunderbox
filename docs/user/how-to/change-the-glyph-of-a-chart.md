@@ -15,24 +15,27 @@ glyph:
 
 | glyph | parts of one cell | what to know |
 |---|---|---|
-| `braille` | 2 across, 4 down | Most fonts hold these characters. The program starts with this glyph. |
+| `braille` | 2 across, 4 down | Most fonts hold these characters. The program starts with this glyph, unless the dashboard file states another. |
 | `octant` | 2 across, 4 down | No gap separates one cell from the next. The font must hold the characters of Unicode 16. |
-| `halfblock` | 1 across, 2 down | Every font holds these characters. |
+| `half block` | 1 across, 2 down | Every font holds these characters. |
 | `block` | 1 across, 1 down | A plain terminal can show this character. |
 | `line` | 1 across, 1 down | The chart draws its line with the arc characters `─ │ ╭ ╮ ╯ ╰`, and it draws no fill. |
 | `heavy line` | 1 across, 1 down | The chart draws its line with the heavy characters `━ ┃ ┏ ┓ ┛ ┗`, and it draws no fill. |
 
-The key changes the glyph of each time series panel, and of the small chart of
-each stat panel. The panels then ask their data sources again, because the
-glyph changes the number of points that a panel can draw. The small chart draws
-the glyphs `line` and `heavy line` as it draws the glyph `block`.
+The key changes the glyph of each time series panel that states no glyph of its
+own. It also changes the small chart of each stat panel and of each grid panel.
+The panels then ask their data sources again, because the glyph changes the number
+of points that a panel can draw. A time series panel that states a glyph in its
+field `marker` keeps it. The section "Start with a glyph that the file states"
+gives that field. The small chart draws the glyphs `line` and `heavy line` as
+it draws the glyph `block`.
 
 ## Repair a chart that draws boxes
 
 A chart that draws a box in place of each point uses a font that does not hold
 the characters of the glyph.
 
-1. Press `m` until the chart draws the glyph `halfblock` or the glyph `block`.
+1. Press `m` until the chart draws the glyph `half block` or the glyph `block`.
 
 Every font holds the characters of those two glyphs. Most fonts also hold the
 box drawing characters of the glyphs `line` and `heavy line`.
@@ -47,20 +50,61 @@ that lie far from each other, because a row holds one level. Where two series sh
 the later series wins the cell. The section
 [Line glyphs](../reference/panels/timeseries.md#line-glyphs) states the rules.
 
+## Start with a glyph that the file states
+
+The field `marker` of the dashboard file states the glyph that the charts draw
+with when the program starts. The word `marker` names the glyph in the file.
+
+1. Open the dashboard file.
+2. Write the field `marker` at the top level, before the first table. Use one
+   of the texts `"braille"`, `"octant"`, `"half block"`, `"block"`, `"line"`, and
+   `"heavy line"`.
+
+```toml
+title = "network"
+marker = "heavy line"
+```
+
+The program then draws every chart with a heavy line when it starts. The key
+`m` goes on from that glyph to the next glyph in the order of the table above.
+
+## Give one chart a glyph of its own
+
+A dashboard can need a line chart beside a filled chart. A time series panel can
+state the same field `marker`.
+
+1. Open the dashboard file.
+2. Write the field `marker` in the `[[panel]]` table of the chart.
+
+```toml
+[[panel]]
+title = "network"
+kind = "timeseries"
+marker = "line"
+grid = { x = 12, y = 0, w = 12, h = 8 }
+```
+
+That chart always draws with the glyph `line`. The key `m` does not change it,
+and the field `marker` of the top level does not change it. Each chart that
+states no glyph follows the field of the top level and the key `m`. Only a time
+series panel reads the field, and the program rejects it on each other kind of
+panel.
+
 ## Set the glyph in your own program
 
-The program `thunderbox` starts with the glyph `braille` each time, and the
-dashboard file holds no field for the glyph. A program that holds thunderbox
-selects the glyph itself:
+A program that holds thunderbox selects the glyph itself:
 
 - A program that draws a whole dashboard calls
-  `DashboardView::new().with_marker(Marker::Block)`. It also passes
-  `view.marker()` to `DashboardRuntime::set_marker` on each pass of its loop.
+  `DashboardView::new().with_marker(dashboard.marker_in_effect())`, so that it
+  starts with the glyph of the file. It also passes `view.marker()` to
+  `DashboardRuntime::set_marker` on each pass of its loop. The runtime and the
+  view read the field `marker` of each panel themselves.
 - A program that draws one panel calls `.marker(Marker::Block)` on a
   `TimeSeriesPanel` or a `StatPanel`.
 
-The type `Marker` is `thunderbox_widgets::Marker`. The crate
-`thunderbox-dashboard` also offers it as `thunderbox_dashboard::widgets::Marker`.
+The type `Marker` is `thunderbox_core::Marker`. The crate `thunderbox-widgets`
+exports it again as `thunderbox_widgets::Marker`, and the crate
+`thunderbox-dashboard` offers it as `thunderbox_dashboard::widgets::Marker`.
 
 ## Pages for the facts and the reasons
 

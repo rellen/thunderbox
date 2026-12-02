@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Error, Gradient, INPUT_UNITS, InputUnit, Query, Reduce, Result, Scale, Threshold, TimeRange,
-    variable,
+    Error, Gradient, INPUT_UNITS, InputUnit, Marker, Query, Reduce, Result, Scale, Threshold,
+    TimeRange, variable,
 };
 
 /// The width of the layout grid, in grid columns.
@@ -68,6 +68,17 @@ pub struct Dashboard {
     /// ADR 0124 in `docs/contributor/adr` states the reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_bar_line: Option<TitleBarLine>,
+    /// The marker that the charts of the dashboard draw with when the
+    /// program starts.
+    ///
+    /// The texts are `braille`, `octant`, `half block`, `block`, `line`, and
+    /// `heavy line`. A dashboard that states no value starts with braille. The
+    /// key `m` of the program changes the marker, except for a chart whose
+    /// panel states a marker of its own. [`Dashboard::marker_in_effect`]
+    /// returns the marker that applies. ADR 0138 in `docs/contributor/adr`
+    /// states the reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker: Option<Marker>,
     /// The time range that every panel shares.
     #[serde(default)]
     pub time: TimeRange,
@@ -117,6 +128,16 @@ impl Dashboard {
             .unwrap_or_else(|| TitleBarLine::from(&self.title_padding))
     }
 
+    /// Returns the marker that the dashboard draws with when the program
+    /// starts.
+    ///
+    /// The marker is the value of the field `marker`. A dashboard that states
+    /// no such field takes braille.
+    #[must_use]
+    pub fn marker_in_effect(&self) -> Marker {
+        self.marker.unwrap_or_default()
+    }
+
     /// Checks that the renderer can show this dashboard.
     ///
     /// # Errors
@@ -160,6 +181,7 @@ impl Dashboard {
     ///   `inside right`. Such a chart draws no axis of time;
     /// - a panel that is not a bar gauge panel states the field `bar`;
     /// - a panel that is not a time series panel states the field `step`;
+    /// - a panel that is not a time series panel states the field `marker`;
     /// - a row panel states the field `gradient`;
     /// - a panel states a gradient that [`Gradient::check`] rejects. That
     ///   method lists the five conditions;
@@ -460,6 +482,15 @@ impl Dashboard {
             if panel.step.is_some() && panel.kind != PanelKind::TimeSeries {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field step. Only a panel of the kind \
+                     timeseries reads that field",
+                    panel.title
+                )));
+            }
+            // A marker draws a chart. A panel of another kind has no chart of
+            // its own to draw, so a marker there means nothing.
+            if panel.marker.is_some() && panel.kind != PanelKind::TimeSeries {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the field marker. Only a panel of the kind \
                      timeseries reads that field",
                     panel.title
                 )));
@@ -1318,6 +1349,18 @@ pub struct Panel {
     /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<StepWidth>,
+    /// The marker that this chart draws with.
+    ///
+    /// The texts are `braille`, `octant`, `half block`, `block`, `line`, and
+    /// `heavy line`. A chart that states a marker always draws with it. The
+    /// field `marker` of the dashboard and the key `m` of the program do not
+    /// change it. A chart that states no marker draws with the marker of the
+    /// dashboard. ADR 0138 in `docs/contributor/adr` states the rule.
+    ///
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker: Option<Marker>,
     /// The gradient that colours a chart by the height of each cell, or a
     /// number by its value.
     ///
@@ -4747,6 +4790,118 @@ options = ["sine"]
         assert_eq!(texts(TitleBarLine::Corners), Some(("╮".into(), "╭".into())));
         assert_eq!(texts(TitleBarLine::Square), Some(("┐".into(), "┌".into())));
         assert_eq!(texts(TitleBarLine::Tees), Some(("┤".into(), "├".into())));
+    }
+
+    /// The six texts of the field `marker`, each with the marker that it names.
+    const MARKER_TEXTS: [(&str, Marker); 6] = [
+        ("braille", Marker::Braille),
+        ("octant", Marker::Octant),
+        ("half block", Marker::HalfBlock),
+        ("block", Marker::Block),
+        ("line", Marker::Line),
+        ("heavy line", Marker::HeavyLine),
+    ];
+
+    /// Returns the text of a dashboard that states `marker` at the top level.
+    fn marker_dashboard(line: &str) -> String {
+        format!(
+            "title = \"x\"\n{line}\n[[panel]]\ntitle = \"p\"\nkind = \"timeseries\"\n\
+             grid = {{ x = 0, y = 0, w = 12, h = 8 }}\n"
+        )
+    }
+
+    #[test]
+    fn the_top_level_reads_each_text_of_marker_and_writes_it_back() {
+        for (text, want) in MARKER_TEXTS {
+            let dash = Dashboard::from_toml(&marker_dashboard(&format!("marker = \"{text}\"")))
+                .expect("The reader must accept the field marker.");
+            assert_eq!(dash.marker, Some(want), "{text}");
+            let written = dash.to_toml().unwrap();
+            assert!(
+                written.contains(&format!("marker = \"{text}\"")),
+                "The writer must write the text {text}. {written}"
+            );
+            let round = Dashboard::from_toml(&written).unwrap();
+            assert_eq!(round, dash, "The field must survive a round trip. {text}");
+        }
+    }
+
+    #[test]
+    fn a_time_series_panel_reads_each_text_of_marker_and_writes_it_back() {
+        for (text, want) in MARKER_TEXTS {
+            let dash =
+                Dashboard::from_toml(&one_panel("timeseries", &format!("marker = \"{text}\"")))
+                    .expect("The reader must accept the field marker on a panel.");
+            assert_eq!(dash.panels[0].marker, Some(want), "{text}");
+            assert_eq!(dash.marker, None, "{text}");
+            let written = dash.to_toml().unwrap();
+            assert!(
+                written.contains(&format!("marker = \"{text}\"")),
+                "The writer must write the text {text}. {written}"
+            );
+            let round = Dashboard::from_toml(&written).unwrap();
+            assert_eq!(round, dash, "The field must survive a round trip. {text}");
+        }
+    }
+
+    #[test]
+    fn a_dashboard_that_states_no_marker_writes_no_field() {
+        let dash = Dashboard::from_toml(&one_panel("timeseries", "")).unwrap();
+        assert_eq!(dash.marker, None);
+        assert_eq!(dash.panels[0].marker, None);
+        let written = dash.to_toml().unwrap();
+        assert!(
+            !written.contains("marker"),
+            "The writer leaves out a field that the file does not state. {written}"
+        );
+    }
+
+    #[test]
+    fn marker_in_effect_returns_the_marker_of_the_top_level_or_braille() {
+        let none = Dashboard::from_toml(&marker_dashboard("")).unwrap();
+        assert_eq!(none.marker_in_effect(), Marker::Braille);
+        for (text, want) in MARKER_TEXTS {
+            let dash =
+                Dashboard::from_toml(&marker_dashboard(&format!("marker = \"{text}\""))).unwrap();
+            assert_eq!(dash.marker_in_effect(), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_reader_rejects_a_text_of_marker_that_is_not_one_of_the_six() {
+        let top = Dashboard::from_toml(&marker_dashboard("marker = \"swirly\""))
+            .unwrap_err()
+            .to_string();
+        let panel = Dashboard::from_toml(&one_panel("timeseries", "marker = \"swirly\""))
+            .unwrap_err()
+            .to_string();
+        for (place, err) in [("top level", top), ("panel", panel)] {
+            assert!(
+                err.contains("swirly"),
+                "The message names the text. {place} {err}"
+            );
+            for (text, _) in MARKER_TEXTS {
+                assert!(
+                    err.contains(&format!("`{text}`")),
+                    "The message lists the text {text}. {place} {err}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_marker_on_a_panel_that_is_not_a_time_series() {
+        for kind in ["table", "top", "stat", "gauge", "bargauge"] {
+            let err = Dashboard::from_toml(&one_panel(kind, "marker = \"line\""))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                err,
+                "The dashboard is not correct. panel \"processes\" states the field \
+                 marker. Only a panel of the kind timeseries reads that field",
+                "{kind}"
+            );
+        }
     }
 }
 

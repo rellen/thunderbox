@@ -75,6 +75,7 @@ the field.
 | `align` | text | `"none"` | The rule that gives one width to the charts of a stack. |
 | `title_padding` | text or inline table | `"none"` | The padding on each side of the title of a panel. |
 | `title_bar_line` | text or inline table | the form of `title_padding` | The line that goes through the title bar. |
+| `marker` | text | `"braille"` | The marker that the charts draw with when the program starts. |
 | `[time]` | table | the last 5 minutes | The time range that every panel shares. |
 | `[source.NAME]` | table | none | One data source. The file holds one such table for each data source. |
 | `[[variable]]` | array of tables | none | One variable. The page [Variables](variables.md) states its fields. |
@@ -251,6 +252,42 @@ The guide
 [Put a space or a corner beside each panel title](../how-to/put-a-space-or-a-corner-beside-each-panel-title.md#draw-a-line-through-the-title-bar)
 uses this field.
 
+### Field `marker`
+
+The field `marker` states the marker that the charts of the dashboard draw with
+when the program starts. A marker is the set of characters that a chart draws
+its points with. The field takes one of six texts:
+
+| text | what it draws |
+|---|---|
+| `"braille"` | Braille characters. Each cell holds 2 parts across and 4 parts down. |
+| `"octant"` | Octant characters. Each cell holds 2 parts across and 4 parts down. |
+| `"half block"` | Half block characters. Each cell holds 1 part across and 2 parts down. |
+| `"block"` | Full block characters. Each cell holds 1 part. |
+| `"line"` | A line of the arc characters `─ │ ╭ ╮ ╯ ╰`, and no fill. |
+| `"heavy line"` | A line of the heavy characters `━ ┃ ┏ ┓ ┛ ┗`, and no fill. |
+
+```toml
+marker = "heavy line"
+```
+
+- The text is exact. The program rejects each other text, and its message
+  names the six texts.
+- The field belongs to the top level of the file, and a time series panel
+  can state the same field. A panel that states a marker always draws with
+  that marker. A panel that states no marker draws with the marker of the
+  dashboard. The page [Time series panel](panels/timeseries.md#field-marker)
+  states the field of a panel.
+- The key `m` changes the marker of the dashboard to the next marker in the
+  order of the table. It changes each chart that states no marker, and the
+  small chart of each stat panel and of each grid panel. It does not change a
+  panel that states a marker.
+- A dashboard that states no `marker` starts with braille.
+- The marker decides how many points a panel asks for. A panel with a marker of
+  1 part across asks for half the points of a braille panel of the same width.
+- The page [Change the glyph of a chart](../how-to/change-the-glyph-of-a-chart.md)
+  shows the use of the field.
+
 ### Table `[time]`
 
 | field | type | default | what it states |
@@ -315,6 +352,7 @@ kind.
 | `time_labels` | `"below"` or `"in the line"` | `"below"` | `timeseries` | The row of the labels of the axis of time. The value `"below"` draws the labels in a row below the line of that axis. The value `"in the line"` writes them into the line, and the plot takes the row below it. Only the axis `"full"` and the axis `"inside with time"` accept the field. The page [Time series panel](panels/timeseries.md#time-labels-in-the-line) states the rule. |
 | `bar` | `"full"`, `"half"`, `"third"`, or `"line"` | `"full"` | `bargauge` | The height of each bar. The value `"full"` fills the whole height of the row, and a bar ends on one eighth of a cell. The other values draw a bar in the middle of the row, and a bar ends on one half of a cell. The value `"half"` is half the height of the row, the value `"third"` is one third, and the value `"line"` is a heavy line. The value `"half"` needs a font that knows Unicode 16, and the value `"third"` needs Unicode 13. |
 | `step` | `"exact"` or `"round"` | `"exact"` | `timeseries` | The width of one step of the grid of time of the chart. The value `"exact"` divides the window by the columns of dots of the plot, so the plot shows the window. The value `"round"` takes a round time, such as 1 second, so the chart moves by the same count of columns on each refresh. The plot shows a little more than the window, and the program asks the data source for that time. The page [Time series panel](panels/timeseries.md#grid-of-time) states the rule. |
+| `marker` | text | the marker of the dashboard | `timeseries` | The marker that this chart draws with. The texts are the six texts of the field `marker` of the top level. A chart that states a marker always draws with it, and the key `m` does not change it. The page [Time series panel](panels/timeseries.md#field-marker) states the rule. |
 | `gradient` | true or false, or a table | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The gradient that colours a chart of one series by the height of each cell, or a number by its value. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
 | `unit_color` | true or false | `false` | `stat`, `gauge`, `bargauge`, `table`, `top` | The value `true` gives the unit of each number the colour of the number. The value `false` draws the unit in the colour of plain text, and only the digits take the colour. A gauge ignores the value where its number stands on the filled part of the bar, because that number is dark. The page [Numbers and units](numbers-and-units.md#colour-of-the-unit) states the rule. |
 | `by` | text | required for `grid` | `grid` | The name of the label that makes the cells of a grid panel. The panel makes one cell for each value of that label. The name must not be empty. |
@@ -597,6 +635,7 @@ The program rejects each of these faults:
 - the field `title_padding` holds a table that omits the key `left` or the key
   `right`;
 - the field `title_bar_line` holds a name that is not in its list;
+- the field `marker` of the top level or of a panel holds a text that is not one of the six texts;
 - the field `title_bar_line` holds a table with a key other than `left` and
   `right`, or a table that omits one of them;
 - a moment of the table `[time]` has a form that the program cannot read;
@@ -674,6 +713,7 @@ table `[time]`. Both texts name the same moment.
 | A panel states `time_labels` and the `axis` `"inside"` or `"inside right"`. | `panel "NAME" states the field time_labels, and its axis is "AXIS". Such a chart draws no axis of time` |
 | A panel that is not a bar gauge panel states the field `bar`. | `panel "NAME" states the field bar. Only a panel of the kind bargauge reads that field` |
 | A panel that is not a time series panel states the field `step`. | `panel "NAME" states the field step. Only a panel of the kind timeseries reads that field` |
+| A panel that is not a time series panel states the field `marker`. | `panel "NAME" states the field marker. Only a panel of the kind timeseries reads that field` |
 | A row panel states a gradient. | `row "NAME" states the field gradient. A row panel shows no data` |
 | A gradient holds fewer than 2 colours. | `panel "NAME" states a gradient with fewer than 2 colours. A gradient needs 2 colours or more` |
 | A colour of a gradient is not a known name, and it does not have the form `#rrggbb`. | `panel "NAME" states the gradient colour "TEXT". The known colours are black, red, green, yellow, blue, magenta, cyan, gray, darkgray, lightred, lightgreen, lightyellow, lightblue, lightmagenta, lightcyan, white, and a text of the form #rrggbb` |

@@ -273,7 +273,9 @@ async fn run() -> io::Result<()> {
         title_padding: dash.dashboard().title_padding.clone(),
         ..Theme::default()
     };
-    let mut view = DashboardView::new().with_theme(theme);
+    let mut view = DashboardView::new()
+        .with_theme(theme)
+        .with_marker(dash.dashboard().marker_in_effect());
     let mut terminal = ratatui::init();
     let mut own_message = "The program owns this line.";
     // The receiver reports each change of the snapshot. A comparison of the

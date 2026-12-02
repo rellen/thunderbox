@@ -433,8 +433,8 @@ The count of the doctests must not fall. That count is 54 today:
 
 | crate | doctests |
 |---|---|
-| `thunderbox-core` | 28 |
-| `thunderbox-widgets` | 23 |
+| `thunderbox-core` | 29 |
+| `thunderbox-widgets` | 22 |
 | `thunderbox-dashboard` | 1 |
 | `thunderbox-source-prometheus` | 1 |
 | `thunderbox-source-sysinfo` | 1 |

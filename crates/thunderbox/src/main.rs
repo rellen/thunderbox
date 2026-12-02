@@ -1844,11 +1844,17 @@ fn draw_frame(
 /// The view takes the padding of the title from the dashboard file, so each
 /// panel that has a border draws it. ADR 0112 in `docs/contributor/adr` states
 /// the rule.
+///
+/// The view also starts with the marker that the top level of the file
+/// states, or with braille when the file states none. A panel that states its
+/// own marker keeps it. ADR 0138 in `docs/contributor/adr` states the rule.
 fn view_of(dashboard: &Dashboard) -> DashboardView {
-    DashboardView::new().with_theme(Theme {
-        title_padding: dashboard.title_padding.clone(),
-        ..Theme::default()
-    })
+    DashboardView::new()
+        .with_theme(Theme {
+            title_padding: dashboard.title_padding.clone(),
+            ..Theme::default()
+        })
+        .with_marker(dashboard.marker_in_effect())
 }
 
 /// Draws the dashboard until a person stops the program.
@@ -1952,7 +1958,7 @@ async fn draw_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use thunderbox_core::PanelKind;
+    use thunderbox_core::{Marker, PanelKind};
 
     /// What a writer of the tests holds: the bytes, and the bytes that a flush
     /// has already passed on.
@@ -3769,6 +3775,28 @@ mod tests {
         ] {
             assert_eq!(top_row_of(&one_panel(line)), want, "{line}");
         }
+    }
+
+    #[test]
+    fn the_view_starts_with_the_marker_that_the_top_level_of_the_file_states() {
+        for (text, want) in [
+            ("", Marker::Braille),
+            ("marker = \"octant\"", Marker::Octant),
+            ("marker = \"heavy line\"", Marker::HeavyLine),
+        ] {
+            let dashboard = Dashboard::from_toml(&one_panel(text)).expect("The file is correct.");
+            assert_eq!(view_of(&dashboard).marker(), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_key_m_goes_on_from_the_marker_that_the_file_states() {
+        let dashboard =
+            Dashboard::from_toml(&one_panel("marker = \"block\"")).expect("The file is correct.");
+        let mut view = view_of(&dashboard);
+        let used = view.handle_key(Key::Char('m'), &dashboard, &Snapshot::default());
+        assert_eq!(used, Consumed::Yes, "The view must use the key m.");
+        assert_eq!(view.marker(), Marker::Line);
     }
 
     #[test]

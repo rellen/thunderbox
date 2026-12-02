@@ -71,13 +71,20 @@ impl DashboardView {
         self
     }
 
-    /// Sets the glyph that a chart draws a point with.
+    /// Sets the marker of the dashboard, which is the glyph that a chart draws a
+    /// point with.
+    ///
+    /// A chart whose panel states a marker draws with that marker, and the key
+    /// `m` does not change it. A program that starts with the marker of the
+    /// dashboard file passes [`thunderbox_core::Dashboard::marker_in_effect`]
+    /// here. ADR 0138 in `docs/contributor/adr` states the rule.
     pub fn with_marker(mut self, marker: Marker) -> Self {
         self.marker = marker;
         self
     }
 
-    /// Returns the glyph that a chart draws a point with.
+    /// Returns the marker of the dashboard. A chart whose panel states no
+    /// marker draws with it.
     pub fn marker(&self) -> Marker {
         self.marker
     }
@@ -329,7 +336,7 @@ impl DashboardView {
             self.data(index, snapshot),
             &self.theme,
         )
-        .marker(self.marker)
+        .marker(panel.marker.unwrap_or(self.marker))
         .options(PanelOptions::from_panel(panel))
         .value_labels(panel.value_labels.unwrap_or_default())
         .axis(panel.axis.unwrap_or_default())
