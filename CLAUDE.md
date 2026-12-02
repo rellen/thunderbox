@@ -670,8 +670,9 @@ of the pull request, and not in a comment. A description that holds no picture
 and no reason is a fault.
 
 A picture is a file in the GIF format, and `docs/media` holds each one. Keep
-each picture under 200 kilobytes. The pictures of `docs/media` hold 1.5
-kilobytes to 198 kilobytes today, and `demo.gif` holds the largest of those. No
+each picture under 250 kilobytes. The pictures of `docs/media` hold 1.5
+kilobytes to 204 kilobytes today, and `demo.gif` holds the largest of those. ADR
+0130 in `docs/contributor/adr` records the limit. No
 command measures a picture against the limit, and the workflow reads no file of
 `docs/media`. Measure the picture yourself after you record a scene.
 

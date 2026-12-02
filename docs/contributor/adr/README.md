@@ -172,3 +172,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0127](0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md) | The status row shows the footprint of the program, and the title bar keeps the load average | Accepted | new |
 | [0128](0128-the-key-equals-makes-the-time-range-half-as-wide-as-the-key-plus-does.md) | The key `=` makes the time range half as wide, as the key `+` does | Accepted | new |
 | [0129](0129-the-unit-of-a-number-takes-the-colour-of-plain-text-and-a-panel-can-colour-it.md) | The unit of a number takes the colour of plain text, and a panel can colour it | Accepted | new |
+| [0130](0130-a-picture-stays-under-250-kilobytes.md) | A picture stays under 250 kilobytes | Accepted | `CLAUDE.md` section 6 |

@@ -105,7 +105,7 @@ with a random name.
 - **The font matters.** A recorder draws a box in place of each character that
   its font does not hold. Unifont and FreeMono both hold every braille
   character. DejaVu Sans Mono and JetBrains Mono hold none of them.
-- **Each picture stays under 200 kilobytes.** `--fps-cap 10` holds the size
+- **Each picture stays under 250 kilobytes.** `--fps-cap 10` holds the size
   down, and so does a short list of steps. No command measures a picture, so
   measure it yourself after you record a scene.
 - **Each picture appears in one page of the user documentation.** The table
