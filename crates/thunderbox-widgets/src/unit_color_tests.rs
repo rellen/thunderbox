@@ -370,7 +370,7 @@ fn a_gauge_over_its_track_draws_the_digits_in_the_colour_and_the_unit_in_plain_t
 }
 
 #[test]
-fn a_gauge_over_its_filled_bar_draws_every_cell_of_the_label_in_the_dark_colour() {
+fn a_gauge_over_its_filled_bar_draws_every_cell_of_the_label_in_the_text_colour_of_the_bar() {
     let theme = Theme::default();
     for rule in all_rules() {
         // The range 0 to 60 fills the bar under the whole label.
@@ -381,8 +381,8 @@ fn a_gauge_over_its_filled_bar_draws_every_cell_of_the_label_in_the_dark_colour(
                 assert_eq!(cell.bg, colour, "The label stands on the bar.");
                 assert_eq!(
                     cell.fg,
-                    theme.bar_text,
-                    "The cell {:?} holds the dark colour, with unit_color {unit_color}.",
+                    theme.bar_text_for(colour),
+                    "The cell {:?} holds the text colour, with unit_color {unit_color}.",
                     cell.symbol()
                 );
             }
@@ -392,11 +392,12 @@ fn a_gauge_over_its_filled_bar_draws_every_cell_of_the_label_in_the_dark_colour(
 
 /// Checks that a cell of the label has the colours of a cell on the bar, or
 /// the colours of a cell on the track. A cell on the filled part holds the
-/// colour of the bar as its background. Its foreground is the dark colour of
-/// the theme. Any other cell holds the colour of the bar as its foreground.
-fn assert_label_colours(cell: &Cell, colour: Color, dark: Color) {
+/// colour of the bar as its background. Its foreground is the text colour that
+/// the theme gives to that bar. Any other cell holds the colour of the bar as
+/// its foreground.
+fn assert_label_colours(cell: &Cell, colour: Color, text: Color) {
     if cell.bg == colour {
-        assert_eq!(cell.fg, dark, "The cell {:?}.", cell.symbol());
+        assert_eq!(cell.fg, text, "The cell {:?}.", cell.symbol());
     } else {
         assert_eq!(cell.fg, colour, "The cell {:?}.", cell.symbol());
         assert_eq!(cell.bg, Color::Reset, "The cell {:?}.", cell.symbol());
@@ -412,7 +413,7 @@ fn a_gauge_with_unit_color_draws_every_cell_of_the_label_on_the_bar_or_on_the_tr
             let colour = gauge_colour(&rule, &theme, max);
             let buf = gauge(gauge_options(&rule, true, max), &theme);
             for cell in run(&buf, "53°C") {
-                assert_label_colours(&cell, colour, theme.bar_text);
+                assert_label_colours(&cell, colour, theme.bar_text_for(colour));
             }
         }
     }

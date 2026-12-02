@@ -63,10 +63,16 @@ same parts.
   a panel reads no threshold.
 - The text of the number stands in the middle of the bar. The bar shows no text
   when the whole text does not fit the width.
-- A cell of the number on the filled part of the bar takes a dark foreground.
-  It keeps the colour of the bar as its background. The digits and the unit
-  both take the dark colour. The field `unit_color` changes nothing there. The
-  theme states the dark colour in its field `bar_text`. The default is black.
+- A cell of the number on the filled part of the bar takes a dark or a light
+  foreground, by the colour of the bar. It keeps the colour of the bar as its
+  background. The digits and the unit both take that foreground. The field
+  `unit_color` changes nothing there. The theme states the two colours in its
+  fields `bar_text_dark` and `bar_text_light`. The defaults are black and white.
+  A bar of the colours `Green`, `Yellow`, `Cyan`, `Gray`, `White`, `LightRed`,
+  `LightGreen`, `LightYellow`, `LightMagenta`, and `LightCyan` takes dark text.
+  A bar of any other colour takes light text. The page
+  [Numbers and units](../numbers-and-units.md#colour-of-the-unit) states the
+  rule for a colour by RGB value.
 - A cell of the number that stands on the empty part keeps its colours. A digit
   takes the colour of the bar. The unit takes the colour of plain text, unless
   the panel states `unit_color`.
@@ -130,7 +136,7 @@ compare two refreshes.
 | `reduce` | The panel reduces each series to one number with this step. |
 | `[[panel.threshold]]` | The panel colours the bar with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
 | `gradient` | The panel colours the bar with the colour of the gradient at the number. The program rejects a panel that states a gradient and a threshold. |
-| `unit_color` | The unit of each number on the empty part of the bar takes the colour of the number when the value is `true`. A panel that states no value draws that unit in the colour of plain text. The value changes nothing on the filled part of the bar, where the number is dark. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
+| `unit_color` | The unit of each number on the empty part of the bar takes the colour of the number when the value is `true`. A panel that states no value draws that unit in the colour of plain text. The value changes nothing on the filled part of the bar, where the number takes a dark or a light colour. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
 | `[[panel.target]]` | The panel shows one meter for each series of the answer of each target. |
 
 ## Texts that the panel can draw

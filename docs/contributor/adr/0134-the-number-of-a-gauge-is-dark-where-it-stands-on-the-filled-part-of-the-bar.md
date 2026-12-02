@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0145](0145-the-text-on-a-gauge-bar-is-dark-or-light-by-the-colour-of-the-bar.md) replaces the rule for the colour of the number on the filled part of the bar. |
 | Recorded | 2026-12-03 |
 | Source | new |
 | Code | `crates/thunderbox-widgets/src/gauge.rs` (`GaugePanel::restyle_label`), `crates/thunderbox-widgets/src/theme.rs` (`Theme::bar_text`) |

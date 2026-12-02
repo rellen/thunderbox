@@ -204,15 +204,16 @@ impl GaugePanel<'_> {
     /// label with the same rule as the widget. It then decides each cell by
     /// itself:
     ///
-    /// 1. A cell on the filled part of the bar takes the colour `bar_text` of
-    ///    the theme as its foreground. It keeps the colour of the bar as its
-    ///    background. The option `unit_color` changes nothing there.
+    /// 1. A cell on the filled part of the bar takes the text colour that
+    ///    [`Theme::bar_text_for`] gives to the colour of the bar. It keeps the
+    ///    colour of the bar as its background. The option `unit_color` changes
+    ///    nothing there.
     /// 2. A cell of the unit on the empty part takes the style of plain text,
     ///    unless the panel states `unit_color`.
     /// 3. Any other cell keeps the style that the widget gave it.
     ///
-    /// ADR 0134 in `docs/contributor/adr` states the first rule. ADR 0129
-    /// states the second rule.
+    /// ADR 0134 in `docs/contributor/adr` states the first rule, and ADR 0145
+    /// states the choice of the text colour. ADR 0129 states the second rule.
     fn restyle_label(&self, bar: Rect, label: LabelCells<'_>, color: Color, buf: &mut Buffer) {
         let plain = self.theme.text;
         let shown = label.width.min(bar.width);
@@ -227,7 +228,7 @@ impl GaugePanel<'_> {
                 continue;
             };
             if x < edge {
-                cell.set_fg(self.theme.bar_text).set_bg(color);
+                cell.set_fg(self.theme.bar_text_for(color)).set_bg(color);
             } else if unit_is_plain && k >= skipped {
                 cell.set_style(plain);
             }
@@ -1354,9 +1355,9 @@ mod tests {
     /// panel.
     ///
     /// The bar paints the cell of a number that it covers with its colour as
-    /// the background, and the number there takes a dark foreground. The
-    /// function therefore returns the background when the cell has one, and the
-    /// foreground in every other cell.
+    /// the background. The number there takes a dark or a light foreground.
+    /// The function therefore returns the background when the cell has one,
+    /// and the foreground in every other cell.
     fn number_color(value: f64, gradient: Option<&thunderbox_core::Gradient>) -> Option<Color> {
         let f = frames(&[("usage", value)]);
         let theme = Theme::default();

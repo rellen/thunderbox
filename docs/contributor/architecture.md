@@ -338,10 +338,13 @@ Each renderer that shows data takes a title, the data, a theme, and a
 `header` styles the header row of the table panel and of the top panel. The
 default theme makes both bold. A panel adds no modifier of its own
 ([ADR 0110](adr/0110-the-title-of-a-panel-and-the-header-of-a-table-are-bold.md)).
-The field `bar_text` of the theme states the colour of the number of a gauge
-where it stands on the filled part of the bar. `GaugePanel::restyle_label`
-decides the colour of each cell of the number by itself
-([ADR 0134](adr/0134-the-number-of-a-gauge-is-dark-where-it-stands-on-the-filled-part-of-the-bar.md)).
+The fields `bar_text_dark` and `bar_text_light` of the theme state the two
+colours of the number of a gauge on the filled part of the bar.
+`Theme::bar_text_for` picks one of them by the luminance of the colour of the
+bar. `GaugePanel::restyle_label` decides the colour of each cell of the number
+by itself
+([ADR 0134](adr/0134-the-number-of-a-gauge-is-dark-where-it-stands-on-the-filled-part-of-the-bar.md),
+[ADR 0145](adr/0145-the-text-on-a-gauge-bar-is-dark-or-light-by-the-colour-of-the-bar.md)).
 The field `title_padding` of the theme states the padding on each side of the
 title of a panel. The function `panel_block` is the one place that draws it.
 The program and the example `full_embed` copy the field of the dashboard into

@@ -1,9 +1,11 @@
 //! The tests of the colour of the number of a gauge.
 //!
 //! The gauge panel draws its number on the bar. A cell of the number on the
-//! filled part of the bar takes a dark foreground. It keeps the colour of the
-//! bar as its background. A cell on the empty part keeps the colours that it
-//! had before ADR 0134 in `docs/contributor/adr`.
+//! filled part of the bar takes a dark or a light foreground, by the colour of
+//! the bar. It keeps the colour of the bar as its background. A cell on the
+//! empty part keeps the colours that it had before ADR 0134 in
+//! `docs/contributor/adr`. ADR 0145 in the same folder states the choice of the
+//! foreground.
 
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
@@ -46,6 +48,17 @@ fn bar_colour(rule: Rule, theme: &Theme, value: f64) -> Color {
         // The one threshold stands at 50.
         Rule::Threshold if value >= 50.0 => theme.critical,
         Rule::Threshold | Rule::Series => theme.series_color(0),
+    }
+}
+
+/// Returns the colour of text that the gauge draws on a bar of this colour. The
+/// function names the three colours of the default gradient and the series that
+/// the tests use. It does not use the rule of the theme.
+fn text_on(bar: Color) -> Color {
+    match bar {
+        Color::Green | Color::Yellow | Color::Cyan => Color::Black,
+        Color::Red | Color::Magenta | Color::Blue => Color::White,
+        other => panic!("The test holds no text colour for {other:?}."),
     }
 }
 
@@ -122,12 +135,13 @@ fn label(value: f64) -> String {
 }
 
 #[test]
-fn the_default_theme_holds_a_dark_colour_for_text_on_a_bar() {
-    assert_eq!(Theme::default().bar_text, Color::Black);
+fn the_default_theme_holds_a_dark_colour_and_a_light_colour_for_text_on_a_bar() {
+    assert_eq!(Theme::default().bar_text_dark, Color::Black);
+    assert_eq!(Theme::default().bar_text_light, Color::White);
 }
 
 #[test]
-fn each_cell_of_the_number_on_the_filled_part_takes_the_dark_colour_on_the_colour_of_the_bar() {
+fn each_cell_of_the_number_on_the_filled_part_takes_the_text_colour_of_the_bar() {
     let theme = Theme::default();
     for rule in RULES {
         for unit_color in [false, true] {
@@ -143,7 +157,8 @@ fn each_cell_of_the_number_on_the_filled_part_takes_the_dark_colour_on_the_colou
                     }
                     let cell = &buf[(at, y)];
                     assert_eq!(
-                        cell.fg, theme.bar_text,
+                        cell.fg,
+                        text_on(colour),
                         "The cell {symbol:?} of {text} ({rule:?}, {unit_color}) is on the bar."
                     );
                     assert_eq!(
@@ -205,11 +220,14 @@ fn a_number_over_the_edge_of_the_filled_part_takes_the_rule_for_each_cell() {
         );
         let colour = theme.series_color(0);
         for k in 0..2 {
-            assert_eq!(buf[(x + k, y)].fg, theme.bar_text, "The digit {k}.");
+            assert_eq!(buf[(x + k, y)].fg, theme.bar_text_dark, "The digit {k}.");
             assert_eq!(buf[(x + k, y)].bg, colour, "The digit {k}.");
         }
         let unit = &buf[(x + 2, y)];
-        assert_ne!(unit.fg, theme.bar_text, "The unit stands on the track.");
+        assert_ne!(
+            unit.fg, theme.bar_text_dark,
+            "The unit stands on the track."
+        );
         assert_eq!(unit.bg, Color::Reset, "The unit stands on the track.");
     }
 }
@@ -240,15 +258,120 @@ fn the_field_unit_color_still_colours_the_unit_on_the_empty_part() {
 }
 
 #[test]
-fn the_theme_decides_the_dark_colour() {
+fn the_theme_decides_the_dark_colour_and_the_light_colour() {
     let theme = Theme {
-        bar_text: Color::Rgb(10, 20, 30),
+        bar_text_dark: Color::Rgb(10, 20, 30),
+        bar_text_light: Color::Rgb(240, 230, 220),
         ..Theme::default()
     };
+    // The series colour 0 is cyan, which takes the dark colour.
     let buf = draw_one(Rule::Series, false, &theme, 79.0);
     let (x, y) = find(&buf, "79%", 0);
     for k in 0..3 {
         assert_eq!(buf[(x + k, y)].fg, Color::Rgb(10, 20, 30), "The cell {k}.");
+    }
+    // The gradient colour of 79 percent is red, which takes the light colour.
+    let buf = draw_one(Rule::Gradient, false, &theme, 79.0);
+    let (x, y) = find(&buf, "79%", 0);
+    for k in 0..3 {
+        assert_eq!(
+            buf[(x + k, y)].fg,
+            Color::Rgb(240, 230, 220),
+            "The cell {k}."
+        );
+    }
+}
+
+/// Draws a gauge with this gradient that shows one value in the range 0 to 100.
+fn draw_gradient(gradient: &Gradient, value: f64) -> Buffer {
+    let data = frames(&[("usage", value)]);
+    let theme = Theme::default();
+    let options = PanelOptions {
+        unit: Some("percent"),
+        min: Some(0.0),
+        max: Some(100.0),
+        gradient: Some(gradient),
+        ..PanelOptions::default()
+    };
+    let panel = GaugePanel::new("load", PanelData::Frames(&data), &theme).options(options);
+    let area = Rect::new(0, 0, WIDTH, 8);
+    let mut buf = Buffer::empty(area);
+    panel.render(area, &mut buf);
+    buf
+}
+
+#[test]
+fn the_gauge_of_a_gradient_draws_light_text_on_a_red_bar() {
+    let theme = Theme::default();
+    for value in [79.0, 100.0] {
+        let buf = draw_one(Rule::Gradient, false, &theme, value);
+        let (x, y) = find(&buf, &label(value), 0);
+        assert_eq!(buf[(x, y)].bg, Color::Red, "The bar at {value}.");
+        assert_eq!(buf[(x, y)].fg, Color::White, "The text at {value}.");
+    }
+}
+
+#[test]
+fn the_gauge_of_a_gradient_draws_dark_text_on_a_green_bar() {
+    // The levels 90 and 95 make the bar green at 79 percent. The bar then
+    // fills the cells under the number.
+    let gradient = Gradient {
+        levels: vec![90.0, 95.0],
+        ..Gradient::default()
+    };
+    let buf = draw_gradient(&gradient, 79.0);
+    let (x, y) = find(&buf, "79%", 0);
+    assert_eq!(buf[(x, y)].bg, Color::Green);
+    assert_eq!(buf[(x, y)].fg, Color::Black);
+    let buf = draw_gradient(&gradient, 92.0);
+    let (x, y) = find(&buf, "92%", 0);
+    assert_eq!(buf[(x, y)].bg, Color::Yellow);
+    assert_eq!(buf[(x, y)].fg, Color::Black);
+}
+
+#[test]
+fn the_gauge_of_a_threshold_draws_light_text_on_the_critical_bar_and_dark_text_on_the_series_bar() {
+    let theme = Theme::default();
+    // The critical colour is red. The series colour 0 is cyan.
+    let buf = draw_one(Rule::Threshold, false, &theme, 79.0);
+    let (x, y) = find(&buf, "79%", 0);
+    assert_eq!(buf[(x, y)].bg, Color::Red);
+    assert_eq!(buf[(x, y)].fg, Color::White);
+    let buf = draw_one(Rule::Threshold, false, &theme, 100.0);
+    let (x, y) = find(&buf, "100%", 0);
+    assert_eq!(buf[(x, y)].fg, Color::White);
+}
+
+#[test]
+fn the_gauge_of_a_series_takes_the_text_colour_of_the_colour_of_that_series() {
+    // The series colours of the default theme are cyan, magenta, green, yellow,
+    // blue, and light red. Six meters need a tall panel, so each test draws
+    // the meter that it reads next to meters that fill the panel.
+    let theme = Theme::default();
+    let values: Vec<(&str, f64)> = vec![
+        ("a", 90.0),
+        ("b", 90.0),
+        ("c", 90.0),
+        ("d", 90.0),
+        ("e", 90.0),
+        ("f", 90.0),
+    ];
+    let buf = draw(Rule::Series, false, &theme, &values, 60);
+    let want = [
+        (Color::Cyan, Color::Black),
+        (Color::Magenta, Color::White),
+        (Color::Green, Color::Black),
+        (Color::Yellow, Color::Black),
+        (Color::Blue, Color::White),
+        (Color::LightRed, Color::Black),
+    ];
+    let mut row = 0;
+    for (n, (bar, text)) in want.into_iter().enumerate() {
+        let (x, y) = find(&buf, "90%", row);
+        let cell = &buf[(x, y)];
+        assert_eq!(cell.bg, bar, "The bar of the meter {n}.");
+        assert_eq!(cell.fg, text, "The text of the meter {n}.");
+        row = y + 1;
     }
 }
 
@@ -299,7 +422,7 @@ fn each_meter_of_one_panel_follows_the_rule_by_itself() {
     for k in 0..3 {
         assert_eq!(
             buf[(x + k, y)].fg,
-            theme.bar_text,
+            theme.bar_text_dark,
             "The first meter, cell {k}."
         );
         assert_eq!(buf[(x + k, y)].bg, theme.series_color(0));

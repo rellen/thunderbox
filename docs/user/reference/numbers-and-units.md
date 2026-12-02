@@ -556,15 +556,24 @@ The field `unit_color` changes that rule. It has two values:
   and it keeps its style.
 - A gauge draws its number on the bar, and it decides the colour of each cell of
   the number by itself:
-  - A cell on the filled part of the bar takes a dark foreground. It keeps the
-    colour of the bar as its background. The digits and the unit both take the
-    dark colour, and the field `unit_color` changes nothing there. The field
-    `bar_text` of the theme states the dark colour. Its default is black.
+  - A cell on the filled part of the bar takes a dark or a light foreground, by
+    the colour of the bar. It keeps the colour of the bar as its background.
+    The digits and the unit both take that foreground, and the field
+    `unit_color` changes nothing there. The fields `bar_text_dark` and
+    `bar_text_light` of the theme state the two colours. Their defaults are
+    black and white.
+  - The program chooses the foreground by the relative luminance of the bar, as
+    WCAG 2.1 defines it. A bar with a luminance above 0.179 takes dark text.
+    A bar with a lower luminance takes light text. A named colour and an
+    indexed colour take the RGB value of the default palette of the program
+    `xterm`. The colour `DarkGray` takes light text, and the colour `Reset`
+    takes light text.
   - A digit on the empty part takes the colour of the bar.
   - A unit on the empty part takes the colour of plain text when the field is
     `false`. It takes the colour of the bar when the field is `true`.
-  - A number can stand over the end of the filled part. The digits can then be
-    dark while the unit is not.
+  - A number can stand over the end of the filled part. The digits can then
+    take the dark or light foreground while the unit takes the colour of plain
+    text.
 - The value `false` is not an error on any panel. The program returns an error
   for the value `true` on a panel that colours no number. The page
   [Dashboard file](dashboard-file.md) lists the errors.
@@ -579,7 +588,10 @@ shows how to set the field. The decision record
 [ADR 0129](../../contributor/adr/0129-the-unit-of-a-number-takes-the-colour-of-plain-text-and-a-panel-can-colour-it.md)
 states why the default is `false`. The decision record
 [ADR 0134](../../contributor/adr/0134-the-number-of-a-gauge-is-dark-where-it-stands-on-the-filled-part-of-the-bar.md)
-states why the number of a gauge is dark on the filled part of the bar.
+states why the number of a gauge has its own foreground on the filled part of
+the bar. The decision record
+[ADR 0145](../../contributor/adr/0145-the-text-on-a-gauge-bar-is-dark-or-light-by-the-colour-of-the-bar.md)
+states how the program chooses a dark or a light foreground.
 
 ## Symbol for a value that a panel cannot show
 

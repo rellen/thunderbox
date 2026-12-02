@@ -121,7 +121,7 @@ A panel that states `bits = true` states `min`, `max`, and the levels in bits.
 | kind | the part that takes the colour |
 |---|---|
 | `stat` | The digits of the number and its small chart. |
-| `gauge` | The bar, and the digits of the number where they stand on the empty part of the bar. The digits on the filled part are dark. |
+| `gauge` | The bar, and the digits of the number where they stand on the empty part of the bar. The digits on the filled part are dark or light, by the colour of the bar. |
 | `bargauge` | The bar, and the digits of the number beside it. |
 | `table` | The digits of each number. |
 | `top` | The digits of each number of the column that gives the order. |
@@ -138,7 +138,7 @@ The unit, here `°C`, takes the colour of plain text.
 2. Add the field `unit_color = true`.
 3. Run the program. The unit now takes the colour of the digits.
 
-The field changes no symbol, no width, and no colour of a bar. A gauge panel draws the number dark where it stands on the filled part of the bar, so the field changes nothing there. A time series
+The field changes no symbol, no width, and no colour of a bar. A gauge panel draws the number in a dark or light colour on the filled part of the bar, so the field changes nothing there. A time series
 panel, a row panel, and a grid panel itself reject the value `true`. The page
 [Numbers and units](../reference/numbers-and-units.md#colour-of-the-unit) states
 the rule.
