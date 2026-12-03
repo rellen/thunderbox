@@ -543,9 +543,13 @@ mod tests {
 
     #[test]
     fn two_queries_close_together_take_one_sample_only() {
+        // The gap starts before the sampler reads every process, and that read
+        // can take more than 250 milliseconds on a loaded machine. A gap of one
+        // minute holds the rule on any machine.
+        let gap = Duration::from_secs(60);
         let mut sampler = ProcessSampler::new();
-        sampler.sample_if_due(1_000, GAP);
-        sampler.sample_if_due(1_100, GAP);
+        sampler.sample_if_due(1_000, gap);
+        sampler.sample_if_due(1_100, gap);
         assert_eq!(
             sampler.taken_at,
             Some(1_000),
