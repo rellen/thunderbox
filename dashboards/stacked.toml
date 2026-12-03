@@ -4,9 +4,10 @@
 # ADR 0140 in docs/contributor/adr records the rules.
 #
 # Each panel reads the data source testdata, so the file shows no data of this
-# machine. The queries cpu.user and cpu.system of testdata have the names that
-# a later query of the data source sysinfo can take. ADR 0141 records why
-# sysinfo does not answer them yet.
+# machine. The queries cpu.user and cpu.system of testdata have the names of the
+# queries of the data source sysinfo. The built-in dashboard stacks the two
+# queries of sysinfo in the same way. ADR 0150 in docs/contributor/adr records
+# both.
 title = "stacked"
 refresh = "1s"
 

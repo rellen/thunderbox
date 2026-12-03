@@ -32,6 +32,8 @@ ignores the spaces around the name.
 |---|---|---|---|---|
 | `cpu` | The share of the processor in use, across every core. | `percent` | 0 to 100 | none |
 | `cpu.cores` | The share of each core in use. The data source returns one series for each core that the machine reports. | `percent` | 0 to 100 | `core` |
+| `cpu.user` | The share of the processor in user code, in percent of the whole machine. The section "The user share and the system share" below states the rule. | `percent` | 0 to 100 | none |
+| `cpu.system` | The share of the processor in system code, in percent of the whole machine. | `percent` | 0 to 100 | none |
 | `temperature.cores` | The temperature of each core. The section "The temperature of a core" below states the rule. The data source returns one series for each core that `cpu.cores` returns. | `celsius` | 0 to 100 | `core` |
 | `memory` | The share of the memory in use. | `percent` | 0 to 100 | none |
 | `memory.bytes` | The memory in use. The section "The layers of the memory" below states the rule. | `bytes` | 0 to the total memory | none |
@@ -52,7 +54,7 @@ ignores the spaces around the name.
 A query of another name gives this error in the panel:
 
 ```
-The data source returned an error. The sysinfo data source does not hold a signal named "NAME". It holds cpu, cpu.cores, temperature.cores, memory, memory.bytes, memory.cache, memory.free, memory.apps, memory.wired, memory.compressed, swap, swap.bytes, swap.in, swap.out, memory.pressure, network.rx, network.tx, processes.
+The data source returned an error. The sysinfo data source does not hold a signal named "NAME". It holds cpu, cpu.cores, cpu.user, cpu.system, temperature.cores, memory, memory.bytes, memory.cache, memory.free, memory.apps, memory.wired, memory.compressed, swap, swap.bytes, swap.in, swap.out, memory.pressure, network.rx, network.tx, processes.
 ```
 
 ## Answer of a signal
@@ -76,6 +78,42 @@ frame:
 The machine decides what the list of the cores holds. It reports one entry for
 each stream of instructions that it can run. A machine that runs two streams on
 one piece of hardware therefore reports two entries for that piece.
+
+## The user share and the system share
+
+The queries `cpu.user` and `cpu.system` split the share of the processor in use
+into two parts. A chart can stack them. The data source reads the ticks of the
+processor. A share is the difference of two reads, divided by the difference of
+the total ticks. The first sample adds no point, because one read gives no
+share.
+
+| share | Linux, from `/proc/stat` | macOS, from `host_processor_info` |
+|---|---|---|
+| `cpu.user` | `user + nice` | the user ticks and the nice ticks |
+| `cpu.system` | `system + irq + softirq` | the system ticks |
+| the total | `user + nice + system + idle + iowait + irq + softirq + steal` | the user, system, idle, and nice ticks |
+
+- The Linux kernel counts `guest` in `user`, and `guest_nice` in `nice`. The
+  total therefore leaves them out.
+- Each share is a part of the whole machine. A machine of 8 cores that runs one
+  core in user code shows 12.5 percent.
+- A step that goes back adds no point. A restart of the machine does it, and on
+  macOS the counter of one core wraps. The next step uses the new read as its
+  start.
+- A system that is neither Linux nor macOS, and a read that fails, add no point.
+  The answer then holds an empty series and no error.
+- The sum of the two shares can be a little smaller than the query `cpu`, and it
+  never exceeds 100. On one Mac, the difference between `cpu` and the sum had a
+  mean of 0.03 percentage points over 60 samples, and the largest difference
+  was 0.29. On Linux, the crate `sysinfo` also counts the steal time as busy
+  time, so the difference there is about the share of steal time. Nobody
+  measured that on a Linux machine.
+- The Linux rule is not measured. A person who owns a Linux machine can help.
+  Report the first line of `/proc/stat` when a chart looks wrong.
+- The built-in dashboard stacks the two shares in its panel `user+system`.
+- On macOS, the call needs `unsafe` code. The same module as the memory
+  statistics holds it, and [architecture decision record 0150](../../../contributor/adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md)
+  states the rule.
 
 ## The layers of the memory
 
@@ -399,6 +437,9 @@ The data source states no longest wait. thunderbox therefore waits 60 seconds.
 - [Architecture decision record 0144](../../../contributor/adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md)
   states why the data source gives the layers of the memory and the swap area
   in bytes.
+- [Architecture decision record 0150](../../../contributor/adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md)
+  states why the data source gives the user share and the system share of the
+  processor.
 - [Architecture decision record 0148](../../../contributor/adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md)
   states why one module of the data source holds `unsafe` code for macOS.
 - [Architecture decision record 0083](../../../contributor/adr/0083-a-column-can-hold-identifiers.md)

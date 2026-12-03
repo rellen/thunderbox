@@ -118,6 +118,7 @@
 // needs a `SAFETY` comment.
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+mod cpu_times;
 mod history;
 mod kernel;
 #[cfg(target_os = "macos")]
@@ -679,6 +680,8 @@ mod tests {
         let source = SysinfoSource::new();
         for expr in [
             "cpu",
+            "cpu.user",
+            "cpu.system",
             "memory",
             "memory.bytes",
             "memory.cache",
@@ -1119,6 +1122,89 @@ mod tests {
         let frames = ask(&source, "swap.in", 1_002_000).expect("The query must answer.");
         let (values, _) = only_series(&frames);
         assert!(values[0].expect("The answer must hold a number.") >= 0.0);
+    }
+
+    /// Makes the sampler of a source report made-up ticks of the processor.
+    fn pretend_cpu(source: &SysinfoSource, times: Option<crate::cpu_times::CpuTimes>) {
+        source.inner.lock().unwrap().sampler.cpu_override = Some(times);
+    }
+
+    fn cpu_ticks(user: u64, system: u64, total: u64) -> crate::cpu_times::CpuTimes {
+        crate::cpu_times::CpuTimes {
+            user,
+            system,
+            total,
+        }
+    }
+
+    #[test]
+    fn the_shares_of_the_processor_need_two_samples_and_then_answer_in_percent() {
+        let source = SysinfoSource::new();
+        pretend_cpu(&source, Some(cpu_ticks(100, 50, 1000)));
+        let first = ask(&source, "cpu.user", 1_000_000).expect("The query must answer.");
+        assert!(first[0].is_empty(), "One read of the ticks gives no share.");
+
+        std::thread::sleep(MIN_SAMPLE_GAP);
+        pretend_cpu(&source, Some(cpu_ticks(130, 60, 1100)));
+        let user = ask(&source, "cpu.user", 1_002_000).expect("The query must answer.");
+        let (values, config) = only_series(&user);
+        assert_eq!(values, vec![Some(30.0)]);
+        assert_eq!(config.unit.as_deref(), Some("percent"));
+        assert_eq!((config.min, config.max), (Some(0.0), Some(100.0)));
+        let system = ask(&source, "cpu.system", 1_002_000).expect("The query must answer.");
+        assert_eq!(only_series(&system).0, vec![Some(10.0)]);
+    }
+
+    #[test]
+    fn a_system_with_no_cpu_times_answers_an_empty_series_and_no_error() {
+        let source = SysinfoSource::new();
+        pretend_cpu(&source, None);
+        for expr in ["cpu.user", "cpu.system"] {
+            let frames = ask(&source, expr, 1_000_000)
+                .unwrap_or_else(|error| panic!("{expr} must not return an error. {error}"));
+            assert!(frames[0].is_empty(), "{expr} must answer no point.");
+        }
+    }
+
+    /// The real machine. The test states no number of the machine.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn on_this_machine_the_two_shares_stay_inside_the_range_and_fit_in_one_machine() {
+        let source = SysinfoSource::new();
+        let mut now = 1_000_000;
+        ask(&source, "cpu.user", now).expect("The query must answer.");
+        for _ in 0..3 {
+            std::thread::sleep(MIN_SAMPLE_GAP);
+            now += 300;
+            let user = ask(&source, "cpu.user", now).expect("The query must answer.");
+            let system = ask(&source, "cpu.system", now).expect("The query must answer.");
+            let user = only_series(&user).0;
+            let system = only_series(&system).0;
+            let (u, s) = (
+                user.last().unwrap().unwrap(),
+                system.last().unwrap().unwrap(),
+            );
+            assert!(
+                (0.0..=100.0).contains(&u) && (0.0..=100.0).contains(&s),
+                "{u} {s}"
+            );
+            assert!(
+                u + s <= 100.5,
+                "The shares must fit in the machine. {u} {s}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_list_of_the_queries_holds_the_new_names_of_the_processor() {
+        let names = block_on(SysinfoSource::new().label_values("")).unwrap();
+        for name in ["cpu.user", "cpu.system"] {
+            assert!(names.contains(&name.to_string()), "{name} is missing.");
+        }
+        let error = ask(&SysinfoSource::new(), "cheese", 1_000_000)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("cpu.system"), "{error}");
     }
 
     #[test]

@@ -1,16 +1,18 @@
-//! The call to the kernel of macOS that gives the memory statistics.
+//! The calls to the kernel of macOS that give the memory statistics and the
+//! ticks of the processor.
 //!
 //! This module is the only place of the product code that holds `unsafe`
 //! code. Each `unsafe` block holds one call, and a `SAFETY` comment states why
-//! that call is sound. The function [`read`] returns a plain structure of
-//! numbers, and no type of the crate `libc` leaves this module. ADR 0148 in
-//! `docs/contributor/adr` records the rule.
+//! that call is sound. The functions [`read`] and [`read_cpu`] return a plain
+//! structure of numbers, and no type of the crate `libc` leaves this module. ADR
+//! 0148 and ADR 0150 in `docs/contributor/adr` record the rule.
 
 // The crate `libc` 0.2.189 marks `mach_host_self` and `mach_task_self_` as
 // deprecated, and it names the crate `mach2` instead. That crate is a new package
 // of `Cargo.lock`, and ADR 0148 does not take it. The two items still work.
 #![allow(deprecated)]
 
+use crate::cpu_times::{CpuTimes, from_mac_ticks};
 use crate::vm_counts::VmCounts;
 
 /// The code that a call of the kernel returns when it succeeds.
@@ -28,6 +30,26 @@ unsafe extern "C" {
     ) -> libc::kern_return_t;
 }
 
+/// Returns a send right to the port of this host. The caller must pass it to
+/// [`release_port`].
+fn host_port() -> libc::mach_port_t {
+    // SAFETY: `mach_host_self` takes no argument and returns a send right to the
+    // port of this host. It reads no memory of this program. The caller
+    // releases the right with `release_port`.
+    unsafe { libc::mach_host_self() }
+}
+
+/// Releases a send right that [`host_port`] returned. A call that keeps the
+/// right leaks one send right on each call.
+fn release_port(host: libc::mach_port_t) {
+    // SAFETY: `mach_task_self_` is a static that the system library sets before
+    // `main` runs, and this read copies one number. `host` is a send right that
+    // `mach_host_self` gave to this task, and the caller does not use it after
+    // this call.
+    let released = unsafe { mach_port_deallocate(libc::mach_task_self_, host) };
+    debug_assert_eq!(released, KERN_SUCCESS);
+}
+
 /// Reads the memory statistics of the machine.
 ///
 /// The function releases the port that it asks for on each call. A function
@@ -38,10 +60,7 @@ unsafe extern "C" {
 /// This function returns the code of the kernel when the call
 /// `host_statistics64` fails.
 pub fn read() -> Result<VmCounts, i32> {
-    // SAFETY: `mach_host_self` takes no argument and returns a send right to the
-    // port of this host. It reads no memory of this program. The function
-    // releases the right below.
-    let host = unsafe { libc::mach_host_self() };
+    let host = host_port();
 
     let mut stats = std::mem::MaybeUninit::<libc::vm_statistics64>::zeroed();
     let mut count = libc::HOST_VM_INFO64_COUNT;
@@ -59,12 +78,7 @@ pub fn read() -> Result<VmCounts, i32> {
         )
     };
 
-    // SAFETY: `mach_task_self_` is a static that the system library sets before
-    // `main` runs, and this read copies one number. `host` is a send right that
-    // `mach_host_self` gave to this task, and nothing else uses it after this
-    // call.
-    let released = unsafe { mach_port_deallocate(libc::mach_task_self_, host) };
-    debug_assert_eq!(released, KERN_SUCCESS);
+    release_port(host);
 
     if code != KERN_SUCCESS {
         return Err(code);
@@ -89,6 +103,67 @@ pub fn read() -> Result<VmCounts, i32> {
         swapins: stats.swapins,
         swapouts: stats.swapouts,
     })
+}
+
+/// Reads the ticks of the processor, summed over every core.
+///
+/// The call `host_processor_info` returns an array that the kernel allocates in
+/// this program. The function copies the numbers, and it frees the array with
+/// `vm_deallocate`. The counter of one core has 32 bits, so it can wrap. The
+/// function [`crate::cpu_times::cpu_shares`] gives no share for a step that
+/// goes back.
+///
+/// # Errors
+///
+/// This function returns the code of the kernel when the call
+/// `host_processor_info` fails.
+pub fn read_cpu() -> Result<CpuTimes, i32> {
+    let host = host_port();
+
+    let mut cores: libc::natural_t = 0;
+    let mut info: libc::processor_info_array_t = std::ptr::null_mut();
+    let mut count: libc::mach_msg_type_number_t = 0;
+    // SAFETY: `host` is the port that `host_port` returned. The three out
+    // arguments are numbers and a pointer of this function, and each lives to the
+    // end of this function. The flavor `PROCESSOR_CPU_LOAD_INFO` makes the call
+    // write three things: the count of cores, a pointer to an array that the
+    // kernel allocates, and the number of `integer_t` values in that array.
+    let code = unsafe {
+        libc::host_processor_info(
+            host,
+            libc::PROCESSOR_CPU_LOAD_INFO,
+            &mut cores,
+            &mut info,
+            &mut count,
+        )
+    };
+    release_port(host);
+    if code != KERN_SUCCESS {
+        return Err(code);
+    }
+
+    // SAFETY: the call above succeeded, so `info` points to `count` values of
+    // type `integer_t` that the kernel wrote. The values stay valid until the
+    // `vm_deallocate` call below, and the copy ends before that call. The
+    // values are whole numbers, and `u32` has the same size as `integer_t`.
+    let ticks: Vec<u32> =
+        unsafe { std::slice::from_raw_parts(info.cast::<u32>(), count as usize) }.to_vec();
+
+    let bytes = count as usize * std::mem::size_of::<libc::integer_t>();
+    // SAFETY: `info` and `bytes` are the address and the size of the array.
+    // The kernel allocated the array in this task, and nothing reads it after
+    // this call. `mach_task_self_` is a static that the system library sets before
+    // `main` runs, and this read copies one number.
+    let freed = unsafe {
+        libc::vm_deallocate(
+            libc::mach_task_self_,
+            info as libc::vm_address_t,
+            bytes as libc::vm_size_t,
+        )
+    };
+    debug_assert_eq!(freed, KERN_SUCCESS);
+
+    Ok(from_mac_ticks(&ticks))
 }
 
 #[cfg(test)]
@@ -126,6 +201,56 @@ mod tests {
             (ours - theirs).abs() < 0.1 * total,
             "The two rules disagree. ours {ours}, theirs {theirs}"
         );
+    }
+
+    #[test]
+    fn two_real_reads_of_the_processor_give_shares_inside_the_range() {
+        let first = read_cpu().expect("The first call must succeed.");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let second = read_cpu().expect("The second call must succeed.");
+        let (user, system) = crate::cpu_times::cpu_shares(first, second)
+            .expect("Two reads 300 ms apart must give a share.");
+        assert!((0.0..=100.0).contains(&user), "{user}");
+        assert!((0.0..=100.0).contains(&system), "{system}");
+        assert!(
+            user + system <= 100.5,
+            "The two shares must not exceed the machine. {user} {system}"
+        );
+    }
+
+    #[test]
+    fn many_reads_of_the_processor_do_not_grow_the_memory_of_the_program() {
+        let pid = sysinfo::get_current_pid().expect("The program has a number.");
+        let resident = || {
+            let mut system = sysinfo::System::new();
+            system.refresh_processes_specifics(
+                sysinfo::ProcessesToUpdate::Some(&[pid]),
+                true,
+                sysinfo::ProcessRefreshKind::nothing().with_memory(),
+            );
+            system
+                .process(pid)
+                .expect("The program is running.")
+                .memory()
+        };
+        read_cpu().expect("The call must succeed.");
+        let before = resident();
+        // A leaked array takes one page of 16 KiB or more in each call.
+        for _ in 0..3_000 {
+            read_cpu().expect("Each call must succeed.");
+        }
+        let after = resident();
+        assert!(
+            after.saturating_sub(before) < 16 * 1024 * 1024,
+            "A call of `read_cpu` must free its array. before {before}, after {after}"
+        );
+    }
+
+    #[test]
+    fn the_real_ticks_never_go_back_between_two_reads() {
+        let first = read_cpu().expect("The first call must succeed.");
+        let second = read_cpu().expect("The second call must succeed.");
+        assert!(second.total >= first.total);
     }
 
     #[test]

@@ -28,21 +28,32 @@ grid = { x = 0, y = 0, w = 16, h = 7 }
 source = "machine"
 expr = "cpu"
 
+# The two bands show where the time of the processor goes. The share of user
+# code lies at the bottom, and the share of system code lies on top of it. The
+# upper edge of the top band is the whole share of use. The title names the
+# bands in that order, because a panel of 7 rows is too small for a legend.
+# The key z shows the legend on the whole screen. ADR 0150 in
+# docs/contributor/adr records why this panel stands in the place of the stat
+# panel cpu now.
 [[panel]]
-title = "cpu now"
-kind = "stat"
+title = "user+system"
+kind = "timeseries"
 unit = "percent"
-decimals = 0
+min = 0
+max = 100
+stack_series = true
+# The labels of the axis of time stand in the line of that axis, as in the panel
+# cpu, so both plots have the same height.
+time_labels = "in the line"
 grid = { x = 16, y = 0, w = 8, h = 7 }
-[[panel.threshold]]
-value = 60.0
-color = "warning"
-[[panel.threshold]]
-value = 85.0
-color = "critical"
 [[panel.target]]
 source = "machine"
-expr = "cpu"
+expr = "cpu.user"
+legend = "user"
+[[panel.target]]
+source = "machine"
+expr = "cpu.system"
+legend = "system"
 
 [[panel]]
 title = "memory"

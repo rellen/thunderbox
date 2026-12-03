@@ -2158,7 +2158,12 @@ mod tests {
 
     /// The default dashboard is the demonstration of thunderbox. A person who
     /// runs the program with no file must see every type of panel that shows
-    /// data.
+    /// data, except the stat panel.
+    ///
+    /// The stat panel `cpu now` left the default dashboard. The stacked chart
+    /// `user+system` took its place (ADR 0150 in `docs/contributor/adr`).
+    /// `dashboards/rows.toml` and the reference page of the stat panel
+    /// demonstrate the stat panel instead.
     ///
     /// A row panel shows no data, and the list below leaves it out. Each row
     /// panel takes one line of a terminal, and the default dashboard must fit a
@@ -2175,7 +2180,6 @@ mod tests {
         let dash = load_dashboard(None).expect("The default dashboard must be correct.");
         for kind in [
             PanelKind::TimeSeries,
-            PanelKind::Stat,
             PanelKind::Gauge,
             PanelKind::Table,
             PanelKind::Top,
@@ -2186,6 +2190,10 @@ mod tests {
                 "The default dashboard must hold a panel of the type {kind:?}."
             );
         }
+        assert!(
+            dash.panels.iter().all(|p| p.kind != PanelKind::Stat),
+            "The stat panel cpu now left the default dashboard."
+        );
     }
 
     /// A dashboard that holds a row panel adds the key that collapses it. The

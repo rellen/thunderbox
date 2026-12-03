@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Proposed |
+| Status | Superseded by [0150](0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md) |
 | Recorded | 2026-12-03 |
 | Source | new |
 | Code | The shapes `CpuUser` and `CpuSystem` in `crates/thunderbox-source-testdata/src/lib.rs`. `dashboards/stacked.toml`. |

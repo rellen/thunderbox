@@ -3,6 +3,7 @@
 use sysinfo::{MemoryRefreshKind, Networks, RefreshKind, System};
 use thunderbox_core::{Error, Result, Timestamp};
 
+use crate::cpu_times::{CpuTimes, cpu_shares};
 use crate::history::History;
 use crate::kernel::{self, KernelNumbers, SwapCounters, swap_rate};
 use crate::memory::{layers, layers_from_cache};
@@ -36,6 +37,12 @@ pub enum Signal {
     Cpu,
     /// The share of each core in use. One series for each core.
     CpuCores,
+    /// The share of the processor in user code, in percent of the whole
+    /// machine.
+    CpuUser,
+    /// The share of the processor in system code, in percent of the whole
+    /// machine.
+    CpuSystem,
     /// The temperature of each core. One series for each core.
     ///
     /// The store holds `f64::NAN` for a core that has no temperature. The
@@ -83,6 +90,8 @@ impl Signal {
         &[
             "cpu",
             "cpu.cores",
+            "cpu.user",
+            "cpu.system",
             "temperature.cores",
             "memory",
             "memory.bytes",
@@ -110,6 +119,8 @@ impl Signal {
         match expr.trim() {
             "cpu" => Ok(Self::Cpu),
             "cpu.cores" => Ok(Self::CpuCores),
+            "cpu.user" => Ok(Self::CpuUser),
+            "cpu.system" => Ok(Self::CpuSystem),
             "temperature.cores" => Ok(Self::TemperatureCores),
             "memory" => Ok(Self::Memory),
             "memory.bytes" => Ok(Self::MemoryBytes),
@@ -173,6 +184,8 @@ impl Signal {
         match self {
             Self::Cpu => "cpu",
             Self::CpuCores => CORE_PREFIX,
+            Self::CpuUser => "cpu.user",
+            Self::CpuSystem => "cpu.system",
             Self::TemperatureCores => TEMPERATURE_PREFIX,
             Self::Memory => "memory",
             Self::MemoryBytes => "memory.bytes",
@@ -204,9 +217,13 @@ impl Signal {
     /// Returns the name of the unit that a panel uses to format a value.
     pub fn unit(self) -> &'static str {
         match self {
-            Self::Cpu | Self::CpuCores | Self::Memory | Self::Swap | Self::MemoryPressure => {
-                "percent"
-            }
+            Self::Cpu
+            | Self::CpuCores
+            | Self::CpuUser
+            | Self::CpuSystem
+            | Self::Memory
+            | Self::Swap
+            | Self::MemoryPressure => "percent",
             Self::TemperatureCores => "celsius",
             Self::MemoryBytes
             | Self::MemoryCache
@@ -235,6 +252,8 @@ impl Signal {
         match self {
             Self::Cpu
             | Self::CpuCores
+            | Self::CpuUser
+            | Self::CpuSystem
             | Self::TemperatureCores
             | Self::Memory
             | Self::Swap
@@ -402,6 +421,27 @@ pub fn record_memory(history: &mut History, at: Timestamp, numbers: MemoryNumber
     }
 }
 
+/// Adds the shares of the processor to the store.
+///
+/// `last` holds the times of the sample before. The first sample adds no point,
+/// because one read of the ticks gives no share. A system that gives no times
+/// adds no point, and it drops the times of the sample before. A query of
+/// `cpu.user` or `cpu.system` then returns an empty series and no error.
+pub fn record_cpu(
+    history: &mut History,
+    at: Timestamp,
+    now: Option<CpuTimes>,
+    last: &mut Option<CpuTimes>,
+) {
+    if let (Some(before), Some(after)) = (*last, now)
+        && let Some((user, system)) = cpu_shares(before, after)
+    {
+        history.push("cpu.user", at, user);
+        history.push("cpu.system", at, system);
+    }
+    *last = now;
+}
+
 /// Adds the samples of the kernel numbers to the store.
 ///
 /// `last` holds the counters of the swap traffic from the sample before. The
@@ -443,6 +483,8 @@ pub struct Sampler {
     sensors: Option<SensorReader>,
     /// The totals of the last sample.
     totals: Totals,
+    /// The ticks of the processor at the last sample.
+    last_cpu: Option<CpuTimes>,
     /// The counters of the swap traffic at the last sample.
     last_swap: Option<(Timestamp, SwapCounters)>,
     /// The size of a memory page, in bytes.
@@ -454,6 +496,10 @@ pub struct Sampler {
     /// inner `None` states a system that gives no counts.
     #[cfg(test)]
     pub(crate) vm_override: Option<Option<VmCounts>>,
+    /// The ticks of the processor that a test states in place of the machine.
+    /// The inner `None` states a system that gives no ticks.
+    #[cfg(test)]
+    pub(crate) cpu_override: Option<Option<CpuTimes>>,
     /// The numbers that a test states in place of the machine.
     #[cfg(test)]
     pub(crate) memory_override: Option<MemoryNumbers>,
@@ -487,12 +533,15 @@ impl Sampler {
             last_at: None,
             sensors: None,
             totals: Totals::default(),
+            last_cpu: None,
             last_swap: None,
             page_size: kernel::page_size(),
             #[cfg(test)]
             kernel_override: None,
             #[cfg(test)]
             vm_override: None,
+            #[cfg(test)]
+            cpu_override: None,
             #[cfg(test)]
             memory_override: None,
         }
@@ -501,6 +550,15 @@ impl Sampler {
     /// Returns the totals of the last sample.
     pub fn totals(&self) -> Totals {
         self.totals
+    }
+
+    /// Reads the ticks of the processor, or the ticks that a test stated.
+    fn read_cpu_times(&self) -> Option<CpuTimes> {
+        #[cfg(test)]
+        if let Some(times) = self.cpu_override {
+            return times;
+        }
+        crate::cpu_times::read()
     }
 
     /// Reads the memory statistics of macOS. Every other system gives none, and
@@ -581,6 +639,8 @@ impl Sampler {
         self.networks.refresh(true);
 
         history.push("cpu", at, f64::from(self.system.global_cpu_usage()));
+        let times = self.read_cpu_times();
+        record_cpu(history, at, times, &mut self.last_cpu);
         for (index, cpu) in self.system.cpus().iter().enumerate() {
             history.push(
                 &format!("{CORE_PREFIX}{index}"),
@@ -1087,6 +1147,73 @@ mod tests {
             assert!(range_of(&history, name).is_empty(), "{name}");
         }
         assert_eq!(last, None, "A lost number must drop the baseline.");
+    }
+
+    fn times(user: u64, system: u64, total: u64) -> CpuTimes {
+        CpuTimes {
+            user,
+            system,
+            total,
+        }
+    }
+
+    #[test]
+    fn the_first_cpu_sample_adds_no_share() {
+        let mut history = History::new();
+        let mut last = None;
+        record_cpu(&mut history, 1_000, Some(times(10, 5, 100)), &mut last);
+        assert!(range_of(&history, "cpu.user").is_empty());
+        assert!(range_of(&history, "cpu.system").is_empty());
+        assert_eq!(last, Some(times(10, 5, 100)));
+    }
+
+    #[test]
+    fn the_second_cpu_sample_adds_the_two_shares_of_the_difference() {
+        let mut history = History::new();
+        let mut last = None;
+        record_cpu(&mut history, 1_000, Some(times(10, 5, 100)), &mut last);
+        record_cpu(&mut history, 2_000, Some(times(40, 15, 200)), &mut last);
+        assert_eq!(range_of(&history, "cpu.user"), vec![(2_000, 30.0)]);
+        assert_eq!(range_of(&history, "cpu.system"), vec![(2_000, 10.0)]);
+    }
+
+    #[test]
+    fn a_cpu_count_that_goes_back_adds_no_point_and_starts_a_new_baseline() {
+        let mut history = History::new();
+        let mut last = None;
+        for (at, user, total) in [(1_000, 500, 1000), (2_000, 5, 20), (3_000, 15, 120)] {
+            record_cpu(&mut history, at, Some(times(user, 0, total)), &mut last);
+        }
+        assert_eq!(range_of(&history, "cpu.user"), vec![(3_000, 10.0)]);
+    }
+
+    #[test]
+    fn a_system_with_no_cpu_times_adds_no_point_and_drops_the_baseline() {
+        let mut history = History::new();
+        let mut last = Some(times(1, 1, 10));
+        record_cpu(&mut history, 1_000, None, &mut last);
+        assert!(range_of(&history, "cpu.user").is_empty());
+        assert!(range_of(&history, "cpu.system").is_empty());
+        assert_eq!(last, None);
+        record_cpu(&mut history, 2_000, Some(times(5, 5, 50)), &mut last);
+        assert!(
+            range_of(&history, "cpu.user").is_empty(),
+            "A step after a lost read must add no point."
+        );
+    }
+
+    #[test]
+    fn the_shares_of_the_processor_state_their_unit_and_their_limits() {
+        for signal in [Signal::CpuUser, Signal::CpuSystem] {
+            assert_eq!(signal.unit(), "percent");
+            assert_eq!(signal.min(), Some(0.0));
+            assert_eq!(signal.declared_max(Totals::default()), Some(100.0));
+            assert!(signal.series_labels("x").is_empty());
+        }
+        for name in ["cpu.user", "cpu.system"] {
+            assert!(Signal::names().contains(&name), "{name}");
+            assert!(Signal::parse(name).is_ok(), "{name}");
+        }
     }
 
     #[test]

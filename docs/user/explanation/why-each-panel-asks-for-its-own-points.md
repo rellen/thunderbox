@@ -60,10 +60,10 @@ runtime reads the width of each panel, and not the width of the whole screen.
 
 The default dashboard on a terminal of 110 cells shows the effect. The chart
 `cpu` holds 16 columns of the grid, which are 73 cells. It asks for 146 points.
-The stat panel `cpu now` beside it holds 8 columns, which are 37 cells. It asks
+The chart `user+system` beside it holds 8 columns, which are 37 cells. It asks
 for 74 points.
 
-Each panel once asked for the points of the whole width. The stat panel then
+Each panel once asked for the points of the whole width. The narrow panel then
 asked for 220 points, which is about three times the points that it can draw.
 [ADR 0023](../../contributor/adr/0023-each-panel-asks-for-the-points-of-its-own-width.md)
 records that change.

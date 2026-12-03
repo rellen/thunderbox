@@ -181,7 +181,7 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0138](0138-the-dashboard-file-can-state-the-marker-of-a-chart.md) | The dashboard file can state the marker of a chart | Accepted | new |
 | [0139](0139-a-key-shows-the-selected-panel-on-the-whole-screen.md) | A key shows the selected panel on the whole screen | Accepted | new |
 | [0140](0140-a-chart-can-stack-its-series.md) | A chart can stack its series | Accepted | new |
-| [0141](0141-testdata-gives-the-share-of-user-code-and-of-system-code-and-sysinfo-waits-for-a-decision.md) | Testdata gives the share of user code and of system code, and sysinfo waits for a decision | Proposed | new |
+| [0141](0141-testdata-gives-the-share-of-user-code-and-of-system-code-and-sysinfo-waits-for-a-decision.md) | Testdata gives the share of user code and of system code, and sysinfo waits for a decision | Superseded by [0150](0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md) | new |
 | [0142](0142-a-chart-can-write-its-time-labels-in-the-line-of-the-axis-of-time.md) | A chart can write its time labels in the line of the axis of time | Accepted | new |
 | [0143](0143-a-short-plot-writes-the-ends-of-its-value-axis.md) | A short plot writes the ends of its value axis | Accepted | new |
 | [0144](0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md) | The data sources give the categories of the memory for each system | Accepted. [ADR 0148](0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md) replaces the rule for the cache of macOS and the rule for the swap traffic of macOS. | new |
@@ -189,3 +189,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0146](0146-a-bar-of-a-grid-that-is-too-thin-leaves-the-cell.md) | A bar of a grid that is too thin leaves the cell | Accepted | new |
 | [0147](0147-the-range-of-a-window-that-follows-the-clock-behind-reads-in-the-unit-of-its-width.md) | The range of a window that follows the clock behind reads in the unit of its width | Accepted | new |
 | [0148](0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md) | A module of the data source sysinfo reads the memory statistics of macOS with unsafe code | Accepted | The owner of the project answered "Own module with unsafe" on 2026-12-03. |
+| [0150](0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md) | The data source sysinfo reads the user share and the system share of the processor | Accepted | The owner of the project answered "/proc/stat now, macOS as memory" and "Replace `cpu now`" on 2026-12-03. |

@@ -433,6 +433,61 @@ async fn the_grid_of_the_default_dashboard_shows_every_core_of_a_machine_of_8_to
     }
 }
 
+/// The stacked panel `user+system` stands in the place of the old stat panel
+/// `cpu now`: the second panel, at the right of the panel `cpu`. Its two bands
+/// show the share of user code at the bottom and the share of system code on top
+/// of it. ADR 0150 in `docs/contributor/adr` records the change.
+#[test]
+fn the_panel_user_and_system_stands_in_the_place_of_the_panel_cpu_now() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let panel = &dashboard.panels[1];
+    assert_eq!(panel.title, "user+system");
+    assert_eq!(panel.kind, PanelKind::TimeSeries);
+    assert_eq!(
+        panel.stack_series,
+        Some(true),
+        "The panel stacks its bands."
+    );
+    assert_eq!(panel.unit.as_deref(), Some("percent"));
+    assert_eq!((panel.min, panel.max), (Some(0.0), Some(100.0)));
+    assert_eq!(
+        (panel.grid.x, panel.grid.y, panel.grid.w, panel.grid.h),
+        (16, 0, 8, 7),
+        "The panel takes the place of the panel cpu now."
+    );
+    let targets: Vec<(&str, Option<&str>)> = panel
+        .targets
+        .iter()
+        .map(|t| (t.expr.as_str(), t.legend.as_deref()))
+        .collect();
+    assert_eq!(
+        targets,
+        vec![("cpu.user", Some("user")), ("cpu.system", Some("system"))],
+        "The user share lies at the bottom, and the system share lies on top."
+    );
+    assert!(
+        dashboard.panels.iter().all(|p| p.title != "cpu now"),
+        "The stat panel cpu now leaves the built-in dashboard."
+    );
+    assert!(
+        dashboard.panels.iter().all(|p| p.kind != PanelKind::Stat),
+        "No stat panel stays in the built-in dashboard."
+    );
+}
+
+/// Only the panel `user+system` stacks its series. No other panel of the
+/// built-in dashboard does.
+#[test]
+fn only_the_panel_user_and_system_stacks_its_series() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    for panel in &dashboard.panels {
+        let expected = (panel.title == "user+system").then_some(true);
+        assert_eq!(panel.stack_series, expected, "The panel {:?}.", panel.title);
+    }
+}
+
 /// Each panel of the default dashboard stays on the screen of the `app` scene.
 /// A panel that the renderer dropped would leave its title out.
 #[tokio::test]
@@ -766,15 +821,17 @@ fn only_the_panel_of_the_network_states_the_axis_inside() {
     }
 }
 
-/// The panel `cpu` states `time_labels = "in the line"`, so its plot takes the
-/// row of its time labels. No other panel states the field. ADR 0142 in
+/// The panels `cpu` and `user+system` state `time_labels = "in the line"`, so
+/// their plots take the row of their time labels. No other panel states the field. ADR 0142 in
 /// `docs/contributor/adr` records the decision.
 #[test]
-fn only_the_panel_cpu_states_the_time_labels_in_the_line() {
+fn only_the_panels_cpu_and_user_and_system_state_the_time_labels_in_the_line() {
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
     for panel in &dashboard.panels {
-        let expected = (panel.title == "cpu").then_some(thunderbox_core::TimeLabelPlace::InTheLine);
+        let expected = ["cpu", "user+system"]
+            .contains(&panel.title.as_str())
+            .then_some(thunderbox_core::TimeLabelPlace::InTheLine);
         assert_eq!(panel.time_labels, expected, "The panel {:?}.", panel.title);
     }
 }

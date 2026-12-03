@@ -79,8 +79,14 @@ The top row holds two panels:
   panel states `time_labels = "in the line"`. The labels of the axis of time
   therefore stand in the line of that axis, and the plot takes the row below
   the line.
-- The panel `cpu now` shows the same share as one large number. The number is
-  yellow at 60 or more, and it is red at 85 or more.
+- The panel `user+system` splits that share into two bands. The share of user
+  code lies at the bottom, and the share of system code lies on top of it. The
+  upper edge of the top band is the whole share. A program that you run adds to
+  the user band. The work of the operating system on behalf of programs adds to
+  the system band. The panel is too small for a legend, so the title names the
+  bands in the order of the stack. Press `z` to show the legend on the whole
+  screen. The panel shows `no data` for the first second, because the data
+  source needs two samples to measure a share.
 
 ## Step 4: Read the middle row
 
