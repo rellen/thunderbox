@@ -394,6 +394,92 @@ the lower side. The chart follows these rules:
 The end of a side follows the rules of the next section, with one change: the
 lower end of each side is the zero line.
 
+## Stacked chart
+
+A stacked chart draws each series on top of the sum of the series before it.
+The first target lies at the bottom, and the upper edge of the last series is
+the sum of all the series. The band of a series is the part of the plot
+between the upper edge of the series below it and its own upper edge. Each
+band takes the colour of its series. A reader then sees the parts of one
+whole. The share of the processor that user code takes and the share that
+system code takes are an example.
+
+A panel stacks its series when it states `stack_series = true`. The example
+below is a part of a dashboard file, and it does not load alone.
+
+```toml
+[[panel]]
+title = "cpu"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+stack_series = true
+grid = { x = 0, y = 0, w = 12, h = 8 }
+
+[[panel.target]]
+source = "test"
+expr = "cpu.user"
+legend = "user"
+
+[[panel.target]]
+source = "test"
+expr = "cpu.system"
+legend = "system"
+```
+
+![A stacked chart of the share of user code and the share of system code. The share of user code fills the bottom band, and the share of system code fills the band on top of it. At the right, the same two series with no stack start at the bottom and lie one behind the other. Below them, three series fill three bands.](../../../media/stacked_chart.gif)
+
+The chart follows these rules:
+
+- The chart adds the series at each moment where one series holds a point. A
+  series with no point at that moment adds the value of its own line there. Two
+  data sources can therefore give their points at different moments.
+- A hole of a series is a hole of its band and of each band above it. The
+  bands below the hole keep their values. A value of 0 in place of the hole
+  makes the top of the stack fall. A reader then sees a fall that did not
+  happen.
+- A number below 0 adds nothing to the stack. The parts of a whole are never
+  below 0.
+- The axis of values starts at 0. The field `max` of the panel sets the top.
+  A panel can state no `max`. A largest value that the data source attaches to
+  the columns then sets the top, as long as the sum stays at or below it. The
+  total of the memory of a machine is an example. In every other condition, the
+  top is the round number above the largest sum. The field `min` of the panel
+  sets the bottom. The bands start at 0, or at the bottom of the axis when the
+  field `min` lies above 0.
+- A cell holds the dots of every band, so the upper edge of the stack is the
+  line of the sum. A cell of braille or of octants shows one
+  colour. It takes the colour of the band that owns the most of its dots, and
+  a tie goes to the upper band.
+- In each column, a band of one row of dots or more keeps a cell of its own
+  colour where the column has room. It takes a cell where it owns
+  dots from a band that keeps another cell. A thin band therefore shows, also
+  in a short plot. Two thin bands that lie in one cell share that cell, and
+  the band with more dots there shows. A band thinner than one row of dots
+  can show no colour.
+- A cell of half blocks shows the band of each half. The upper half and the
+  lower half of one cell can then hold two bands.
+- A stacked chart is always filled.
+- The legend names the top band first, so its order is the order of the bands
+  on the screen. Each name has the colour of its band.
+- The glyphs `line` and `heavy line` draw no fill. They draw the upper edge of
+  each band. A lower edge wins a cell that two edges share, so a band of 0
+  hides no edge below it.
+- A chart of one series follows the same rules: the axis starts at 0, and a
+  number below 0 counts as 0.
+- The fields `axis`, `value_labels`, and `step` apply as they do for each
+  other chart. A stacked chart of two series or more moves by whole cells while
+  the window moves.
+- Such a panel cannot hold a target that states `below = true`, because a
+  stack starts at the bottom of the axis. It cannot state a gradient, because
+  each band keeps the colour of its series. The page
+  [The dashboard file](../dashboard-file.md#second-step-dashboardvalidate)
+  gives the text of each error.
+
+The guide [Stack the series of a chart](../../how-to/stack-the-series-of-a-chart.md)
+shows a whole dashboard file.
+
 ## Ends of the axis of values
 
 The panel finds each end of the axis with the first rule that applies:
@@ -681,6 +767,7 @@ explains the rule.
 | `time_labels` | The panel draws the labels of the axis of time in this row. The value `"below"` draws them below the line of that axis. The value `"in the line"` writes them into the line, and the plot takes the row below it. A panel that states no value uses `"below"`. The section [Time labels in the line](#time-labels-in-the-line) states the rule. |
 | `step` | The panel takes this width for one step of its grid of time. The value `"exact"` divides the window by the columns of dots of the plot. The value `"round"` takes a round time, such as 1 second. A panel that states no value uses `"exact"`. The section [Grid of time](#grid-of-time) states the rule. |
 | `marker` | The panel draws its chart with this marker. A panel that states no value uses the marker of the dashboard. The section [Field `marker`](#field-marker) states the rule. |
+| `stack_series` | The value `true` draws each series on top of the sum of the series before it. A panel that states no value draws each series from the bottom of the axis. The section [Stacked chart](#stacked-chart) states the rules. |
 | `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. A diverging chart cannot state this field. |
 | `[[panel.target]]` | The panel draws the answer of each target. A target that states `below = true` draws its series below the zero line of a diverging chart. The section [Diverging chart](#diverging-chart) states the rule. |
 
@@ -720,6 +807,9 @@ The legend names each series. The page
   states why a held window labels its axis of time with clock times.
 - [Architecture decision record 0039](../../../contributor/adr/0039-a-stack-of-charts-can-share-one-width.md)
   states why a stack of charts can share one width.
+- [Architecture decision record 0140](../../../contributor/adr/0140-a-chart-can-stack-its-series.md)
+  states the rules of a stacked chart, and the designs that the project
+  rejected.
 - [Architecture decision record 0089](../../../contributor/adr/0089-the-labels-of-the-axis-of-values-stand-at-the-right.md)
   states why the labels of the axis of values stand at the right, and why a
   panel can choose the side.

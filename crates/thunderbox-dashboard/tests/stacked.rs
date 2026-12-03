@@ -198,9 +198,11 @@ async fn example_screen(w: u16, h: u16) -> Buffer {
 #[tokio::test]
 async fn the_example_file_draws_the_share_of_system_code_on_top_of_the_share_of_user_code() {
     let buf = example_screen(80, 24).await;
-    // The panel `cpu` stands at the top left. Its plot ends at the first corner
-    // of two axes.
+    // The panel `cpu` takes the left half. Its plot ends at the corner of its
+    // two axes, which is the lowest corner of the left half. The box of the
+    // legend holds a corner of the same symbol higher up.
     let (axis_x, axis_y) = (0..buf.area.height)
+        .rev()
         .flat_map(|y| (0..buf.area.width / 2).map(move |x| (x, y)))
         .find(|&(x, y)| buf[(x, y)].symbol() == "└")
         .expect("The panel cpu must draw its axes.");

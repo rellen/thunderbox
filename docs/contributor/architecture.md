@@ -499,6 +499,20 @@ so it draws two charts more than a chart with no zero line.
 [ADR 0111](adr/0111-a-chart-can-draw-some-series-below-a-zero-line.md) states
 the rules.
 
+A stacked chart draws each series on top of the sum of the series before it. A
+panel states `stack_series = true`, and `view.rs` passes `Panel::stacks` to the
+chart. The module `bands.rs` of `thunderbox-widgets` holds the arithmetic, and
+it draws nothing. `bands::stack` adds the series at each moment where one
+series holds a point. The functions `dots_of` and `symbol_of` read and write
+the dots of a symbol. `dot_owners` and `column_owners` choose the band of each
+dot and the colour of each cell. `TimeSeriesPanel::plot` puts the sums in
+place of the series (`stack_plot`) before the grid of time. `render_stacked`
+then draws the area of each band into a scratch buffer, and `Stack::paint`
+writes each cell. A cell of braille holds one colour, so a thin band takes a
+cell of its own where the column has room for it. The stack draws `n + 3`
+charts for `n` series, and no chart of the lines.
+[ADR 0140](adr/0140-a-chart-can-stack-its-series.md) states the rules.
+
 ## 7. The layout of the grid
 
 A dashboard places each panel on a grid of 24 columns. The rows of the grid
@@ -747,8 +761,9 @@ Each record of the status Proposed holds one question:
 [0059](adr/0059-version-1-may-need-no-server.md),
 [0060](adr/0060-a-height-that-uncovers-a-panel-asks-every-panel.md),
 [0062](adr/0062-downsamples-promises-a-step-that-no-code-takes.md),
-[0063](adr/0063-a-narrow-top-panel-drops-the-sort-column.md), and
-[0064](adr/0064-plain-http-needs-no-ca-file.md).
+[0063](adr/0063-a-narrow-top-panel-drops-the-sort-column.md),
+[0064](adr/0064-plain-http-needs-no-ca-file.md), and
+[0141](adr/0141-testdata-gives-the-share-of-user-code-and-of-system-code-and-sysinfo-waits-for-a-decision.md).
 [The open findings](open-findings.md) hold the faults that a sweep of the
 repository found, and that no record holds yet.
 
@@ -782,6 +797,7 @@ documents of each feature that exists.
 | the field `gradient` of a panel of numbers | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [numbers and units](../user/reference/numbers-and-units.md#gradient-of-a-number), [how-to](../user/how-to/colour-a-number-by-its-value.md) | 0108 |
 | the field `unit_color` of a panel of numbers and of a part `value` | [numbers and units](../user/reference/numbers-and-units.md#colour-of-the-unit), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/colour-a-number-by-its-value.md#colour-the-unit-too) | 0129, 0134 |
 | the field `below` of a target, and the diverging chart | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [time series panel](../user/reference/panels/timeseries.md#diverging-chart), [how-to](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) | 0096, 0111 |
+| the field `stack_series` of a time series panel, and the stacked chart | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#stacked-chart), [how-to](../user/how-to/stack-the-series-of-a-chart.md) | 0140, 0141 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
 | the grid of time of a chart, and the field `step` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#grid-of-time), [explanation](../user/explanation/why-each-panel-asks-for-its-own-points.md) | 0113 |
 | the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065 |
@@ -815,7 +831,7 @@ documents of each feature that exists.
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |
 | the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135 |
 | the data source prometheus | [tutorial](../user/tutorials/read-a-prometheus-server.md), [how-to](../user/how-to/give-the-prometheus-source-a-ca-file.md), [reference](../user/reference/data-sources/prometheus.md) | 0009, 0033, 0064, 0073 |
-| the data source testdata | [reference](../user/reference/data-sources/testdata.md) | 0010 |
+| the data source testdata | [reference](../user/reference/data-sources/testdata.md) | 0010, 0141 |
 | more than one data source | [how-to](../user/how-to/show-two-data-sources-on-one-dashboard.md) | 0034 |
 | one panel inside another program | [tutorial](../user/tutorials/put-a-panel-inside-your-program.md), [reference](../user/reference/crates.md) | 0004, 0015, 0070 |
 | a dashboard inside another program | [tutorial](../user/tutorials/put-a-dashboard-inside-your-program.md), [explanation](../user/explanation/two-ways-into-another-program.md) | 0015, 0016 |

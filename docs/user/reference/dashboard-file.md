@@ -353,6 +353,7 @@ kind.
 | `bar` | `"full"`, `"half"`, `"third"`, or `"line"` | `"full"` | `bargauge` | The height of each bar. The value `"full"` fills the whole height of the row, and a bar ends on one eighth of a cell. The other values draw a bar in the middle of the row, and a bar ends on one half of a cell. The value `"half"` is half the height of the row, the value `"third"` is one third, and the value `"line"` is a heavy line. The value `"half"` needs a font that knows Unicode 16, and the value `"third"` needs Unicode 13. |
 | `step` | `"exact"` or `"round"` | `"exact"` | `timeseries` | The width of one step of the grid of time of the chart. The value `"exact"` divides the window by the columns of dots of the plot, so the plot shows the window. The value `"round"` takes a round time, such as 1 second, so the chart moves by the same count of columns on each refresh. The plot shows a little more than the window, and the program asks the data source for that time. The page [Time series panel](panels/timeseries.md#grid-of-time) states the rule. |
 | `marker` | text | the marker of the dashboard | `timeseries` | The marker that this chart draws with. The texts are the six texts of the field `marker` of the top level. A chart that states a marker always draws with it, and the key `m` does not change it. The page [Time series panel](panels/timeseries.md#field-marker) states the rule. |
+| `stack_series` | true or false | `false` | `timeseries` | The value `true` draws each series on top of the sum of the series before it. The first target lies at the bottom, and the upper edge of the last band is the sum of all the series. Each series shows as a band of its own colour, and the axis of values starts at 0. The page [Time series panel](panels/timeseries.md#stacked-chart) states the rules, and the guide [Stack the series of a chart](../how-to/stack-the-series-of-a-chart.md) shows an example. |
 | `gradient` | true or false, or a table | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top` | The gradient that colours a chart of one series by the height of each cell, or a number by its value. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
 | `unit_color` | true or false | `false` | `stat`, `gauge`, `bargauge`, `table`, `top` | The value `true` gives the unit of each number the colour of the number. The value `false` draws the unit in the colour of plain text, and only the digits take the colour. A gauge ignores the value where its number stands on the filled part of the bar, because that number is dark. The page [Numbers and units](numbers-and-units.md#colour-of-the-unit) states the rule. |
 | `by` | text | required for `grid` | `grid` | The name of the label that makes the cells of a grid panel. The panel makes one cell for each value of that label. The name must not be empty. |
@@ -386,10 +387,10 @@ These rules apply to the fields of a panel:
 - A panel ignores a field that its kind does not read, with these exceptions.
   The program rejects `sort` on a panel that is not a top panel. It rejects
   `left` and `widths` on a panel that is not a table panel or a top panel. It rejects
-  `value_labels`, `axis`, `time_labels`, and `step` on a panel that is not a
-  time series panel. It rejects `value_labels` on a panel that states an `axis`
-  other than `"full"`. It rejects `time_labels` on a panel that states the
-  `axis` `"inside"` or `"inside right"`. It
+  `value_labels`, `axis`, `time_labels`, `step`, and `stack_series` on a panel
+  that is not a time series panel. It rejects `value_labels` on a panel that
+  states an `axis` other than `"full"`. It rejects `time_labels` on a panel that
+  states the `axis` `"inside"` or `"inside right"`. It
   rejects `bar` on a panel that is not a bar gauge panel. It rejects
   `gradient` on a row panel and on a grid panel. It rejects `unit_color = true` on a
   time series panel, on a row panel, and on a grid panel. It rejects `collapsed` on a
@@ -399,6 +400,9 @@ These rules apply to the fields of a panel:
   is not a time series panel.
 - A time series panel whose target states `below = true` draws a diverging
   chart. Such a panel cannot state `min`, and it cannot state a gradient.
+- A time series panel that states `stack_series = true` draws a stacked chart.
+  Such a panel cannot hold a target that states `below = true`, and it cannot
+  state a gradient.
 - A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a
   gradient or a threshold, and not both. One of the two decides the colour of
   a number.
@@ -738,6 +742,9 @@ table `[time]`. Both texts name the same moment.
 | A target of a panel that is not a time series panel states `below = true`. | `panel "NAME" states the field below for a target. Only a panel of the kind timeseries draws a series below a zero line` |
 | A panel states the field `min`, and one of its targets states `below = true`. | `panel "NAME" states the field min, and a target of it draws below the zero line. Each side of that chart starts at the zero line` |
 | A panel states a gradient, and one of its targets states `below = true`. | `panel "NAME" states a gradient, and a target of it draws below the zero line. That chart keeps the colour of each series` |
+| A panel that is not a time series panel states the field `stack_series`. | `panel "NAME" states the field stack_series. Only a panel of the kind timeseries reads that field` |
+| A panel states `stack_series = true`, and one of its targets states `below = true`. | `panel "NAME" states the field stack_series, and a target of it draws below the zero line. A stack starts at the bottom of the axis` |
+| A panel states `stack_series = true` and a gradient. | `panel "NAME" states the field stack_series and a gradient. Each band of a stack keeps the colour of its series` |
 | A row panel does not span the whole width of the grid with one row. | `row "NAME" must span the whole grid with one row, as in grid = { x = 0, y = Y, w = 24, h = 1 }` |
 | A row panel holds a target. | `row "NAME" holds a target. A row panel shows no data` |
 | A panel that is not a row panel states the field `collapsed`. | `panel "NAME" states the field collapsed. Only a panel of the kind row reads that field` |

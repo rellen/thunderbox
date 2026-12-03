@@ -40,6 +40,7 @@ the need of the reader. A person who contributes to thunderbox reads
 | [Colour a chart by its height](how-to/colour-a-chart-by-its-height.md) | Add a gradient to a time series panel. |
 | [Colour a number by its value](how-to/colour-a-number-by-its-value.md) | Add a gradient to a panel of numbers. |
 | [Draw the download above and the upload below one line](how-to/draw-the-download-above-and-the-upload-below-one-line.md) | Add the field `below` to a target of a time series panel. |
+| [Stack the series of a chart](how-to/stack-the-series-of-a-chart.md) | Add the field `stack_series` to a time series panel, so each series stands on top of the series before it. |
 | [Draw thin bars with space between them](how-to/draw-thin-bars-with-space-between-them.md) | Give a bar gauge panel bars that are thinner than a row. |
 | [Show an earlier window](how-to/show-an-earlier-window.md) | Move and scale the time range with the keys. |
 | [Show one panel on the whole screen](how-to/show-one-panel-on-the-whole-screen.md) | Show the selected panel alone with the key `z`, and return with `Esc`. |

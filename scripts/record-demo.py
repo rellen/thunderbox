@@ -34,6 +34,9 @@ own list of keys. The scenes are these:
                     corners, under the rule `title_padding = "square"`.
     diverging_chart One diverging chart, with a download above its zero line
                     and an upload below it.
+    stacked_chart   The file dashboards/stacked.toml: a stacked chart of the
+                    share of user code and of system code, the same two series
+                    with no stack, and a stacked chart of three series.
     not_a_terminal  The program with its standard output sent to a file.
     unknown_option  The program with an option that it does not know.
     help            The program with the option `--help`.
@@ -646,6 +649,14 @@ expr = "ramp"
 legend = "series {{series}}"
 """
 
+# The dashboard of the scene `stacked_chart` is the file of the repository, so
+# the picture and the file of the how-to guide show the same panels. Each panel
+# reads the data source testdata, so the scene shows no data of this machine.
+# ADR 0140 in docs/contributor/adr states the rules of the stacked chart.
+STACKED_DASHBOARD = (
+    pathlib.Path(__file__).resolve().parent.parent / "dashboards" / "stacked.toml"
+).read_text()
+
 # The dashboard of the scene `diverging_chart`.
 #
 # The one panel draws a diverging chart, which holds a zero line in the middle
@@ -1026,6 +1037,20 @@ SCENES = {
     },
     # This scene records one diverging chart. The scene sends no key. The
     # download fills up from the zero line, and the upload fills down from it.
+    "stacked_chart": {
+        "program": "target/debug/thunderbox",
+        "dashboard": STACKED_DASHBOARD,
+        "cols": 100,
+        # The panel cpu takes the whole height of the left half. It is then
+        # tall enough for its legend, which names the two bands.
+        "rows": 30,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so each chart is full from the first frame.
+            (4.0, ""),
+            (0.4, "q"),  # Stop the program.
+        ],
+    },
     "diverging_chart": {
         "program": "target/debug/thunderbox",
         "dashboard": DIVERGING_DASHBOARD,

@@ -25,7 +25,8 @@ seed = 7
 
 # This panel shows the whole share of the processor as two bands. The share of
 # user code lies at the bottom, and the share of system code lies on top of it.
-# The upper edge is the whole share. The axis runs from 0 to 100 percent.
+# The upper edge is the whole share. The axis runs from 0 to 100 percent. The
+# panel takes the whole height of the left half, so the legend has room.
 [[panel]]
 title = "cpu"
 kind = "timeseries"
@@ -33,7 +34,7 @@ unit = "percent"
 min = 0
 max = 100
 stack_series = true
-grid = { x = 0, y = 0, w = 12, h = 8 }
+grid = { x = 0, y = 0, w = 12, h = 16 }
 [[panel.target]]
 source = "test"
 expr = "cpu.user"
@@ -43,8 +44,8 @@ source = "test"
 expr = "cpu.system"
 legend = "system"
 
-# This panel shows the same two series with no stack. Each area starts at the
-# bottom of the axis, and the areas lie one behind the other.
+# This panel shows the same two series with no stack, at the top right. Each
+# area starts at the bottom of the axis, and the areas lie one behind the other.
 [[panel]]
 title = "cpu with no stack"
 kind = "timeseries"
@@ -61,8 +62,8 @@ source = "test"
 expr = "cpu.system"
 legend = "system"
 
-# This panel shows three series in three bands. The legend names the top band
-# first. Each series reaches 100, so the panel states a top of 300.
+# This panel shows three series in three bands, at the bottom right. Each
+# series reaches 100, so the panel states a top of 300.
 [[panel]]
 title = "three series"
 kind = "timeseries"
@@ -70,7 +71,7 @@ unit = "percent"
 min = 0
 max = 300
 stack_series = true
-grid = { x = 0, y = 8, w = 24, h = 8 }
+grid = { x = 12, y = 8, w = 12, h = 8 }
 [[panel.target]]
 source = "three"
 expr = "random_walk"

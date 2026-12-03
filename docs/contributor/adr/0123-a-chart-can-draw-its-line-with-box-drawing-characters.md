@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted. [ADR 0138](0138-the-dashboard-file-can-state-the-marker-of-a-chart.md) replaces the rule for the selection of a marker. |
+| Status | Accepted. [ADR 0138](0138-the-dashboard-file-can-state-the-marker-of-a-chart.md) replaces the rule for the selection of a marker. [ADR 0140](0140-a-chart-can-stack-its-series.md) replaces the rule for the order of the lines of a stacked chart. |
 | Recorded | 2026-12-01 |
 | Source | new |
 | Code | `Marker::Line`, `Marker::HeavyLine`, `Marker::is_line`, `Marker::next`, and `Marker::for_small_chart` in `crates/thunderbox-widgets/src/marker.rs`. `line_cell`, `levels`, `draw_line`, and the two sets of characters in `crates/thunderbox-widgets/src/linemarker.rs`. `TimeSeriesPanel::render_line` and `TimeSeriesPanel::legend_datasets` in `crates/thunderbox-widgets/src/timeseries.rs`. The cycle of the key `m` in `crates/thunderbox-dashboard/src/view.rs`. The scene `line_markers` in `scripts/record-demo.py` |
