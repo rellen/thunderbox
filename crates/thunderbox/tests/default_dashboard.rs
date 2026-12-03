@@ -153,17 +153,18 @@ fn only_the_panels_of_the_network_and_of_the_memory_state_the_short_form_of_a_co
 }
 
 /// The panel `network` draws a diverging chart. The download draws above the
-/// zero line, and the upload draws below it. The chart `swap in and out` of the
-/// panel `memory` diverges in the same way. No other panel diverges. ADR 0111
-/// in `docs/contributor/adr` records the decision.
+/// zero line, and the upload draws below it. No other panel diverges, and no
+/// chart of the panel `memory` diverges. ADR 0111 in `docs/contributor/adr`
+/// records the decision, and ADR 0153 removed the swap traffic from the panel
+/// `memory`.
 #[test]
-fn only_the_network_and_the_swap_traffic_diverge_with_the_way_out_below_the_zero_line() {
+fn only_the_network_diverges_with_the_way_out_below_the_zero_line() {
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
     for panel in &dashboard.panels {
         assert_eq!(
             panel.diverges(),
-            ["network", "memory"].contains(&panel.title.as_str()),
+            panel.title == "network",
             "The panel {:?}.",
             panel.title
         );
@@ -175,7 +176,7 @@ fn only_the_network_and_the_swap_traffic_diverge_with_the_way_out_below_the_zero
         .filter(|chart| chart.fields_in(memory).diverges)
         .map(|chart| chart.title.as_str())
         .collect();
-    assert_eq!(diverging, ["swap in and out"]);
+    assert!(diverging.is_empty(), "{diverging:?}");
     let network = dashboard
         .panels
         .iter()
@@ -1062,11 +1063,11 @@ fn memory_panel(dashboard: &Dashboard) -> &thunderbox_core::Panel {
         .expect("The built-in dashboard must hold the panel memory.")
 }
 
-/// The panel `memory` is a strip panel of four charts in the place of the
+/// The panel `memory` is a strip panel of three charts in the place of the
 /// gauge `memory`, with the same size. ADR 0152 in `docs/contributor/adr`
-/// records the decision.
+/// records the decision, and ADR 0153 replaces the charts.
 #[test]
-fn the_panel_memory_is_a_strip_of_four_charts_in_the_place_of_the_gauge() {
+fn the_panel_memory_is_a_strip_of_three_charts_in_the_place_of_the_gauge() {
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
     assert!(
@@ -1107,13 +1108,17 @@ fn the_panel_memory_is_a_strip_of_four_charts_in_the_place_of_the_gauge() {
     assert_eq!(
         charts,
         vec![
-            ("ram", vec!["memory.bytes", "memory.cache"], Some("bytes")),
-            ("swap", vec!["swap.bytes"], Some("bytes")),
             (
-                "swap in and out",
-                vec!["swap.in", "swap.out"],
-                Some("bytes/s")
+                "ram",
+                vec![
+                    "memory.apps",
+                    "memory.wired",
+                    "memory.compressed",
+                    "memory.cache"
+                ],
+                Some("bytes")
             ),
+            ("swap", vec!["swap.bytes"], Some("bytes")),
             ("pressure", vec!["memory.pressure"], Some("percent")),
         ]
     );
@@ -1131,6 +1136,142 @@ fn the_panel_memory_is_a_strip_of_four_charts_in_the_place_of_the_gauge() {
         None,
         "The total that the data source declares is the top of the chart ram."
     );
+}
+
+/// The built-in dashboard holds no chart of the swap traffic, and no target
+/// reads `swap.in` or `swap.out`. ADR 0153 in `docs/contributor/adr` records
+/// the decision. The two queries stay in the data sources.
+#[test]
+fn the_built_in_dashboard_holds_no_chart_of_the_swap_traffic() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let memory = memory_panel(&dashboard);
+    for chart in &memory.charts {
+        assert_ne!(chart.title, "swap in and out", "The chart must leave.");
+    }
+    for panel in &dashboard.panels {
+        for target in &panel.targets {
+            assert!(
+                !["swap.in", "swap.out"].contains(&target.expr.as_str()),
+                "The panel {:?} reads {:?}.",
+                panel.title,
+                target.expr
+            );
+        }
+    }
+    for target in &memory.targets {
+        assert_eq!(target.below, None, "The target {:?}.", target.name);
+    }
+}
+
+/// The chart `ram` holds the four bands in this order, from the bottom: the
+/// memory of programs, the wired memory, the compressed memory, and the cache.
+/// The legends have the same names, so the names fit Linux and macOS.
+#[test]
+fn the_chart_ram_stacks_apps_wired_compressed_and_cache_from_the_bottom() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let memory = memory_panel(&dashboard);
+    let ram = &memory.charts[0];
+    assert_eq!(ram.title, "ram");
+    let bands: Vec<(&str, Option<&str>)> = ram
+        .targets
+        .iter()
+        .map(|name| {
+            let target = memory
+                .targets
+                .iter()
+                .find(|t| t.name.as_deref() == Some(name.as_str()))
+                .expect("Each name names a target.");
+            (target.expr.as_str(), target.legend.as_deref())
+        })
+        .collect();
+    assert_eq!(
+        bands,
+        vec![
+            ("memory.apps", Some("apps")),
+            ("memory.wired", Some("wired")),
+            ("memory.compressed", Some("compressed")),
+            ("memory.cache", Some("cache")),
+        ]
+    );
+}
+
+/// Returns the values of the only series that the data source testdata answers
+/// for a query of the memory, over one day.
+async fn testdata_values(expr: &str) -> Vec<f64> {
+    use thunderbox_core::{Query, QueryRequest, RelativeTime, TimeRange};
+    use thunderbox_source::DataSource;
+    use thunderbox_source_testdata::TestData;
+
+    let range = TimeRange {
+        from: RelativeTime::Absolute(0),
+        to: RelativeTime::Absolute(86_400_000),
+    };
+    let request = QueryRequest::new(
+        Query {
+            source: "machine".into(),
+            expr: expr.into(),
+        },
+        &range,
+        86_400_000,
+        200,
+    );
+    let frames = TestData::new()
+        .query(request)
+        .await
+        .expect("The query must answer.");
+    let (_, numbers) = frames[0].time_series().expect("The frame must hold data.");
+    numbers[0]
+        .values
+        .as_f64()
+        .unwrap()
+        .iter()
+        .map(|v| v.expect("A memory series holds no hole."))
+        .collect()
+}
+
+/// The chart `ram` counts each byte one time. The query `memory.bytes` already
+/// holds the three parts, so the stack must not hold it. The parts and the
+/// cache must add up to the memory in use and the cache of the data source
+/// testdata at each point.
+#[tokio::test]
+async fn no_target_of_the_chart_ram_counts_a_byte_two_times() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let memory = memory_panel(&dashboard);
+    let exprs: Vec<&str> = memory.charts[0]
+        .targets
+        .iter()
+        .map(|name| {
+            memory
+                .targets
+                .iter()
+                .find(|t| t.name.as_deref() == Some(name.as_str()))
+                .map(|t| t.expr.as_str())
+                .expect("Each name names a target.")
+        })
+        .collect();
+    for forbidden in ["memory.bytes", "memory.free"] {
+        assert!(
+            !exprs.contains(&forbidden),
+            "The stack must not hold {forbidden}, which overlaps the other bands. {exprs:?}"
+        );
+    }
+    let mut stack: Vec<Vec<f64>> = Vec::new();
+    for expr in &exprs {
+        stack.push(testdata_values(expr).await);
+    }
+    let used = testdata_values("memory.bytes").await;
+    let cache = testdata_values("memory.cache").await;
+    for i in 0..used.len() {
+        let top: f64 = stack.iter().map(|series| series[i]).sum();
+        assert_eq!(
+            top,
+            used[i] + cache[i],
+            "The top of the stack must be the memory in use plus the cache. Point {i}."
+        );
+    }
 }
 
 /// Draws the built-in dashboard over the data source testdata in an area of
@@ -1230,16 +1371,18 @@ fn axis_columns(rows: &[String]) -> std::collections::BTreeSet<usize> {
 }
 
 /// The panel `memory` of the `app` scene shows the chart `ram` and a note that
-/// counts the three other charts. The key `z` shows them all.
+/// counts the two other charts. The key `z` shows them all.
 #[tokio::test]
 async fn the_panel_memory_shows_the_chart_ram_and_a_note_for_the_other_charts() {
     let screen = draw_the_built_in_dashboard(None).await;
     let rows = rows_of_the_panel(&screen, "memory");
     let dump = rows.join("\n");
-    assert!(rows[1].contains("│ram ■cache"), "{dump}");
+    // The panel is 36 cells wide. The names of four bands do not fit in the
+    // header, so the header keeps the four marks (ADR 0149, decision 12).
+    assert!(rows[1].contains("│ram ■■■■"), "{dump}");
     assert!(!dump.contains("pressure"), "{dump}");
     assert!(
-        rows.last().unwrap().ends_with("3 charts do not fit.╯"),
+        rows.last().unwrap().ends_with("2 charts do not fit.╯"),
         "{dump}"
     );
     assert_eq!(axis_columns(&rows).len(), 1, "{dump}");
@@ -1252,17 +1395,47 @@ async fn the_full_screen_shows_every_chart_of_the_panel_memory_with_one_column()
     let screen = draw_the_built_in_dashboard(Some("memory")).await;
     let rows = rows_of_the_panel(&screen, "memory");
     let dump = rows.join("\n");
-    for header in [
-        "│ram ■cache",
-        "│swap ■used",
-        "│swap in and out ■in",
-        "│pressure ■waits",
-    ] {
+    let ram = rows
+        .iter()
+        .find(|row| row.contains("│ram "))
+        .unwrap_or_else(|| panic!("The full screen must show the chart ram. {dump}"));
+    let at = |name: &str| {
+        ram.find(name)
+            .unwrap_or_else(|| panic!("The header of ram must hold {name:?}. {dump}"))
+    };
+    assert!(
+        at("■cache") < at("■compressed")
+            && at("■compressed") < at("■wired")
+            && at("■wired") < at("■apps"),
+        "The header lists the top band first. {dump}"
+    );
+    for header in ["│swap ■used", "│pressure ■waits"] {
         assert!(
             rows.iter().any(|row| row.contains(header)),
             "The full screen must show the header {header:?}. {dump}"
         );
     }
+    assert!(!dump.contains("swap in and out"), "{dump}");
     assert!(!dump.contains("do not fit"), "{dump}");
     assert_eq!(axis_columns(&rows).len(), 1, "{dump}");
+}
+
+/// The chart `ram` takes more rows than each other chart on the full screen.
+/// Four bands need the most room.
+#[tokio::test]
+async fn on_the_full_screen_the_chart_ram_takes_more_rows_than_each_other_chart() {
+    let screen = draw_the_built_in_dashboard(Some("memory")).await;
+    let rows = rows_of_the_panel(&screen, "memory");
+    let dump = rows.join("\n");
+    let header = |text: &str| {
+        rows.iter()
+            .position(|row| row.contains(text))
+            .unwrap_or_else(|| panic!("The header {text:?} must show. {dump}"))
+    };
+    let (ram, swap, pressure) = (header("│ram "), header("│swap "), header("│pressure "));
+    let heights = [swap - ram, pressure - swap, rows.len() - 1 - pressure];
+    assert!(
+        heights[0] > heights[1] && heights[0] > heights[2],
+        "The chart ram must take the most rows. {heights:?}\n{dump}"
+    );
 }

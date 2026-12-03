@@ -55,24 +55,26 @@ source = "machine"
 expr = "cpu.system"
 legend = "system"
 
-# The strip panel draws four charts, one above the other, inside one border.
+# The strip panel draws three charts, one above the other, inside one border.
 # The line of the value axis of each chart stands in one column, so one moment
 # stands in the same column of every chart. Only the last chart that the panel
 # shows draws the axis of time.
 #
-# The chart ram stacks the memory in use and the cache. The data source states
-# the total memory as the largest value, so that total is the top of the axis,
-# and the empty space above the stack is the free memory. The chart swap shows
-# the swap area in use under the swap total. The chart swap in and out draws
-# the data that moves into memory from the swap area above the zero line, and
-# the data that moves out to the swap area below the line. The chart pressure
-# shows the share of time in which a task waited for memory.
+# The chart ram stacks four bands. From the bottom they are the memory of
+# programs, the wired memory, the compressed memory, and the cache. The first
+# three bands add up to the memory in use, and no byte stands in two bands. The
+# data source gives the three parts on Linux and on macOS, so one file serves
+# both systems. The header of the chart lists the top band first. The data
+# source states the total memory as the largest value, so that total is the top
+# of the axis, and the empty space above the stack is the free memory. The chart
+# swap shows the swap area in use under the swap total. The chart pressure shows
+# the share of time in which a task waited for memory.
 #
 # The panel of 6 rows of the grid shows the chart ram, and a note on its
 # bottom border counts the other charts. The key z shows every chart. A chart
-# with no series leaves: macOS gives no swap traffic and no pressure, and a
-# machine with no swap area gives no swap. One panel then serves each system.
-# ADR 0152 in docs/contributor/adr records the panel.
+# with no series leaves: macOS gives no pressure, and a machine with no swap
+# area gives no swap. One panel then serves each system. ADR 0152 and ADR 0153
+# in docs/contributor/adr record the panel.
 [[panel]]
 title = "memory"
 kind = "strip"
@@ -80,10 +82,20 @@ short = true
 empty_chart = "leaves"
 grid = { x = 0, y = 7, w = 8, h = 6 }
 [[panel.target]]
-name = "used"
+name = "apps"
 source = "machine"
-expr = "memory.bytes"
-legend = "used"
+expr = "memory.apps"
+legend = "apps"
+[[panel.target]]
+name = "wired"
+source = "machine"
+expr = "memory.wired"
+legend = "wired"
+[[panel.target]]
+name = "compressed"
+source = "machine"
+expr = "memory.compressed"
+legend = "compressed"
 [[panel.target]]
 name = "cache"
 source = "machine"
@@ -95,27 +107,16 @@ source = "machine"
 expr = "swap.bytes"
 legend = "used"
 [[panel.target]]
-name = "in"
-source = "machine"
-expr = "swap.in"
-legend = "in"
-[[panel.target]]
-name = "out"
-source = "machine"
-expr = "swap.out"
-legend = "out"
-below = true
-[[panel.target]]
 name = "pressure"
 source = "machine"
 expr = "memory.pressure"
 legend = "waits"
 
-# The chart ram takes three of each six spare rows, and each other chart takes
+# The chart ram takes three of each five spare rows, and each other chart takes
 # one.
 [[panel.chart]]
 title = "ram"
-targets = ["used", "cache"]
+targets = ["apps", "wired", "compressed", "cache"]
 unit = "bytes"
 stack_series = true
 weight = 3
@@ -124,11 +125,6 @@ weight = 3
 title = "swap"
 targets = ["swap"]
 unit = "bytes"
-
-[[panel.chart]]
-title = "swap in and out"
-targets = ["in", "out"]
-unit = "bytes/s"
 
 [[panel.chart]]
 title = "pressure"

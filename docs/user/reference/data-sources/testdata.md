@@ -56,6 +56,9 @@ ignores the spaces around the name.
 | `memory.bytes` | The memory in use of an invented machine that has 16 Gi of memory. It moves slowly between 30 and 65 percent of the total. |
 | `memory.cache` | The cache of the same machine. It moves slowly between 10 and 30 percent of the total. |
 | `memory.free` | The free memory of the same machine. It is what `memory.bytes` and `memory.cache` leave of the total. |
+| `memory.apps` | The memory of programs of the same machine. It is a part of `memory.bytes`, and it moves slowly between 45 and 65 percent of that memory. |
+| `memory.wired` | The wired memory of the same machine. It is what `memory.apps` and `memory.compressed` leave of `memory.bytes`. |
+| `memory.compressed` | The compressed memory of the same machine. It is a part of `memory.bytes`, and it moves slowly between 3 and 15 percent of that memory. |
 | `swap.bytes` | The swap area in use of an invented machine that has 4 Gi of swap. It moves slowly between 5 and 55 percent of the swap total. |
 | `swap.in` | The bytes in each second that move into memory from the swap area. It rests at 0 for long stretches, and it rises in bursts to 20 Mi each second. |
 | `swap.out` | The bytes in each second that move out of memory into the swap area. It follows the same rule as `swap.in`, with its own bursts. |
@@ -65,7 +68,7 @@ ignores the spaces around the name.
 A query of another name gives this error in the panel:
 
 ```
-The data source returned an error. The data source testdata knows no query "NAME". The known queries are random_walk, sine, ramp, gappy, cpu.cores, cpu.user, cpu.system, temperature.cores, memory.bytes, memory.cache, memory.free, swap.bytes, swap.in, swap.out, memory.pressure, and processes.
+The data source returned an error. The data source testdata knows no query "NAME". The known queries are random_walk, sine, ramp, gappy, cpu.cores, cpu.user, cpu.system, temperature.cores, memory.bytes, memory.cache, memory.free, memory.apps, memory.wired, memory.compressed, swap.bytes, swap.in, swap.out, memory.pressure, and processes.
 ```
 
 ## Answer of a signal
@@ -107,7 +110,7 @@ the machine that draws it.
 
 | query | unit | the largest value that its column declares |
 |---|---|---|
-| `memory.bytes`, `memory.cache`, `memory.free` | `bytes` | 16 Gi, the total memory |
+| `memory.bytes`, `memory.cache`, `memory.free`, `memory.apps`, `memory.wired`, `memory.compressed` | `bytes` | 16 Gi, the total memory |
 | `swap.bytes` | `bytes` | 4 Gi, the swap total |
 | `swap.in`, `swap.out` | `bytes/s` | none |
 | `memory.pressure` | `percent` | 100 |
@@ -116,13 +119,19 @@ the machine that draws it.
 - The three layers add up to 16 Gi at each point, and each layer holds whole
   bytes. The free memory is never 0, because the memory in use and the cache
   together stay under 95 percent of the total.
+- The three parts `memory.apps`, `memory.wired`, and `memory.compressed` add up
+  to `memory.bytes` at each point. Each part holds whole bytes, and no part is
+  0. The share of each part moves with a series of numbers of its own. The
+  bands of a stacked chart then keep no fixed ratio.
 - Each query of the memory returns one series with no label, whatever the option
   `series` states. The queries of the data source `sysinfo` do the same.
 - The values depend on the seed, as the other signals do. Two data sources with
   one seed give the same values.
 - The invented numbers hold no data of a machine.
-- The data source `sysinfo` answers an empty series for `swap.in`, `swap.out`,
-  and `memory.pressure` on a system that is not Linux. This data source always
+- The data source `sysinfo` answers an empty series for `memory.pressure` on a
+  system that is not Linux. On a system that is neither Linux nor macOS, it
+  answers an empty series for `swap.in`, `swap.out`, `memory.apps`,
+  `memory.wired`, and `memory.compressed` too. This data source always
   answers numbers, so a scene can draw those charts on every system.
 
 Write `{{series}}` in the `legend` field to give each series a different name.

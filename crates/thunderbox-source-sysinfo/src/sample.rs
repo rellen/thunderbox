@@ -358,6 +358,22 @@ pub struct MemorySplit {
 }
 
 impl MemoryNumbers {
+    /// Returns these numbers with the split of the memory in use that the
+    /// text of `/proc/meminfo` gives.
+    ///
+    /// The memory in use stays as it was. The rule of
+    /// [`crate::memory::split_of_used`] gives the three parts.
+    // Only the version of `read_memory` for Linux calls this method. Its tests run on every system.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn with_meminfo(mut self, info: crate::memory::Meminfo) -> Self {
+        self.split = Some(crate::memory::split_of_used(
+            self.used,
+            info.anon_pages,
+            info.zswap,
+        ));
+        self
+    }
+
     /// Returns these numbers with the memory statistics of macOS applied.
     ///
     /// The memory in use becomes the memory of programs, the wired memory, and
@@ -387,13 +403,17 @@ pub fn record_memory(history: &mut History, at: Timestamp, numbers: MemoryNumber
         None => layers(numbers.total, numbers.used, numbers.free),
     };
     if let Some(split) = numbers.split {
-        // A part of the memory in use stays under the total memory.
+        // The parts stand inside the memory in use, one after the other, so
+        // that a chart which stacks them counts no byte two times.
+        let mut left = parts.used;
         for (name, bytes) in [
             ("memory.apps", split.apps),
             ("memory.wired", split.wired),
             ("memory.compressed", split.compressed),
         ] {
-            history.push(name, at, bytes.min(numbers.total) as f64);
+            let part = bytes.min(left);
+            left -= part;
+            history.push(name, at, part as f64);
         }
     }
     history.push("memory.bytes", at, parts.used as f64);
@@ -593,7 +613,7 @@ impl Sampler {
         if let Some(numbers) = self.memory_override {
             return numbers;
         }
-        MemoryNumbers {
+        let numbers = MemoryNumbers {
             total: self.system.total_memory(),
             used: self.system.used_memory(),
             free: self.system.free_memory(),
@@ -601,7 +621,15 @@ impl Sampler {
             swap_used: self.system.used_swap(),
             cache: None,
             split: None,
+        };
+        #[cfg(target_os = "linux")]
+        if let Some(info) = std::fs::read_to_string("/proc/meminfo")
+            .ok()
+            .and_then(|text| crate::memory::parse_meminfo(&text))
+        {
+            return numbers.with_meminfo(info);
         }
+        numbers
     }
 
     /// Returns true when the sampler reads the sensors.
@@ -949,6 +977,31 @@ mod tests {
             split: Some(MemorySplit {
                 apps: 300,
                 wired: 200,
+                compressed: 100,
+            }),
+            ..Default::default()
+        };
+        record_memory(&mut history, 5_000, numbers);
+        let last = |name: &str| history.range(name, i64::MIN, i64::MAX, 10)[0].1;
+        assert_eq!(last("memory.apps"), 300.0);
+        assert_eq!(last("memory.wired"), 200.0);
+        assert_eq!(last("memory.compressed"), 100.0);
+        assert_eq!(
+            last("memory.apps") + last("memory.wired") + last("memory.compressed"),
+            last("memory.bytes"),
+            "The three parts must add up to the memory in use."
+        );
+    }
+
+    #[test]
+    fn record_memory_cuts_a_split_above_the_memory_in_use_in_the_order_programs_wired_compressed() {
+        let mut history = History::new();
+        let numbers = MemoryNumbers {
+            total: 1000,
+            used: 600,
+            split: Some(MemorySplit {
+                apps: 300,
+                wired: 200,
                 compressed: 5_000,
             }),
             ..Default::default()
@@ -959,9 +1012,52 @@ mod tests {
         assert_eq!(last("memory.wired"), 200.0);
         assert_eq!(
             last("memory.compressed"),
-            1000.0,
-            "A part stays under the total."
+            100.0,
+            "A part must not count a byte that an earlier part counts."
         );
+    }
+
+    #[test]
+    fn a_memory_in_use_above_the_total_cuts_the_parts_to_the_total() {
+        let mut history = History::new();
+        let numbers = MemoryNumbers {
+            total: 1000,
+            used: 1200,
+            split: Some(MemorySplit {
+                apps: 800,
+                wired: 300,
+                compressed: 100,
+            }),
+            ..Default::default()
+        };
+        record_memory(&mut history, 5_000, numbers);
+        let last = |name: &str| history.range(name, i64::MIN, i64::MAX, 10)[0].1;
+        assert_eq!(last("memory.bytes"), 1000.0);
+        assert_eq!(last("memory.apps"), 800.0);
+        assert_eq!(last("memory.wired"), 200.0);
+        assert_eq!(last("memory.compressed"), 0.0);
+    }
+
+    #[test]
+    fn numbers_with_the_meminfo_of_linux_hold_a_split_of_the_memory_in_use() {
+        let numbers = MemoryNumbers {
+            total: 1000,
+            used: 600,
+            ..Default::default()
+        }
+        .with_meminfo(crate::memory::Meminfo {
+            anon_pages: 300,
+            zswap: 50,
+        });
+        assert_eq!(
+            numbers.split,
+            Some(MemorySplit {
+                apps: 300,
+                wired: 250,
+                compressed: 50
+            })
+        );
+        assert_eq!(numbers.used, 600, "The memory in use stays as it was.");
     }
 
     #[test]

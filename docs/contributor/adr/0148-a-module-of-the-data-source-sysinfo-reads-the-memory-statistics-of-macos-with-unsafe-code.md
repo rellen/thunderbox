@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0153](0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md) replaces the rule that only macOS gives the three parts of the memory in use. |
 | Recorded | 2026-12-03 |
 | Source | The owner of the project answered "Own module with unsafe" on 2026-12-03. |
 | Code | `read` in `crates/thunderbox-source-sysinfo/src/macos_vm.rs`, `VmCounts` in `crates/thunderbox-source-sysinfo/src/vm_counts.rs`, `layers_from_cache` in `crates/thunderbox-source-sysinfo/src/memory.rs`, `MemoryNumbers::with_vm` and `Sampler::read_vm` in `crates/thunderbox-source-sysinfo/src/sample.rs` |

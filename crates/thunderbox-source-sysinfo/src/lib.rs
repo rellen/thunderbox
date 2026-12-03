@@ -53,8 +53,10 @@
 //! in `docs/contributor/adr` records it.
 //!
 //! The signals `memory.apps`, `memory.wired`, and `memory.compressed` split the
-//! memory in use. Only macOS gives them, and one module with `unsafe` code reads
-//! them. ADR 0148 in `docs/contributor/adr` records that module.
+//! memory in use into three parts that add up to `memory.bytes`. On macOS, one
+//! module with `unsafe` code reads them, and ADR 0148 in `docs/contributor/adr`
+//! records that module. On Linux, the sampler reads the file `/proc/meminfo`,
+//! and ADR 0153 in the same folder records the rule.
 //!
 //! # The swap traffic and the pressure
 //!
@@ -1054,6 +1056,30 @@ mod tests {
     }
 
     #[test]
+    fn the_meminfo_of_linux_gives_three_parts_that_add_up_to_the_memory_in_use() {
+        let source = SysinfoSource::new();
+        pretend(
+            &source,
+            machine_with_swap().with_meminfo(crate::memory::Meminfo {
+                anon_pages: 4 << 30,
+                zswap: 1 << 29,
+            }),
+        );
+        let value = |expr: &str| {
+            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            only_series(&frames).0[0].expect("The answer must hold a number.")
+        };
+        assert_eq!(value("memory.apps"), (4u64 << 30) as f64);
+        assert_eq!(value("memory.compressed"), (1u64 << 29) as f64);
+        assert_eq!(
+            value("memory.apps") + value("memory.wired") + value("memory.compressed"),
+            value("memory.bytes"),
+            "The three parts must add up to the memory in use."
+        );
+        assert_eq!(value("memory.bytes"), (6u64 << 30) as f64);
+    }
+
+    #[test]
     fn a_system_with_no_counts_answers_an_empty_series_for_the_parts_of_the_memory() {
         let source = SysinfoSource::new();
         pretend(&source, machine_with_swap());
@@ -1084,10 +1110,11 @@ mod tests {
         assert!(pressure[0].is_empty(), "macOS gives no pressure.");
     }
 
-    /// The real machine. The test states no number of the machine.
-    #[cfg(target_os = "macos")]
+    /// The real machine, on Linux or on macOS. The test states no number of
+    /// the machine.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn on_macos_the_real_counts_answer_the_parts_and_the_layers_add_up() {
+    fn on_this_machine_the_parts_answer_and_the_layers_add_up() {
         let source = SysinfoSource::new();
         let mut sum = 0.0;
         let mut declared = None;

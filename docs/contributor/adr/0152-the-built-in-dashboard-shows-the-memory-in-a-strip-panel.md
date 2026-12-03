@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0153](0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md) replaces the rule for the charts of the panel `memory`. |
 | Recorded | 2026-12-03 |
 | Source | The owner of the project answered the questions Q4 to Q7 of the memory investigation on 2026-12-03. |
 | Code | the panel `memory` in `crates/thunderbox/src/default.toml`, the scene `app` in `scripts/record-demo.py` |

@@ -41,9 +41,9 @@ ignores the spaces around the name.
 | `memory.free` | The memory that holds nothing. | `bytes` | 0 to the total memory | none |
 | `swap` | The share of the swap area in use. | `percent` | 0 to 100 | none |
 | `swap.bytes` | The swap area in use. | `bytes` | 0 to the swap total | none |
-| `memory.apps` | The memory of programs. macOS only. The section "The parts of the memory in use on macOS" below states the rule. | `bytes` | 0 to the total memory | none |
-| `memory.wired` | The memory that the system must keep in place. macOS only. | `bytes` | 0 to the total memory | none |
-| `memory.compressed` | The memory that the compressor occupies. macOS only. | `bytes` | 0 to the total memory | none |
+| `memory.apps` | The memory of programs. Linux and macOS. The section "The parts of the memory in use" below states the rule. | `bytes` | 0 to the total memory | none |
+| `memory.wired` | The memory in use that the programs and the compressed memory leave. Linux and macOS. | `bytes` | 0 to the total memory | none |
+| `memory.compressed` | The memory that the compressor occupies. Linux and macOS. | `bytes` | 0 to the total memory | none |
 | `swap.in` | The bytes in each second that moved into memory from the swap area. Linux and macOS. The section "The swap traffic and the pressure" below states the rule. | `bytes/s` | 0 and more | none |
 | `swap.out` | The bytes in each second that moved out of memory into the swap area. Linux and macOS. | `bytes/s` | 0 and more | none |
 | `memory.pressure` | The share of time in which at least one task waited for memory. Linux only. | `percent` | 0 to 100 | none |
@@ -124,7 +124,7 @@ A chart can stack them, and the empty space above the stack does not exist.
 The data source takes the total from the crate `sysinfo`. On Linux it takes the
 memory in use and the free memory from that crate too. On macOS it takes the
 memory in use and the cache from the memory statistics. The section "The parts
-of the memory in use on macOS" states them. The rule is different on each
+of the memory in use" splits the memory in use. The rule is different on each
 system.
 
 | layer | Linux | macOS |
@@ -160,35 +160,51 @@ fields `MemTotal`, `MemFree`, and `MemAvailable` of the file `/proc/meminfo`.
 The data source does not give the available memory as a query. On macOS the
 crate `sysinfo` computes it so that it overlaps the memory in use.
 
-## The parts of the memory in use on macOS
+## The parts of the memory in use
 
-macOS gives the memory in use as three parts. The data source reads them with
-one call to the kernel at each sample. The call counts pages, and the data
-source multiplies each count by the size of a page.
+The queries `memory.apps`, `memory.wired`, and `memory.compressed` split the
+memory in use into three parts. The three parts add up to `memory.bytes` at
+each sample. A chart can stack the three parts and `memory.cache`. No byte then
+stands in two bands, and the top of the stack is the memory in use plus the
+cache.
 
-| query | rule |
-|---|---|
-| `memory.apps` | The internal pages less the purgeable pages. The crate `sysinfo` and the program `htop` use the same rule. |
-| `memory.wired` | The wired pages. |
-| `memory.compressed` | The pages that the compressor occupies. It is INFERRED that this equals the line Compressed of Activity Monitor. |
+| query | Linux | macOS |
+|---|---|---|
+| `memory.apps` | The field `AnonPages` of the file `/proc/meminfo`. It holds the memory of programs that no file backs. | The internal pages less the purgeable pages. The crate `sysinfo` and the program `htop` use the same rule. |
+| `memory.wired` | What the two other parts leave of the memory in use. It holds the memory of the kernel, the shared memory, and each other page that the system cannot take back. | The wired pages. |
+| `memory.compressed` | The field `Zswap` of the same file. A kernel that holds no zswap gives 0. | The pages that the compressor occupies. It is INFERRED that this equals the line Compressed of Activity Monitor. |
 
-- The three parts add up to `memory.bytes`.
+On Linux, the data source cuts the memory of programs to the memory in use. It
+cuts the compressed memory to what the programs leave. No part is below 0. The
+name `wired` is the name of the macOS band, and on Linux it holds the rest.
+
+On macOS, the data source reads the three parts with one call to the kernel at
+each sample. The call counts pages, and the data source multiplies each count by
+the size of a page. The data source cuts the parts in the order apps, wired, and
+compressed, so that they never add up to more than `memory.bytes`.
+
 - A part stays under the total memory, and its answer declares the total memory as
   its largest value.
-- A system that is not macOS answers an empty series and no error. The same
-  holds on macOS when the call fails. A panel then shows `no data`.
+- A system that is neither Linux nor macOS answers an empty series and no error.
+  The same holds on Linux when the file `/proc/meminfo` has no line
+  `AnonPages`, and on macOS when the call fails. A panel then shows `no data`.
+- The data source reads the file `/proc/meminfo` one time at each sample.
 - The query `memory.pressure` stays empty on macOS, because macOS has no number
   that measures the same thing.
-- The call needs `unsafe` code. One module of the data source holds that code,
+- On macOS, the call needs `unsafe` code. One module of the data source holds that code,
   and [architecture decision record 0148](../../../contributor/adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md) states the rule.
 - The swap traffic of macOS comes from the same call. The counters `swapins` and
   `swapouts` give `swap.in` and `swap.out` with the rule of the section "The
   swap traffic and the pressure". That the counters count pages is INFERRED.
-- Only one Mac and one release of macOS ran these rules. A person who owns
-  another release can report a number that looks wrong.
+- Only one Mac and one release of macOS ran the macOS rules. Nobody ran the
+  Linux rules on a Linux machine. A person who owns another system can report a
+  number that looks wrong. For Linux, report the lines `MemTotal`,
+  `MemAvailable`, `AnonPages`, and `Zswap` of `/proc/meminfo`.
 
 [Architecture decision record 0144](../../../contributor/adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md)
-states the reason for each rule.
+states the reason for each rule of the layers.
+[Architecture decision record 0153](../../../contributor/adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md)
+states the reason for the Linux rule of the three parts.
 
 ## The swap traffic and the pressure
 
@@ -213,6 +229,9 @@ draws it shows `no data`.
   kernel computes it, so the first sample already gives a point.
 - A kernel before version 4.20, and a kernel built without the pressure files,
   give no pressure. The query then returns an empty series.
+- The built-in dashboard draws the pressure and the swap area in use. It draws
+  no swap traffic, because the pressure shows a shortage of memory more
+  directly. Another dashboard can read `swap.in` and `swap.out`.
 
 The size of a page comes from the system, and the data source reads it one
 time. It is 4096 bytes on most machines.
@@ -225,8 +244,8 @@ person who owns a Linux machine can help. Report the first lines of
 `/proc/vmstat`, when a chart looks wrong.
 
 On macOS the crate `sysinfo` gives neither number, so the data source reads the
-swap counters with its own call. The section "The parts of the memory in use on
-macOS" states that call.
+swap counters with its own call. The section "The parts of the memory in use"
+states that call.
 
 ## The temperature of a core
 

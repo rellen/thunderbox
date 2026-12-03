@@ -23,11 +23,14 @@
 //! nothing of the machine that draws it. The values of the list depend only on
 //! the end of the window, so the list keeps both properties above.
 //!
-//! The queries `memory.bytes`, `memory.cache`, `memory.free`, `swap.bytes`,
-//! `swap.in`, `swap.out`, and `memory.pressure` follow the sysinfo queries of the
-//! same names. They have the same names, units, and declared limits. A scene can
-//! draw a panel of the memory with no data of a machine. ADR 0144 in
-//! `docs/contributor/adr` records them.
+//! The queries `memory.bytes`, `memory.cache`, `memory.free`, `memory.apps`,
+//! `memory.wired`, `memory.compressed`, `swap.bytes`, `swap.in`, `swap.out`,
+//! and `memory.pressure` follow the sysinfo queries of the same names. They
+//! have the same names, units, and declared limits. The three parts
+//! `memory.apps`, `memory.wired`, and `memory.compressed` add up to
+//! `memory.bytes` at each point. A scene can draw a panel of the memory with no
+//! data of a machine. ADR 0144 and ADR 0153 in `docs/contributor/adr` record
+//! them.
 //!
 //! `docs/contributor/architecture.md` states that this data source comes before
 //! any data source that reads real values.
@@ -76,6 +79,13 @@ enum Shape {
     MemoryUsed,
     /// The cache of the memory, in bytes. It stays under [`MEMORY_TOTAL`].
     MemoryCache,
+    /// The memory of programs, in bytes. It is a part of the memory in use.
+    MemoryApps,
+    /// The wired memory, in bytes. It is what the memory of programs and the
+    /// compressed memory leave of the memory in use.
+    MemoryWired,
+    /// The compressed memory, in bytes. It is a part of the memory in use.
+    MemoryCompressed,
     /// The free memory, in bytes. It is what the memory in use and the cache
     /// leave of [`MEMORY_TOTAL`].
     MemoryFree,
@@ -108,6 +118,9 @@ impl Shape {
             "memory.bytes" => Ok(Self::MemoryUsed),
             "memory.cache" => Ok(Self::MemoryCache),
             "memory.free" => Ok(Self::MemoryFree),
+            "memory.apps" => Ok(Self::MemoryApps),
+            "memory.wired" => Ok(Self::MemoryWired),
+            "memory.compressed" => Ok(Self::MemoryCompressed),
             "swap.bytes" => Ok(Self::SwapUsed),
             "swap.in" => Ok(Self::SwapIn),
             "swap.out" => Ok(Self::SwapOut),
@@ -115,8 +128,9 @@ impl Shape {
             other => Err(Error::Query(format!(
                 "The data source testdata knows no query {other:?}. The known queries are \
                  random_walk, sine, ramp, gappy, cpu.cores, cpu.user, cpu.system, \
-                 temperature.cores, memory.bytes, memory.cache, memory.free, swap.bytes, \
-                 swap.in, swap.out, memory.pressure, and {PROCESSES}."
+                 temperature.cores, memory.bytes, memory.cache, memory.free, memory.apps, \
+                 memory.wired, memory.compressed, swap.bytes, swap.in, swap.out, \
+                 memory.pressure, and {PROCESSES}."
             ))),
         }
     }
@@ -145,6 +159,9 @@ impl Shape {
             Self::MemoryUsed
                 | Self::MemoryCache
                 | Self::MemoryFree
+                | Self::MemoryApps
+                | Self::MemoryWired
+                | Self::MemoryCompressed
                 | Self::SwapUsed
                 | Self::SwapIn
                 | Self::SwapOut
@@ -158,9 +175,12 @@ impl Shape {
         match self {
             Self::Temperature => ("celsius", "core", 0.0, Some(100.0)),
             Self::CpuCores => ("percent", "core", 0.0, Some(100.0)),
-            Self::MemoryUsed | Self::MemoryCache | Self::MemoryFree => {
-                ("bytes", "", 0.0, Some(MEMORY_TOTAL as f64))
-            }
+            Self::MemoryUsed
+            | Self::MemoryCache
+            | Self::MemoryFree
+            | Self::MemoryApps
+            | Self::MemoryWired
+            | Self::MemoryCompressed => ("bytes", "", 0.0, Some(MEMORY_TOTAL as f64)),
             Self::SwapUsed => ("bytes", "", 0.0, Some(SWAP_TOTAL as f64)),
             Self::SwapIn | Self::SwapOut => ("bytes/s", "", 0.0, None),
             Self::Pressure => ("percent", "", 0.0, Some(100.0)),
@@ -274,6 +294,34 @@ fn memory_used(seed: u64, t_ms: i64) -> f64 {
 /// never 0.
 fn memory_cache(seed: u64, t_ms: i64) -> f64 {
     (MEMORY_TOTAL as f64 * (0.10 + 0.20 * drift(seed, 40_001, t_ms))).round()
+}
+
+/// Returns the memory of programs of the invented machine, in whole bytes.
+///
+/// The value is a share of the memory in use. The share lies between 45 and 65
+/// percent. The series number 40 006 gives it a motion of its own, so the share
+/// does not follow the memory in use. The signals before it use the numbers
+/// 40 000 to 40 005.
+fn memory_apps(seed: u64, t_ms: i64) -> f64 {
+    (memory_used(seed, t_ms) * (0.45 + 0.20 * drift(seed, 40_006, t_ms))).round()
+}
+
+/// Returns the compressed memory of the invented machine, in whole bytes.
+///
+/// The value is a share of the memory in use. The share lies between 3 and 15
+/// percent. The series number 40 007 gives it a motion of its own.
+fn memory_compressed(seed: u64, t_ms: i64) -> f64 {
+    (memory_used(seed, t_ms) * (0.03 + 0.12 * drift(seed, 40_007, t_ms))).round()
+}
+
+/// Returns the wired memory of the invented machine, in whole bytes.
+///
+/// The value is what the memory of programs and the compressed memory leave of
+/// the memory in use. Each of the two parts holds a whole number of bytes, so
+/// the three parts add up to the memory in use with no error. The two shares
+/// together stay under 80 percent, so the wired memory is never 0.
+fn memory_wired(seed: u64, t_ms: i64) -> f64 {
+    memory_used(seed, t_ms) - memory_apps(seed, t_ms) - memory_compressed(seed, t_ms)
 }
 
 /// Returns a number from 0 to 1 that rests at 0 while `level` is at or under
@@ -511,6 +559,9 @@ impl TestData {
             Shape::CpuSystem => 2.0 + 25.0 * drift(self.seed, 30_000 + series, t_ms),
             Shape::MemoryUsed => memory_used(self.seed, t_ms),
             Shape::MemoryCache => memory_cache(self.seed, t_ms),
+            Shape::MemoryApps => memory_apps(self.seed, t_ms),
+            Shape::MemoryWired => memory_wired(self.seed, t_ms),
+            Shape::MemoryCompressed => memory_compressed(self.seed, t_ms),
             Shape::MemoryFree => {
                 // The three layers add up to the total. Each of the two other
                 // layers holds a whole number of bytes, so the sum is exact.
@@ -862,7 +913,7 @@ mod tests {
     /// One point of an answer: a time and a value that can be a hole.
     type Point = (Timestamp, Option<f64>);
 
-    const SIGNALS: [&str; 15] = [
+    const SIGNALS: [&str; 18] = [
         "random_walk",
         "sine",
         "ramp",
@@ -874,16 +925,22 @@ mod tests {
         "memory.bytes",
         "memory.cache",
         "memory.free",
+        "memory.apps",
+        "memory.wired",
+        "memory.compressed",
         "swap.bytes",
         "swap.in",
         "swap.out",
         "memory.pressure",
     ];
 
-    const MEMORY_QUERIES: [&str; 7] = [
+    const MEMORY_QUERIES: [&str; 10] = [
         "memory.bytes",
         "memory.cache",
         "memory.free",
+        "memory.apps",
+        "memory.wired",
+        "memory.compressed",
         "swap.bytes",
         "swap.in",
         "swap.out",
@@ -920,12 +977,79 @@ mod tests {
     }
 
     #[test]
+    fn the_three_parts_of_the_memory_in_use_add_up_to_the_memory_in_use_at_each_point() {
+        let src = TestData::new();
+        let used = one_series(&src, "memory.bytes", 0, 30 * DAY_MS, 500);
+        let apps = one_series(&src, "memory.apps", 0, 30 * DAY_MS, 500);
+        let wired = one_series(&src, "memory.wired", 0, 30 * DAY_MS, 500);
+        let compressed = one_series(&src, "memory.compressed", 0, 30 * DAY_MS, 500);
+        for i in 0..used.len() {
+            assert_eq!(
+                apps[i] + wired[i] + compressed[i],
+                used[i],
+                "The parts must add up to the memory in use at point {i}."
+            );
+            assert!(
+                apps[i] > 0.0 && wired[i] > 0.0 && compressed[i] > 0.0,
+                "Each part needs a size at point {i}."
+            );
+        }
+    }
+
+    #[test]
+    fn the_three_parts_move_on_their_own_and_differ_from_the_other_signals() {
+        let src = TestData::new();
+        let names = [
+            "memory.apps",
+            "memory.wired",
+            "memory.compressed",
+            "memory.bytes",
+            "memory.cache",
+        ];
+        let series: Vec<Vec<f64>> = names
+            .iter()
+            .map(|name| one_series(&src, name, 0, DAY_MS, 200))
+            .collect();
+        for (i, a) in series.iter().enumerate() {
+            for (j, b) in series.iter().enumerate().skip(i + 1) {
+                assert_ne!(a, b, "{} and {} must differ.", names[i], names[j]);
+            }
+        }
+        // The share of the programs in the memory in use must change with
+        // time. The bands of a stacked chart then keep no fixed ratio.
+        let shares: Vec<f64> = series[0]
+            .iter()
+            .zip(&series[3])
+            .map(|(apps, used)| apps / used)
+            .collect();
+        let low = shares.iter().copied().fold(f64::MAX, f64::min);
+        let high = shares.iter().copied().fold(0.0, f64::max);
+        assert!(high - low > 0.05, "The share of the programs is fixed.");
+        // The two shares must not follow one motion. The test undoes the range
+        // of each share and compares what is left.
+        let gap = series[0]
+            .iter()
+            .zip(&series[2])
+            .zip(&series[3])
+            .map(|((apps, compressed), used)| {
+                let from_apps = (apps / used - 0.45) / 0.20;
+                let from_compressed = (compressed / used - 0.03) / 0.12;
+                (from_apps - from_compressed).abs()
+            })
+            .fold(0.0, f64::max);
+        assert!(gap > 0.05, "The two shares follow one motion. {gap}");
+    }
+
+    #[test]
     fn each_query_of_the_memory_states_its_unit_and_its_limits() {
         let src = TestData::new();
         let expect = [
             ("memory.bytes", "bytes", Some(MEMORY_TOTAL as f64)),
             ("memory.cache", "bytes", Some(MEMORY_TOTAL as f64)),
             ("memory.free", "bytes", Some(MEMORY_TOTAL as f64)),
+            ("memory.apps", "bytes", Some(MEMORY_TOTAL as f64)),
+            ("memory.wired", "bytes", Some(MEMORY_TOTAL as f64)),
+            ("memory.compressed", "bytes", Some(MEMORY_TOTAL as f64)),
             ("swap.bytes", "bytes", Some(SWAP_TOTAL as f64)),
             ("swap.in", "bytes/s", None),
             ("swap.out", "bytes/s", None),
@@ -965,7 +1089,15 @@ mod tests {
     #[test]
     fn a_count_of_bytes_holds_whole_bytes() {
         let src = TestData::new();
-        for expr in ["memory.bytes", "memory.cache", "memory.free", "swap.bytes"] {
+        for expr in [
+            "memory.bytes",
+            "memory.cache",
+            "memory.free",
+            "memory.apps",
+            "memory.wired",
+            "memory.compressed",
+            "swap.bytes",
+        ] {
             for v in one_series(&src, expr, 0, DAY_MS, 500) {
                 assert_eq!(v, v.round(), "{expr} gave a part of a byte. {v}");
             }
