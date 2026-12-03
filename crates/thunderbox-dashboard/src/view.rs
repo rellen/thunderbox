@@ -9,8 +9,8 @@ use ratatui_core::widgets::Widget;
 use thunderbox_core::{Align, Clock, Dashboard, GridPos, Panel, PanelKind};
 use thunderbox_widgets::{
     BarGaugePanel, ClockZone, GaugePanel, GridPanel, GridPart, Marker, PanelData, PanelOptions,
-    RowPanel, StatPanel, TablePanel, Theme, TimeLabels, TimeSeriesPanel, TopPanel, Zone,
-    draws_a_panel,
+    RowPanel, StatPanel, StripChart, StripPanel, TablePanel, Theme, TimeLabels, TimeSeriesPanel,
+    TopPanel, Zone, draws_a_panel,
 };
 
 use crate::grid::{hidden, owners, places_of_screen};
@@ -327,6 +327,10 @@ impl DashboardView {
     /// too small for a chart therefore widens no other panel. A chart with an axis
     /// inside the plot has no label column, and its measurement is 0. It therefore
     /// widens no other panel (ADR 0126 in `docs/contributor/adr`).
+    ///
+    /// A strip panel measures each of its charts, and it reports the widest
+    /// width. It then takes the width of its stack, as a time series panel
+    /// does (ADR 0149 in `docs/contributor/adr`).
     fn label_widths(
         &self,
         dashboard: &Dashboard,
@@ -339,7 +343,7 @@ impl DashboardView {
         }
         let clock = self.clock_zone(dashboard);
         for (index, panel) in dashboard.panels.iter().enumerate() {
-            if panel.kind != PanelKind::TimeSeries {
+            if !panel.draws_charts() {
                 continue;
             }
             let Some(place) = placed[index] else {
@@ -348,9 +352,15 @@ impl DashboardView {
             if !draws_a_panel(place.as_size()) {
                 continue;
             }
-            let need = self
-                .time_series(panel, index, snapshot, clock, false, None)
-                .measure_label_width_in(place);
+            let need = if panel.kind == PanelKind::Strip {
+                let charts = strip_charts(panel);
+                let targets = frame_targets(self.data(index, snapshot));
+                self.strip(panel, index, snapshot, &charts, &targets)
+                    .measure_label_width_in(place)
+            } else {
+                self.time_series(panel, index, snapshot, clock, false, None)
+                    .measure_label_width_in(place)
+            };
             let width = widths.entry(column_of(panel.grid)).or_insert(0);
             *width = (*width).max(need);
         }
@@ -414,6 +424,45 @@ impl DashboardView {
             chart = chart.label_width(width);
         }
         chart
+    }
+
+    /// Returns the strip panel that draws one panel of the dashboard.
+    ///
+    /// The panel takes the fields of the whole panel, the window, and the kind
+    /// of the time labels, as a time series panel does. The caller states the
+    /// selection and the width of the label column. ADR 0149 in
+    /// `docs/contributor/adr` records the rules.
+    fn strip<'p>(
+        &'p self,
+        panel: &'p Panel,
+        index: usize,
+        snapshot: &'p Snapshot,
+        charts: &'p [StripChart<'p>],
+        targets: &'p [Option<&'p str>],
+    ) -> StripPanel<'p> {
+        let mut strip = StripPanel::new(
+            panel.title.as_str(),
+            self.data(index, snapshot),
+            &self.theme,
+        )
+        .charts(charts)
+        .targets(targets)
+        .marker(panel.marker.unwrap_or(self.marker))
+        .value_labels(panel.value_labels.unwrap_or_default())
+        .axis(panel.axis.unwrap_or_default())
+        .time_label_place(panel.time_labels.unwrap_or_default())
+        .step(panel.step.unwrap_or_default())
+        .empty_chart(panel.empty_chart.unwrap_or_default());
+        if let Some(window) = snapshot.window() {
+            strip = strip.window(window);
+        }
+        // A window that stands still names the same moments on each refresh
+        // (ADR 0091 in docs/contributor/adr), as the time series panel above
+        // states.
+        if !snapshot.range.moves_with_the_clock() {
+            strip = strip.time_labels(TimeLabels::Clock);
+        }
+        strip
     }
 
     /// Returns the data that one panel shows at this moment.
@@ -488,14 +537,8 @@ impl DashboardView {
             }
             PanelKind::Grid => {
                 let parts: Vec<GridPart> = panel.parts.iter().map(GridPart::from_part).collect();
-                // The runtime writes the name of its target on each frame, and
-                // the grid joins each part to the frames of one target.
-                let targets: Vec<Option<&str>> = match &data {
-                    PanelData::Frames(frames) => {
-                        frames.iter().map(|f| f.target.as_deref()).collect()
-                    }
-                    _ => Vec::new(),
-                };
+                // The grid joins each part to the frames of one target.
+                let targets = frame_targets(data);
                 let mut grid = GridPanel::new(title, data, &self.theme)
                     .by(panel.by.as_deref().unwrap_or(""))
                     .order(panel.order.unwrap_or_default())
@@ -517,9 +560,18 @@ impl DashboardView {
             // `render` draws each row panel itself, because a row panel needs
             // the count of the panels that it holds and no data.
             PanelKind::Row => {}
-            // The view draws no strip panel yet. ADR 0149 in
-            // docs/contributor/adr records the panel.
-            PanelKind::Strip => {}
+            PanelKind::Strip => {
+                // Each chart finds the frames of its targets by their names.
+                let charts = strip_charts(panel);
+                let targets = frame_targets(data);
+                let mut strip = self
+                    .strip(panel, index, snapshot, &charts, &targets)
+                    .focused(selected);
+                if let Some(width) = label_width {
+                    strip = strip.label_width(width);
+                }
+                strip.render(area, buf);
+            }
         }
     }
 }
@@ -558,6 +610,27 @@ pub enum Key {
     Char(char),
     /// A key that thunderbox does not name.
     Other,
+}
+
+/// Returns the charts of a strip panel. A chart takes each field that it leaves
+/// out from the panel ([`thunderbox_core::StripChart::fields_in`]).
+fn strip_charts(panel: &Panel) -> Vec<StripChart<'_>> {
+    panel
+        .charts
+        .iter()
+        .map(|chart| StripChart::from_chart(chart, panel))
+        .collect()
+}
+
+/// Returns the name of the target of each frame of the data.
+///
+/// The runtime writes the name of its target on each frame (ADR 0105 in
+/// `docs/contributor/adr`). Data with no frames gives an empty list.
+fn frame_targets(data: PanelData<'_>) -> Vec<Option<&str>> {
+    match data {
+        PanelData::Frames(frames) => frames.iter().map(|f| f.target.as_deref()).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// Returns the pair of grid columns that a panel holds.

@@ -1057,9 +1057,11 @@ impl DashboardRuntime {
     /// Returns the least and the most columns of dots that the plot of a panel
     /// can hold. The method returns `None` for a panel that needs no count.
     ///
-    /// Only a time series panel with `step = "round"` needs the count, because
-    /// its plot shows more time than its window. [`PanelQueries::plot_dots`]
-    /// holds the rule.
+    /// Only a time series panel or a strip panel with `step = "round"` needs
+    /// the count, because its plot shows more time than its window. Every
+    /// chart of a strip has the plot of a time series panel of the same width
+    /// (ADR 0149 in `docs/contributor/adr`). [`PanelQueries::plot_dots`] holds
+    /// the rule.
     ///
     /// The plot lies inside the border of the panel, to the right of the label
     /// column and of the axis. The label column holds 4 cells at least (`100%`),
@@ -1074,7 +1076,7 @@ impl DashboardRuntime {
     /// width of the panel less the border, times the columns of dots of one
     /// cell. Both ends of the range hold that count.
     fn plot_dots_of(&self, panel: &Panel, budget: u32) -> Option<(u32, u32)> {
-        if panel.kind != PanelKind::TimeSeries || panel.step != Some(StepWidth::Round) {
+        if !panel.draws_charts() || panel.step != Some(StepWidth::Round) {
             return None;
         }
         let subcells = u32::from(self.marker_of(panel).horizontal_subcells().max(1));
