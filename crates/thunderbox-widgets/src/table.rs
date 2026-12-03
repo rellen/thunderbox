@@ -624,15 +624,18 @@ pub(crate) enum Counted {
     Row,
     /// A cell of the grid panel, which holds one row of small parts.
     Cell,
+    /// A chart of the strip panel, which holds a header row and a plot.
+    Chart,
 }
 
-/// Returns the text of a note that states how many columns, rows, or cells the
-/// panel dropped.
+/// Returns the text of a note that states how many columns, rows, cells, or
+/// charts the panel dropped.
 ///
 /// The table panel and the top panel draw a note about a column at the right
 /// of the header row. The top panel draws a note about a row at the right of
 /// the bottom border. The grid panel draws a note about a cell in the last row
-/// of its area. A reader then knows that the panel holds more. The
+/// of its area. The strip panel draws a note about a chart at the right of the
+/// bottom border. A reader then knows that the panel holds more. The
 /// function returns a short form for a narrow panel. It returns an empty text
 /// for a panel that has no room for the note.
 pub(crate) fn dropped_text(dropped: usize, width: usize, counted: Counted) -> String {
@@ -640,6 +643,7 @@ pub(crate) fn dropped_text(dropped: usize, width: usize, counted: Counted) -> St
         Counted::Column => ("column", "columns"),
         Counted::Row => ("row", "rows"),
         Counted::Cell => ("cell", "cells"),
+        Counted::Chart => ("chart", "charts"),
     };
     let long = if dropped == 1 {
         format!("1 {one} does not fit.")

@@ -28,6 +28,9 @@
 //! - [`BarGaugePanel`] draws one bar for each series, against a range.
 //! - [`GridPanel`] draws one cell of small parts for each value of a label, for
 //!   example one row of charts for each core of a processor.
+//! - [`StripPanel`] draws several charts of values against time, one above the
+//!   other, inside one border. The line of the value axis of every chart
+//!   stands in one column.
 //! - [`TablePanel`] draws the columns of the frames, as rows and columns.
 //! - [`TopPanel`] draws a list of rows in order by one column, with the largest
 //!   value first. The program `top` shows the processes of a machine in this
@@ -70,6 +73,7 @@ mod panel;
 mod row;
 mod smallchart;
 mod stat;
+mod strip;
 mod table;
 mod theme;
 mod timecolumns;
@@ -87,6 +91,7 @@ pub use marker::Marker;
 pub use panel::{LOADING, NO_DATA, PanelOptions, draws_a_panel};
 pub use row::RowPanel;
 pub use stat::StatPanel;
+pub use strip::{EmptyChart, StripChart, StripPanel};
 pub use table::TablePanel;
 pub use theme::Theme;
 pub use timeseries::{TimeLabels, TimeSeriesPanel, last_value};

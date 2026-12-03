@@ -1,0 +1,670 @@
+//! The panel that draws several charts of values against time inside one
+//! border.
+//!
+//! Each chart takes one header row and the rows of its plot, one chart above
+//! the other. The line of the value axis of every chart stands in the same
+//! column of the terminal, whatever the widths of the labels. One moment then
+//! stands in the same column of every chart. Only the last chart that the
+//! panel shows draws the axis of time.
+//!
+//! Each chart is a [`TimeSeriesPanel`] with no border, so each rule of a chart
+//! applies: the grid of time, the gradient, the markers, the stack, and the
+//! diverging chart. ADR 0149 in `docs/contributor/adr` records the rules of
+//! this panel.
+
+use ratatui_core::buffer::Buffer;
+use ratatui_core::layout::{Alignment, Rect};
+use ratatui_core::style::Style;
+use ratatui_core::symbols::line;
+use ratatui_core::text::{Line, Span};
+use ratatui_core::widgets::Widget;
+use thunderbox_core::{ChartAxis, Frame, LabelAlign, Panel, StepWidth, TimeLabelPlace, TimeWindow};
+
+pub use thunderbox_core::EmptyChart;
+
+use crate::panel::{NO_DATA, clip, frames_or_message, panel_block, render_message};
+use crate::table::{Counted, dropped_text};
+use crate::timeseries::LegendEntry;
+use crate::{Marker, PanelData, PanelOptions, Theme, TimeLabels, TimeSeriesPanel, draws_a_panel};
+
+/// The mark that stands before the name of each series in a header row.
+const MARK: &str = "■";
+
+/// One chart of a strip panel.
+///
+/// The chart draws the series of the targets that it names, in the order of
+/// the list. The fields of the chart state its unit, its limits, its gradient,
+/// and its stack. The panel states the form of the axes, the marker, and the
+/// window, so every chart of the panel draws the same form.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StripChart<'a> {
+    title: &'a str,
+    targets: Vec<&'a str>,
+    weight: u16,
+    options: PanelOptions<'a>,
+    stack_series: bool,
+    diverging: bool,
+}
+
+impl<'a> StripChart<'a> {
+    /// Returns a chart that draws the frames of the named targets, with the
+    /// weight 1 and the default options.
+    ///
+    /// The panel finds the frames of a target by the name that
+    /// [`StripPanel::targets`] gives each frame.
+    pub fn new(title: &'a str, targets: &[&'a str]) -> Self {
+        Self {
+            title,
+            targets: targets.to_vec(),
+            weight: 1,
+            options: PanelOptions::default(),
+            stack_series: false,
+            diverging: false,
+        }
+    }
+
+    /// Returns the chart that a chart of a dashboard file states.
+    ///
+    /// A field that the chart leaves out takes the field of the panel.
+    /// [`thunderbox_core::StripChart::fields_in`] holds that rule.
+    pub fn from_chart(chart: &'a thunderbox_core::StripChart, strip: &'a Panel) -> Self {
+        let fields = chart.fields_in(strip);
+        let targets: Vec<&str> = chart.targets.iter().map(String::as_str).collect();
+        Self::new(&chart.title, &targets)
+            .weight(chart.weight_in_effect())
+            .options(PanelOptions {
+                unit: fields.unit,
+                decimals: fields.decimals,
+                scale: fields.scale,
+                short: fields.short,
+                bits: fields.bits,
+                min: fields.min,
+                max: fields.max,
+                reduce: strip.reduce,
+                thresholds: &strip.thresholds,
+                gradient: fields.gradient,
+                unit_color: false,
+            })
+            .stack_series(fields.stack_series)
+            .diverging(fields.diverges)
+    }
+
+    /// Sets the share of the spare rows that the chart takes. The panel reads
+    /// the weight 0 as the weight 1.
+    pub fn weight(mut self, weight: u16) -> Self {
+        self.weight = weight.max(1);
+        self
+    }
+
+    /// Sets the unit, the decimal places, the limits, and the gradient of the
+    /// chart. [`TimeSeriesPanel::options`] states the rules.
+    pub fn options(mut self, options: PanelOptions<'a>) -> Self {
+        self.options = options;
+        self
+    }
+
+    /// States whether the chart stacks its series.
+    /// [`TimeSeriesPanel::stack_series`] states the rules.
+    pub fn stack_series(mut self, stack: bool) -> Self {
+        self.stack_series = stack;
+        self
+    }
+
+    /// States whether the chart is a diverging chart.
+    /// [`TimeSeriesPanel::diverging`] states the rules.
+    pub fn diverging(mut self, diverging: bool) -> Self {
+        self.diverging = diverging;
+        self
+    }
+}
+
+/// A panel that draws several charts of values against time inside one
+/// border.
+///
+/// The panel takes frames, and the name of the target of each frame. Each
+/// chart draws the frames of the targets that it names. The panel does not
+/// take a data source, so a program that holds its own data can draw it.
+///
+/// The rules of the panel:
+///
+/// - Each chart takes one header row above its plot. The row holds the title
+///   of the chart, and the name and the newest value of each series.
+/// - The line of the value axis of every chart stands in one column. The
+///   panel measures the labels of every chart, and it gives the widest width
+///   to each chart.
+/// - Only the last chart that the panel shows draws the axis of time.
+/// - The panel shows the first charts that fit. The rows that remain go to
+///   the charts in the ratio of their weights. A note on the bottom border
+///   counts the charts that do not fit.
+///
+/// ADR 0149 in `docs/contributor/adr` states each rule.
+///
+/// # Examples
+///
+/// ```
+/// # use thunderbox_core::{Field, Frame};
+/// # use thunderbox_widgets::{PanelData, StripChart, StripPanel, Theme};
+/// # use thunderbox_widgets::ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
+/// let frames = vec![
+///     Frame::new(vec![
+///         Field::time("time", vec![0, 1000]),
+///         Field::f64("used", vec![Some(30.0), Some(40.0)]),
+///     ]),
+///     Frame::new(vec![
+///         Field::time("time", vec![0, 1000]),
+///         Field::f64("swap", vec![Some(2.0), Some(5.0)]),
+///     ]),
+/// ];
+/// let targets = [Some("used"), Some("swap")];
+/// let charts = [StripChart::new("ram", &["used"]), StripChart::new("swap", &["swap"])];
+/// let theme = Theme::default();
+/// let area = Rect::new(0, 0, 40, 10);
+/// let mut buf = Buffer::empty(area);
+/// StripPanel::new("memory", PanelData::Frames(&frames), &theme)
+///     .charts(&charts)
+///     .targets(&targets)
+///     .render(area, &mut buf);
+/// let row: String = (0..40).map(|x| buf[(x, 1)].symbol().to_string()).collect();
+/// assert!(row.contains("ram"));
+/// ```
+pub struct StripPanel<'a> {
+    title: &'a str,
+    data: PanelData<'a>,
+    theme: &'a Theme,
+    charts: &'a [StripChart<'a>],
+    targets: &'a [Option<&'a str>],
+    marker: Marker,
+    focused: bool,
+    window: Option<TimeWindow>,
+    step: StepWidth,
+    axis: ChartAxis,
+    value_labels: LabelAlign,
+    time_labels: TimeLabels,
+    time_label_place: TimeLabelPlace,
+    empty_chart: EmptyChart,
+    label_width: Option<u16>,
+}
+
+impl<'a> StripPanel<'a> {
+    /// Returns a panel that holds no chart, with the default settings.
+    pub fn new(title: &'a str, data: PanelData<'a>, theme: &'a Theme) -> Self {
+        Self {
+            title,
+            data,
+            theme,
+            charts: &[],
+            targets: &[],
+            marker: Marker::default(),
+            focused: false,
+            window: None,
+            step: StepWidth::default(),
+            axis: ChartAxis::default(),
+            value_labels: LabelAlign::default(),
+            time_labels: TimeLabels::default(),
+            time_label_place: TimeLabelPlace::default(),
+            empty_chart: EmptyChart::default(),
+            label_width: None,
+        }
+    }
+
+    /// Sets the charts, from the top of the panel to the bottom.
+    pub fn charts(mut self, charts: &'a [StripChart<'a>]) -> Self {
+        self.charts = charts;
+        self
+    }
+
+    /// Sets the name of the target of each frame.
+    ///
+    /// The list holds one entry for each frame, in the order of the frames. A
+    /// frame with no entry, or with the entry `None`, belongs to no chart.
+    pub fn targets(mut self, targets: &'a [Option<&'a str>]) -> Self {
+        self.targets = targets;
+        self
+    }
+
+    /// Sets the glyph that every chart draws each point with.
+    pub fn marker(mut self, marker: Marker) -> Self {
+        self.marker = marker;
+        self
+    }
+
+    /// States whether a person has selected this panel. The border changes
+    /// colour when a person selects a panel.
+    pub fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
+        self
+    }
+
+    /// States the window that every chart draws.
+    /// [`TimeSeriesPanel::window`] states the rules.
+    pub fn window(mut self, window: TimeWindow) -> Self {
+        self.window = Some(window);
+        self
+    }
+
+    /// States the width of one step of the grid of time of every chart.
+    /// [`TimeSeriesPanel::step`] states the rules.
+    pub fn step(mut self, step: StepWidth) -> Self {
+        self.step = step;
+        self
+    }
+
+    /// States the form of the axes of every chart.
+    /// [`TimeSeriesPanel::axis`] states the rules.
+    pub fn axis(mut self, axis: ChartAxis) -> Self {
+        self.axis = axis;
+        self
+    }
+
+    /// States the side of the label column where the value labels of every
+    /// chart stand. [`TimeSeriesPanel::value_labels`] states the rules.
+    pub fn value_labels(mut self, align: LabelAlign) -> Self {
+        self.value_labels = align;
+        self
+    }
+
+    /// Sets the kind of label that the axis of time draws.
+    /// [`TimeSeriesPanel::time_labels`] states the rules.
+    pub fn time_labels(mut self, labels: TimeLabels) -> Self {
+        self.time_labels = labels;
+        self
+    }
+
+    /// States the place of the labels of the axis of time under the last
+    /// chart. [`TimeSeriesPanel::time_label_place`] states the rules.
+    pub fn time_label_place(mut self, place: TimeLabelPlace) -> Self {
+        self.time_label_place = place;
+        self
+    }
+
+    /// States what the panel does with a chart that holds no series.
+    ///
+    /// [`EmptyChart::Stays`] keeps the rows of the chart, and the chart writes
+    /// `no data` in its plot. [`EmptyChart::Leaves`] gives the rows of the
+    /// chart to the other charts. A panel in which no chart holds a series
+    /// writes `no data` in both cases.
+    pub fn empty_chart(mut self, empty: EmptyChart) -> Self {
+        self.empty_chart = empty;
+        self
+    }
+
+    /// States the width of the label column of every chart.
+    ///
+    /// The panel measures its own charts, and it takes the widest
+    /// measurement. A caller that draws a stack of panels states a wider width
+    /// here. [`TimeSeriesPanel::label_width`] states the rule of a stack.
+    pub fn label_width(mut self, width: u16) -> Self {
+        self.label_width = Some(width);
+        self
+    }
+
+    /// Returns the width that the labels of the charts need at the left edge,
+    /// for a panel that fills `area`.
+    ///
+    /// The width is the widest measurement of the charts that hold a series.
+    /// The panel also measures a chart that does not fit, so the width does
+    /// not change with the height of the panel.
+    /// [`TimeSeriesPanel::measure_label_width_in`] measures each chart. The method returns 0 for a panel that draws a message, and for
+    /// the forms of the axes inside the plot.
+    pub fn measure_label_width_in(&self, area: Rect) -> u16 {
+        let block = panel_block(self.title, self.theme, self.focused, area.width);
+        let inner = block.inner(area);
+        let frames = self.frames_of_charts();
+        self.charts
+            .iter()
+            .zip(&frames)
+            .map(|(chart, frames)| self.chart(chart, frames).measure_label_width_in(inner))
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Returns the frames of each chart, in the order of the targets of the
+    /// chart.
+    fn frames_of_charts(&self) -> Vec<Vec<Frame>> {
+        let PanelData::Frames(frames) = self.data else {
+            return vec![Vec::new(); self.charts.len()];
+        };
+        let target = |index: usize| self.targets.get(index).copied().flatten();
+        self.charts
+            .iter()
+            .map(|chart| {
+                chart
+                    .targets
+                    .iter()
+                    .flat_map(|name| {
+                        frames
+                            .iter()
+                            .enumerate()
+                            .filter(move |(index, _)| target(*index) == Some(*name))
+                            .map(|(_, frame)| frame.clone())
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Returns the time series panel that draws one chart, with no border,
+    /// no legend, and an axis of time.
+    fn chart<'p>(&'p self, chart: &'p StripChart<'p>, frames: &'p [Frame]) -> TimeSeriesPanel<'p> {
+        let panel = TimeSeriesPanel::new(chart.title, PanelData::Frames(frames), self.theme)
+            .border(false)
+            .show_legend(false)
+            .axes_with_no_series(true)
+            .marker(self.marker)
+            .options(chart.options)
+            .stack_series(chart.stack_series)
+            .diverging(chart.diverging)
+            .axis(self.axis)
+            .value_labels(self.value_labels)
+            .time_labels(self.time_labels)
+            .time_label_place(self.time_label_place)
+            .step(self.step);
+        match self.window {
+            Some(window) => panel.window(window),
+            None => panel,
+        }
+    }
+
+    /// Returns the count of the rows of the axis of time under the last
+    /// chart: 2 rows for labels below the line, 1 row for labels in the line,
+    /// and 0 rows for a form that draws no axis of time.
+    fn time_rows(&self) -> u16 {
+        match (self.axis.draws_the_axis_of_time(), self.time_label_place) {
+            (false, _) => 0,
+            (true, TimeLabelPlace::Below) => 2,
+            (true, TimeLabelPlace::InTheLine) => 1,
+        }
+    }
+}
+
+/// The rows that a strip panel gives to the charts that it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Rows {
+    /// The rows of the plot of each chart that the panel shows, from the top.
+    pub(crate) plots: Vec<u16>,
+    /// States whether each chart takes a header row.
+    pub(crate) headers: bool,
+    /// The rows of the axis of time under the last chart.
+    pub(crate) time: u16,
+}
+
+/// Returns the rows of each chart that a strip panel shows.
+///
+/// The argument `height` holds the rows inside the border. The list `weights`
+/// holds the weight of each chart that the panel can show, in the order of
+/// the panel. The argument `time` holds the rows of the axis of time.
+///
+/// The rules:
+///
+/// - Each chart needs 2 rows: its header row and 1 row of plot. The panel
+///   shows the first charts, as many as fit with the axis of time.
+/// - When one chart and the axis of time do not fit, the axis of time leaves
+///   first.
+/// - When one chart does not fit alone, the first chart takes the 1 row as a
+///   plot with no header.
+/// - The rows that remain go to the charts in the ratio of their weights. Each
+///   chart takes the whole part of its share. Each row that is left then goes
+///   to the chart with the largest remainder, and the first of two equal
+///   remainders.
+pub(crate) fn rows(height: u16, weights: &[u16], time: u16) -> Rows {
+    let none = Rows {
+        plots: Vec::new(),
+        headers: true,
+        time: 0,
+    };
+    if weights.is_empty() || height == 0 {
+        return none;
+    }
+    let fit = |time: u16| usize::from(height.saturating_sub(time) / 2).min(weights.len());
+    let time = if height >= time + 2 { time } else { 0 };
+    let shown = fit(time);
+    if shown == 0 {
+        return Rows {
+            plots: vec![height],
+            headers: false,
+            time: 0,
+        };
+    }
+    let spare = height - time - 2 * shown as u16;
+    let extra = share(&weights[..shown], spare);
+    Rows {
+        plots: extra.into_iter().map(|rows| rows + 1).collect(),
+        headers: true,
+        time,
+    }
+}
+
+/// Returns the share of `rows` that each weight takes, by the largest
+/// remainder.
+fn share(weights: &[u16], rows: u16) -> Vec<u16> {
+    let total: u32 = weights
+        .iter()
+        .map(|weight| u32::from((*weight).max(1)))
+        .sum();
+    let rows32 = u32::from(rows);
+    let mut parts: Vec<(u16, u32)> = weights
+        .iter()
+        .map(|weight| {
+            let product = rows32 * u32::from((*weight).max(1));
+            ((product / total) as u16, product % total)
+        })
+        .collect();
+    let given: u32 = parts.iter().map(|(part, _)| u32::from(*part)).sum();
+    let mut order: Vec<usize> = (0..parts.len()).collect();
+    // The sort keeps the order of two equal remainders, so the first chart
+    // takes the row.
+    order.sort_by(|a, b| parts[*b].1.cmp(&parts[*a].1));
+    for index in order.into_iter().take((rows32 - given) as usize) {
+        parts[index].0 += 1;
+    }
+    parts.into_iter().map(|(part, _)| part).collect()
+}
+
+/// Returns the first column of the plot of each chart, and the column of the
+/// line of the value axis.
+///
+/// The argument `inner` holds the area inside the border. The argument
+/// `width` holds the width of the label column of every chart. ratatui gives no more
+/// than a third of the area to the labels. It draws the line of the axis only
+/// when a column of the plot stays to its right. A form with the axis inside
+/// the plot has no label column and no line.
+pub(crate) fn columns(inner: Rect, width: u16, axis: ChartAxis) -> (u16, Option<u16>) {
+    if axis != ChartAxis::Full {
+        return (inner.x, None);
+    }
+    let labels = width.min(inner.width / 3);
+    if labels + 1 < inner.width {
+        (inner.x + labels + 1, Some(inner.x + labels))
+    } else {
+        (inner.x + labels, None)
+    }
+}
+
+/// Returns the text of a header row that fits `width` cells.
+///
+/// The full form holds the title, and for each series a mark in the colour of
+/// the series, its name, and its value: `ram ■used 9.6Gi ■cache 3.7Gi`. A
+/// form that does not fit drops the values first, then the names, then the
+/// marks: `ram ■used ■cache`, `ram ■■`, and `ram`. A title that does not fit
+/// alone takes the cut of [`clip`].
+pub(crate) fn header(
+    title: &str,
+    entries: &[LegendEntry],
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let mark = |entry: &LegendEntry| Span::styled(MARK, Style::default().fg(entry.color));
+    let text = |content: String| Span::styled(content, theme.text);
+    let lead = |spans: &mut Vec<Span<'static>>| {
+        if !title.is_empty() {
+            spans.push(Span::styled(title.to_string(), theme.title));
+        }
+    };
+    let gap = |spans: &mut Vec<Span<'static>>| {
+        if !spans.is_empty() {
+            spans.push(text(" ".into()));
+        }
+    };
+    let full = {
+        let mut spans = Vec::new();
+        lead(&mut spans);
+        for entry in entries {
+            gap(&mut spans);
+            spans.push(mark(entry));
+            spans.push(text(format!("{} {}", entry.name, entry.value)));
+        }
+        spans
+    };
+    let names = {
+        let mut spans = Vec::new();
+        lead(&mut spans);
+        for entry in entries {
+            gap(&mut spans);
+            spans.push(mark(entry));
+            spans.push(text(entry.name.clone()));
+        }
+        spans
+    };
+    let marks = {
+        let mut spans = Vec::new();
+        lead(&mut spans);
+        if !entries.is_empty() {
+            gap(&mut spans);
+        }
+        spans.extend(entries.iter().map(mark));
+        spans
+    };
+    let mut alone = Vec::new();
+    lead(&mut alone);
+    for spans in [full, names, marks, alone] {
+        let line = Line::from(spans);
+        if line.width() <= width {
+            return line;
+        }
+    }
+    Line::from(Span::styled(clip(title, width), theme.title))
+}
+
+impl Widget for StripPanel<'_> {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        (&self).render(area, buf);
+    }
+}
+
+impl Widget for &StripPanel<'_> {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        // The panel draws inside the buffer only. ADR 0070 in docs/contributor/adr
+        // states this rule for each panel.
+        let area = area.intersection(buf.area);
+        if !draws_a_panel(area.as_size()) {
+            return;
+        }
+        let block = panel_block(self.title, self.theme, self.focused, area.width);
+        if let Err((message, style)) = frames_or_message(self.data, self.theme) {
+            return render_message(block, message, style, area, buf);
+        }
+        let frames = self.frames_of_charts();
+        let charts: Vec<TimeSeriesPanel<'_>> = self
+            .charts
+            .iter()
+            .zip(&frames)
+            .map(|(chart, frames)| self.chart(chart, frames))
+            .collect();
+        let holds: Vec<bool> = charts.iter().map(TimeSeriesPanel::holds_a_series).collect();
+        if !holds.contains(&true) {
+            return render_message(block, NO_DATA, self.theme.muted, area, buf);
+        }
+        // A chart with no series leaves when the panel states so. It then
+        // counts in no note, because it does not wait for room.
+        let present: Vec<usize> = (0..charts.len())
+            .filter(|&k| holds[k] || self.empty_chart == EmptyChart::Stays)
+            .collect();
+        let inner = block.inner(area);
+        // Every chart measures in the same area, so a round step names the
+        // same first moment in each of them.
+        let width = self.label_width.unwrap_or_else(|| {
+            present
+                .iter()
+                .map(|&k| charts[k].measure_label_width_in(inner))
+                .max()
+                .unwrap_or(0)
+        });
+        let weights: Vec<u16> = present.iter().map(|&k| self.charts[k].weight).collect();
+        let rows = rows(inner.height, &weights, self.time_rows());
+        block.render(area, buf);
+        let (start, line) = columns(inner, width, self.axis);
+        let mut y = inner.y;
+        let shown = rows.plots.len();
+        for (place, (&k, &plot)) in present.iter().zip(&rows.plots).enumerate() {
+            let last = place + 1 == shown;
+            if rows.headers {
+                self.draw_header(
+                    &charts[k],
+                    self.charts[k].title,
+                    y,
+                    inner,
+                    (start, line),
+                    buf,
+                );
+                y += 1;
+            }
+            let height = plot + if last { rows.time } else { 0 };
+            let chart = Rect::new(inner.x, y, inner.width, height);
+            // The panel builds the chart again, because the builder takes the
+            // value. The chart borrows its frames, and it copies nothing.
+            self.chart(&self.charts[k], &frames[k])
+                .label_width(width)
+                .time_axis(last && rows.time > 0)
+                .render(chart, buf);
+            y += height;
+        }
+        let hidden = present.len() - shown;
+        if hidden > 0 {
+            // The note sits at the right of the bottom border. It leaves the
+            // two corners of the border as they are.
+            let room = area.width.saturating_sub(2);
+            let note = dropped_text(hidden, usize::from(room), Counted::Chart);
+            Line::from(Span::styled(note, self.theme.muted))
+                .alignment(Alignment::Right)
+                .render(Rect::new(area.x + 1, area.bottom() - 1, room, 1), buf);
+        }
+    }
+}
+
+impl StripPanel<'_> {
+    /// Draws the header row of one chart.
+    ///
+    /// The label column of the row stays blank, and the line of the value
+    /// axis runs through it. The text starts at the first column of the plot.
+    /// The argument `columns` holds that column and the column of the line.
+    fn draw_header(
+        &self,
+        chart: &TimeSeriesPanel<'_>,
+        title: &str,
+        y: u16,
+        inner: Rect,
+        (start, line): (u16, Option<u16>),
+        buf: &mut Buffer,
+    ) {
+        for x in inner.left()..inner.right() {
+            buf[(x, y)].reset();
+        }
+        if let Some(x) = line {
+            buf[(x, y)]
+                .set_symbol(line::VERTICAL)
+                .set_style(self.theme.axis);
+        }
+        let width = inner.right().saturating_sub(start);
+        let text = header(
+            title,
+            &chart.legend_entries(),
+            usize::from(width),
+            self.theme,
+        );
+        text.render(Rect::new(start, y, width, 1), buf);
+    }
+}
+
+#[cfg(test)]
+#[path = "strip_tests.rs"]
+mod tests;

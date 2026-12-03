@@ -1,0 +1,1147 @@
+//! Tests of the strip panel.
+//!
+//! The most important rule: the line of the value axis of every chart stands
+//! in the same column of the terminal, whatever the widths of the labels. ADR 0149 in `docs/contributor/adr` records each rule.
+
+use super::*;
+use ratatui_core::layout::Position;
+use ratatui_core::style::Color;
+use thunderbox_core::{Dashboard, Field, FieldConfig, Frame, Gradient};
+
+/// A moment on no round step, in milliseconds after the Unix epoch.
+const T: i64 = 1_764_500_123_456;
+
+/// The width of the window of [`window_at`], in milliseconds.
+const SPAN: i64 = 120_000;
+
+/// One gibibyte.
+const GI: f64 = 1024.0 * 1024.0 * 1024.0;
+
+/// Returns a window of two minutes that ends at `end`.
+fn window_at(end: i64) -> TimeWindow {
+    TimeWindow {
+        from: end - SPAN,
+        to: end,
+        now: end,
+    }
+}
+
+/// Returns one frame of one series, with a point in each second of the window
+/// that ends at [`T`]. The function `value` gives the value of each second,
+/// from 0 to 120.
+fn series(name: &str, config: FieldConfig, value: impl Fn(i64) -> f64) -> Frame {
+    let seconds: Vec<i64> = (0..=SPAN / 1000).collect();
+    let stamps = seconds.iter().map(|s| T - SPAN + s * 1000).collect();
+    let values = seconds.iter().map(|s| Some(value(*s))).collect();
+    Frame::new(vec![
+        Field::time("time", stamps),
+        Field::f64(name, values).with_config(config),
+    ])
+}
+
+/// Returns the configuration of a column of the unit `unit`.
+fn unit(unit: &str) -> FieldConfig {
+    FieldConfig {
+        unit: Some(unit.into()),
+        ..FieldConfig::default()
+    }
+}
+
+/// Returns the configuration of a column of the unit `unit` and the largest
+/// value `max`.
+fn unit_max(name: &str, max: f64) -> FieldConfig {
+    FieldConfig {
+        max: Some(max),
+        ..unit(name)
+    }
+}
+
+/// The options of a chart that writes a count of bytes in the short form.
+fn short() -> PanelOptions<'static> {
+    PanelOptions {
+        short: Some(true),
+        ..PanelOptions::default()
+    }
+}
+
+/// The frames and the targets of the memory panel of the investigation.
+///
+/// The targets are these:
+///
+/// - `used` and `cache`, counts of bytes under a total of 15.5Gi;
+/// - `swap`, a count of bytes under 4Gi;
+/// - `in` and `out`, two rates, where `out` draws below the zero line;
+/// - `share`, a share of 100 percent.
+struct Memory {
+    frames: Vec<Frame>,
+    targets: Vec<Option<&'static str>>,
+}
+
+impl Memory {
+    fn new() -> Self {
+        let total = 15.5 * GI;
+        let wave = |s: i64, low: f64, high: f64| {
+            low + (high - low) * (0.5 + 0.5 * (s as f64 / 11.0).sin())
+        };
+        let mut out = unit("bytes/s");
+        out.below = Some(true);
+        let frames = vec![
+            series("used", unit_max("bytes", total), |s| {
+                wave(s, 8.0 * GI, 9.6 * GI)
+            }),
+            series("cache", unit_max("bytes", total), |s| {
+                wave(s, 3.0 * GI, 3.7 * GI)
+            }),
+            series("swap", unit_max("bytes", 4.0 * GI), |s| {
+                wave(s, 1.0 * GI, 1.2 * GI)
+            }),
+            series("in", unit("bytes/s"), |s| wave(s, 0.0, 40_000.0)),
+            series("out", out, |s| wave(s, 0.0, 1200.0)),
+            series("share", unit_max("percent", 100.0), |s| wave(s, 10.0, 70.0)),
+        ];
+        Self {
+            frames,
+            targets: vec![
+                Some("used"),
+                Some("cache"),
+                Some("swap"),
+                Some("in"),
+                Some("out"),
+                Some("share"),
+            ],
+        }
+    }
+}
+
+/// The three charts of three widths of labels: a share (`100%`, 4 cells), a
+/// count of bytes in the short form (`15.5Gi`, 7 cells), and a rate in the
+/// short form (`1.2Ki/s`, 9 cells).
+fn three_widths() -> Vec<StripChart<'static>> {
+    vec![
+        StripChart::new("pressure", &["share"]),
+        StripChart::new("swap", &["swap"]).options(short()),
+        StripChart::new("swap in and out", &["in", "out"])
+            .options(short())
+            .diverging(true),
+    ]
+}
+
+/// The charts of the memory panel: `ram` stacks `used` and `cache`, then
+/// `swap`, then `swap in and out`, which diverges.
+fn memory_charts() -> Vec<StripChart<'static>> {
+    vec![
+        StripChart::new("ram", &["used", "cache"])
+            .options(short())
+            .stack_series(true)
+            .weight(3),
+        StripChart::new("swap", &["swap"]).options(short()),
+        StripChart::new("swap in and out", &["in", "out"])
+            .options(short())
+            .diverging(true),
+    ]
+}
+
+/// Draws a strip panel of the charts into a buffer of `w` by `h` cells.
+fn draw_with(
+    memory: &Memory,
+    charts: &[StripChart<'_>],
+    w: u16,
+    h: u16,
+    set: impl FnOnce(StripPanel<'_>) -> StripPanel<'_>,
+) -> Buffer {
+    let theme = Theme::default();
+    let area = Rect::new(0, 0, w, h);
+    let mut buf = Buffer::empty(area);
+    let panel = StripPanel::new("memory", PanelData::Frames(&memory.frames), &theme)
+        .charts(charts)
+        .targets(&memory.targets)
+        .window(window_at(T));
+    set(panel).render(area, &mut buf);
+    buf
+}
+
+/// Draws a strip panel of the charts with the default settings.
+fn draw(charts: &[StripChart<'_>], w: u16, h: u16) -> Buffer {
+    draw_with(&Memory::new(), charts, w, h, |panel| panel)
+}
+
+/// Returns the text of each row of a buffer.
+fn rows_of(buf: &Buffer) -> Vec<String> {
+    (buf.area.top()..buf.area.bottom())
+        .map(|y| {
+            (buf.area.left()..buf.area.right())
+                .map(|x| buf[(x, y)].symbol())
+                .collect()
+        })
+        .collect()
+}
+
+/// Returns the column of each cell of a line of an axis inside the border:
+/// a vertical line or a corner in the style of an axis.
+fn axis_cells(buf: &Buffer) -> Vec<(u16, u16)> {
+    let axis = Theme::default().axis.fg.unwrap_or_default();
+    let area = buf.area;
+    let mut found = Vec::new();
+    for y in area.top() + 1..area.bottom().saturating_sub(1) {
+        for x in area.left() + 1..area.right().saturating_sub(1) {
+            let cell = &buf[(x, y)];
+            if matches!(cell.symbol(), "│" | "└") && cell.fg == axis {
+                found.push((x, y));
+            }
+        }
+    }
+    found
+}
+
+/// Returns the one column that holds every cell of a value axis, and asserts
+/// that the line runs through each row inside the border.
+fn one_column(buf: &Buffer, what: &str) -> u16 {
+    let cells = axis_cells(buf);
+    let columns: std::collections::BTreeSet<u16> = cells.iter().map(|(x, _)| *x).collect();
+    assert_eq!(
+        columns.len(),
+        1,
+        "{what}: every line of a value axis must stand in one column. {cells:?}\n{}",
+        rows_of(buf).join("\n")
+    );
+    let rows: Vec<u16> = cells.iter().map(|(_, y)| *y).collect();
+    let inside: Vec<u16> = (buf.area.top() + 1..buf.area.bottom() - 1).collect();
+    let time_label_row = buf.area.bottom() - 2;
+    for y in inside {
+        assert!(
+            rows.contains(&y) || y == time_label_row,
+            "{what}: the line must run through row {y}.\n{}",
+            rows_of(buf).join("\n")
+        );
+    }
+    *columns.iter().next().unwrap()
+}
+
+#[test]
+fn the_line_of_each_value_axis_stands_in_one_column_for_labels_of_three_widths() {
+    let buf = draw(&three_widths(), 60, 16);
+    // The widest label is a rate of 9 cells. The column of labels then
+    // holds 9 cells after the border, and the line stands in column 10.
+    assert_eq!(one_column(&buf, "three widths"), 10);
+    let rows = rows_of(&buf);
+    assert!(rows.iter().any(|row| row.contains("100%│")), "{rows:#?}");
+    assert_eq!(
+        rows.iter().filter(|row| row.contains('└')).count(),
+        1,
+        "Only the last chart draws the axis of time. {rows:#?}"
+    );
+}
+
+#[test]
+fn the_line_of_each_value_axis_stands_in_one_column_with_the_labels_at_the_left() {
+    let buf = draw_with(&Memory::new(), &three_widths(), 60, 16, |panel| {
+        panel.value_labels(LabelAlign::Left)
+    });
+    assert_eq!(one_column(&buf, "labels at the left"), 10);
+    let rows = rows_of(&buf);
+    assert!(
+        rows.iter().any(|row| row.starts_with("│100%     │")),
+        "A label at the left starts at the first column. {rows:#?}"
+    );
+}
+
+#[test]
+fn the_line_of_each_value_axis_stands_in_one_column_with_a_diverging_chart_and_a_stack() {
+    let buf = draw(&memory_charts(), 60, 16);
+    assert_eq!(one_column(&buf, "the memory panel"), 10);
+}
+
+/// The full screen gives the panel the whole area of the panels. The charts
+/// take more rows, and the line stays in one column.
+#[test]
+fn the_line_of_each_value_axis_stands_in_one_column_on_the_full_screen() {
+    for (w, h) in [(110, 30), (200, 50)] {
+        let buf = draw(&three_widths(), w, h);
+        assert_eq!(one_column(&buf, &format!("{w} by {h}")), 10);
+    }
+}
+
+#[test]
+fn the_line_of_each_value_axis_stands_in_one_column_at_each_size() {
+    for w in [16, 24, 36, 60, 90] {
+        for h in [5, 7, 9, 12, 16, 24] {
+            let buf = draw(&three_widths(), w, h);
+            let inner = w - 2;
+            assert_eq!(
+                one_column(&buf, &format!("{w} by {h}")),
+                1 + 9.min(inner / 3),
+                "{w} by {h}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_line_of_each_value_axis_stands_in_one_column_with_a_held_window_and_a_round_step() {
+    let memory = Memory::new();
+    let held = draw_with(&memory, &three_widths(), 60, 16, |panel| {
+        panel.time_labels(TimeLabels::Clock)
+    });
+    assert_eq!(one_column(&held, "a held window"), 10);
+    let round = draw_with(&memory, &three_widths(), 60, 16, |panel| {
+        panel.step(StepWidth::Round)
+    });
+    assert_eq!(one_column(&round, "a round step"), 10);
+    // A chart of a share alone needs 4 cells, and a clock label needs 7. The
+    // first time label then sets the width of every chart.
+    let shares = [
+        StripChart::new("a", &["share"]),
+        StripChart::new("b", &["share"]),
+    ];
+    let clock = draw_with(&memory, &shares, 60, 16, |panel| {
+        panel.time_labels(TimeLabels::Clock)
+    });
+    assert_eq!(one_column(&clock, "clock labels"), 8);
+}
+
+#[test]
+fn the_line_of_each_value_axis_stands_in_one_column_with_the_time_labels_in_the_line() {
+    let buf = draw_with(&Memory::new(), &three_widths(), 60, 16, |panel| {
+        panel.time_label_place(TimeLabelPlace::InTheLine)
+    });
+    let rows = rows_of(&buf);
+    assert!(
+        rows[14].contains('└') && rows[14].contains("-2m") && rows[14].contains("now"),
+        "The line of the axis of time holds the labels in the last row. {rows:#?}"
+    );
+    let cells = axis_cells(&buf);
+    assert!(cells.iter().all(|(x, _)| *x == 10), "{cells:?}");
+    assert!(
+        (1..15).all(|y| cells.iter().any(|(_, row)| *row == y)),
+        "{cells:?}"
+    );
+}
+
+/// A caller that draws a stack of panels states a wider width. Every chart of
+/// the panel then takes that width.
+#[test]
+fn a_width_from_the_caller_moves_every_line_to_one_column() {
+    let buf = draw_with(&Memory::new(), &three_widths(), 60, 16, |panel| {
+        panel.label_width(12)
+    });
+    assert_eq!(one_column(&buf, "a width of 12"), 13);
+}
+
+#[test]
+fn the_panel_measures_the_widest_label_of_its_charts() {
+    let memory = Memory::new();
+    let theme = Theme::default();
+    let panel = |charts| {
+        StripPanel::new("memory", PanelData::Frames(&memory.frames), &theme)
+            .charts(charts)
+            .targets(&memory.targets)
+            .window(window_at(T))
+    };
+    let three = three_widths();
+    assert_eq!(
+        panel(&three).measure_label_width_in(Rect::new(0, 0, 60, 16)),
+        9
+    );
+    let one = [StripChart::new("pressure", &["share"])];
+    assert_eq!(
+        panel(&one).measure_label_width_in(Rect::new(0, 0, 60, 16)),
+        4
+    );
+    let inside = panel(&three).axis(ChartAxis::Inside);
+    assert_eq!(inside.measure_label_width_in(Rect::new(0, 0, 60, 16)), 0);
+}
+
+/// A form with the axis inside the plot has no label column. Every plot then
+/// starts at the first column inside the border, and so does each header.
+#[test]
+fn each_plot_starts_at_the_first_column_with_the_axis_inside_the_plot() {
+    for form in [
+        ChartAxis::Inside,
+        ChartAxis::InsideRight,
+        ChartAxis::InsideWithTime,
+    ] {
+        let buf = draw_with(&Memory::new(), &three_widths(), 60, 16, |panel| {
+            panel.axis(form)
+        });
+        let rows = rows_of(&buf);
+        assert_eq!(
+            axis_cells(&buf),
+            [],
+            "{form:?}: no chart draws a value axis."
+        );
+        for title in ["│pressure", "│swap ■swap", "│swap in and out"] {
+            assert!(
+                rows.iter().any(|row| row.starts_with(title)),
+                "{form:?}: the header starts at the first column. {rows:#?}"
+            );
+        }
+        if form == ChartAxis::Inside {
+            assert!(
+                rows.iter().any(|row| row.starts_with("│100% ")),
+                "{form:?}: the top label stands at the first column. {rows:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_header_row_holds_the_title_and_the_name_and_the_newest_value_of_each_series() {
+    let rows = rows_of(&draw(&three_widths(), 60, 16));
+    let header = rows
+        .iter()
+        .find(|row| row.contains("swap in and out"))
+        .expect("The panel draws the header of each chart.");
+    let blank = " ".repeat(9);
+    assert!(
+        header.starts_with(&format!("│{blank}│swap in and out ■in ")),
+        "The label column stays blank, and the line runs through it. {header:?}"
+    );
+    assert!(header.contains("/s ■out "), "{header:?}");
+}
+
+#[test]
+fn the_header_of_a_stacked_chart_names_the_top_band_first() {
+    let rows = rows_of(&draw(&memory_charts(), 60, 16));
+    assert!(
+        rows[1].contains("│ram ■cache ") && rows[1].contains("Gi ■used "),
+        "{:?}",
+        rows[1]
+    );
+}
+
+#[test]
+fn the_mark_of_a_series_takes_the_colour_of_the_series() {
+    let buf = draw(&memory_charts(), 60, 16);
+    let theme = Theme::default();
+    let marks: Vec<Color> = (0..60)
+        .filter(|&x| buf[(x, 1)].symbol() == "■")
+        .map(|x| buf[(x, 1)].fg)
+        .collect();
+    assert_eq!(marks, [theme.series_color(1), theme.series_color(0)]);
+}
+
+#[test]
+fn a_header_that_does_not_fit_drops_the_values_then_the_names_then_the_marks() {
+    let theme = Theme::default();
+    let entries = [
+        LegendEntry {
+            name: "used".into(),
+            color: Color::Red,
+            value: "9.6Gi".into(),
+        },
+        LegendEntry {
+            name: "cache".into(),
+            color: Color::Blue,
+            value: "3.7Gi".into(),
+        },
+    ];
+    let text = |width| header("ram", &entries, width, &theme).to_string();
+    assert_eq!(text(40), "ram ■used 9.6Gi ■cache 3.7Gi");
+    assert_eq!(text(28), "ram ■used 9.6Gi ■cache 3.7Gi");
+    assert_eq!(text(27), "ram ■used ■cache");
+    assert_eq!(text(16), "ram ■used ■cache");
+    assert_eq!(text(15), "ram ■■");
+    assert_eq!(text(6), "ram ■■");
+    assert_eq!(text(5), "ram");
+    assert_eq!(text(3), "ram");
+    assert_eq!(text(2), "r.");
+    assert_eq!(text(0), "");
+    assert_eq!(
+        header("", &entries, 40, &theme).to_string(),
+        "■used 9.6Gi ■cache 3.7Gi"
+    );
+    assert_eq!(header("ram", &[], 40, &theme).to_string(), "ram");
+}
+
+#[test]
+fn the_panel_gives_the_rows_that_remain_to_the_charts_by_weight() {
+    assert_eq!(
+        rows(14, &[3, 1, 1], 2),
+        Rows {
+            plots: vec![5, 2, 2],
+            headers: true,
+            time: 2
+        }
+    );
+    assert_eq!(rows(14, &[1, 1, 1], 2).plots, [3, 3, 3]);
+    assert_eq!(rows(15, &[1, 1, 1], 1).plots, [4, 4, 3]);
+    assert_eq!(rows(20, &[1], 2).plots, [17]);
+    assert_eq!(rows(14, &[3, 1, 1], 0).plots, [6, 3, 2]);
+}
+
+#[test]
+fn the_panel_shows_the_first_charts_that_fit_with_the_axis_of_time() {
+    assert_eq!(rows(5, &[3, 1, 1], 2).plots, [2]);
+    assert_eq!(rows(9, &[1, 1, 1, 1], 1).plots, [1, 1, 1, 1]);
+    assert_eq!(rows(8, &[1, 1, 1, 1], 1).plots, [2, 1, 1]);
+    assert_eq!(rows(6, &[1, 1, 1], 2).plots, [1, 1]);
+}
+
+#[test]
+fn the_axis_of_time_leaves_before_the_first_chart() {
+    let three = rows(3, &[1, 1], 2);
+    assert_eq!((three.plots, three.time, three.headers), (vec![2], 0, true));
+    let two = rows(2, &[1, 1], 1);
+    assert_eq!((two.plots, two.time, two.headers), (vec![1], 0, true));
+    let one = rows(1, &[1, 1], 2);
+    assert_eq!((one.plots, one.time, one.headers), (vec![1], 0, false));
+    assert_eq!(rows(0, &[1], 2).plots, Vec::<u16>::new());
+    assert_eq!(rows(10, &[], 2).plots, Vec::<u16>::new());
+}
+
+/// Every row inside the border belongs to a header, a plot, or the axis of
+/// time. Each chart that shows takes 1 row of plot at least.
+#[test]
+fn the_rows_of_the_charts_fill_the_area_at_each_height() {
+    for weights in [&[1_u16][..], &[3, 1, 1], &[1, 2, 3, 4], &[9, 1]] {
+        for time in [0, 1, 2] {
+            for height in 1..=40_u16 {
+                let found = rows(height, weights, time);
+                let headers = if found.headers { found.plots.len() } else { 0 };
+                let sum: u16 = found.plots.iter().sum::<u16>() + headers as u16 + found.time;
+                assert_eq!(sum, height, "{weights:?}, {time}, {height}: {found:?}");
+                assert!(found.plots.iter().all(|rows| *rows >= 1), "{found:?}");
+                let room = height.saturating_sub(found.time) / 2;
+                assert_eq!(
+                    found.plots.len(),
+                    usize::from(room).clamp(1, weights.len()),
+                    "{weights:?}, {time}, {height}: the panel shows each chart that fits"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_largest_remainder_takes_a_row_and_the_first_chart_wins_a_tie() {
+    assert_eq!(share(&[3, 1, 1], 6), [4, 1, 1]);
+    assert_eq!(share(&[1, 1, 1], 4), [2, 1, 1]);
+    assert_eq!(share(&[1, 2], 2), [1, 1]);
+    assert_eq!(share(&[1, 1], 0), [0, 0]);
+}
+
+#[test]
+fn the_weights_place_each_header_row() {
+    let rows = rows_of(&draw(&memory_charts(), 60, 16));
+    // The plots hold 5, 2, and 2 rows, and the axis of time 2 rows.
+    assert!(rows[1].contains("│ram "), "{rows:#?}");
+    assert!(rows[7].contains("│swap ■swap"), "{rows:#?}");
+    assert!(rows[10].contains("│swap in and out"), "{rows:#?}");
+    assert!(rows[13].contains('└'), "{rows:#?}");
+    assert!(rows[14].contains("-2m"), "{rows:#?}");
+}
+
+#[test]
+fn a_note_on_the_bottom_border_counts_the_charts_that_do_not_fit() {
+    let rows = rows_of(&draw(&memory_charts(), 60, 7));
+    assert!(rows[6].ends_with("2 charts do not fit.╯"), "{rows:#?}");
+    assert!(rows[1].contains("│ram "), "{rows:#?}");
+    let narrow = rows_of(&draw(&memory_charts(), 20, 7));
+    assert!(narrow[6].ends_with("+2╯"), "{narrow:#?}");
+    let one = rows_of(&draw(&memory_charts(), 60, 9));
+    assert!(one[8].ends_with("1 chart does not fit.╯"), "{one:#?}");
+    let all = rows_of(&draw(&memory_charts(), 60, 16));
+    assert!(all[15].ends_with("──╯"), "{all:#?}");
+}
+
+#[test]
+fn a_panel_of_one_row_inside_the_border_draws_the_plot_of_the_first_chart() {
+    let rows = rows_of(&draw(&three_widths(), 40, 3));
+    assert!(rows[1].contains("100%│"), "{rows:#?}");
+    assert!(!rows[1].contains("pressure"), "{rows:#?}");
+    assert!(rows[2].ends_with("2 charts do not fit.╯"), "{rows:#?}");
+}
+
+#[test]
+fn a_panel_of_two_rows_inside_the_border_draws_one_header_and_one_row_of_plot() {
+    let buf = draw(&three_widths(), 40, 4);
+    let rows = rows_of(&buf);
+    assert!(rows[1].contains("│pressure"), "{rows:#?}");
+    assert!(rows[2].contains("100%│"), "{rows:#?}");
+    assert!(!rows.iter().any(|row| row.contains('└')), "{rows:#?}");
+}
+
+/// The default: a chart with no series keeps its rows, and it writes `no
+/// data` in its plot. The line of its value axis stays in the column.
+#[test]
+fn a_chart_with_no_series_stays_and_writes_no_data() {
+    let charts = [
+        StripChart::new("pressure", &["share"]),
+        StripChart::new("zswap", &["nothing"]),
+        StripChart::new("swap", &["swap"]).options(short()),
+    ];
+    let buf = draw(&charts, 60, 16);
+    let rows = rows_of(&buf);
+    assert!(rows.iter().any(|row| row.contains("│zswap ")), "{rows:#?}");
+    assert!(rows.iter().any(|row| row.contains("no data")), "{rows:#?}");
+    assert_eq!(one_column(&buf, "a chart with no series"), 8);
+}
+
+#[test]
+fn a_last_chart_with_no_series_still_draws_the_axis_of_time() {
+    let charts = [
+        StripChart::new("pressure", &["share"]),
+        StripChart::new("zswap", &["nothing"]),
+    ];
+    let buf = draw(&charts, 60, 16);
+    let rows = rows_of(&buf);
+    assert!(rows[13].contains('└'), "{rows:#?}");
+    assert!(
+        rows[14].contains("-2m") && rows[14].contains("now"),
+        "{rows:#?}"
+    );
+    assert_eq!(one_column(&buf, "a last chart with no series"), 5);
+}
+
+#[test]
+fn a_chart_with_no_series_leaves_when_the_panel_states_so() {
+    let charts = [
+        StripChart::new("pressure", &["share"]),
+        StripChart::new("zswap", &["nothing"]),
+        StripChart::new("swap", &["swap"]).options(short()),
+    ];
+    let buf = draw_with(&Memory::new(), &charts, 60, 16, |panel| {
+        panel.empty_chart(EmptyChart::Leaves)
+    });
+    let rows = rows_of(&buf);
+    assert!(!rows.iter().any(|row| row.contains("zswap")), "{rows:#?}");
+    assert!(!rows.iter().any(|row| row.contains("no data")), "{rows:#?}");
+    // Two charts share 14 rows: 2 headers, 2 rows of the axis of time, and
+    // plots of 5 rows each.
+    assert!(
+        rows[1].contains("│pressure") && rows[7].contains("│swap"),
+        "{rows:#?}"
+    );
+    assert!(
+        rows[15].ends_with("──╯"),
+        "The note counts no chart that leaves. {rows:#?}"
+    );
+    let short = rows_of(&draw_with(&Memory::new(), &charts, 60, 7, |panel| {
+        panel.empty_chart(EmptyChart::Leaves)
+    }));
+    assert!(short[6].ends_with("1 chart does not fit.╯"), "{short:#?}");
+}
+
+#[test]
+fn a_panel_in_which_no_chart_holds_a_series_writes_no_data() {
+    let charts = [
+        StripChart::new("a", &["nothing"]),
+        StripChart::new("b", &["none"]),
+    ];
+    for empty in [EmptyChart::Stays, EmptyChart::Leaves] {
+        let rows = rows_of(&draw_with(&Memory::new(), &charts, 40, 9, |panel| {
+            panel.empty_chart(empty)
+        }));
+        assert_eq!(
+            rows[4].trim_matches(['│', ' ']),
+            "no data",
+            "{empty:?} {rows:#?}"
+        );
+        assert!(!rows.iter().any(|row| row.contains('└')), "{rows:#?}");
+    }
+}
+
+#[test]
+fn a_panel_writes_the_state_of_its_data_source() {
+    let theme = Theme::default();
+    let charts = three_widths();
+    for (data, text) in [
+        (PanelData::Loading, crate::LOADING),
+        (
+            PanelData::Error("The source is down."),
+            "The source is down.",
+        ),
+    ] {
+        let area = Rect::new(0, 0, 40, 9);
+        let mut buf = Buffer::empty(area);
+        StripPanel::new("memory", data, &theme)
+            .charts(&charts)
+            .render(area, &mut buf);
+        assert!(rows_of(&buf)[4].contains(text), "{text}");
+    }
+}
+
+/// The panel finds the frames of each chart by the names of the targets, and
+/// it keeps the order of the list of the chart.
+#[test]
+fn a_chart_draws_its_targets_in_the_order_of_its_list() {
+    let charts = [StripChart::new("ram", &["cache", "used"]).options(short())];
+    let rows = rows_of(&draw(&charts, 60, 10));
+    assert!(
+        rows[1].contains("│ram ■cache ") && rows[1].contains(" ■used "),
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn a_frame_with_no_name_of_a_target_belongs_to_no_chart() {
+    let memory = Memory::new();
+    let theme = Theme::default();
+    let charts = [StripChart::new("pressure", &["share"])];
+    let area = Rect::new(0, 0, 40, 9);
+    let mut buf = Buffer::empty(area);
+    StripPanel::new("memory", PanelData::Frames(&memory.frames), &theme)
+        .charts(&charts)
+        .targets(&memory.targets[..3])
+        .window(window_at(T))
+        .render(area, &mut buf);
+    assert!(rows_of(&buf)[4].contains("no data"));
+}
+
+#[test]
+fn every_chart_draws_with_the_marker_of_the_panel() {
+    let buf = draw_with(&Memory::new(), &three_widths(), 60, 16, |panel| {
+        panel.marker(Marker::Block)
+    });
+    let rows = rows_of(&buf);
+    for (y, title) in [(1, "pressure"), (5, "swap"), (9, "swap in and out")] {
+        assert!(rows[y].contains(title), "{rows:#?}");
+        assert!(
+            rows[y + 1..y + 4].iter().any(|row| row.contains('█')),
+            "{title}: {rows:#?}"
+        );
+    }
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.chars().any(|c| ('\u{2801}'..='\u{28ff}').contains(&c)))
+    );
+}
+
+#[test]
+fn a_chart_of_one_series_takes_its_gradient() {
+    let gradient = Gradient::default();
+    let charts = [
+        StripChart::new("pressure", &["share"]).options(PanelOptions {
+            gradient: Some(&gradient),
+            min: Some(0.0),
+            max: Some(100.0),
+            ..PanelOptions::default()
+        }),
+        StripChart::new("swap", &["swap"]).options(short()),
+    ];
+    let buf = draw(&charts, 60, 16);
+    let theme = Theme::default();
+    let colours: std::collections::BTreeSet<String> = (2..7)
+        .flat_map(|y| (9..59).map(move |x| (x, y)))
+        .filter(|&(x, y)| buf[(x, y)].symbol() != " ")
+        .map(|(x, y)| format!("{:?}", buf[(x, y)].fg))
+        .collect();
+    let _ = &theme;
+    assert!(
+        colours.len() >= 2,
+        "The gradient colours the plot by the height of each row. {colours:?}"
+    );
+}
+
+#[test]
+fn the_border_takes_the_colour_of_the_selection() {
+    let memory = Memory::new();
+    let theme = Theme::default();
+    let charts = three_widths();
+    let area = Rect::new(0, 0, 40, 9);
+    let mut buf = Buffer::empty(area);
+    StripPanel::new("memory", PanelData::Frames(&memory.frames), &theme)
+        .charts(&charts)
+        .targets(&memory.targets)
+        .focused(true)
+        .render(area, &mut buf);
+    assert_eq!(buf[(0, 0)].fg, theme.border_focused.fg.unwrap_or_default());
+}
+
+/// Returns the one column of cells of each plot that holds a dot.
+///
+/// Each chart of [`spikes`] holds one point. The point draws in one column of
+/// cells, from the bottom of the plot to its value.
+fn spike_columns(buf: &Buffer, plots: &[std::ops::Range<u16>]) -> Vec<u16> {
+    plots
+        .iter()
+        .map(|rows| {
+            let columns: Vec<u16> = (11..buf.area.width - 1)
+                .filter(|&x| rows.clone().any(|y| buf[(x, y)].symbol() != " "))
+                .collect();
+            assert_eq!(
+                columns.len(),
+                1,
+                "One point draws in one column. {columns:?}"
+            );
+            columns[0]
+        })
+        .collect()
+}
+
+/// Returns one frame of one series that holds one point alone, at the second
+/// `at` of the window that ends at [`T`].
+fn point(name: &str, config: FieldConfig, at: i64, value: f64) -> Frame {
+    let seconds: Vec<i64> = (0..=SPAN / 1000).collect();
+    let stamps = seconds.iter().map(|s| T - SPAN + s * 1000).collect();
+    let values = seconds
+        .iter()
+        .map(|s| (*s == at).then_some(value))
+        .collect();
+    Frame::new(vec![
+        Field::time("time", stamps),
+        Field::f64(name, values).with_config(config),
+    ])
+}
+
+/// Returns three charts of three units, and their frames. Each series holds
+/// one point, at the second `at` of the window that ends at [`T`].
+fn spikes(at: i64) -> (Vec<Frame>, Vec<StripChart<'static>>) {
+    let frames = vec![
+        point("share", unit("percent"), at, 90.0),
+        point("swap", unit("bytes"), at, 3.0 * GI),
+        point("in", unit("bytes/s"), at, 1200.0),
+    ];
+    let charts = vec![
+        StripChart::new("pressure", &["share"]),
+        StripChart::new("swap", &["swap"]).options(short()),
+        StripChart::new("io", &["in"]).options(short()),
+    ];
+    (frames, charts)
+}
+
+/// Draws the three charts of [`spikes`] at 60 by 16 cells, with the window
+/// that ends at `end`.
+fn draw_spikes(at: i64, end: i64) -> Buffer {
+    let (frames, charts) = spikes(at);
+    let theme = Theme::default();
+    let targets = [Some("share"), Some("swap"), Some("in")];
+    let area = Rect::new(0, 0, 60, 16);
+    let mut buf = Buffer::empty(area);
+    StripPanel::new("strip", PanelData::Frames(&frames), &theme)
+        .charts(&charts)
+        .targets(&targets)
+        .window(window_at(end))
+        .render(area, &mut buf);
+    buf
+}
+
+/// The plots of three charts of weight 1 on 60 by 16 cells: 3, 3, and 2 rows.
+const PLOTS: [std::ops::Range<u16>; 3] = [2..5, 6..9, 10..13];
+
+/// Each chart has the same window and the same width of plot. One moment then
+/// stands in the same column of every chart (ADR 0113 in
+/// `docs/contributor/adr`).
+#[test]
+fn one_moment_stands_in_the_same_column_of_every_chart() {
+    for at in [20, 61, 100] {
+        let buf = draw_spikes(at, T);
+        let columns = spike_columns(&buf, &PLOTS);
+        assert!(
+            columns.iter().all(|x| *x == columns[0]),
+            "The spike at {at} s stands in {columns:?}.\n{}",
+            rows_of(&buf).join("\n")
+        );
+    }
+}
+
+/// A window that moves by the width of one cell moves the spike of every
+/// chart one cell to the left. The plot holds 48 cells of 2 columns of dots,
+/// so one step of the grid of time is 1,250 milliseconds.
+#[test]
+fn a_window_that_moves_by_one_cell_moves_every_chart_by_one_cell() {
+    let before = spike_columns(&draw_spikes(61, T), &PLOTS);
+    let after = spike_columns(&draw_spikes(61, T + 2500), &PLOTS);
+    assert_eq!(after, before.iter().map(|x| x - 1).collect::<Vec<_>>());
+}
+
+/// The panel draws only inside its area, and it panics at no size.
+#[test]
+fn the_panel_draws_inside_its_area_at_every_size() {
+    let memory = Memory::new();
+    let charts = memory_charts();
+    let theme = Theme::default();
+    let forms = [
+        ChartAxis::Full,
+        ChartAxis::InsideWithTime,
+        ChartAxis::Inside,
+    ];
+    let places = [TimeLabelPlace::Below, TimeLabelPlace::InTheLine];
+    for w in 0..=120_u16 {
+        for h in 0..=20_u16 {
+            let form = forms[usize::from(w % 3)];
+            let place = places[usize::from(h % 2)];
+            let mut buf = Buffer::empty(Rect::new(0, 0, w + 4, h + 4));
+            for y in 0..h + 4 {
+                for x in 0..w + 4 {
+                    buf[(x, y)].set_symbol("x");
+                }
+            }
+            let area = Rect::new(2, 2, w, h);
+            StripPanel::new("memory", PanelData::Frames(&memory.frames), &theme)
+                .charts(&charts)
+                .targets(&memory.targets)
+                .window(window_at(T))
+                .axis(form)
+                .time_label_place(place)
+                .render(area, &mut buf);
+            for y in 0..h + 4 {
+                for x in 0..w + 4 {
+                    if !area.contains(Position::new(x, y)) {
+                        assert_eq!(buf[(x, y)].symbol(), "x", "{w} by {h}: ({x}, {y})");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A chart of the dashboard file takes each field that it leaves out from
+/// the panel.
+#[test]
+fn a_chart_of_the_file_takes_the_fields_of_the_panel() {
+    let text = r#"
+title = "board"
+[[panel]]
+title = "memory"
+kind = "strip"
+short = true
+unit = "bytes"
+grid = { x = 0, y = 0, w = 12, h = 8 }
+[[panel.target]]
+name = "used"
+source = "machine"
+expr = "memory.bytes"
+[[panel.target]]
+name = "out"
+source = "machine"
+expr = "swap.out"
+below = true
+[[panel.chart]]
+title = "ram"
+targets = ["used"]
+stack_series = true
+weight = 3
+max = 16
+[[panel.chart]]
+title = "swap"
+targets = ["out"]
+unit = "bytes/s"
+"#;
+    let dashboard = Dashboard::from_toml(text).unwrap();
+    let panel = &dashboard.panels[0];
+    let ram = StripChart::from_chart(&panel.charts[0], panel);
+    assert_eq!(
+        ram,
+        StripChart::new("ram", &["used"])
+            .weight(3)
+            .stack_series(true)
+            .options(PanelOptions {
+                unit: Some("bytes"),
+                short: Some(true),
+                max: Some(16.0),
+                ..PanelOptions::default()
+            })
+    );
+    let swap = StripChart::from_chart(&panel.charts[1], panel);
+    assert_eq!(
+        swap,
+        StripChart::new("swap", &["out"])
+            .diverging(true)
+            .options(PanelOptions {
+                unit: Some("bytes/s"),
+                short: Some(true),
+                ..PanelOptions::default()
+            })
+    );
+}
+
+#[test]
+fn a_weight_of_0_counts_as_1() {
+    assert_eq!(
+        StripChart::new("a", &["x"]).weight(0),
+        StripChart::new("a", &["x"]).weight(1)
+    );
+}
+
+/// Prints the panel of three charts of three widths at 60 by 16 cells and at
+/// 36 by 7 cells. The final report of the change quotes this text.
+#[test]
+fn the_text_of_a_strip_of_three_charts_shows_one_column_for_the_value_axes() {
+    for (w, h) in [(60, 16), (36, 7), (36, 14)] {
+        let buf = draw(&three_widths(), w, h);
+        println!("{w} by {h}:\n{}\n", rows_of(&buf).join("\n"));
+        assert_eq!(
+            one_column(&buf, &format!("{w} by {h}")),
+            1 + 9.min((w - 2) / 3)
+        );
+    }
+}
+
+/// Each chart of the panel is a time series panel with no border and no
+/// legend. It takes the settings of the panel: the marker, the step, the side
+/// of the labels, the kind of the time labels, and the window. It takes the
+/// settings of its chart: the options, the stack, and the zero line.
+#[test]
+fn each_chart_draws_the_cells_of_a_time_series_panel_with_the_same_settings() {
+    let memory = Memory::new();
+    let theme = Theme::default();
+    let charts = [
+        StripChart::new("ram", &["used", "cache"])
+            .options(short())
+            .stack_series(true)
+            .weight(3),
+        StripChart::new("swap", &["swap"]).options(short()),
+        // The target `out` holds no frame here. The chart still diverges,
+        // because the chart states it.
+        StripChart::new("in alone", &["in"])
+            .options(short())
+            .diverging(true),
+    ];
+    let frames_of = |names: &[&str]| -> Vec<Frame> {
+        names
+            .iter()
+            .flat_map(|name| {
+                memory
+                    .targets
+                    .iter()
+                    .position(|target| *target == Some(*name))
+                    .map(|index| memory.frames[index].clone())
+            })
+            .collect()
+    };
+    let (w, h) = (60, 20);
+    let buf = draw_with(&memory, &charts, w, h, |panel| {
+        panel
+            .marker(Marker::HalfBlock)
+            .step(StepWidth::Round)
+            .value_labels(LabelAlign::Left)
+            .time_labels(TimeLabels::Clock)
+    });
+    let found = rows(h - 2, &[3, 1, 1], 2);
+    let mut y = 1;
+    let parts = [
+        (frames_of(&["used", "cache"]), true, false),
+        (frames_of(&["swap"]), false, false),
+        (frames_of(&["in"]), false, true),
+    ];
+    for (k, ((frames, stack, diverging), plot)) in parts.iter().zip(&found.plots).enumerate() {
+        let last = k == 2;
+        y += 1;
+        let area = Rect::new(1, y, w - 2, plot + if last { found.time } else { 0 });
+        let mut alone = Buffer::empty(Rect::new(0, 0, w, h));
+        TimeSeriesPanel::new("chart", PanelData::Frames(frames), &theme)
+            .border(false)
+            .show_legend(false)
+            .marker(Marker::HalfBlock)
+            .options(short())
+            .stack_series(*stack)
+            .diverging(*diverging)
+            .value_labels(LabelAlign::Left)
+            .time_labels(TimeLabels::Clock)
+            .step(StepWidth::Round)
+            .window(window_at(T))
+            .label_width(9)
+            .time_axis(last)
+            .render(area, &mut alone);
+        for row in area.top()..area.bottom() {
+            for x in area.left()..area.right() {
+                assert_eq!(
+                    buf[(x, row)],
+                    alone[(x, row)],
+                    "chart {k}: the cell ({x}, {row})"
+                );
+            }
+        }
+        y += area.height;
+    }
+}
+
+/// A chart of the panel draws no legend box. The header row names each
+/// series in place of a legend.
+#[test]
+fn no_chart_of_the_panel_draws_a_legend() {
+    let rows = rows_of(&draw(&memory_charts(), 110, 40));
+    assert!(
+        !rows.iter().any(|row| row.contains('┌')),
+        "No chart draws the box of a legend. {rows:#?}"
+    );
+}
+
+/// The panel writes each cell of a header row inside the border. A buffer
+/// that held text before the draw then keeps none of it in that row.
+#[test]
+fn a_header_row_writes_each_cell_inside_the_border() {
+    let memory = Memory::new();
+    let theme = Theme::default();
+    let charts = three_widths();
+    let area = Rect::new(0, 0, 60, 16);
+    let mut buf = Buffer::empty(area);
+    for y in 0..16 {
+        for x in 0..60 {
+            buf[(x, y)].set_symbol("x");
+        }
+    }
+    StripPanel::new("memory", PanelData::Frames(&memory.frames), &theme)
+        .charts(&charts)
+        .targets(&memory.targets)
+        .window(window_at(T))
+        .render(area, &mut buf);
+    let rows = rows_of(&buf);
+    for y in [1, 5, 9] {
+        assert!(!rows[y].contains('x'), "{:?}", rows[y]);
+        assert!(
+            rows[y].starts_with(&format!("│{}│", " ".repeat(9))),
+            "{:?}",
+            rows[y]
+        );
+    }
+}
+
+/// ratatui draws the line of a value axis only when a column of the plot
+/// stays to its right. A header row holds the line where the charts hold it,
+/// and no line where they hold none.
+#[test]
+fn a_header_row_holds_the_line_of_the_value_axis_where_the_charts_hold_it() {
+    for w in 3..=12 {
+        let buf = draw(&three_widths(), w, 12);
+        let rows: std::collections::BTreeSet<u16> =
+            axis_cells(&buf).iter().map(|(_, y)| *y).collect();
+        // The rows 1 to 9 hold the headers, the plots, and the line of the
+        // axis of time. Row 10 holds the time labels.
+        let all: std::collections::BTreeSet<u16> = (1..10).collect();
+        assert!(
+            rows.is_empty() || all.is_subset(&rows),
+            "{w}: {rows:?}\n{}",
+            rows_of(&buf).join("\n")
+        );
+    }
+}
+
+/// The header writes the newest value of each series, and not an older one.
+#[test]
+fn the_header_writes_the_newest_value_of_each_series() {
+    let frames = vec![series("share", unit_max("percent", 100.0), |s| {
+        s as f64 / 2.0
+    })];
+    let theme = Theme::default();
+    let targets = [Some("share")];
+    let charts = [StripChart::new("rise", &["share"])];
+    let area = Rect::new(0, 0, 40, 9);
+    let mut buf = Buffer::empty(area);
+    StripPanel::new("strip", PanelData::Frames(&frames), &theme)
+        .charts(&charts)
+        .targets(&targets)
+        .window(window_at(T))
+        .render(area, &mut buf);
+    let rows = rows_of(&buf);
+    assert!(rows[1].contains("rise ■share 60%"), "{rows:#?}");
+}
+
+/// The time labels in the line take 1 row, so the plots take the other row.
+#[test]
+fn the_time_labels_in_the_line_give_one_more_row_to_the_plots() {
+    let rows = rows_of(&draw_with(
+        &Memory::new(),
+        &three_widths(),
+        60,
+        16,
+        |panel| panel.time_label_place(TimeLabelPlace::InTheLine),
+    ));
+    // 14 rows inside the border: 3 headers, 1 line, and plots of 4, 3, and 3
+    // rows.
+    assert!(rows[1].contains("│pressure"), "{rows:#?}");
+    assert!(rows[6].contains("│swap ■swap"), "{rows:#?}");
+    assert!(rows[10].contains("│swap in and out"), "{rows:#?}");
+}

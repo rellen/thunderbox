@@ -77,6 +77,22 @@ pub struct TimeSeriesPanel<'a> {
     stack_series: bool,
     border: bool,
     time_axis: bool,
+    axes_with_no_series: bool,
+}
+
+/// The name, the colour, and the newest value of one series of a chart.
+///
+/// A strip panel writes these in the header row of each chart, in place of
+/// the legend of the chart (ADR 0149 in `docs/contributor/adr`).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LegendEntry {
+    /// The name of the series, as the legend of the chart writes it.
+    pub(crate) name: String,
+    /// The colour of the series.
+    pub(crate) color: Color,
+    /// The text of the newest value of the series, in the format of the axis
+    /// of values of the chart.
+    pub(crate) value: String,
 }
 
 impl<'a> TimeSeriesPanel<'a> {
@@ -104,7 +120,86 @@ impl<'a> TimeSeriesPanel<'a> {
             stack_series: false,
             border: true,
             time_axis: true,
+            axes_with_no_series: false,
         }
+    }
+
+    /// States whether a chart with no series draws its axes.
+    ///
+    /// The default is `false`. The panel then writes `no data` in the middle
+    /// of its area, as each other panel does. A chart that states `true`
+    /// draws its axes and writes `no data` in the middle of its plot. The
+    /// value labels are blank, and the time labels name the window. The chart
+    /// needs a window for that ([`TimeSeriesPanel::window`]), and a chart with
+    /// no window writes `no data` as before. A strip panel keeps the line of
+    /// the value axis of such a chart in its column (ADR 0149 in
+    /// `docs/contributor/adr`).
+    pub(crate) fn axes_with_no_series(mut self, axes: bool) -> Self {
+        self.axes_with_no_series = axes;
+        self
+    }
+
+    /// Returns `true` when the data holds a series with a value.
+    pub(crate) fn holds_a_series(&self) -> bool {
+        matches!(self.data, PanelData::Frames(frames) if collect(frames).is_some())
+    }
+
+    /// Returns the name, the colour, and the newest value of each series.
+    ///
+    /// The order is the order of the legend: the order of the series, or the
+    /// top band first for a stacked chart (ADR 0140 in
+    /// `docs/contributor/adr`). Each value takes the format of the labels of
+    /// the axis of values. The newest value is the value of the latest moment
+    /// of the series.
+    pub(crate) fn legend_entries(&self) -> Vec<LegendEntry> {
+        let PanelData::Frames(frames) = self.data else {
+            return Vec::new();
+        };
+        let Some(plot) = collect(frames) else {
+            return Vec::new();
+        };
+        let format = self.options.format_for(&plot.config);
+        let entries = plot.series.iter().enumerate().map(|(i, series)| {
+            let newest = series
+                .points
+                .iter()
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|point| point.1);
+            LegendEntry {
+                name: series.name.clone(),
+                color: self.theme.series_color(i),
+                value: newest.map(|value| format.text(value)).unwrap_or_default(),
+            }
+        });
+        if self.stack_series && !self.diverges(&plot) {
+            entries.rev().collect()
+        } else {
+            entries.collect()
+        }
+    }
+
+    /// Returns the points to draw and the present moment, or the empty plot
+    /// of a chart that draws its axes with no series
+    /// ([`TimeSeriesPanel::axes_with_no_series`]).
+    fn plot_or_axes(&self) -> Option<(Plot, f64)> {
+        self.plot().or_else(|| {
+            let window = self.window.filter(|window| window.to > window.from)?;
+            let drawn = self.axes_with_no_series && matches!(self.data, PanelData::Frames(_));
+            drawn.then(|| {
+                let plot = Plot {
+                    series: Vec::new(),
+                    x_bounds: [window.from as f64, window.to as f64],
+                    label_bounds: None,
+                    y_bounds: [0.0, 1.0],
+                    data_y: [0.0, 1.0],
+                    declared_y: [None, None],
+                    config: FieldConfig::default(),
+                    diverged: false,
+                    stacked: false,
+                };
+                (plot, window.now as f64)
+            })
+        })
     }
 
     /// States whether the chart stacks its series.
@@ -639,6 +734,10 @@ impl<'a> TimeSeriesPanel<'a> {
     /// diverge. The axis holds a label at its lower end, at its middle, and
     /// at its upper end.
     fn value_axis_labels(&self, plot: &Plot) -> Vec<Line<'static>> {
+        // A plot with no series has no range, so its labels are blank.
+        if plot.series.is_empty() {
+            return vec![Line::default(); 3];
+        }
         y_labels(
             plot.y_bounds,
             self.options.format_for(&plot.config),
@@ -2074,7 +2173,7 @@ impl Widget for &TimeSeriesPanel<'_> {
     }
 }
 
-impl TimeSeriesPanel<'_> {
+impl<'a> TimeSeriesPanel<'a> {
     /// Draws a chart with no border that writes its time labels in the line
     /// of the axis of time.
     ///
@@ -2090,7 +2189,7 @@ impl TimeSeriesPanel<'_> {
             height: area.height.saturating_add(1),
             ..area
         };
-        if area.is_empty() || tall.bottom() == area.bottom() || self.plot().is_none() {
+        if area.is_empty() || tall.bottom() == area.bottom() || self.plot_or_axes().is_none() {
             return self.render_in(area, buf);
         }
         let mut scratch = Buffer::empty(tall);
@@ -2107,6 +2206,39 @@ impl TimeSeriesPanel<'_> {
         }
     }
 
+    /// Draws the axes of a chart with no series, and writes `no data` in the
+    /// middle of the plot ([`TimeSeriesPanel::axes_with_no_series`]).
+    fn render_no_series(
+        &self,
+        plot: Plot,
+        now: f64,
+        block: &Block<'a>,
+        area: Rect,
+        buf: &mut Buffer,
+    ) {
+        let mut settled = self.settle(plot, false, now, area, block, &|plot| {
+            self.value_axis_labels(plot)
+        });
+        self.write_the_ends_of_a_short_plot(&mut settled, now, area, block);
+        let parts = &settled.parts;
+        let cells = settled
+            .probed
+            .clone()
+            .unwrap_or_else(|| plot_cells(parts, &settled.plot, area));
+        parts.chart(Vec::new()).render(area, buf);
+        parts.draw_ends(&cells, area, buf);
+        let Some((columns, rows)) = cells else {
+            return;
+        };
+        let y = rows.start + (rows.end - rows.start) / 2;
+        Line::from(Span::styled(NO_DATA, self.theme.muted))
+            .alignment(Alignment::Center)
+            .render(
+                Rect::new(columns.start, y, columns.end - columns.start, 1),
+                buf,
+            );
+    }
+
     /// Draws the chart in an area that lies inside the buffer.
     fn render_in(&self, area: Rect, buf: &mut Buffer) {
         if !self.fits(area) {
@@ -2118,9 +2250,12 @@ impl TimeSeriesPanel<'_> {
             return render_message(block, message, style, area, buf);
         }
 
-        let Some((plot, now)) = self.plot() else {
+        let Some((plot, now)) = self.plot_or_axes() else {
             return render_message(block, NO_DATA, self.theme.muted, area, buf);
         };
+        if plot.series.is_empty() {
+            return self.render_no_series(plot, now, &block, area, buf);
+        }
 
         if self.diverges(&plot) {
             return self.render_diverging(plot, now, block, area, buf);
