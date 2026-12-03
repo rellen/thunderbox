@@ -875,3 +875,38 @@ fn a_stacked_chart_draws_every_size_from_0_to_120_by_0_to_12_with_no_panic() {
         }
     }
 }
+
+/// A stacked chart can write its time labels in the line of the time axis
+/// (ADR 0142 in docs/contributor/adr). The chart then still draws the bottom
+/// border of the panel, the line of the axis with its labels, and both bands.
+#[test]
+fn a_stacked_chart_with_the_time_labels_in_the_line_draws_the_axis_line_and_the_border() {
+    let theme = Theme::default();
+    let frames = frame_of(&[("user", flat(30.0, 60)), ("system", flat(20.0, 60))]);
+    let panel = stacked(&frames, &theme).time_label_place(TimeLabelPlace::InTheLine);
+    let buf = render(&panel, 40, 10);
+    let rows: Vec<String> = (0..10)
+        .map(|y| (0..40).map(|x| buf[(x, y)].symbol().to_string()).collect())
+        .collect();
+    let bottom = &rows[9];
+    assert!(
+        bottom.starts_with('╰') && bottom.ends_with('╯'),
+        "The bottom border must stay. Row: {bottom:?}"
+    );
+    let line = &rows[8];
+    assert!(
+        line.contains('└') && line.contains("now"),
+        "The row above the border must hold the axis line and the labels. Row: {line:?}"
+    );
+    let colours: std::collections::HashSet<Color> = (1..39)
+        .flat_map(|x| (1..8).map(move |y| (x, y)))
+        .filter(|&(x, y)| buf[(x, y)].symbol() != " ")
+        .filter_map(|(x, y)| buf[(x, y)].style().fg)
+        .collect();
+    for k in 0..2 {
+        assert!(
+            colours.contains(&theme.series_color(k)),
+            "The band of series {k} must show its colour."
+        );
+    }
+}
