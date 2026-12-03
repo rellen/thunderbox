@@ -136,34 +136,46 @@ async fn the_panel_of_the_processes_lists_the_process_that_runs_this_test() {
 }
 
 /// The panel `network` states the short form of a count of bytes, so that a
-/// label of its axis reads `12.3Mi/s`. No other panel states a scale or a
-/// form, because the other panels leave both to their data source.
+/// label of its axis reads `12.3Mi/s`. The panel `memory` states the short form
+/// for its charts of bytes, so a label reads `15.5Gi`. No other panel states a
+/// scale or a form, because the other panels leave both to their data source.
 #[test]
-fn only_the_panel_of_the_network_states_the_short_form_of_a_count_of_bytes() {
+fn only_the_panels_of_the_network_and_of_the_memory_state_the_short_form_of_a_count_of_bytes() {
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
     for panel in &dashboard.panels {
-        let expected = (panel.title == "network").then_some(true);
+        let expected = ["network", "memory"]
+            .contains(&panel.title.as_str())
+            .then_some(true);
         assert_eq!(panel.short, expected, "The panel {:?}.", panel.title);
         assert_eq!(panel.scale, None, "The panel {:?}.", panel.title);
     }
 }
 
 /// The panel `network` draws a diverging chart. The download draws above the
-/// zero line, and the upload draws below it. No other panel diverges. ADR
-/// 0111 in `docs/contributor/adr` records the decision.
+/// zero line, and the upload draws below it. The chart `swap in and out` of the
+/// panel `memory` diverges in the same way. No other panel diverges. ADR 0111
+/// in `docs/contributor/adr` records the decision.
 #[test]
-fn only_the_panel_of_the_network_diverges_with_the_upload_below_the_zero_line() {
+fn only_the_network_and_the_swap_traffic_diverge_with_the_way_out_below_the_zero_line() {
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
     for panel in &dashboard.panels {
         assert_eq!(
             panel.diverges(),
-            panel.title == "network",
+            ["network", "memory"].contains(&panel.title.as_str()),
             "The panel {:?}.",
             panel.title
         );
     }
+    let memory = memory_panel(&dashboard);
+    let diverging: Vec<&str> = memory
+        .charts
+        .iter()
+        .filter(|chart| chart.fields_in(memory).diverges)
+        .map(|chart| chart.title.as_str())
+        .collect();
+    assert_eq!(diverging, ["swap in and out"]);
     let network = dashboard
         .panels
         .iter()
@@ -476,16 +488,25 @@ fn the_panel_user_and_system_stands_in_the_place_of_the_panel_cpu_now() {
     );
 }
 
-/// Only the panel `user+system` stacks its series. No other panel of the
-/// built-in dashboard does.
+/// Only the panel `user+system` and the chart `ram` of the panel `memory` stack
+/// their series. No other panel and no other chart of the built-in dashboard
+/// does.
 #[test]
-fn only_the_panel_user_and_system_stacks_its_series() {
+fn only_the_panel_user_and_system_and_the_chart_ram_stack_their_series() {
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
     for panel in &dashboard.panels {
         let expected = (panel.title == "user+system").then_some(true);
         assert_eq!(panel.stack_series, expected, "The panel {:?}.", panel.title);
     }
+    let memory = memory_panel(&dashboard);
+    let stacked: Vec<&str> = memory
+        .charts
+        .iter()
+        .filter(|chart| chart.fields_in(memory).stack_series)
+        .map(|chart| chart.title.as_str())
+        .collect();
+    assert_eq!(stacked, ["ram"]);
 }
 
 /// Each panel of the default dashboard stays on the screen of the `app` scene.
@@ -1030,4 +1051,218 @@ fn the_bar_of_the_grid_cores_states_a_smallest_width_of_0() {
         .collect();
     assert_eq!(bars.len(), 1);
     assert_eq!(bars[0].min_width, Some(0));
+}
+
+/// Returns the panel `memory` of the built-in dashboard.
+fn memory_panel(dashboard: &Dashboard) -> &thunderbox_core::Panel {
+    dashboard
+        .panels
+        .iter()
+        .find(|panel| panel.title == "memory")
+        .expect("The built-in dashboard must hold the panel memory.")
+}
+
+/// The panel `memory` is a strip panel of four charts in the place of the
+/// gauge `memory`, with the same size. ADR 0152 in `docs/contributor/adr`
+/// records the decision.
+#[test]
+fn the_panel_memory_is_a_strip_of_four_charts_in_the_place_of_the_gauge() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    assert!(
+        dashboard.panels.iter().all(|p| p.kind != PanelKind::Gauge),
+        "No gauge stays in the built-in dashboard."
+    );
+    let memory = memory_panel(&dashboard);
+    assert_eq!(memory.kind, PanelKind::Strip);
+    assert_eq!(
+        (memory.grid.x, memory.grid.y, memory.grid.w, memory.grid.h),
+        (0, 7, 8, 6),
+        "The panel takes the place of the gauge memory."
+    );
+    assert_eq!(
+        memory.empty_chart,
+        Some(thunderbox_core::EmptyChart::Leaves),
+        "A chart with no series leaves, so one panel serves Linux and macOS."
+    );
+    let charts: Vec<(&str, Vec<&str>, Option<&str>)> = memory
+        .charts
+        .iter()
+        .map(|chart| {
+            let exprs = chart
+                .targets
+                .iter()
+                .map(|name| {
+                    memory
+                        .targets
+                        .iter()
+                        .find(|t| t.name.as_deref() == Some(name.as_str()))
+                        .map(|t| t.expr.as_str())
+                        .expect("Each name names a target.")
+                })
+                .collect();
+            (chart.title.as_str(), exprs, chart.fields_in(memory).unit)
+        })
+        .collect();
+    assert_eq!(
+        charts,
+        vec![
+            ("ram", vec!["memory.bytes", "memory.cache"], Some("bytes")),
+            ("swap", vec!["swap.bytes"], Some("bytes")),
+            (
+                "swap in and out",
+                vec!["swap.in", "swap.out"],
+                Some("bytes/s")
+            ),
+            ("pressure", vec!["memory.pressure"], Some("percent")),
+        ]
+    );
+    let weights: Vec<u16> = memory
+        .charts
+        .iter()
+        .map(|chart| chart.weight_in_effect())
+        .collect();
+    assert!(
+        weights[1..].iter().all(|weight| *weight < weights[0]),
+        "The chart ram takes the most rows. {weights:?}"
+    );
+    assert_eq!(
+        memory.charts[0].fields_in(memory).max,
+        None,
+        "The total that the data source declares is the top of the chart ram."
+    );
+}
+
+/// Draws the built-in dashboard over the data source testdata in an area of
+/// 110 by 30 cells. That is the area of the panels of the `app` scene: the
+/// scene holds 32 rows, the title bar takes the first row, and the status row
+/// takes the last row. The data source
+/// testdata answers each query of the panel `memory` (ADR 0144). The argument
+/// `full` names the panel of the full screen. The function returns the text of
+/// each row.
+async fn draw_the_built_in_dashboard(full: Option<&str>) -> Vec<String> {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use thunderbox_dashboard::DashboardView;
+    use thunderbox_source_testdata::TestData;
+
+    let text = DEFAULT_DASHBOARD
+        .replace(
+            "[source.machine]\nkind = \"sysinfo\"",
+            "[source.machine]\nkind = \"testdata\"",
+        )
+        .replace("expr = \"cpu\"", "expr = \"random_walk\"")
+        .replace("expr = \"network.rx\"", "expr = \"ramp\"")
+        .replace("expr = \"network.tx\"", "expr = \"sine\"");
+    let dashboard = Dashboard::from_toml(&text).expect("The dashboard must be correct.");
+    let sources = Registry::new().with("machine", Arc::new(TestData::new().with_series(4)));
+    let mut runtime = DashboardRuntime::new(
+        dashboard.clone(),
+        sources,
+        tokio::runtime::Handle::current(),
+    )
+    .expect("The runtime must start.");
+    let (width, height) = (110, 30);
+    runtime.set_panel_area(ratatui::layout::Size::new(width, height));
+    settle(&runtime).await;
+    if let Some(title) = full {
+        let index = dashboard
+            .panels
+            .iter()
+            .position(|panel| panel.title == title)
+            .expect("The dashboard must hold the panel.");
+        runtime.set_full_screen(Some(index));
+        settle(&runtime).await;
+    }
+    let snapshot = runtime.snapshot();
+    let area = Rect::new(0, 0, width, height);
+    let mut buf = Buffer::empty(area);
+    DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
+    (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// Returns the rows of a panel from its title row to its bottom row, cut to
+/// the width of the panel.
+fn rows_of_the_panel(screen: &[String], title: &str) -> Vec<String> {
+    let mark = format!("╭{title}");
+    let top = screen
+        .iter()
+        .position(|l| l.contains(&mark))
+        .expect("The screen must show the panel.");
+    let chars: Vec<char> = screen[top].chars().collect();
+    let width = mark.chars().count();
+    let left = (0..chars.len())
+        .find(|&x| chars[x..].iter().take(width).collect::<String>() == mark)
+        .expect("The title row must start the panel.");
+    let right = (left..chars.len())
+        .find(|&x| chars[x] == '╮')
+        .expect("The title row must end the panel.");
+    let mut rows = Vec::new();
+    for row in &screen[top..] {
+        let cut: String = row.chars().skip(left).take(right - left + 1).collect();
+        let end = cut.starts_with('╰');
+        rows.push(cut);
+        if end {
+            break;
+        }
+    }
+    rows
+}
+
+/// Returns the columns of the panel that hold a line of a value axis.
+fn axis_columns(rows: &[String]) -> std::collections::BTreeSet<usize> {
+    rows[1..rows.len() - 1]
+        .iter()
+        .flat_map(|row| {
+            let chars: Vec<char> = row.chars().collect();
+            let last = chars.len().saturating_sub(1);
+            (1..last)
+                .filter(|&x| matches!(chars[x], '│' | '└'))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The panel `memory` of the `app` scene shows the chart `ram` and a note that
+/// counts the three other charts. The key `z` shows them all.
+#[tokio::test]
+async fn the_panel_memory_shows_the_chart_ram_and_a_note_for_the_other_charts() {
+    let screen = draw_the_built_in_dashboard(None).await;
+    let rows = rows_of_the_panel(&screen, "memory");
+    let dump = rows.join("\n");
+    assert!(rows[1].contains("│ram ■cache"), "{dump}");
+    assert!(!dump.contains("pressure"), "{dump}");
+    assert!(
+        rows.last().unwrap().ends_with("3 charts do not fit.╯"),
+        "{dump}"
+    );
+    assert_eq!(axis_columns(&rows).len(), 1, "{dump}");
+}
+
+/// The key `z` shows the panel `memory` on the whole area of the panels. Each
+/// chart then shows, and the line of each value axis stands in one column.
+#[tokio::test]
+async fn the_full_screen_shows_every_chart_of_the_panel_memory_with_one_column() {
+    let screen = draw_the_built_in_dashboard(Some("memory")).await;
+    let rows = rows_of_the_panel(&screen, "memory");
+    let dump = rows.join("\n");
+    for header in [
+        "│ram ■cache",
+        "│swap ■used",
+        "│swap in and out ■in",
+        "│pressure ■waits",
+    ] {
+        assert!(
+            rows.iter().any(|row| row.contains(header)),
+            "The full screen must show the header {header:?}. {dump}"
+        );
+    }
+    assert!(!dump.contains("do not fit"), "{dump}");
+    assert_eq!(axis_columns(&rows).len(), 1, "{dump}");
 }

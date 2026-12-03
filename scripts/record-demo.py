@@ -262,7 +262,9 @@ expr = "sine"
 # series for each core, and it names each series with the label `core`, as
 # sysinfo does. The query `processes` needs no change, because testdata answers
 # it with a list of invented processes in the shape of the list of sysinfo.
-# The function `main` checks that the result reads no data of this machine.
+# The queries of the panel memory need no change either, because testdata
+# answers each of them with an invented series (ADR 0144). The function `main`
+# checks that the result reads no data of this machine.
 DEFAULT_DASHBOARD = (
     pathlib.Path(__file__).resolve().parent.parent
     / "crates" / "thunderbox" / "src" / "default.toml"
@@ -278,7 +280,6 @@ APP_DASHBOARD = (
     .replace('name = "heat"\nsource = "machine"', 'name = "heat"\nsource = "grid"')
     .replace('source = "machine"\nexpr = "cpu.cores"', 'source = "cores"\nexpr = "cpu.cores"')
     .replace('expr = "cpu"', 'expr = "random_walk"')
-    .replace('expr = "memory"', 'expr = "sine"')
     .replace('expr = "network.rx"', 'expr = "ramp"')
     .replace('expr = "network.tx"', 'expr = "sine"')
 )
@@ -857,13 +858,13 @@ SCENES = {
             # and the recorder starts at any moment of a second. The time
             # between a key and the next refresh therefore differs from one
             # run of the recorder to the next.
-            (0.5, "\t"),  # Select the stat panel.
-            (0.5, "\t"),  # Select the gauge panel.
-            (0.5, "\t"),  # Select the bar gauge panel.
-            (0.5, "\t"),  # Select the second time series panel.
+            (0.5, "\t"),  # Select the stacked chart user+system.
+            (0.5, "\t"),  # Select the strip panel memory.
+            (0.5, "\t"),  # Select the grid panel cores.
+            (0.5, "\t"),  # Select the chart of the network.
             (0.5, "\t"),  # Select the table panel.
             (0.5, "\t"),  # Select the top panel, which lists the processes.
-            (0.5, "\t"),  # Select the grid panel.
+            (0.5, "\t"),  # Select the grid panel of the core charts.
             (0.6, "\t"),  # Return to the first panel.
             (1.0, "-"),  # Make the time range twice as wide.
             # Move the range back by half of its width. The status row names the

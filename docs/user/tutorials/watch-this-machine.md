@@ -92,9 +92,22 @@ The top row holds two panels:
 
 The middle row holds three panels:
 
-- The panel `memory` is a meter from 0 to 100. It shows the share of the memory
-  that is in use. The meter is yellow at 70 or more, and it is red at 90 or
-  more.
+- The panel `memory` is a strip panel, which draws several charts inside one
+  border. On a terminal of 110 by 32 cells it shows the chart `ram` and a note
+  on its bottom border, such as `3 charts do not fit.`. The chart `ram` stacks
+  the memory in use and the cache. The top of its axis is the total memory of
+  the machine, so the empty space above the stack is the free memory. The
+  header row of the chart names the top band first. It also writes the newest
+  value of each band when the row has room.
+- Press `Tab` until the border of the panel `memory` changes colour, and press
+  `z`. The panel then fills the screen with each of its charts: `ram`, `swap`,
+  `swap in and out`, and `pressure`. The chart `swap` shows the swap area in
+  use under the swap total. The chart `swap in and out` draws the data that
+  moves into memory from the swap area above its zero line. It draws the data
+  that moves out to the swap area below the line. The chart `pressure` shows
+  the share of time in which a task waited for memory. Press `Esc` to return.
+  macOS gives no swap traffic and no pressure, so those two charts leave the
+  panel there.
 - The panel `cores` is a grid with one cell for each core. A cell holds the
   name of the core, such as `C0`, a bar, and the share as a whole percent. The
   colour of a bar and of its number follows the share. A bar is green in the

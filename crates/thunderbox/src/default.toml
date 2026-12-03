@@ -55,22 +55,85 @@ source = "machine"
 expr = "cpu.system"
 legend = "system"
 
+# The strip panel draws four charts, one above the other, inside one border.
+# The line of the value axis of each chart stands in one column, so one moment
+# stands in the same column of every chart. Only the last chart that the panel
+# shows draws the axis of time.
+#
+# The chart ram stacks the memory in use and the cache. The data source states
+# the total memory as the largest value, so that total is the top of the axis,
+# and the empty space above the stack is the free memory. The chart swap shows
+# the swap area in use under the swap total. The chart swap in and out draws
+# the data that moves into memory from the swap area above the zero line, and
+# the data that moves out to the swap area below the line. The chart pressure
+# shows the share of time in which a task waited for memory.
+#
+# The panel of 6 rows of the grid shows the chart ram, and a note on its
+# bottom border counts the other charts. The key z shows every chart. A chart
+# with no series leaves: macOS gives no swap traffic and no pressure, and a
+# machine with no swap area gives no swap. One panel then serves each system.
+# ADR 0152 in docs/contributor/adr records the panel.
 [[panel]]
 title = "memory"
-kind = "gauge"
-unit = "percent"
-min = 0.0
-max = 100.0
+kind = "strip"
+short = true
+empty_chart = "leaves"
 grid = { x = 0, y = 7, w = 8, h = 6 }
-[[panel.threshold]]
-value = 70.0
-color = "warning"
-[[panel.threshold]]
-value = 90.0
-color = "critical"
 [[panel.target]]
+name = "used"
 source = "machine"
-expr = "memory"
+expr = "memory.bytes"
+legend = "used"
+[[panel.target]]
+name = "cache"
+source = "machine"
+expr = "memory.cache"
+legend = "cache"
+[[panel.target]]
+name = "swap"
+source = "machine"
+expr = "swap.bytes"
+legend = "used"
+[[panel.target]]
+name = "in"
+source = "machine"
+expr = "swap.in"
+legend = "in"
+[[panel.target]]
+name = "out"
+source = "machine"
+expr = "swap.out"
+legend = "out"
+below = true
+[[panel.target]]
+name = "pressure"
+source = "machine"
+expr = "memory.pressure"
+legend = "waits"
+
+# The chart ram takes three of each six spare rows, and each other chart takes
+# one.
+[[panel.chart]]
+title = "ram"
+targets = ["used", "cache"]
+unit = "bytes"
+stack_series = true
+weight = 3
+
+[[panel.chart]]
+title = "swap"
+targets = ["swap"]
+unit = "bytes"
+
+[[panel.chart]]
+title = "swap in and out"
+targets = ["in", "out"]
+unit = "bytes/s"
+
+[[panel.chart]]
+title = "pressure"
+targets = ["pressure"]
+unit = "percent"
 
 # The grid panel draws one cell for each core, and the cells fill a column from
 # the top before they start the next column. A cell holds the name of the core,

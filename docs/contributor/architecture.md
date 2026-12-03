@@ -755,6 +755,9 @@ records that decision. `crates/thunderbox/src/default.toml` holds its
 dashboard, and `crates/thunderbox/src/main.rs` holds the loop. That dashboard
 holds eight panels. The panel `user+system` is a stacked chart of the user share
 and the system share of the processor ([ADR 0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md)).
+The panel `memory` is a strip panel of four charts: `ram`, `swap`,
+`swap in and out`, and `pressure`. A chart with no series leaves, so one panel
+serves Linux and macOS ([ADR 0152](adr/0152-the-built-in-dashboard-shows-the-memory-in-a-strip-panel.md)).
 The panel `cores` is a grid panel that draws a bar for each
 core, in up to three columns. The last panel is a grid panel that draws one cell
 for each core, and it joins the load and the temperature of each core. It draws a line

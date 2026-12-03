@@ -2311,7 +2311,7 @@ mod tests {
 
     /// The default dashboard is the demonstration of thunderbox. A person who
     /// runs the program with no file must see every type of panel that shows
-    /// data, except the stat panel.
+    /// data. The stat panel and the gauge panel are the two exceptions.
     ///
     /// The stat panel `cpu now` left the default dashboard. The stacked chart
     /// `user+system` took its place (ADR 0150 in `docs/contributor/adr`).
@@ -2328,12 +2328,17 @@ mod tests {
     /// `docs/contributor/adr`), so that its bars stand in up to three columns.
     /// The scene `half_bars` and `dashboards/` demonstrate the bar gauge panel
     /// instead.
+    ///
+    /// The list also leaves out the gauge panel. The gauge `memory` left the
+    /// default dashboard, and the strip panel `memory` took its place (ADR 0152
+    /// in `docs/contributor/adr`). The reference page of the gauge panel and
+    /// `dashboards/` demonstrate the gauge panel instead.
     #[test]
     fn the_dashboard_inside_the_program_shows_every_type_of_panel() {
         let dash = load_dashboard(None).expect("The default dashboard must be correct.");
         for kind in [
             PanelKind::TimeSeries,
-            PanelKind::Gauge,
+            PanelKind::Strip,
             PanelKind::Table,
             PanelKind::Top,
             PanelKind::Grid,
@@ -2346,6 +2351,10 @@ mod tests {
         assert!(
             dash.panels.iter().all(|p| p.kind != PanelKind::Stat),
             "The stat panel cpu now left the default dashboard."
+        );
+        assert!(
+            dash.panels.iter().all(|p| p.kind != PanelKind::Gauge),
+            "The gauge memory left the default dashboard."
         );
     }
 

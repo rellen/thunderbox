@@ -194,3 +194,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0149](0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md) | A panel of the kind strip draws several charts in one border, with one column for each value axis | Accepted | new |
 | [0150](0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md) | The data source sysinfo reads the user share and the system share of the processor | Accepted | The owner of the project answered "/proc/stat now, macOS as memory" and "Replace `cpu now`" on 2026-12-03. |
 | [0151](0151-the-program-restores-the-terminal-when-a-signal-stops-it.md) | The program restores the terminal when a signal stops it | Accepted | new |
+| [0152](0152-the-built-in-dashboard-shows-the-memory-in-a-strip-panel.md) | The built-in dashboard shows the memory in a strip panel | Accepted | new |

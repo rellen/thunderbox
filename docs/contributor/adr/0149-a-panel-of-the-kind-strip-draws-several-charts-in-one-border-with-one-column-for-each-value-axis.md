@@ -173,8 +173,9 @@ series panel draws the cells that it drew before this record.
   series panel. Each of them now carries a note in its status. This record
   replaces the rule of the kinds of panel that read each field. Each other rule
   of those records holds.
-- The built-in dashboard holds no strip panel yet. A later change puts the
-  memory panel there, after the memory queries of the data source sysinfo.
+- The built-in dashboard shows its memory in a strip panel.
+  [ADR 0152](0152-the-built-in-dashboard-shows-the-memory-in-a-strip-panel.md)
+  records that panel.
 
 ## Measurements
 
