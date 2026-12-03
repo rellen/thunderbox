@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0149](0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md) replaces the rule for the kinds of panel that read the field `below`. |
 | Recorded | 2026-12-01 |
 | Source | new |
 | Code | `Target::below`, `Panel::diverges`, and `Dashboard::validate` in `crates/thunderbox-core/src/dashboard.rs`, `FieldConfig::below` in `crates/thunderbox-core/src/frame.rs`, `mark_below` in `crates/thunderbox-dashboard/src/query.rs`, `crates/thunderbox-widgets/src/diverging.rs`, `render_diverging`, `diverge`, `Ends`, and `Drawn::paint_owners` in `crates/thunderbox-widgets/src/timeseries.rs`, `crates/thunderbox-dashboard/src/view.rs`, `crates/thunderbox/src/default.toml` |

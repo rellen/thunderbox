@@ -410,6 +410,7 @@ start of the program.
 | `table` | `TablePanel` | the columns of the frames |
 | `top` | `TopPanel` | the rows of the frames, in order by one column |
 | `grid` | `GridPanel` | one cell of small parts for each value of a label |
+| `strip` | `StripPanel` | several charts against time, one above the other, with one column for each value axis |
 | `row` | `RowPanel` | the line of a row panel, which shows no data |
 
 Each renderer that shows data takes a title, the data, a theme, and a
@@ -599,6 +600,22 @@ cell of its own where the column has room for it. The stack draws `n + 3`
 charts for `n` series, and no chart of the lines.
 [ADR 0140](adr/0140-a-chart-can-stack-its-series.md) states the rules.
 
+A strip panel draws several charts, one above the other, inside one border.
+`crates/thunderbox-widgets/src/strip.rs` holds `StripPanel` and `StripChart`.
+Each chart is a `TimeSeriesPanel` with no border and no legend
+(`TimeSeriesPanel::border`). Only the last chart draws the axis of time
+(`TimeSeriesPanel::time_axis`). The panel measures each chart that holds a
+series with `measure_label_width_in`. It gives the widest width to every chart
+through `label_width`, so the line of each value axis stands in one column.
+The function `rows` gives each chart a header row and its plot rows. The
+function `columns` gives the first column of each plot and the column of the
+line. Each chart finds its frames by the name of each target. The module
+`crates/thunderbox-core/src/strip.rs` holds the list `[[panel.chart]]`, and
+`StripChart::fields_in` gives a chart each field that it leaves out from the
+panel. The view builds the panel in `DashboardView::strip`, and
+`label_widths` measures it for the rule `align = "column"`.
+[ADR 0149](adr/0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md) states the rules.
+
 ## 7. The layout of the grid
 
 A dashboard places each panel on a grid of 24 columns. The rows of the grid
@@ -613,6 +630,7 @@ agree about the size of each panel.
 | the rows of the grid | [0025](adr/0025-the-rows-of-the-grid-belong-to-the-dashboard.md) |
 | a panel that the renderer drops | [0024](adr/0024-a-panel-that-the-renderer-drops-asks-for-nothing.md), [0026](adr/0026-panel-state-gains-no-fourth-variant.md), [0031](adr/0031-a-snapshot-waits-in-a-third-case.md) |
 | a stack of charts | [0039](adr/0039-a-stack-of-charts-can-share-one-width.md) |
+| several charts inside one panel, with one column for each value axis | [0149](adr/0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md) |
 | row panels | [0050](adr/0050-a-row-panel-holds-panels-by-their-place.md), [0051](adr/0051-a-row-panel-takes-one-line.md), [0052](adr/0052-the-runtime-owns-the-collapse.md), [0053](adr/0053-a-panel-that-appears-costs-a-set-of-queries.md) |
 | the full screen, on which one panel fills the whole area | [0139](adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md) |
 
@@ -906,6 +924,7 @@ documents of each feature that exists.
 | the field `unit_color` of a panel of numbers and of a part `value` | [numbers and units](../user/reference/numbers-and-units.md#colour-of-the-unit), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/colour-a-number-by-its-value.md#colour-the-unit-too) | 0129, 0134 |
 | the field `below` of a target, and the diverging chart | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [time series panel](../user/reference/panels/timeseries.md#diverging-chart), [how-to](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) | 0096, 0111 |
 | the field `stack_series` of a time series panel, and the stacked chart | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#stacked-chart), [how-to](../user/how-to/stack-the-series-of-a-chart.md) | 0140, 0141 |
+| the strip panel, which draws several charts in one border with one column for each value axis, and its field `empty_chart` | [reference](../user/reference/panels/strip.md), [how-to](../user/how-to/show-several-charts-in-one-panel.md), [reference of the dashboard file](../user/reference/dashboard-file.md#table-panelchart) | 0149 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
 | the grid of time of a chart, and the field `step` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#grid-of-time), [explanation](../user/explanation/why-each-panel-asks-for-its-own-points.md) | 0113 |
 | the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065 |

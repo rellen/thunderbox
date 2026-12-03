@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0149](0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md) replaces the rule for the kinds of panel that read the field `marker`. |
 | Recorded | 2026-12-03 |
 | Source | new |
 | Code | `Marker` in `crates/thunderbox-core/src/marker.rs`, `Dashboard::marker`, `Dashboard::marker_in_effect`, `Panel::marker`, and `Dashboard::validate` in `crates/thunderbox-core/src/dashboard.rs`, `MarkerDraw` in `crates/thunderbox-widgets/src/marker.rs`, `DashboardRuntime::new`, `DashboardRuntime::set_marker`, `DashboardRuntime::marker_of`, `limits_for`, and `plot_dots_of` in `crates/thunderbox-dashboard/src/runtime.rs`, `DashboardView::time_series` in `crates/thunderbox-dashboard/src/view.rs`, `view_of` in `crates/thunderbox/src/main.rs`, `crates/thunderbox-dashboard/examples/full_embed.rs` |

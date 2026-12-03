@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0149](0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md) replaces the rule for the kinds of panel that read the field `step`. |
 | Recorded | 2026-12-01 |
 | Source | new |
 | Code | `TimeGrid` in `crates/thunderbox-core/src/timegrid.rs`. Stage 1 holds this type. Stage 2 adds the reductions of `History::range` in `crates/thunderbox-source-sysinfo/src/history.rs` and of `TestData::timestamps` in `crates/thunderbox-source-testdata/src/lib.rs`. Stage 3 adds `TimeColumns` in `crates/thunderbox-widgets/src/timecolumns.rs`, `TimeSeriesPanel::settle`, `plot_cells`, and `on_columns` in `crates/thunderbox-widgets/src/timeseries.rs`, the field `step` and the type `StepWidth` in `crates/thunderbox-core/src/dashboard.rs`, and one line of `crates/thunderbox-dashboard/src/view.rs`. Stage 4 adds `axis_ends` in `crates/thunderbox-widgets/src/axis.rs`, `NumberFormat::widest_label` in `crates/thunderbox-widgets/src/value.rs`, `TimeSeriesPanel::measure_label_width_in`, `TimeGrid::round_reach`, and `plot_range` and `PanelQueries::plot_dots` in `crates/thunderbox-dashboard/src/query.rs`. Section "What each stage holds" lists the stages. |

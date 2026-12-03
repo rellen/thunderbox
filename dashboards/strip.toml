@@ -1,0 +1,171 @@
+# This file shows the strip panel. A panel of the kind strip draws several
+# charts, one above the other, inside one border. The line of the value axis of
+# each chart stands in the same column, whatever the widths of the labels. One
+# moment then stands in the same column of every chart. Only the last chart
+# draws the axis of time. ADR 0149 in docs/contributor/adr records the rules.
+#
+# Each panel reads the data source testdata, so the file shows no data of this
+# machine. The data source gives numbers from 0 to 100. Each chart states its
+# own unit, so the labels of the three charts differ in width.
+title = "strip"
+refresh = "1s"
+
+[time]
+from = "now-2m"
+to = "now"
+
+[source.test]
+kind = "testdata"
+
+# The panel at the left holds three charts. The chart cpu stacks the share of
+# user code and the share of system code, and it takes half of the spare rows.
+# The chart heat writes degrees Celsius. The chart traffic writes a rate in
+# bits, and it draws the target out below its zero line. The labels 100%, 95°C,
+# and 800b/s differ in width, and the three lines of the value axes still stand
+# in one column.
+[[panel]]
+title = "machine"
+kind = "strip"
+grid = { x = 0, y = 0, w = 14, h = 18 }
+
+[[panel.target]]
+name = "user"
+source = "test"
+expr = "cpu.user"
+legend = "user"
+[[panel.target]]
+name = "system"
+source = "test"
+expr = "cpu.system"
+legend = "system"
+[[panel.target]]
+name = "heat"
+source = "test"
+expr = "temperature.cores"
+legend = "core {{core}}"
+[[panel.target]]
+name = "in"
+source = "test"
+expr = "sine"
+legend = "in"
+[[panel.target]]
+name = "out"
+source = "test"
+expr = "ramp"
+legend = "out"
+below = true
+
+[[panel.chart]]
+title = "cpu"
+targets = ["user", "system"]
+unit = "percent"
+min = 0
+max = 100
+stack_series = true
+weight = 2
+
+[[panel.chart]]
+title = "heat"
+targets = ["heat"]
+unit = "celsius"
+
+[[panel.chart]]
+title = "traffic"
+targets = ["in", "out"]
+unit = "bytes/s"
+bits = true
+short = true
+
+# The panel at the top right holds two of the charts in fewer rows. Only the
+# first chart fits, and a note on the bottom border counts the chart that does
+# not fit. The key z shows the selected panel on the whole screen, with every
+# chart. The time labels stand in the line of the axis of time.
+[[panel]]
+title = "small"
+kind = "strip"
+time_labels = "in the line"
+grid = { x = 14, y = 0, w = 10, h = 4 }
+
+[[panel.target]]
+name = "user"
+source = "test"
+expr = "cpu.user"
+legend = "user"
+[[panel.target]]
+name = "system"
+source = "test"
+expr = "cpu.system"
+legend = "system"
+[[panel.target]]
+name = "in"
+source = "test"
+expr = "sine"
+legend = "in"
+[[panel.target]]
+name = "out"
+source = "test"
+expr = "ramp"
+legend = "out"
+below = true
+
+[[panel.chart]]
+title = "cpu"
+targets = ["user", "system"]
+unit = "percent"
+min = 0
+max = 100
+stack_series = true
+
+[[panel.chart]]
+title = "traffic"
+targets = ["in", "out"]
+unit = "bytes/s"
+bits = true
+short = true
+
+# The panel at the bottom right holds the same two charts with the axis inside
+# the plot. No chart draws a label column, so each plot starts at the first
+# column inside the border. Each chart writes the two ends of its range inside
+# its plot, and the last chart keeps the axis of time.
+[[panel]]
+title = "inside"
+kind = "strip"
+axis = "inside with time"
+grid = { x = 14, y = 4, w = 10, h = 14 }
+
+[[panel.target]]
+name = "user"
+source = "test"
+expr = "cpu.user"
+legend = "user"
+[[panel.target]]
+name = "system"
+source = "test"
+expr = "cpu.system"
+legend = "system"
+[[panel.target]]
+name = "in"
+source = "test"
+expr = "sine"
+legend = "in"
+[[panel.target]]
+name = "out"
+source = "test"
+expr = "ramp"
+legend = "out"
+below = true
+
+[[panel.chart]]
+title = "cpu"
+targets = ["user", "system"]
+unit = "percent"
+min = 0
+max = 100
+stack_series = true
+
+[[panel.chart]]
+title = "traffic"
+targets = ["in", "out"]
+unit = "bytes/s"
+bits = true
+short = true

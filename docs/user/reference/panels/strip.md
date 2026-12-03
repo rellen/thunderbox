@@ -1,0 +1,221 @@
+# Strip panel
+
+The kind `strip` draws several charts of values against time, one above the
+other, inside one border. The line of the value axis of every chart stands in
+the same column of the terminal, whatever the widths of the labels. One moment
+then stands in the same column of every chart. Only the last chart draws the
+axis of time.
+
+The example below is a part of a dashboard file, and it does not load alone.
+The file also needs a `title`, and a table `[source.test]` of the kind
+`testdata`. The file `dashboards/strip.toml` of the repository holds the whole
+dashboard.
+
+```toml
+[[panel]]
+title = "machine"
+kind = "strip"
+grid = { x = 0, y = 0, w = 14, h = 18 }
+
+[[panel.target]]
+name = "user"
+source = "test"
+expr = "cpu.user"
+legend = "user"
+[[panel.target]]
+name = "system"
+source = "test"
+expr = "cpu.system"
+legend = "system"
+[[panel.target]]
+name = "heat"
+source = "test"
+expr = "temperature.cores"
+legend = "core {{core}}"
+[[panel.target]]
+name = "in"
+source = "test"
+expr = "sine"
+legend = "in"
+[[panel.target]]
+name = "out"
+source = "test"
+expr = "ramp"
+legend = "out"
+below = true
+
+[[panel.chart]]
+title = "cpu"
+targets = ["user", "system"]
+unit = "percent"
+min = 0
+max = 100
+stack_series = true
+weight = 2
+
+[[panel.chart]]
+title = "heat"
+targets = ["heat"]
+unit = "celsius"
+
+[[panel.chart]]
+title = "traffic"
+targets = ["in", "out"]
+unit = "bytes/s"
+bits = true
+short = true
+```
+
+![Three strip panels. The panel machine at the left holds the charts cpu, heat, and traffic, with the labels 100%, 100°C, and 800b/s. The line of each value axis stands in one column, from the first header down to the corner of the axis of time. The panel small at the top right shows its first chart, and its bottom border reads 1 chart does not fit. The panel inside at the bottom right draws its charts with the axis inside the plot. The key z then shows the panel small on the whole screen with both of its charts.](../../../media/strip.gif)
+
+The line of each value axis of the panel `machine` stands in one column. Look
+at the labels `100%`, `100°C`, and `800b/s`: they differ in width, and each
+one ends at the same line.
+
+## Fields of the panel
+
+A strip panel reads these fields of the table `[[panel]]`:
+
+| field | what it states |
+|---|---|
+| `title`, `kind`, `grid` | The fields of every panel. |
+| `[[panel.target]]` | The queries of the panel. Each target needs a `name`, and a chart names it. |
+| `[[panel.chart]]` | The charts, from the top of the panel to the bottom. The panel needs one chart or more. |
+| `axis` | The form of the axes of every chart. The page [Time series panel](timeseries.md#axes-inside-the-plot) states the forms. |
+| `value_labels` | The side of the label column where the value labels of every chart stand. |
+| `time_labels` | The place of the time labels under the last chart: `"below"` or `"in the line"`. |
+| `step` | The width of one step of the grid of time of every chart. |
+| `marker` | The marker of every chart. The key `m` does not change a marker that the panel states. |
+| `empty_chart` | What a chart with no series does: `"stays"` or `"leaves"`. The section [Chart with no series](#chart-with-no-series) states the rule. |
+| `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `gradient`, `stack_series` | The default of each chart. A chart that leaves out one of these fields takes the field of the panel. |
+
+## Fields of a chart
+
+The table `[[panel.chart]]` holds these fields:
+
+| field | type | default | what it states |
+|---|---|---|---|
+| `title` | text | required | The text at the start of the header row of the chart. An empty text is correct. |
+| `targets` | array of text | required | The names of the targets that the chart draws. The order of the list is the order of the series. The first target lies at the bottom of a stack. |
+| `weight` | whole number from 1 to 65535 | 1 | The share of the spare rows that the chart takes. |
+| `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `gradient`, `stack_series` | as for a time series panel | the field of the panel | The fields of one chart. The page [Time series panel](timeseries.md) states each rule. |
+
+A field that a chart leaves out takes the field of the panel. A field that
+neither states takes the value that the data source attaches to the column.
+The panel alone states `axis`, `value_labels`, `time_labels`, `step`, and
+`marker`, so every chart draws the same form. The program rejects those fields
+in a chart.
+
+Two charts can name the same target.
+
+## Header row
+
+Each chart takes one row above its plot. The row holds the title of the chart.
+For each series it then holds a mark `■` in the colour of the series, the name
+of the series, and its newest value:
+
+```
+│      │ram ■used 9.6Gi ■cache 3.7Gi
+```
+
+- The label column of the row stays blank, and the line of the value axis
+  runs through it. The lines of the value axes then read as one line from the
+  top of the panel to the corner of the axis of time.
+- The text starts at the first column of the plot. A form of the axes inside
+  the plot starts the text at the first column inside the border.
+- The value takes the unit and the format of the labels of the axis of values
+  of the chart.
+- A stacked chart names the top band first.
+- A header that does not fit drops the values first, then the names, and then
+  the marks: `ram ■used ■cache`, `ram ■■`, and `ram`. A title that does not
+  fit alone loses its end, and a full stop marks the cut.
+- The header is the legend of the chart, so no chart draws a legend box.
+
+## Label column
+
+The panel measures the labels of each chart that holds a series, and it gives
+the widest width to every chart. The measure counts the widest label that the
+unit of a chart can write, and the first label of the axis of time. The line
+of each value axis then stands in the same column. The table below gives the
+width of some units:
+
+| unit of the chart | widest label | cells |
+|---|---|---|
+| `percent` | `100%` | 4 |
+| `celsius` | `100°C` | 5 |
+| `bytes` with `short = true` | `999.9Gi` | 7 |
+| `bytes/s` with `short = true` | `999.9Gi/s` | 9 |
+| `bytes/s` with `bits = true` and `short = true` | `999.9Gib/s` | 10 |
+
+A chart gives no more than a third of the width inside the border to the
+labels. Every chart of a strip has the same width, so each one keeps the same
+third.
+
+A dashboard that states `align = "column"` gives one width to a stack of
+panels. A strip panel then takes the widest width of its stack, as a time
+series panel does. The page
+[Start each chart of a stack at the same cell](../../how-to/start-each-chart-of-a-stack-at-the-same-cell.md)
+states the rule.
+
+## Rows of the charts
+
+- Each chart needs 2 rows: its header row and 1 row of plot.
+- The axis of time under the last chart needs 2 rows, or 1 row with
+  `time_labels = "in the line"`. The forms `"inside"` and `"inside right"` of
+  the field `axis` draw no axis of time.
+- The panel shows the first charts in the order of the file, as many as fit.
+- The rows that remain go to the charts in the ratio of their weights. Each
+  chart takes the whole part of its share, and each row that is left goes to
+  the chart with the largest remainder. Of two equal remainders, the first
+  chart takes the row.
+- When one chart and the axis of time do not fit, the axis of time leaves
+  first. When one chart does not fit alone, the first chart draws its plot in
+  the one row, with no header.
+- A note at the right of the bottom border counts the charts that do not fit:
+  `1 chart does not fit.`, `2 charts do not fit.`, or the short form `+2`.
+
+Press `z` to show the selected panel on the whole screen. The panel then holds
+more rows, so it shows more charts, and each chart takes more rows by its
+weight. The page
+[Show one panel on the whole screen](../../how-to/show-one-panel-on-the-whole-screen.md)
+states the keys.
+
+## Chart with no series
+
+A chart holds no series when no target of the chart gives a series with a
+value. The field `empty_chart` of the panel states what such a chart does:
+
+| value | what the chart does |
+|---|---|
+| `"stays"` | The chart keeps its rows. Its header holds the title alone. Its plot holds the line of the value axis and the text `no data`. This value is the default. |
+| `"leaves"` | The chart takes no row, and the other charts take its rows. The note on the bottom border does not count it. |
+
+A panel in which no chart holds a series writes `no data` in its middle, in
+both forms.
+
+## Rules that each chart keeps
+
+Each chart is a time series chart, so each rule of that chart applies:
+
+- the grid of time, so one moment stands in the same column of every chart;
+- the round step of the field `step`;
+- the field `gradient` for a chart of one series;
+- the stacked chart of the field `stack_series`;
+- the diverging chart of a target that states `below = true`;
+- each marker, and the key `m`;
+- the short plot, which writes the two ends of its axis.
+
+The page [Time series panel](timeseries.md) states each of these rules.
+
+## Errors
+
+The program checks a strip panel and each chart when it reads the file. The
+page [The dashboard file](../dashboard-file.md#second-step-dashboardvalidate)
+gives the text of each error.
+
+## Pages that give the reason
+
+- [Show several charts in one panel](../../how-to/show-several-charts-in-one-panel.md)
+  shows the steps.
+- [Architecture decision record 0149](../../../contributor/adr/0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md)
+  states each rule, and the designs that the project rejected.

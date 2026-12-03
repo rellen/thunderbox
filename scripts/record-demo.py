@@ -657,6 +657,14 @@ STACKED_DASHBOARD = (
     pathlib.Path(__file__).resolve().parent.parent / "dashboards" / "stacked.toml"
 ).read_text()
 
+# The dashboard of the scene `strip` is the file of the repository, so the
+# picture and the file of the how-to guide show the same panels. Each panel
+# reads the data source testdata, so the scene shows no data of this machine.
+# ADR 0149 in docs/contributor/adr states the rules of the strip panel.
+STRIP_DASHBOARD = (
+    pathlib.Path(__file__).resolve().parent.parent / "dashboards" / "strip.toml"
+).read_text()
+
 # The dashboard of the scene `diverging_chart`.
 #
 # The one panel draws a diverging chart, which holds a zero line in the middle
@@ -1051,6 +1059,25 @@ SCENES = {
             # once, so each chart is full from the first frame.
             (4.0, ""),
             (0.4, "q"),  # Stop the program.
+        ],
+    },
+    # This scene records two strip panels. The panel at the left holds three
+    # charts, and the line of each value axis stands in one column. The panel
+    # at the right shows its first chart, and a note counts the other chart.
+    # The key z then shows that panel on the whole screen, with both charts.
+    "strip": {
+        "program": "target/debug/thunderbox",
+        "dashboard": STRIP_DASHBOARD,
+        "cols": 100,
+        "rows": 24,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so each chart is full from the first frame.
+            (3.0, ""),
+            (0.6, "\t"),  # Select the panel `small`.
+            (0.6, "z"),  # Show the panel on the whole area.
+            (3.0, "\x1b"),  # Show every panel again.
+            (1.0, "q"),  # Stop the program.
         ],
     },
     "diverging_chart": {
