@@ -66,11 +66,11 @@ expr = "memory"
 # a bar, and the load as a number. The panel takes up to three columns, and it
 # balances them, so a machine of ten cores shows C0 to C4 in the first column
 # and C5 to C9 in the second. The bar states `min_width = 0`, so it gives its
-# room to the label and to the number when the cells need it. A machine of 16
-# cores then shows every core in three columns, with a bar of one cell. The
-# gradient colours the bar and the number by the load: green, then
-# yellow, then red. The range runs from 0 to 100, so a red bar means a load near
-# 100 percent. A part that states a gradient states no threshold.
+# room to the label and to the number when the cells need it. A bar that is
+# under three cells wide leaves the cell. A machine of 16 cores then shows
+# every core in three columns, with no bar. The gradient colours the bar and
+# the number by the load: green, then yellow, then red. The range runs from 0
+# to 100, so a red bar means a load near 100 percent. A part that states a gradient states no threshold.
 [[panel]]
 title = "cores"
 kind = "grid"

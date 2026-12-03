@@ -54,6 +54,11 @@ const BOX_HEIGHT: u16 = 3;
 /// width is the smallest width of a flex column of a table.
 const SMALLEST_FLEX: u16 = MIN_COLUMN as u16;
 
+/// The smallest width at which a bar that states `min_width = 0` draws, in
+/// cells. A bar that is thinner than this leaves the cell. ADR 0146 in
+/// `docs/contributor/adr` states the rule.
+const SMALLEST_DRAWN_BAR: u16 = 3;
+
 /// The width of a value in the unit `percent`, in cells. The longest text is
 /// `100%`.
 const PERCENT_WIDTH: u16 = 4;
@@ -154,7 +159,9 @@ pub enum GridPart<'a> {
         flex: Option<u16>,
         /// The smallest width of a bar that has a `flex`, in cells. The field
         /// `None` gives the smallest width 4. The smallest width 0 lets the bar
-        /// shrink to nothing. A bar that states a `width` ignores the field.
+        /// leave the cell. Such a bar also leaves when its width is under 3
+        /// cells, as ADR 0146 in `docs/contributor/adr` states. A bar that
+        /// states a `width` ignores the field.
         min_width: Option<u16>,
     },
     /// The last number of a series, as text.
@@ -484,6 +491,10 @@ struct Slot {
     smallest: u16,
     /// States whether the part is a chart. A narrow cell drops its charts.
     chart: bool,
+    /// States whether the part is a bar that leaves the cell when its width is
+    /// under [`SMALLEST_DRAWN_BAR`]. Only a bar that states `min_width = 0` and
+    /// takes a share of the room has this field set.
+    leaves_when_thin: bool,
 }
 
 impl Slot {
@@ -494,6 +505,7 @@ impl Slot {
             weight: 1,
             smallest: SMALLEST_FLEX,
             chart,
+            leaves_when_thin: false,
         }
     }
 
@@ -504,6 +516,7 @@ impl Slot {
             weight: weight.max(1),
             smallest,
             chart,
+            leaves_when_thin: false,
         }
     }
 }
@@ -543,29 +556,68 @@ fn needed_width(slots: &[Slot], charts: bool) -> u16 {
 /// smallest width at the least. A part that the cell drops has the width
 /// `None`. A part that takes no cell has the width `None` as well, and it takes
 /// no gap.
+///
+/// A bar that states `min_width = 0` also takes no cell when its share is under
+/// [`SMALLEST_DRAWN_BAR`] cells. The function removes such a bar, and its gap
+/// with it, and then shares the room again. It removes one bar each time, the
+/// narrowest first. Of two bars of the same width, the bar at the right
+/// leaves first, as ADR 0118 states for the parts of the smallest width 0. A
+/// bar that stays after the room grew keeps its place. ADR 0146 in
+/// `docs/contributor/adr` states the rule.
 fn spread_widths(slots: &[Slot], charts: bool, cell: u16) -> Vec<Option<u16>> {
-    let fixed: Vec<Option<usize>> = kept(slots, charts)
-        .map(|slot| slot.fixed.map(usize::from))
-        .collect();
-    let weights: Vec<usize> = kept(slots, charts)
-        .map(|slot| usize::from(slot.weight))
-        .collect();
-    let smallest = smallest_widths(slots, charts);
-    let mut widths =
-        share_with_minimums(&fixed, &weights, &smallest, usize::from(cell)).into_iter();
-    slots
-        .iter()
-        .map(|slot| {
-            if charts || !slot.chart {
-                widths
-                    .next()
-                    .filter(|width| *width > 0)
-                    .map(|width| u16::try_from(width).unwrap_or(u16::MAX))
-            } else {
-                None
-            }
-        })
-        .collect()
+    let mut gone = vec![false; slots.len()];
+    loop {
+        let shown: Vec<&Slot> = slots
+            .iter()
+            .zip(&gone)
+            .filter(|(slot, gone)| !**gone && (charts || !slot.chart))
+            .map(|(slot, _)| slot)
+            .collect();
+        let fixed: Vec<Option<usize>> = shown
+            .iter()
+            .map(|slot| slot.fixed.map(usize::from))
+            .collect();
+        let weights: Vec<usize> = shown.iter().map(|slot| usize::from(slot.weight)).collect();
+        let smallest: Vec<usize> = shown
+            .iter()
+            .map(|slot| usize::from(slot.smallest))
+            .collect();
+        let widths = share_with_minimums(&fixed, &weights, &smallest, usize::from(cell));
+        // The index of the thin bar that leaves now, among the shown parts.
+        let thin = shown
+            .iter()
+            .zip(&widths)
+            .enumerate()
+            .filter(|(_, (slot, width))| {
+                slot.leaves_when_thin && **width > 0 && **width < usize::from(SMALLEST_DRAWN_BAR)
+            })
+            .min_by_key(|(place, (_, width))| (**width, std::cmp::Reverse(*place)))
+            .map(|(place, _)| place);
+        if let Some(place) = thin {
+            // Find the slot that the shown part stands for.
+            let slot = (0..slots.len())
+                .filter(|index| !gone[*index] && (charts || !slots[*index].chart))
+                .nth(place)
+                .expect("The shown part must stand in the list of slots.");
+            gone[slot] = true;
+            continue;
+        }
+        let mut widths = widths.into_iter();
+        return slots
+            .iter()
+            .zip(&gone)
+            .map(|(slot, gone)| {
+                if !gone && (charts || !slot.chart) {
+                    widths
+                        .next()
+                        .filter(|width| *width > 0)
+                        .map(|width| u16::try_from(width).unwrap_or(u16::MAX))
+                } else {
+                    None
+                }
+            })
+            .collect();
+    }
 }
 
 /// Returns the last number of a series that is not a hole.
@@ -715,6 +767,7 @@ impl Texts {
                     labels.push(Vec::new());
                     let mut slot = stated.unwrap_or(Slot::flex(1, smallest, true));
                     slot.chart = true;
+                    slot.leaves_when_thin = slot.fixed.is_none() && part.min_width() == Some(0);
                     slot
                 }
                 GridPart::Value { options, .. } => {
@@ -3899,6 +3952,24 @@ mod tests {
         ];
         let (widths, row) = bar_widths(&parts, 40);
         // The share of the bar is 39 / 101 of a cell, and it takes one cell.
+        // A bar that is under 3 cells wide leaves, so the other bar takes the
+        // whole cell. ADR 0146 in docs/contributor/adr states the rule.
+        assert_eq!(widths, vec![40], "{row}");
+        let parts = [
+            BarSpec {
+                flex: Some(1),
+                min_width: Some(1),
+                ..BarSpec::default()
+            }
+            .part(),
+            BarSpec {
+                flex: Some(100),
+                ..BarSpec::default()
+            }
+            .part(),
+        ];
+        let (widths, row) = bar_widths(&parts, 40);
+        // A stated smallest width of 1 or more keeps the rule of before.
         assert_eq!(widths, vec![1, 38], "{row}");
         let parts = [
             BarSpec {
@@ -3915,6 +3986,227 @@ mod tests {
         ];
         let (widths, row) = bar_widths(&parts, 40);
         assert_eq!(widths, vec![7, 32], "{row}");
+    }
+
+    /// Returns a label of 2 cells, a bar that states the smallest width 0, and
+    /// a value of 4 cells.
+    fn label_bar_and_value(min_width: Option<u16>) -> [GridPart<'static>; 3] {
+        [
+            GridPart::Label {
+                pattern: "C{{core}}",
+                width: None,
+                flex: None,
+                min_width: None,
+            },
+            BarSpec {
+                min_width,
+                ..BarSpec::default()
+            }
+            .part(),
+            GridPart::Value {
+                target: "load",
+                options: PanelOptions {
+                    unit: Some("percent"),
+                    ..PanelOptions::default()
+                },
+                width: None,
+                flex: None,
+                min_width: None,
+            },
+        ]
+    }
+
+    /// Draws a cell that holds a label of 2 cells, a bar of `bar` cells, and a
+    /// value of 4 cells. The function returns the widths of the bars, and the
+    /// row.
+    fn bar_of_width(bar: u16, min_width: Option<u16>) -> (Vec<usize>, String) {
+        // The three parts need 2 + 4 cells and two gaps. The bar takes the
+        // cells that remain.
+        let parts = label_bar_and_value(min_width);
+        bar_widths(&parts, 2 + 4 + 2 + bar)
+    }
+
+    #[test]
+    fn a_bar_with_the_smallest_width_0_draws_at_a_width_of_3_cells() {
+        let (widths, row) = bar_of_width(3, Some(0));
+        assert_eq!(widths, vec![3], "{row}");
+        assert!(row.starts_with("│C0 ### "), "{row}");
+        let (widths, row) = bar_of_width(7, Some(0));
+        assert_eq!(widths, vec![7], "{row}");
+    }
+
+    #[test]
+    fn a_bar_with_the_smallest_width_0_leaves_the_cell_at_a_width_of_2_cells() {
+        let (widths, row) = bar_of_width(2, Some(0));
+        assert!(widths.is_empty(), "{row}");
+        assert!(row.contains("C0") && row.contains(" 0%"), "{row}");
+    }
+
+    #[test]
+    fn a_bar_with_the_smallest_width_0_leaves_the_cell_at_a_width_of_1_cell() {
+        let (widths, row) = bar_of_width(1, Some(0));
+        assert!(widths.is_empty(), "{row}");
+        assert!(row.contains("C0") && row.contains(" 0%"), "{row}");
+    }
+
+    #[test]
+    fn a_bar_with_the_smallest_width_0_draws_nothing_at_a_width_of_0_cells() {
+        let (widths, row) = bar_of_width(0, Some(0));
+        assert!(widths.is_empty(), "{row}");
+        assert!(row.contains("C0") && row.contains(" 0%"), "{row}");
+    }
+
+    #[test]
+    fn a_bar_that_leaves_the_cell_takes_its_gap_with_it() {
+        // The label takes 2 cells, and the value takes 4 cells. One gap
+        // separates the two, so the value starts at the fourth cell after the
+        // border. The text of the value stands at the right end of its 4
+        // cells.
+        for bar in [2, 1] {
+            let parts = label_bar_and_value(Some(0));
+            let buf = bar_buf(&one_load(60.0), &parts, 2 + 4 + 2 + bar + 2);
+            let row = bar_text_of(&buf);
+            assert!(row.starts_with("C0  60%"), "{bar}: {row:?}");
+        }
+    }
+
+    #[test]
+    fn the_other_bars_take_the_room_of_a_bar_that_leaves() {
+        let first = |flex| {
+            BarSpec {
+                flex: Some(flex),
+                min_width: Some(0),
+                ..BarSpec::default()
+            }
+            .part()
+        };
+        let second = BarSpec {
+            flex: Some(30),
+            ..BarSpec::default()
+        }
+        .part();
+        // The share of the first bar is 39 / 31 = 1.26 cells. It takes 2
+        // cells, because the first part takes the cell that does not divide.
+        // The bar leaves, and the second bar takes the cell with no gap.
+        let (widths, row) = bar_widths(&[first(1), second], 40);
+        assert_eq!(widths, vec![40], "{row}");
+        let second = BarSpec {
+            flex: Some(12),
+            ..BarSpec::default()
+        }
+        .part();
+        // The share of the first bar is 39 / 13 = 3 cells. The bar stays.
+        let (widths, row) = bar_widths(&[first(1), second], 40);
+        assert_eq!(widths, vec![3, 36], "{row}");
+    }
+
+    #[test]
+    fn a_bar_with_a_stated_smallest_width_of_1_or_more_keeps_its_cells() {
+        for min in [1, 2] {
+            let (widths, row) = bar_of_width(min, Some(min));
+            assert_eq!(widths, vec![usize::from(min)], "{row}");
+        }
+    }
+
+    #[test]
+    fn a_bar_that_states_no_smallest_width_still_takes_4_cells() {
+        // A bar of 3 cells does not fit. The cell drops its bars as before.
+        let (widths, row) = bar_of_width(3, None);
+        assert!(widths.is_empty(), "{row}");
+        let (widths, row) = bar_of_width(4, None);
+        assert_eq!(widths, vec![4], "{row}");
+    }
+
+    #[test]
+    fn a_bar_with_the_smallest_width_0_leaves_one_by_one_from_the_narrowest() {
+        // Two bars of the same flex share 39 cells, and each takes 19. Two more
+        // gaps in the cell remove cells until each bar has 2 cells. One bar
+        // leaves, and the other bar then takes the room of both.
+        let bar = || {
+            BarSpec {
+                flex: Some(1),
+                min_width: Some(0),
+                ..BarSpec::default()
+            }
+            .part()
+        };
+        // 5 cells hold two bars of 2 cells and one gap.
+        let (widths, row) = bar_widths(&[bar(), bar()], 5);
+        // The bar at the right leaves first. The bar at the left takes 5.
+        assert_eq!(widths, vec![5], "{row}");
+        // 7 cells hold two bars of 3 cells and one gap.
+        let (widths, row) = bar_widths(&[bar(), bar()], 7);
+        assert_eq!(widths, vec![3, 3], "{row}");
+    }
+
+    #[test]
+    fn of_two_thin_bars_of_one_width_the_bar_at_the_right_leaves() {
+        // The first bar reads the series `load`, which holds a number. The
+        // second bar reads the target `heat`, which no frame holds, so it
+        // draws a track alone. 5 cells hold two bars of 2 cells and one gap.
+        let thin = |target| GridPart::Bar {
+            target,
+            min: Some(0.0),
+            max: Some(100.0),
+            height: BarHeight::Full,
+            thresholds: &[],
+            gradient: None,
+            width: None,
+            flex: Some(1),
+            min_width: Some(0),
+        };
+        let parts = [thin("load"), thin("heat")];
+        let theme = Theme::default();
+        let frames = one_load(100.0);
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .targets(&[Some("load")]);
+        let row = bar_text_of(&draw(&panel, 7, 3));
+        assert_eq!(row.trim_end(), "█████", "{row:?}");
+    }
+
+    #[test]
+    fn of_two_thin_bars_of_two_widths_the_narrower_bar_leaves_first() {
+        // The first bar reads the series `load`, and it draws a bar. The second
+        // bar reads the target `heat`, and it draws a track alone. 3 cells
+        // and one gap hold the shares 1 and 2. Both are under 3 cells. The
+        // first bar is the narrower, and it leaves. The second bar then takes
+        // the 4 cells.
+        let thin = |target, flex| GridPart::Bar {
+            target,
+            min: Some(0.0),
+            max: Some(100.0),
+            height: BarHeight::Full,
+            thresholds: &[],
+            gradient: None,
+            width: None,
+            flex: Some(flex),
+            min_width: Some(0),
+        };
+        let parts = [thin("load", 1), thin("heat", 2)];
+        let theme = Theme::default();
+        let frames = one_load(100.0);
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .targets(&[Some("load")]);
+        let row = bar_text_of(&draw(&panel, 6, 3));
+        assert_eq!(row, "░░░░", "{row:?}");
+    }
+
+    #[test]
+    fn a_bar_that_states_a_width_keeps_it_even_when_it_also_states_the_smallest_width_0() {
+        // A width wins over a smallest width, as the comment of `Texts::new`
+        // states. The bar therefore stays at 2 cells.
+        let parts = [BarSpec {
+            width: Some(2),
+            min_width: Some(0),
+            ..BarSpec::default()
+        }
+        .part()];
+        let (widths, row) = bar_widths(&parts, 10);
+        assert_eq!(widths, vec![2], "{row}");
     }
 
     /// Returns the widths of the runs of track characters in the first row of

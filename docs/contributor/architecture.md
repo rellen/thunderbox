@@ -399,7 +399,10 @@ order of columns. The widths of the parts follow the rule of the columns of a ta
 `share_weighted` of `table.rs` gives a fixed part its width. It gives the flex
 parts a share of the rest, in the ratio of their weights. Each flex part
 takes its `min_width` at the least. A part with `min_width = 0` can take no
-cell, and it then takes no gap ([ADR 0118](adr/0118-a-part-of-a-grid-can-state-its-smallest-width.md)). [ADR 0106](adr/0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md)
+cell, and it then takes no gap ([ADR 0118](adr/0118-a-part-of-a-grid-can-state-its-smallest-width.md)).
+A bar with `min_width = 0` also takes no cell when its share is under 3 cells.
+`spread_widths` removes such a bar and shares the room again
+([ADR 0146](adr/0146-a-bar-of-a-grid-that-is-too-thin-leaves-the-cell.md)). [ADR 0106](adr/0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md)
 states the rules.
 The field `Panel::border` holds a `GridBorder`, which `crates/thunderbox-dashboard/src/view.rs`
 gives to the grid panel. The function `geometry` of `grid.rs` is the one place

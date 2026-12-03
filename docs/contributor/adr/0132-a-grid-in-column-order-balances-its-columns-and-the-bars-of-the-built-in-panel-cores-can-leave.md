@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0146](0146-a-bar-of-a-grid-that-is-too-thin-leaves-the-cell.md) replaces the rule for the bar that shrinks to a thin bar. |
 | Recorded | 2026-12-03 |
 | Source | [ADR 0106](0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md) and [ADR 0118](0118-a-part-of-a-grid-can-state-its-smallest-width.md) |
 | Code | `plan` and `balanced_rows` in `crates/thunderbox-widgets/src/cells.rs`, and the bar of the panel `cores` in `crates/thunderbox/src/default.toml` |

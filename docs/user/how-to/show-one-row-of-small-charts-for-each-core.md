@@ -300,7 +300,10 @@ that has room for 2 columns of such cells can then draw a note for the cores
 that do not fit. Add the key `min_width = 0` to the bar. The bar can then give
 its room to the label and to the number, and the panel can take a third column.
 The built-in panel `cores` states this key. On a terminal of 110 by 32 cells it
-shows all 16 cores of a machine in 3 columns.
+shows all 16 cores of a machine in 3 columns. Each cell is 10 cells wide there,
+so the bar would be 1 cell wide. A bar with `min_width = 0` draws only when it
+is 3 cells wide or more. The bar leaves, and each cell shows the label and the
+number.
 
 A bar takes the form `"full"` in the example. The key `bar` selects another
 form, as in `bar = "half"`. The page

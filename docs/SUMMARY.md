@@ -221,6 +221,7 @@
   - [ADR 0142: A chart can write its time labels in the line of the axis of time](contributor/adr/0142-a-chart-can-write-its-time-labels-in-the-line-of-the-axis-of-time.md)
   - [ADR 0143: A short plot writes the ends of its value axis](contributor/adr/0143-a-short-plot-writes-the-ends-of-its-value-axis.md)
   - [ADR 0145: The text on a gauge bar is dark or light by the colour of the bar](contributor/adr/0145-the-text-on-a-gauge-bar-is-dark-or-light-by-the-colour-of-the-bar.md)
+  - [ADR 0146: A bar of a grid that is too thin leaves the cell](contributor/adr/0146-a-bar-of-a-grid-that-is-too-thin-leaves-the-cell.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

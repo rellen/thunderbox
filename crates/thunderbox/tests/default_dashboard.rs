@@ -891,32 +891,69 @@ async fn the_grid_cores_shows_16_cores_in_three_columns_on_a_terminal_of_110_by_
     );
 }
 
-/// The bars of the grid `cores` stay where the panel has room for them. A
-/// machine of 8 cores shows a bar of 8 cells in each cell. The terminal of
-/// 160 by 45 cells gives a machine of 10 cores bars of 16 cells.
-#[tokio::test]
-async fn the_bars_of_the_grid_cores_stay_where_the_panel_has_room() {
-    let bar_widths = |rows: &[String]| -> Vec<usize> {
-        let mut widths = std::collections::BTreeSet::new();
-        for row in rows {
-            let mut run = 0;
-            for c in row.chars().chain(std::iter::once(' ')) {
-                if "▏▎▍▌▋▊▉█░".contains(c) {
-                    run += 1;
-                } else {
-                    if run > 0 {
-                        widths.insert(run);
-                    }
-                    run = 0;
+/// Returns the widths of the runs of bar characters in the rows, without
+/// repeats and in order of size.
+fn bar_widths(rows: &[String]) -> Vec<usize> {
+    let mut widths = std::collections::BTreeSet::new();
+    for row in rows {
+        let mut run = 0;
+        for c in row.chars().chain(std::iter::once(' ')) {
+            if "▏▎▍▌▋▊▉█░".contains(c) {
+                run += 1;
+            } else {
+                if run > 0 {
+                    widths.insert(run);
                 }
+                run = 0;
             }
         }
-        widths.into_iter().collect()
-    };
+    }
+    widths.into_iter().collect()
+}
+
+/// The bars of the grid `cores` stay where the panel has room for them. A
+/// machine of 8 cores shows a bar of 8 cells in each cell. The terminal of
+/// 160 by 45 cells gives a machine of 10 cores bars of 16 cells. A machine of
+/// 12 cores on a terminal of 110 by 32 cells keeps bars of 7 cells.
+#[tokio::test]
+async fn the_bars_of_the_grid_cores_stay_where_the_panel_has_room() {
     let small = rows_of_the_panel_cores(&draw_with_cores(8).await);
     assert_eq!(bar_widths(&small), [8], "{}", small.join("\n"));
+    let medium = rows_of_the_panel_cores(&draw_with_cores(12).await);
+    assert_eq!(bar_widths(&medium), [7], "{}", medium.join("\n"));
     let large = rows_of_the_panel_cores(&draw_with_cores_in(10, 160, 44).await);
     assert_eq!(bar_widths(&large), [16], "{}", large.join("\n"));
+}
+
+/// A bar of the grid `cores` that is under 3 cells wide leaves the cell. ADR
+/// 0146 in `docs/contributor/adr` records the rule. A machine of 16 cores on a
+/// terminal of 110 by 32 cells gives each cell 10 cells. The label takes 3
+/// cells for `C15`, the value takes 4 cells, and two gaps take 2 cells. The bar
+/// would take 1 cell, so it leaves, and the gap leaves with it. Each cell
+/// then draws 8 cells: the label, one gap, and the value.
+#[tokio::test]
+async fn the_grid_cores_draws_16_cores_as_a_label_and_a_number_with_no_bar() {
+    let screen = draw_with_cores(16).await;
+    let rows = rows_of_the_panel_cores(&screen);
+    let dump = rows.join("\n");
+    assert!(bar_widths(&rows).is_empty(), "{dump}");
+    let mut seen = 0;
+    for row in &rows {
+        // The panel holds a border at each end. Each cell takes 10 cells, and
+        // the next cell starts 12 cells after it.
+        let inner: Vec<char> = row.chars().skip(1).collect();
+        for cell in inner.chunks(12).take(3) {
+            let text: String = cell.iter().take(10).collect();
+            let text = text.trim_end();
+            if text.is_empty() {
+                continue;
+            }
+            seen += 1;
+            assert_eq!(text.chars().count(), 8, "{text:?}\n{dump}");
+            assert!(text.starts_with('C') && text.ends_with('%'), "{text:?}");
+        }
+    }
+    assert_eq!(seen, 16, "{dump}");
 }
 
 /// The bar of the grid `cores` states `min_width = 0`, so it can leave a cell.

@@ -165,7 +165,9 @@ takes up to three columns. A machine of 10 cores in a panel of 6 rows shows
 `C0` to `C4` in the first column and `C5` to `C9` in the second column. The bar
 of the panel states `min_width = 0`, so the bar can leave room to the other
 parts. A machine of 16 cores then shows every core in 3 columns on a terminal
-of 110 by 32 cells, and each bar is 1 cell wide.
+of 110 by 32 cells. Each cell is 10 cells wide, so a bar would be 1 cell wide.
+The bar leaves, and each cell shows the label and the number only. A machine of
+8 cores keeps its bars of 8 cells.
 
 ### Value
 
@@ -194,8 +196,7 @@ of 110 by 32 cells, and each bar is 1 cell wide.
 A chart part, a bar part, or a value part can state the key `gradient`, as a
 panel can. The
 key has three forms: `true`, `false`, or a table with the keys `colors`,
-`levels`, and `blend`. The page
-[The dashboard file](../dashboard-file.md#field-gradient) states each key.
+`levels`, and `blend`. [The dashboard file](../dashboard-file.md#field-gradient) states each key.
 
 - The digits of a value take the colour of the gradient at its last number, the last number
   that is not a hole. The colour changes when the last number reaches another
@@ -285,6 +286,14 @@ room in this order:
 3. Each cell drops its charts and its bars, when the room is less than the parts that cannot
    take 0 cells need. The section
    [The panel at a small size](#the-panel-at-a-small-size) states this rule.
+
+A bar with `min_width = 0` leaves the cell in one more case. The bar draws only
+when its width is 3 cells or more. A bar of 2 cells or 1 cell is too thin to
+compare. It leaves the cell with its gap. The other parts take its room by the
+rules above. A bar that states a `min_width` of 1 or more keeps the rule
+of that key, and a chart with `min_width = 0` keeps its small widths. The decision record
+[ADR 0146](../../../contributor/adr/0146-a-bar-of-a-grid-that-is-too-thin-leaves-the-cell.md)
+states the rule.
 
 The smallest cell counts a part with `min_width = 0` as 0 cells and no gap. The
 grid can therefore take more columns, or show every cell on a narrower panel,
