@@ -31,8 +31,8 @@ use thunderbox_dashboard::{
 };
 use thunderbox_source_sysinfo::{KIND as SYSINFO_KIND, Usage, UsageReader};
 use thunderbox_widgets::{
-    NumberFormat, Theme, format_clock, format_held_window, format_held_window_short, format_value,
-    format_window,
+    NumberFormat, Theme, format_clock, format_from_now, format_held_window,
+    format_held_window_short, format_value, format_window,
 };
 
 /// The dashboard that the program shows when a person names no file.
@@ -785,6 +785,12 @@ fn end_text(end: RelativeTime, span_ms: i64) -> String {
 /// writes them, for example `now-2m to now`. The earlier end comes first. A key
 /// that moves or scales the range changes the range of the runtime at once. The
 /// label therefore names the range that the next set of queries reads.
+///
+/// A range that follows the clock behind has an offset at each end, and both
+/// ends are before the present moment. Such a range names each end in the unit
+/// of its width, as [`unit_of_width`] states, so the text does not hold
+/// milliseconds that nobody reads. ADR 0147 in `docs/contributor/adr` states
+/// the rule.
 fn range_text(range: &TimeRange, now: Timestamp) -> String {
     if !range.moves_with_the_clock() {
         let window = range.window(now);
@@ -801,7 +807,50 @@ fn range_text(range: &TimeRange, now: Timestamp) -> String {
         (range.to, range.from)
     };
     let span = range.window(now).span_ms();
+    if let (RelativeTime::Offset(early), RelativeTime::Offset(late)) = (first, last)
+        && !range.ends_at_the_present()
+    {
+        let unit = unit_of_width(span);
+        return format!("{} to {}", end_behind(early, unit), end_behind(late, unit));
+    }
     format!("{} to {}", end_text(first, span), end_text(last, span))
+}
+
+/// Returns the label of one end of a window that follows the clock behind. The
+/// `offset_ms` argument is the offset of the end, and `unit_ms` is the length
+/// of the unit that [`unit_of_width`] returned.
+///
+/// The text starts with `now`, as a dashboard file writes an end. The function
+/// [`format_from_now`] writes the rest. Each end therefore rounds as the labels
+/// of a time axis round. A count that ends in one half rounds to the even
+/// count, as `format!` does.
+fn end_behind(offset_ms: i64, unit_ms: i64) -> String {
+    let label = format_from_now(offset_ms, unit_ms);
+    if label == "now" {
+        label
+    } else {
+        format!("now{label}")
+    }
+}
+
+/// Returns the length of the unit that names the ends of a window of this
+/// width, in milliseconds.
+///
+/// The unit is the largest of the day, the hour, the minute, and the second.
+/// The width must be a whole count of 2 or more of that unit. A width that has
+/// no such unit takes the second. The function [`format_from_now`] takes this
+/// length as the distance between two labels, so it writes each end in that
+/// unit. These are examples:
+///
+/// - A window of 4 minutes takes the minute.
+/// - A window of 90 seconds takes the second.
+/// - A window of 36 hours takes the hour.
+/// - A window of 7 days takes the day.
+fn unit_of_width(span_ms: i64) -> i64 {
+    [86_400_000, 3_600_000, 60_000, 1_000]
+        .into_iter()
+        .find(|unit| span_ms % unit == 0 && span_ms / unit >= 2)
+        .unwrap_or(1_000)
 }
 
 /// The texts of the load average and of the usage of this program.
@@ -3913,6 +3962,139 @@ mod tests {
         assert_eq!(range_text(&following_range(), BAR_NOW), "now-5m to now-3m");
     }
 
+    /// Returns a range that follows the clock behind. Each end is an offset
+    /// from the present moment, in milliseconds.
+    fn trailing(from_ms: i64, to_ms: i64) -> TimeRange {
+        TimeRange {
+            from: thunderbox_core::RelativeTime::Offset(from_ms),
+            to: thunderbox_core::RelativeTime::Offset(to_ms),
+        }
+    }
+
+    #[test]
+    fn a_range_that_follows_the_clock_behind_rounds_each_end_to_the_unit_of_its_width() {
+        // The width is 4 minutes, and the ends of a held window are not whole
+        // minutes.
+        assert_eq!(
+            range_text(&trailing(-361_544, -121_544), BAR_NOW),
+            "now-6m to now-2m"
+        );
+        // The width is 90 seconds. It is not a whole count of minutes, so the
+        // unit is the second.
+        assert_eq!(
+            range_text(&trailing(-360_400, -270_400), BAR_NOW),
+            "now-360s to now-270s"
+        );
+        // The width is 36 hours. It is not a whole count of days.
+        assert_eq!(
+            range_text(&trailing(-361_200_000, -231_600_000), BAR_NOW),
+            "now-100h to now-64h"
+        );
+        // The width is 7 days.
+        assert_eq!(
+            range_text(&trailing(-2_610_000_000, -2_005_200_000), BAR_NOW),
+            "now-30d to now-23d"
+        );
+        // The width is 5 seconds.
+        assert_eq!(
+            range_text(&trailing(-12_400, -7_400), BAR_NOW),
+            "now-12s to now-7s"
+        );
+    }
+
+    #[test]
+    fn a_range_that_follows_the_clock_behind_takes_the_second_when_no_unit_divides_its_width() {
+        // The width is 1500 milliseconds, and the width of 1 second is not a
+        // count of 2 or more.
+        assert_eq!(
+            range_text(&trailing(-62_700, -61_200), BAR_NOW),
+            "now-63s to now-61s"
+        );
+        assert_eq!(
+            range_text(&trailing(-62_700, -61_700), BAR_NOW),
+            "now-63s to now-62s"
+        );
+    }
+
+    #[test]
+    fn an_end_that_rounds_to_no_count_takes_a_shorter_unit() {
+        // The width is 4 minutes. The end 20 seconds behind rounds to 0 minutes,
+        // so it takes the unit s, as the label of an axis does.
+        assert_eq!(
+            range_text(&trailing(-260_000, -20_000), BAR_NOW),
+            "now-4m to now-20s"
+        );
+    }
+
+    #[test]
+    fn a_range_that_follows_the_clock_behind_names_the_earlier_end_first() {
+        assert_eq!(
+            range_text(&trailing(-121_544, -361_544), BAR_NOW),
+            "now-6m to now-2m"
+        );
+    }
+
+    #[test]
+    fn the_text_of_a_range_that_follows_the_clock_behind_stays_the_same_300_milliseconds_later() {
+        let range = trailing(-361_544, -121_544);
+        assert_eq!(
+            range_text(&range, BAR_NOW),
+            range_text(&range, BAR_NOW + 300)
+        );
+        // A range that states a width of whole minutes also keeps its text.
+        let range = trailing(-300_000, -180_000);
+        assert_eq!(
+            range_text(&range, BAR_NOW),
+            range_text(&range, BAR_NOW + 300)
+        );
+    }
+
+    #[test]
+    fn a_live_range_keeps_the_text_of_the_file_with_each_end_in_its_own_unit() {
+        let live = TimeRange {
+            from: thunderbox_core::RelativeTime::Offset(-361_544),
+            to: thunderbox_core::RelativeTime::Now,
+        };
+        assert_eq!(range_text(&live, BAR_NOW), "now-361544ms to now");
+    }
+
+    #[test]
+    fn a_width_that_is_not_a_whole_count_of_a_unit_takes_a_shorter_unit() {
+        // The width of 150 seconds is 2.5 minutes.
+        assert_eq!(
+            range_text(&trailing(-361_000, -211_000), BAR_NOW),
+            "now-361s to now-211s"
+        );
+    }
+
+    #[test]
+    fn a_range_that_ends_after_the_present_moment_keeps_the_text_of_the_file() {
+        let live = trailing(-361_544, 5_000);
+        assert_eq!(range_text(&live, BAR_NOW), "now-361544ms to now+5s");
+    }
+
+    #[test]
+    fn a_width_of_one_minute_takes_the_second_because_its_count_is_under_2() {
+        assert_eq!(
+            range_text(&trailing(-125_400, -65_400), BAR_NOW),
+            "now-125s to now-65s"
+        );
+        // The width of 1 hour is 60 minutes, so it takes the minute.
+        assert_eq!(
+            range_text(&trailing(-7_500_000, -3_900_000), BAR_NOW),
+            "now-125m to now-65m"
+        );
+    }
+
+    #[test]
+    fn a_range_with_one_fixed_end_keeps_the_text_of_the_file_for_its_other_end() {
+        let mixed = TimeRange {
+            from: thunderbox_core::RelativeTime::Offset(-361_544),
+            to: thunderbox_core::RelativeTime::Absolute(50_520_000),
+        };
+        assert_eq!(range_text(&mixed, BAR_NOW), "now-361544ms to 14:02:00 UTC");
+    }
+
     #[test]
     fn a_held_range_names_its_two_moments_on_the_clock() {
         assert_eq!(
@@ -3962,7 +4144,8 @@ mod tests {
         );
         assert_eq!(
             label_after(KeyCode::Char('f'), &back),
-            "now-450s to now-150s"
+            "now-8m to now-2m",
+            "The width is 5 minutes, so each end takes the unit m. The end 150 seconds behind rounds to 2, because a count of 2.5 rounds to the even count."
         );
         assert_eq!(label_after(KeyCode::Char('0'), &back), "now-5m to now");
     }

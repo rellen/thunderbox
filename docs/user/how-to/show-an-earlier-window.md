@@ -17,6 +17,8 @@ read the clock.
 
 The title bar in the first row names the range after each key. A live range
 reads `now-5m to now`, and a held range reads `14:00:00 to 14:02:00 UTC`. A
+range that follows the clock behind reads each end in the unit of its width,
+for example `now-6m to now-2m`. A
 line can go through the bar. The line does not change these texts.
 
 After a move back from a live range, the window stands still. The status row

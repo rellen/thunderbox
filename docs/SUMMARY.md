@@ -222,6 +222,7 @@
   - [ADR 0143: A short plot writes the ends of its value axis](contributor/adr/0143-a-short-plot-writes-the-ends-of-its-value-axis.md)
   - [ADR 0145: The text on a gauge bar is dark or light by the colour of the bar](contributor/adr/0145-the-text-on-a-gauge-bar-is-dark-or-light-by-the-colour-of-the-bar.md)
   - [ADR 0146: A bar of a grid that is too thin leaves the cell](contributor/adr/0146-a-bar-of-a-grid-that-is-too-thin-leaves-the-cell.md)
+  - [ADR 0147: The range of a window that follows the clock behind reads in the unit of its width](contributor/adr/0147-the-range-of-a-window-that-follows-the-clock-behind-reads-in-the-unit-of-its-width.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

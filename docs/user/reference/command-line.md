@@ -306,9 +306,15 @@ program. The status row shows the two, and the section
 
 The text of the time range follows the mode of the range:
 
-- A live range, and a range that follows the clock behind, write the two ends
-  as a dashboard file writes them. The earlier end comes first. The texts
-  `now-2m to now` and `now-5m to now-3m` are examples.
+- A live range writes the two ends as a dashboard file writes them. The earlier
+  end comes first. The text `now-2m to now` is an example.
+- A range that follows the clock behind writes each end in the unit of its
+  width. The unit is the largest of `d`, `h`, `m`, and `s` in which the width
+  is a whole count of 2 or more. A width that has no such unit takes `s`. A
+  window of 4 minutes writes `now-6m to now-2m`, and a window of 90 seconds
+  writes `now-360s to now-270s`. A count that ends in one half rounds to the
+  even count. The text does not change while the range stands. [ADR 0147](../../contributor/adr/0147-the-range-of-a-window-that-follows-the-clock-behind-reads-in-the-unit-of-its-width.md)
+  records the rule.
 - A held range writes the two moments on the clock, and it ends with the
   letters `UTC`. The text `14:00:00 to 14:02:00 UTC` is an example. A window of
   one day or more writes each moment as `MM-DD HH:MM`.

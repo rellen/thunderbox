@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0147](0147-the-range-of-a-window-that-follows-the-clock-behind-reads-in-the-unit-of-its-width.md) replaces the rule for the text of a range that follows the clock behind. |
 | Recorded | 2026-12-01 |
 | Source | new |
 | Code | `crates/thunderbox/src/main.rs`, `crates/thunderbox/tests/cli.rs`, `CLAUDE.md` |
