@@ -198,6 +198,22 @@ A dashboard meets those conditions.
 | influx_db_client | 0.7.0 | 2026-06-08 | 44,431 |
 | influxdb3-client | 0.2.0 | 2026-06-16 | 1,111 |
 
+### The memory statistics of macOS
+
+An agent examined the ways to read the counts of `host_statistics64` on
+2026-12-03. The owner chose a direct call in one module with `unsafe` code.
+[ADR 0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md)
+records the decision.
+
+| way | evidence |
+|---|---|
+| `system-memory` 0.2.1 | One author. 44,397 downloads in 90 days for the crate, and 166 for release 0.2.1. A wrapper of 113 lines. It adds `system-memory` and `mach2` 0.6.0 to `Cargo.lock`. |
+| `systemstat` 0.2.8 | 1,279,114 downloads in 90 days. It gives no swap counter, it adds 9 entries to `Cargo.lock`, and it does not release the port of `mach_host_self`. |
+| `vm_stat` each 5 seconds | No new entry. It starts a program, and it parses text. The chart moves in steps of 5 seconds. |
+| `libc` 0.2.189 | Already in `Cargo.lock`. It declares `host_statistics64`, `vm_statistics64`, and `HOST_VM_INFO64`. It marks `mach_host_self` as deprecated, and it declares no `mach_port_deallocate`. |
+
+One call took 965 ns on one Mac, and the counts matched `vm_stat`.
+
 ---
 
 ## Storage: examined, then dropped

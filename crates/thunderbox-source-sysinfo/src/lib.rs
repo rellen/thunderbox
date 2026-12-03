@@ -52,11 +52,16 @@
 //! `swap.bytes`, and no error. The module `memory` holds the rule, and ADR 0144
 //! in `docs/contributor/adr` records it.
 //!
+//! The signals `memory.apps`, `memory.wired`, and `memory.compressed` split the
+//! memory in use. Only macOS gives them, and one module with `unsafe` code reads
+//! them. ADR 0148 in `docs/contributor/adr` records that module.
+//!
 //! # The swap traffic and the pressure
 //!
 //! The signals `swap.in`, `swap.out`, and `memory.pressure` read the files
-//! `/proc/vmstat` and `/proc/pressure/memory`. Only Linux gives them. Every
-//! other system returns an empty series for these signals, and no error. The
+//! `/proc/vmstat` and `/proc/pressure/memory`. Only Linux gives the pressure.
+//! Linux and macOS give the swap traffic. A system that does not give a signal
+//! returns an empty series for it, and no error. The
 //! module `kernel` holds the parsers and the rate rule. Nobody measured these
 //! rules on a Linux machine, and ADR 0144 marks them as not measured.
 //!
@@ -109,13 +114,22 @@
 //! process of the caller alone, and it never lists the processes of the machine.
 //! ADR 0122 in `docs/contributor/adr` records the rule.
 
+// ADR 0148 allows `unsafe` code in the module `macos_vm` alone. Each block there
+// needs a `SAFETY` comment.
+#![deny(clippy::undocumented_unsafe_blocks)]
+
 mod history;
 mod kernel;
+#[cfg(target_os = "macos")]
+mod macos_vm;
 mod memory;
 mod process;
 mod sample;
 mod temperature;
 mod usage;
+// Only macOS builds the counts in product code. The tests build them everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod vm_counts;
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -669,6 +683,9 @@ mod tests {
             "memory.bytes",
             "memory.cache",
             "memory.free",
+            "memory.apps",
+            "memory.wired",
+            "memory.compressed",
             "swap",
             "swap.bytes",
             "swap.in",
@@ -770,12 +787,40 @@ mod tests {
             free: 4 << 30,
             swap_total: 8 << 30,
             swap_used: 3 << 30,
+            ..Default::default()
         }
     }
 
     /// Makes the sampler of a source report made-up numbers for the memory.
     fn pretend(source: &SysinfoSource, numbers: MemoryNumbers) {
-        source.inner.lock().unwrap().sampler.memory_override = Some(numbers);
+        let mut inner = source.inner.lock().unwrap();
+        inner.sampler.memory_override = Some(numbers);
+        // A test that states the numbers of the memory reads no real counts.
+        inner.sampler.vm_override.get_or_insert(None);
+    }
+
+    /// Makes the sampler of a source report made-up counts of macOS.
+    fn pretend_vm(source: &SysinfoSource, counts: Option<crate::vm_counts::VmCounts>) {
+        source.inner.lock().unwrap().sampler.vm_override = Some(counts);
+    }
+
+    /// Returns made-up counts of a machine with pages of 16 KiB.
+    fn made_up_counts(swapins: u64, swapouts: u64) -> crate::vm_counts::VmCounts {
+        crate::vm_counts::VmCounts {
+            page_size: 16_384,
+            free: 1_000,
+            active: 20_000,
+            inactive: 15_000,
+            speculative: 500,
+            wired: 10_000,
+            purgeable: 100,
+            internal: 30_000,
+            external: 5_000,
+            compressor: 8_000,
+            swapins,
+            swapouts,
+            ..Default::default()
+        }
     }
 
     /// Returns the numbers of the only series of an answer.
@@ -893,7 +938,9 @@ mod tests {
 
     /// Makes the sampler of a source report made-up numbers of the kernel.
     fn pretend_kernel(source: &SysinfoSource, numbers: crate::kernel::KernelNumbers) {
-        source.inner.lock().unwrap().sampler.kernel_override = Some(numbers);
+        let mut inner = source.inner.lock().unwrap();
+        inner.sampler.kernel_override = Some(numbers);
+        inner.sampler.vm_override.get_or_insert(None);
     }
 
     fn kernel_numbers(
@@ -953,8 +1000,8 @@ mod tests {
         }
     }
 
-    /// The real machine, on a system that is not Linux.
-    #[cfg(not(target_os = "linux"))]
+    /// The real machine, on a system that is neither Linux nor macOS.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     #[test]
     fn a_system_that_is_not_linux_answers_an_empty_series_for_the_kernel_signals() {
         let source = SysinfoSource::new();
@@ -963,6 +1010,127 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{expr} must not return an error. {error}"));
             assert!(frames[0].is_empty(), "{expr} must answer no point.");
         }
+    }
+
+    #[test]
+    fn the_counts_of_macos_give_the_three_parts_of_the_memory_in_use() {
+        let source = SysinfoSource::new();
+        pretend(&source, machine_with_swap());
+        pretend_vm(&source, Some(made_up_counts(0, 0)));
+        let page = 16_384.0;
+        let expect = [
+            ("memory.apps", (30_000.0 - 100.0) * page),
+            ("memory.wired", 10_000.0 * page),
+            ("memory.compressed", 8_000.0 * page),
+        ];
+        for (expr, bytes) in expect {
+            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let (values, config) = only_series(&frames);
+            assert_eq!(values, vec![Some(bytes)], "{expr}");
+            assert_eq!(config.unit.as_deref(), Some("bytes"), "{expr}");
+            assert_eq!(config.max, Some((16u64 << 30) as f64), "{expr}");
+        }
+    }
+
+    #[test]
+    fn the_layers_on_macos_take_the_memory_in_use_and_the_cache_from_the_counts() {
+        let source = SysinfoSource::new();
+        pretend(&source, machine_with_swap());
+        pretend_vm(&source, Some(made_up_counts(0, 0)));
+        let value = |expr: &str| {
+            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            only_series(&frames).0[0].expect("The answer must hold a number.")
+        };
+        let page = 16_384.0;
+        let used = value("memory.bytes");
+        let cache = value("memory.cache");
+        let free = value("memory.free");
+        assert_eq!(used, (29_900.0 + 10_000.0 + 8_000.0) * page);
+        assert_eq!(cache, (5_000.0 + 100.0) * page);
+        assert_eq!(used + cache + free, (16u64 << 30) as f64);
+    }
+
+    #[test]
+    fn a_system_with_no_counts_answers_an_empty_series_for_the_parts_of_the_memory() {
+        let source = SysinfoSource::new();
+        pretend(&source, machine_with_swap());
+        pretend_vm(&source, None);
+        for expr in ["memory.apps", "memory.wired", "memory.compressed"] {
+            let frames = ask(&source, expr, 1_000_000)
+                .unwrap_or_else(|error| panic!("{expr} must not return an error. {error}"));
+            assert!(frames[0].is_empty(), "{expr} must answer no point.");
+        }
+    }
+
+    #[test]
+    fn the_counts_of_macos_give_the_swap_traffic_in_bytes_for_each_second() {
+        let source = SysinfoSource::new();
+        pretend_kernel(&source, crate::kernel::KernelNumbers::default());
+        pretend_vm(&source, Some(made_up_counts(100, 10)));
+        let first = ask(&source, "swap.in", 1_000_000).expect("The query must answer.");
+        assert!(first[0].is_empty(), "One counter gives no rate.");
+
+        std::thread::sleep(MIN_SAMPLE_GAP);
+        pretend_vm(&source, Some(made_up_counts(300, 30)));
+        let page = crate::kernel::page_size() as f64;
+        let rx = ask(&source, "swap.in", 1_002_000).expect("The query must answer.");
+        assert_eq!(only_series(&rx).0, vec![Some(200.0 * page / 2.0)]);
+        let tx = ask(&source, "swap.out", 1_002_000).expect("The query must answer.");
+        assert_eq!(only_series(&tx).0, vec![Some(20.0 * page / 2.0)]);
+        let pressure = ask(&source, "memory.pressure", 1_002_000).expect("The query must answer.");
+        assert!(pressure[0].is_empty(), "macOS gives no pressure.");
+    }
+
+    /// The real machine. The test states no number of the machine.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_real_counts_answer_the_parts_and_the_layers_add_up() {
+        let source = SysinfoSource::new();
+        let mut sum = 0.0;
+        let mut declared = None;
+        for expr in ["memory.bytes", "memory.cache", "memory.free"] {
+            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let (values, config) = only_series(&frames);
+            sum += values[0].expect("The answer must hold a number.");
+            declared = config.max;
+        }
+        assert_eq!(Some(sum), declared, "The layers must add up to the total.");
+        let parts: f64 = ["memory.apps", "memory.wired", "memory.compressed"]
+            .iter()
+            .map(|expr| {
+                let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+                only_series(&frames).0[0].expect("The answer must hold a number.")
+            })
+            .sum();
+        let used = only_series(&ask(&source, "memory.bytes", 1_000_000).unwrap()).0[0].unwrap();
+        assert_eq!(
+            parts, used,
+            "The three parts must add up to the memory in use."
+        );
+    }
+
+    /// The real machine, on macOS: the second sample gives a swap rate.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_real_counters_give_a_swap_rate_that_is_not_negative() {
+        let source = SysinfoSource::new();
+        ask(&source, "swap.in", 1_000_000).expect("The query must answer.");
+        std::thread::sleep(MIN_SAMPLE_GAP);
+        let frames = ask(&source, "swap.in", 1_002_000).expect("The query must answer.");
+        let (values, _) = only_series(&frames);
+        assert!(values[0].expect("The answer must hold a number.") >= 0.0);
+    }
+
+    #[test]
+    fn the_list_of_the_queries_holds_the_new_names_of_macos() {
+        let names = block_on(SysinfoSource::new().label_values("")).unwrap();
+        for name in ["memory.apps", "memory.wired", "memory.compressed"] {
+            assert!(names.contains(&name.to_string()), "{name} is missing.");
+        }
+        let error = ask(&SysinfoSource::new(), "cheese", 1_000_000)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("memory.compressed"), "{error}");
     }
 
     #[test]
@@ -1025,8 +1193,10 @@ mod tests {
                 |_| {},
             )
         }
+        // SAFETY: the doc comment of this function states why the waker is sound.
         let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), vt())) };
         let mut cx = Context::from_waker(&waker);
+        // SAFETY: the doc comment of this function states why the pin is sound.
         let mut fut = unsafe { std::pin::Pin::new_unchecked(&mut fut) };
         loop {
             if let Poll::Ready(v) = fut.as_mut().poll(&mut cx) {

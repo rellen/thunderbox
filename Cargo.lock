@@ -1822,6 +1822,7 @@ name = "thunderbox-source-sysinfo"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "libc",
  "rustix",
  "sysinfo",
  "thunderbox-core",

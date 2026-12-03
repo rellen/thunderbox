@@ -36,11 +36,70 @@ pub fn layers(total: u64, used: u64, free: u64) -> Layers {
     }
 }
 
+/// Returns the three layers of a memory of `total` bytes, when the system
+/// gives the cache.
+///
+/// The free memory is what the memory in use and the cache leave:
+/// `total - used - cache`. The function cuts the memory in use to `total`, and
+/// the cache to what the memory in use leaves. The three layers therefore add
+/// up to `total`, and no layer is below 0.
+pub fn layers_from_cache(total: u64, used: u64, cache: u64) -> Layers {
+    let used = used.min(total);
+    let cache = cache.min(total - used);
+    Layers {
+        used,
+        cache,
+        free: total - used - cache,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const GI: u64 = 1 << 30;
+
+    #[test]
+    fn the_free_memory_is_what_the_memory_in_use_and_the_given_cache_leave() {
+        assert_eq!(
+            layers_from_cache(16 * GI, 6 * GI, 4 * GI),
+            Layers {
+                used: 6 * GI,
+                cache: 4 * GI,
+                free: 6 * GI
+            }
+        );
+    }
+
+    #[test]
+    fn the_layers_with_a_given_cache_add_up_to_the_total_for_every_input() {
+        let parts = [0, 1, 7, 50, 99, 100, 101, 400, 16 * GI, u64::MAX];
+        for total in [0, 1, 100, 16 * GI] {
+            for used in parts {
+                for cache in parts {
+                    let got = layers_from_cache(total, used, cache);
+                    assert_eq!(
+                        got.used + got.cache + got.free,
+                        total,
+                        "total {total}, used {used}, cache {cache}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_given_cache_above_what_the_memory_in_use_leaves_is_cut() {
+        let got = layers_from_cache(100, 90, 50);
+        assert_eq!(
+            got,
+            Layers {
+                used: 90,
+                cache: 10,
+                free: 0
+            }
+        );
+    }
 
     #[test]
     fn the_cache_is_what_the_memory_in_use_and_the_free_memory_leave() {

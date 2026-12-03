@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0148](0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md) replaces the rule for the cache of macOS and the rule for the swap traffic of macOS. |
 | Recorded | 2026-12-03 |
 | Source | new |
 | Code | `layers` in `crates/thunderbox-source-sysinfo/src/memory.rs`, `parse_vmstat`, `parse_pressure`, `swap_rate`, `page_size`, and `read` in `crates/thunderbox-source-sysinfo/src/kernel.rs`, `memory_used`, `memory_cache`, `burst`, and `Shape::column` in `crates/thunderbox-source-testdata/src/lib.rs`, `record_kernel`, `record_memory` and `Signal::declared_max` in `crates/thunderbox-source-sysinfo/src/sample.rs`, `crates/thunderbox-source-sysinfo/src/lib.rs` |

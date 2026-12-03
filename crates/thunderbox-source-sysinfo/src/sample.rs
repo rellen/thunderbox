@@ -5,9 +5,10 @@ use thunderbox_core::{Error, Result, Timestamp};
 
 use crate::history::History;
 use crate::kernel::{self, KernelNumbers, SwapCounters, swap_rate};
-use crate::memory::layers;
+use crate::memory::{layers, layers_from_cache};
 use crate::process::PROCESSES;
 use crate::temperature::SensorReader;
+use crate::vm_counts::VmCounts;
 
 /// The name of the label that separates one core from another.
 ///
@@ -51,6 +52,14 @@ pub enum Signal {
     MemoryFree,
     /// The share of the swap area in use.
     Swap,
+    /// The memory of programs, in bytes. Only macOS gives this number.
+    MemoryApps,
+    /// The memory that the system must keep in place, in bytes. Only macOS
+    /// gives this number.
+    MemoryWired,
+    /// The memory that the compressor occupies, in bytes. Only macOS gives this
+    /// number.
+    MemoryCompressed,
     /// The swap area in use, in bytes.
     SwapBytes,
     /// The bytes in each second that the kernel moved into memory from the swap
@@ -79,6 +88,9 @@ impl Signal {
             "memory.bytes",
             "memory.cache",
             "memory.free",
+            "memory.apps",
+            "memory.wired",
+            "memory.compressed",
             "swap",
             "swap.bytes",
             "swap.in",
@@ -103,6 +115,9 @@ impl Signal {
             "memory.bytes" => Ok(Self::MemoryBytes),
             "memory.cache" => Ok(Self::MemoryCache),
             "memory.free" => Ok(Self::MemoryFree),
+            "memory.apps" => Ok(Self::MemoryApps),
+            "memory.wired" => Ok(Self::MemoryWired),
+            "memory.compressed" => Ok(Self::MemoryCompressed),
             "swap" => Ok(Self::Swap),
             "swap.bytes" => Ok(Self::SwapBytes),
             "swap.in" => Ok(Self::SwapIn),
@@ -163,6 +178,9 @@ impl Signal {
             Self::MemoryBytes => "memory.bytes",
             Self::MemoryCache => "memory.cache",
             Self::MemoryFree => "memory.free",
+            Self::MemoryApps => "memory.apps",
+            Self::MemoryWired => "memory.wired",
+            Self::MemoryCompressed => "memory.compressed",
             Self::Swap => "swap",
             Self::SwapBytes => "swap.bytes",
             Self::SwapIn => "swap.in",
@@ -190,7 +208,13 @@ impl Signal {
                 "percent"
             }
             Self::TemperatureCores => "celsius",
-            Self::MemoryBytes | Self::MemoryCache | Self::MemoryFree | Self::SwapBytes => "bytes",
+            Self::MemoryBytes
+            | Self::MemoryCache
+            | Self::MemoryFree
+            | Self::MemoryApps
+            | Self::MemoryWired
+            | Self::MemoryCompressed
+            | Self::SwapBytes => "bytes",
             Self::NetworkRx | Self::NetworkTx | Self::SwapIn | Self::SwapOut => "bytes/s",
         }
     }
@@ -228,7 +252,12 @@ impl Signal {
     /// declares the value of [`Signal::max`].
     pub fn declared_max(self, totals: Totals) -> Option<f64> {
         let total = match self {
-            Self::MemoryBytes | Self::MemoryCache | Self::MemoryFree => totals.memory,
+            Self::MemoryBytes
+            | Self::MemoryCache
+            | Self::MemoryFree
+            | Self::MemoryApps
+            | Self::MemoryWired
+            | Self::MemoryCompressed => totals.memory,
             Self::SwapBytes => totals.swap,
             other => return other.max(),
         };
@@ -291,6 +320,41 @@ pub struct MemoryNumbers {
     pub swap_total: u64,
     /// The swap area in use.
     pub swap_used: u64,
+    /// The cache, when the system gives one. The free memory is then what the
+    /// memory in use and this cache leave, and the field `free` is not read.
+    pub cache: Option<u64>,
+    /// The split of the memory in use, when the system gives one.
+    pub split: Option<MemorySplit>,
+}
+
+/// The split of the memory in use that only macOS gives, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MemorySplit {
+    /// The memory of programs.
+    pub apps: u64,
+    /// The memory that the system must keep in place.
+    pub wired: u64,
+    /// The memory that the compressor occupies.
+    pub compressed: u64,
+}
+
+impl MemoryNumbers {
+    /// Returns these numbers with the memory statistics of macOS applied.
+    ///
+    /// The memory in use becomes the memory of programs, the wired memory, and
+    /// the compressed memory. The cache becomes the cached files. The split
+    /// holds the three parts of the memory in use.
+    pub fn with_vm(mut self, counts: &VmCounts) -> Self {
+        let bytes = counts.bytes();
+        self.used = counts.used_bytes();
+        self.cache = Some(bytes.cache);
+        self.split = Some(MemorySplit {
+            apps: bytes.apps,
+            wired: bytes.wired,
+            compressed: bytes.compressed,
+        });
+        self
+    }
 }
 
 /// Adds the samples of the memory and of the swap area to the store.
@@ -299,7 +363,20 @@ pub struct MemoryNumbers {
 /// area gets no sample of `swap` and no sample of `swap.bytes`. A query of them
 /// then returns an empty series and no error.
 pub fn record_memory(history: &mut History, at: Timestamp, numbers: MemoryNumbers) -> Totals {
-    let parts = layers(numbers.total, numbers.used, numbers.free);
+    let parts = match numbers.cache {
+        Some(cache) => layers_from_cache(numbers.total, numbers.used, cache),
+        None => layers(numbers.total, numbers.used, numbers.free),
+    };
+    if let Some(split) = numbers.split {
+        // A part of the memory in use stays under the total memory.
+        for (name, bytes) in [
+            ("memory.apps", split.apps),
+            ("memory.wired", split.wired),
+            ("memory.compressed", split.compressed),
+        ] {
+            history.push(name, at, bytes.min(numbers.total) as f64);
+        }
+    }
     history.push("memory.bytes", at, parts.used as f64);
     history.push("memory.cache", at, parts.cache as f64);
     history.push("memory.free", at, parts.free as f64);
@@ -373,6 +450,10 @@ pub struct Sampler {
     /// The numbers of the kernel that a test states in place of the machine.
     #[cfg(test)]
     pub(crate) kernel_override: Option<KernelNumbers>,
+    /// The counts of macOS that a test states in place of the machine. The
+    /// inner `None` states a system that gives no counts.
+    #[cfg(test)]
+    pub(crate) vm_override: Option<Option<VmCounts>>,
     /// The numbers that a test states in place of the machine.
     #[cfg(test)]
     pub(crate) memory_override: Option<MemoryNumbers>,
@@ -411,6 +492,8 @@ impl Sampler {
             #[cfg(test)]
             kernel_override: None,
             #[cfg(test)]
+            vm_override: None,
+            #[cfg(test)]
             memory_override: None,
         }
     }
@@ -418,6 +501,23 @@ impl Sampler {
     /// Returns the totals of the last sample.
     pub fn totals(&self) -> Totals {
         self.totals
+    }
+
+    /// Reads the memory statistics of macOS. Every other system gives none, and
+    /// macOS gives none when the call fails.
+    fn read_vm(&self) -> Option<VmCounts> {
+        #[cfg(test)]
+        if let Some(counts) = self.vm_override {
+            return counts;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            crate::macos_vm::read().ok()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
     }
 
     /// Reads the kernel, or the numbers that a test stated.
@@ -441,6 +541,8 @@ impl Sampler {
             free: self.system.free_memory(),
             swap_total: self.system.total_swap(),
             swap_used: self.system.used_swap(),
+            cache: None,
+            split: None,
         }
     }
 
@@ -498,8 +600,16 @@ impl Sampler {
             }
         }
 
-        self.totals = record_memory(history, at, self.read_memory());
-        let kernel = self.read_kernel();
+        let vm = self.read_vm();
+        let mut memory = self.read_memory();
+        if let Some(counts) = &vm {
+            memory = memory.with_vm(counts);
+        }
+        self.totals = record_memory(history, at, memory);
+        let mut kernel = self.read_kernel();
+        if let Some(counts) = &vm {
+            kernel.swap = Some(counts.swap_counters());
+        }
         record_kernel(history, at, kernel, &mut self.last_swap, self.page_size);
 
         self.sample_network(history, at);
@@ -697,6 +807,7 @@ mod tests {
             free: 100,
             swap_total: 400,
             swap_used: 100,
+            ..Default::default()
         };
         let totals = record_memory(&mut history, 5_000, numbers);
         let last = |name: &str| history.range(name, i64::MIN, i64::MAX, 10)[0].1;
@@ -750,6 +861,116 @@ mod tests {
             last("memory.bytes") + last("memory.cache") + last("memory.free"),
             100.0
         );
+    }
+
+    #[test]
+    fn numbers_with_a_given_cache_take_the_free_memory_from_what_the_other_layers_leave() {
+        let mut history = History::new();
+        let numbers = MemoryNumbers {
+            total: 1000,
+            used: 600,
+            free: 999,
+            cache: Some(150),
+            ..Default::default()
+        };
+        record_memory(&mut history, 5_000, numbers);
+        let last = |name: &str| history.range(name, i64::MIN, i64::MAX, 10)[0].1;
+        assert_eq!(last("memory.bytes"), 600.0);
+        assert_eq!(last("memory.cache"), 150.0);
+        assert_eq!(last("memory.free"), 250.0, "The field free must not count.");
+    }
+
+    #[test]
+    fn numbers_with_a_split_add_a_sample_for_each_part() {
+        let mut history = History::new();
+        let numbers = MemoryNumbers {
+            total: 1000,
+            used: 600,
+            split: Some(MemorySplit {
+                apps: 300,
+                wired: 200,
+                compressed: 5_000,
+            }),
+            ..Default::default()
+        };
+        record_memory(&mut history, 5_000, numbers);
+        let last = |name: &str| history.range(name, i64::MIN, i64::MAX, 10)[0].1;
+        assert_eq!(last("memory.apps"), 300.0);
+        assert_eq!(last("memory.wired"), 200.0);
+        assert_eq!(
+            last("memory.compressed"),
+            1000.0,
+            "A part stays under the total."
+        );
+    }
+
+    #[test]
+    fn numbers_with_no_split_add_no_sample_for_a_part() {
+        let mut history = History::new();
+        record_memory(
+            &mut history,
+            5_000,
+            MemoryNumbers {
+                total: 10,
+                ..Default::default()
+            },
+        );
+        for name in ["memory.apps", "memory.wired", "memory.compressed"] {
+            assert!(range_of(&history, name).is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_counts_of_macos_replace_the_memory_in_use_and_the_cache() {
+        let counts = VmCounts {
+            page_size: 10,
+            wired: 4,
+            internal: 20,
+            purgeable: 5,
+            external: 7,
+            compressor: 3,
+            ..Default::default()
+        };
+        let numbers = MemoryNumbers {
+            total: 1000,
+            used: 1,
+            free: 2,
+            ..Default::default()
+        }
+        .with_vm(&counts);
+        assert_eq!(numbers.used, (15 + 4 + 3) * 10);
+        assert_eq!(numbers.cache, Some((7 + 5) * 10));
+        assert_eq!(
+            numbers.split,
+            Some(MemorySplit {
+                apps: 150,
+                wired: 40,
+                compressed: 30
+            })
+        );
+    }
+
+    #[test]
+    fn the_parts_of_the_memory_state_their_unit_and_their_limits() {
+        let totals = Totals {
+            memory: 1000,
+            swap: 400,
+        };
+        for signal in [
+            Signal::MemoryApps,
+            Signal::MemoryWired,
+            Signal::MemoryCompressed,
+        ] {
+            assert_eq!(signal.unit(), "bytes");
+            assert_eq!(signal.min(), Some(0.0));
+            assert_eq!(signal.declared_max(totals), Some(1000.0), "{signal:?}");
+            assert_eq!(signal.declared_max(Totals::default()), None);
+            assert!(signal.series_labels("x").is_empty());
+        }
+        for name in ["memory.apps", "memory.wired", "memory.compressed"] {
+            assert!(Signal::names().contains(&name), "{name}");
+            assert!(Signal::parse(name).is_ok(), "{name}");
+        }
     }
 
     #[test]
