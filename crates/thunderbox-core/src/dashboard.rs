@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Error, Gradient, INPUT_UNITS, InputUnit, Marker, Query, Reduce, Result, Scale, Threshold,
-    TimeRange, variable,
+    EmptyChart, Error, Gradient, INPUT_UNITS, InputUnit, Marker, Query, Reduce, Result, Scale,
+    StripChart, Threshold, TimeRange, variable,
 };
 
 /// The width of the layout grid, in grid columns.
@@ -162,9 +162,9 @@ impl Dashboard {
     /// - the refresh duration is 0, in any unit;
     /// - a panel has a width or a height of 0;
     /// - a panel states a unit that [`UNITS`] does not hold;
-    /// - a panel that is not a top panel states one of the fields `scale`,
-    ///   `short`, and `bits`, and its unit is `percent` or `seconds`. No count
-    ///   of bytes can reach such a panel;
+    /// - a panel states one of the fields `scale`, `short`, and `bits`, and its
+    ///   unit is `percent` or `seconds`. No count of bytes can reach such a
+    ///   panel. A top panel and a strip panel are not in this rule;
     /// - a panel reaches past the right edge of the grid;
     /// - a panel sets a `min` that is not smaller than its `max`;
     /// - a panel that is not a top panel states a `sort` column;
@@ -176,19 +176,22 @@ impl Dashboard {
     ///   `widths`;
     /// - a panel states a width for a column that has an empty name;
     /// - a panel states the width 0 for a column;
-    /// - a panel that is not a time series panel states the field
-    ///   `value_labels`;
-    /// - a panel that is not a time series panel states the field `axis`;
+    /// - a panel that is not a time series panel or a strip panel states the
+    ///   field `value_labels`;
+    /// - a panel that is not a time series panel or a strip panel states the
+    ///   field `axis`;
     /// - a panel states the field `value_labels`, and its `axis` is not `full`;
-    /// - a panel that is not a time series panel states the field
-    ///   `time_labels`;
+    /// - a panel that is not a time series panel or a strip panel states the
+    ///   field `time_labels`;
     /// - a panel states the field `time_labels`, and its `axis` is `inside` or
     ///   `inside right`. Such a chart draws no axis of time;
     /// - a panel that is not a bar gauge panel states the field `bar`;
-    /// - a panel that is not a time series panel states the field `step`;
-    /// - a panel that is not a time series panel states the field `marker`;
-    /// - a panel that is not a time series panel states the field
-    ///   `stack_series`;
+    /// - a panel that is not a time series panel or a strip panel states the
+    ///   field `step`;
+    /// - a panel that is not a time series panel or a strip panel states the
+    ///   field `marker`;
+    /// - a panel that is not a time series panel or a strip panel states the
+    ///   field `stack_series`;
     /// - a row panel states the field `gradient`;
     /// - a panel states a gradient that [`Gradient::check`] rejects. That
     ///   method lists the five conditions;
@@ -257,16 +260,40 @@ impl Dashboard {
     /// - a target states an input unit that [`INPUT_UNITS`] does not hold, with
     ///   or without the suffix `/s`;
     /// - a target states an input unit, and its panel states the unit `percent`
-    ///   or the unit `seconds`. An input unit gives a count of bytes;
-    /// - a target of a panel that is not a time series panel states the field
-    ///   `below` as `true`;
-    /// - a panel states the field `min`, and one of its targets draws below
-    ///   the zero line;
-    /// - a panel states a gradient, and one of its targets draws below the
-    ///   zero line;
-    /// - a panel states `stack_series = true`, and one of its targets draws
+    ///   or the unit `seconds`. An input unit gives a count of bytes. A strip
+    ///   panel checks the unit of each chart instead;
+    /// - a target of a panel that is not a time series panel or a strip panel
+    ///   states the field `below` as `true`;
+    /// - a time series panel states the field `min`, and one of its targets
+    ///   draws below the zero line;
+    /// - a time series panel states a gradient, and one of its targets draws
     ///   below the zero line;
-    /// - a panel states `stack_series = true` and a gradient.
+    /// - a time series panel states `stack_series = true`, and one of its
+    ///   targets draws below the zero line;
+    /// - a time series panel states `stack_series = true` and a gradient;
+    /// - a target states an input unit, and its time series panel states the
+    ///   unit `percent`, `seconds`, or `celsius`;
+    /// - a panel that is not a strip panel states the list `chart` or the
+    ///   field `empty_chart`;
+    /// - a strip panel holds no chart;
+    /// - a target of a strip panel states no name;
+    /// - a target of a strip panel has a name that no chart names;
+    /// - a chart names no target, names a target that the panel does not
+    ///   hold, or names one target two times;
+    /// - a chart states the weight 0;
+    /// - a chart states a unit that [`UNITS`] does not hold;
+    /// - a chart states one of the fields `scale`, `short`, and `bits`, and
+    ///   the unit of the chart is not a count of bytes;
+    /// - a chart has a `min` that is not smaller than its `max`;
+    /// - a chart states a gradient that [`Gradient::check`] rejects;
+    /// - a chart draws below the zero line, and it has a `min`, a gradient, or
+    ///   a stack;
+    /// - a chart has a stack and a gradient;
+    /// - a chart has the unit `percent`, `seconds`, or `celsius`, and one of
+    ///   its targets states an input unit.
+    ///
+    /// A chart has a field when the chart states it, or when the panel states
+    /// it and the chart does not. [`StripChart::fields_in`] holds that rule.
     ///
     /// Both checks read the data sources that the dashboard declares. This
     /// method therefore accepts any name in a dashboard that declares no data
@@ -332,8 +359,10 @@ impl Dashboard {
             // these fields. A panel that states no unit can state them,
             // because its columns can hold bytes. A top panel can also state
             // them, because its unit describes one column alone, and the
-            // fields reach each of the other columns.
-            if panel.kind != PanelKind::Top
+            // fields reach each of the other columns. A strip panel states
+            // them for its charts, and a chart of bytes can take them. A strip
+            // checks the fields of each chart instead.
+            if !matches!(panel.kind, PanelKind::Top | PanelKind::Strip)
                 && let Some(unit) = panel.unit.as_deref()
                 && !matches!(unit, "bytes" | "bytes/s")
             {
@@ -423,20 +452,20 @@ impl Dashboard {
             // A panel of another kind draws no axis of values. A person who
             // writes the field on such a panel expects a change that the panel
             // never draws.
-            if panel.value_labels.is_some() && panel.kind != PanelKind::TimeSeries {
+            if panel.value_labels.is_some() && !panel.draws_charts() {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field value_labels. Only a panel of the kind \
-                     timeseries reads that field",
+                     timeseries or strip reads that field",
                     panel.title
                 )));
             }
             // A panel of another kind draws no chart axis. A person who writes
             // the field on such a panel expects a change that the panel never
             // draws.
-            if panel.axis.is_some() && panel.kind != PanelKind::TimeSeries {
+            if panel.axis.is_some() && !panel.draws_charts() {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field axis. Only a panel of the kind \
-                     timeseries reads that field",
+                     timeseries or strip reads that field",
                     panel.title
                 )));
             }
@@ -454,10 +483,10 @@ impl Dashboard {
             // A panel of another kind draws no axis of time. A person who
             // writes the field on such a panel expects a change that the panel
             // never draws.
-            if panel.time_labels.is_some() && panel.kind != PanelKind::TimeSeries {
+            if panel.time_labels.is_some() && !panel.draws_charts() {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field time_labels. Only a panel of the kind \
-                     timeseries reads that field",
+                     timeseries or strip reads that field",
                     panel.title
                 )));
             }
@@ -489,28 +518,28 @@ impl Dashboard {
             }
             // A panel of another kind draws no axis of time. A step of a
             // grid of time means nothing there.
-            if panel.step.is_some() && panel.kind != PanelKind::TimeSeries {
+            if panel.step.is_some() && !panel.draws_charts() {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field step. Only a panel of the kind \
-                     timeseries reads that field",
+                     timeseries or strip reads that field",
                     panel.title
                 )));
             }
             // A marker draws a chart. A panel of another kind has no chart of
             // its own to draw, so a marker there means nothing.
-            if panel.marker.is_some() && panel.kind != PanelKind::TimeSeries {
+            if panel.marker.is_some() && !panel.draws_charts() {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field marker. Only a panel of the kind \
-                     timeseries reads that field",
+                     timeseries or strip reads that field",
                     panel.title
                 )));
             }
             // A panel of another kind draws no series against time, so it has
             // no series to stack.
-            if panel.stack_series.is_some() && panel.kind != PanelKind::TimeSeries {
+            if panel.stack_series.is_some() && !panel.draws_charts() {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field stack_series. Only a panel of the kind \
-                     timeseries reads that field",
+                     timeseries or strip reads that field",
                     panel.title
                 )));
             }
@@ -519,7 +548,7 @@ impl Dashboard {
             // decision when a new kind arrives.
             if let Some(gradient) = &panel.gradient {
                 let colours_a_number = match panel.kind {
-                    PanelKind::TimeSeries => false,
+                    PanelKind::TimeSeries | PanelKind::Strip => false,
                     PanelKind::Stat
                     | PanelKind::Gauge
                     | PanelKind::BarGauge
@@ -570,11 +599,11 @@ impl Dashboard {
                     | PanelKind::BarGauge
                     | PanelKind::Table
                     | PanelKind::Top => {}
-                    PanelKind::TimeSeries | PanelKind::Row => {
-                        let kind = if panel.kind == PanelKind::Row {
-                            "row"
-                        } else {
-                            "timeseries"
+                    PanelKind::TimeSeries | PanelKind::Row | PanelKind::Strip => {
+                        let kind = match panel.kind {
+                            PanelKind::Row => "row",
+                            PanelKind::Strip => "strip",
+                            _ => "timeseries",
                         };
                         return Err(Error::Dashboard(format!(
                             "panel {:?} states the field unit_color. A panel of the kind \
@@ -596,16 +625,17 @@ impl Dashboard {
             // panel draws no zero line, so it would ignore the field. ADR
             // 0111 in docs/contributor/adr records the three checks.
             if panel.diverges() {
-                if panel.kind != PanelKind::TimeSeries {
+                if !panel.draws_charts() {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states the field below for a target. Only a panel of \
-                         the kind timeseries draws a series below a zero line",
+                         the kind timeseries or strip draws a series below a zero line",
                         panel.title
                     )));
                 }
                 // The zero line is the lower end of each side, so the chart
-                // can use no other lower end.
-                if panel.min.is_some() {
+                // can use no other lower end. A strip checks each of its
+                // charts instead (ADR 0149 in docs/contributor/adr).
+                if panel.kind == PanelKind::TimeSeries && panel.min.is_some() {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states the field min, and a target of it draws below \
                          the zero line. Each side of that chart starts at the zero line",
@@ -616,7 +646,7 @@ impl Dashboard {
                 // each row. The two sides of a diverging chart grow in two
                 // directions, and a reader tells the series apart by their
                 // colours.
-                if panel.gradient.is_some() {
+                if panel.kind == PanelKind::TimeSeries && panel.gradient.is_some() {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states a gradient, and a target of it draws below the \
                          zero line. That chart keeps the colour of each series",
@@ -629,7 +659,7 @@ impl Dashboard {
             // its height, and a reader tells the bands of a stack apart by the
             // colour of each series. ADR 0140 in docs/contributor/adr records
             // the two checks.
-            if panel.stacks() {
+            if panel.kind == PanelKind::TimeSeries && panel.stacks() {
                 if panel.diverges() {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states the field stack_series, and a target of it draws \
@@ -695,7 +725,10 @@ impl Dashboard {
                 // An input unit turns the numbers into bytes. A panel whose
                 // unit is a share or a time would draw those bytes with that
                 // unit, and the number would mean nothing.
+                // A strip checks the unit of each chart instead, because a
+                // chart can state a unit of its own.
                 if let Some(input) = &target.input
+                    && panel.kind != PanelKind::Strip
                     && let Some(unit) = panel.unit.as_deref()
                     && matches!(unit, "percent" | "seconds" | "celsius")
                 {
@@ -709,6 +742,7 @@ impl Dashboard {
             if panel.kind == PanelKind::Grid {
                 Self::validate_parts(panel)?;
             }
+            crate::strip::validate(panel)?;
         }
         Ok(())
     }
@@ -1335,8 +1369,9 @@ pub struct Panel {
     /// each label at the edge of the panel. A panel that states no value uses
     /// [`LabelAlign::Right`].
     ///
-    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] or
+    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
+    /// the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_labels: Option<LabelAlign>,
     /// States the form of the axes of a chart.
@@ -1346,8 +1381,9 @@ pub struct Panel {
     /// They write the two ends of the range inside the plot. A panel that
     /// states no value uses [`ChartAxis::Full`].
     ///
-    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] or
+    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
+    /// the field on every other kind of panel.
     /// It also rejects a panel that states `value_labels` and a form other
     /// than `full`, because such a chart has no label column.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1360,8 +1396,9 @@ pub struct Panel {
     /// [`TimeLabelPlace::Below`]. ADR 0142 in `docs/contributor/adr` records
     /// the rules.
     ///
-    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] or
+    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
+    /// the field on every other kind of panel.
     /// It also rejects the field on a panel whose `axis` is `inside` or
     /// `inside right`, because such a chart draws no axis of time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1385,8 +1422,9 @@ pub struct Panel {
     /// [`StepWidth::Exact`]. ADR 0113 in `docs/contributor/adr` records the
     /// rule.
     ///
-    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] or
+    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
+    /// the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<StepWidth>,
     /// The marker that this chart draws with.
@@ -1397,8 +1435,9 @@ pub struct Panel {
     /// change it. A chart that states no marker draws with the marker of the
     /// dashboard. ADR 0138 in `docs/contributor/adr` states the rule.
     ///
-    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] or
+    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
+    /// the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marker: Option<Marker>,
     /// States whether a chart stacks its series.
@@ -1411,8 +1450,9 @@ pub struct Panel {
     /// other. [`Panel::stacks`] tells the fact. ADR 0140 in
     /// `docs/contributor/adr` records the rules.
     ///
-    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] or
+    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
+    /// the field on every other kind of panel.
     /// It also rejects a stack with a target that draws below the zero line,
     /// and a stack with a gradient.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1429,7 +1469,9 @@ pub struct Panel {
     /// A panel of the kind [`PanelKind::TimeSeries`] colours a chart. A chart
     /// that draws exactly one series uses the gradient, and the range is the
     /// axis of values. A chart that draws two series or more keeps the colour
-    /// of each series. ADR 0102 in `docs/contributor/adr` states the rule.
+    /// of each series. ADR 0102 in `docs/contributor/adr` states the rule. A
+    /// panel of the kind [`PanelKind::Strip`] gives its gradient to each chart
+    /// that states no gradient.
     ///
     /// A panel of the kind [`PanelKind::Stat`], [`PanelKind::Gauge`],
     /// [`PanelKind::BarGauge`], [`PanelKind::Table`], or [`PanelKind::Top`]
@@ -1457,8 +1499,8 @@ pub struct Panel {
     /// A panel of the kind [`PanelKind::Stat`], [`PanelKind::Gauge`],
     /// [`PanelKind::BarGauge`], [`PanelKind::Table`], or [`PanelKind::Top`]
     /// reads this field. [`Dashboard::validate`] rejects the field on a panel
-    /// of the kind [`PanelKind::TimeSeries`] or [`PanelKind::Row`], and on a
-    /// grid panel. A part of the kind `value` states the field in a grid.
+    /// of the kind [`PanelKind::TimeSeries`], [`PanelKind::Strip`], or
+    /// [`PanelKind::Row`], and on a grid panel. A part of the kind `value` states the field in a grid.
     #[serde(default, skip_serializing_if = "is_false")]
     pub unit_color: bool,
     /// The order in which the cells of a grid panel fill the panel.
@@ -1534,6 +1576,25 @@ pub struct Panel {
     /// [`Dashboard::validate`] rejects the list on every other kind of panel.
     #[serde(default, rename = "part", skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<Part>,
+    /// The charts of a strip panel, from the top of the panel to the bottom.
+    ///
+    /// A strip panel needs at least one chart. [`StripChart`] describes the
+    /// fields of a chart. Only a panel of the kind [`PanelKind::Strip`] reads
+    /// this list. [`Dashboard::validate`] rejects the list on every other kind
+    /// of panel. ADR 0149 in `docs/contributor/adr` records the rules.
+    #[serde(default, rename = "chart", skip_serializing_if = "Vec::is_empty")]
+    pub charts: Vec<StripChart>,
+    /// States what a strip panel does with a chart that holds no series.
+    ///
+    /// The value `stays` keeps the rows of the chart, and the chart writes
+    /// `no data` in its plot. The value `leaves` gives the rows of the chart to
+    /// the other charts. A panel that states no value uses
+    /// [`EmptyChart::Stays`].
+    ///
+    /// Only a panel of the kind [`PanelKind::Strip`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty_chart: Option<EmptyChart>,
 }
 
 /// The order in which the cells of a grid panel fill the panel.
@@ -1870,6 +1931,17 @@ impl Panel {
         self.targets.iter().any(|target| target.below == Some(true))
     }
 
+    /// Returns `true` when the panel draws charts of values against time.
+    ///
+    /// A panel of the kind [`PanelKind::TimeSeries`] draws one chart. A panel
+    /// of the kind [`PanelKind::Strip`] draws several charts, one above the
+    /// other. Both kinds read the fields `axis`, `value_labels`,
+    /// `time_labels`, `step`, `marker`, and `stack_series`, and the field
+    /// `below` of a target.
+    pub fn draws_charts(&self) -> bool {
+        matches!(self.kind, PanelKind::TimeSeries | PanelKind::Strip)
+    }
+
     /// Returns `true` when the panel states `stack_series = true`.
     ///
     /// A panel that returns `true` here draws a stacked chart. ADR 0140 in
@@ -1921,7 +1993,9 @@ pub struct Target {
     ///
     /// A diverging chart holds a zero line inside its plot. Some series grow
     /// up from that line, and the others grow down from it. A time series
-    /// panel diverges when one of its targets states `true` here. The chart
+    /// panel diverges when one of its targets states `true` here. A chart of
+    /// a strip panel diverges when one of the targets that it names states
+    /// `true` here. The chart
     /// mirrors the series, and the numbers stay as the data source gave them.
     /// The runtime writes this value into [`crate::FieldConfig::below`] of
     /// each series of the answer. A target that states no value draws above
@@ -2590,6 +2664,15 @@ pub enum PanelKind {
     /// names a target of the panel by the field `name` of that target. ADR
     /// 0106 in `docs/contributor/adr` records the rules.
     Grid,
+    /// Several charts of values against time, one above the other, inside one
+    /// border.
+    ///
+    /// The list [`Panel::charts`] holds the charts. Each chart names its
+    /// targets by the field `name` of each target. The line of the value axis
+    /// of every chart stands in the same column of the terminal. Only the last
+    /// chart draws the axis of time. ADR 0149 in `docs/contributor/adr`
+    /// records the rules.
+    Strip,
 }
 
 /// The place of a panel on the grid.
@@ -3035,7 +3118,7 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
             assert_eq!(
                 err,
                 "The dashboard is not correct. panel \"processes\" states the field \
-                 value_labels. Only a panel of the kind timeseries reads that field",
+                 value_labels. Only a panel of the kind timeseries or strip reads that field",
                 "{kind}"
             );
         }
@@ -3102,7 +3185,7 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
             assert_eq!(
                 err,
                 "The dashboard is not correct. panel \"processes\" states the field axis. \
-                 Only a panel of the kind timeseries reads that field",
+                 Only a panel of the kind timeseries or strip reads that field",
                 "{kind}"
             );
         }
@@ -3191,7 +3274,7 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
             assert_eq!(
                 err,
                 "The dashboard is not correct. panel \"processes\" states the field \
-                 time_labels. Only a panel of the kind timeseries reads that field",
+                 time_labels. Only a panel of the kind timeseries or strip reads that field",
                 "{kind}"
             );
         }
@@ -3587,7 +3670,7 @@ color = "critical"
             assert_eq!(
                 err,
                 "The dashboard is not correct. panel \"processes\" states the field \
-                 step. Only a panel of the kind timeseries reads that field",
+                 step. Only a panel of the kind timeseries or strip reads that field",
                 "{kind}"
             );
         }
@@ -4321,7 +4404,7 @@ expr = "q"
             assert_eq!(
                 error,
                 "The dashboard is not correct. panel \"net\" states the field below for a \
-                 target. Only a panel of the kind timeseries draws a series below a zero line",
+                 target. Only a panel of the kind timeseries or strip draws a series below a zero line",
                 "The kind {kind}."
             );
         }
@@ -4427,7 +4510,7 @@ expr = "q"
                 assert_eq!(
                     err,
                     "The dashboard is not correct. panel \"processes\" states the field \
-                     stack_series. Only a panel of the kind timeseries reads that field",
+                     stack_series. Only a panel of the kind timeseries or strip reads that field",
                     "{kind} {value}"
                 );
             }
@@ -5127,7 +5210,7 @@ options = ["sine"]
             assert_eq!(
                 err,
                 "The dashboard is not correct. panel \"processes\" states the field \
-                 marker. Only a panel of the kind timeseries reads that field",
+                 marker. Only a panel of the kind timeseries or strip reads that field",
                 "{kind}"
             );
         }
@@ -5232,7 +5315,7 @@ expr = "temperature.cores"
         assert_eq!(
             error,
             "The dashboard is not correct. panel \"cores\" states the field below for a \
-             target. Only a panel of the kind timeseries draws a series below a zero line"
+             target. Only a panel of the kind timeseries or strip draws a series below a zero line"
         );
     }
 

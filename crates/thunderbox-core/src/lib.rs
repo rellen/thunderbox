@@ -21,6 +21,7 @@ mod marker;
 mod query;
 mod reduce;
 mod scale;
+mod strip;
 pub(crate) mod time;
 mod timegrid;
 pub mod variable;
@@ -38,6 +39,7 @@ pub use marker::Marker;
 pub use query::{Query, QueryRequest, SourceUid, max_data_points};
 pub use reduce::Reduce;
 pub use scale::Scale;
+pub use strip::{ChartFields, EmptyChart, StripChart};
 pub use time::{
     MAX_SPAN_MS, MIN_SPAN_MS, RelativeTime, TimeRange, TimeWindow, Timestamp, now_ms,
     parse_duration_ms,

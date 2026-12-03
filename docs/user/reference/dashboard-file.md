@@ -767,14 +767,14 @@ table `[time]`. Both texts name the same moment.
 | A panel that is not a table panel or a top panel states the field `widths`. | `panel "NAME" states the field widths. Only a panel of the kind table or top reads that field` |
 | A panel states a width for a column that has an empty name. | `panel "NAME" states a width for a column with an empty name` |
 | A panel states the width 0 for a column. | `panel "NAME" states the width 0 for the column "COLUMN". A width must be 1 or more` |
-| A panel that is not a time series panel states the field `value_labels`. | `panel "NAME" states the field value_labels. Only a panel of the kind timeseries reads that field` |
-| A panel that is not a time series panel states the field `axis`. | `panel "NAME" states the field axis. Only a panel of the kind timeseries reads that field` |
+| A panel that is not a time series panel or a strip panel states the field `value_labels`. | `panel "NAME" states the field value_labels. Only a panel of the kind timeseries or strip reads that field` |
+| A panel that is not a time series panel or a strip panel states the field `axis`. | `panel "NAME" states the field axis. Only a panel of the kind timeseries or strip reads that field` |
 | A panel states `value_labels` and an `axis` that is not `"full"`. | `panel "NAME" states the field value_labels, and its axis is inside the chart. Such a chart has no label column` |
-| A panel that is not a time series panel states the field `time_labels`. | `panel "NAME" states the field time_labels. Only a panel of the kind timeseries reads that field` |
+| A panel that is not a time series panel or a strip panel states the field `time_labels`. | `panel "NAME" states the field time_labels. Only a panel of the kind timeseries or strip reads that field` |
 | A panel states `time_labels` and the `axis` `"inside"` or `"inside right"`. | `panel "NAME" states the field time_labels, and its axis is "AXIS". Such a chart draws no axis of time` |
 | A panel that is not a bar gauge panel states the field `bar`. | `panel "NAME" states the field bar. Only a panel of the kind bargauge reads that field` |
-| A panel that is not a time series panel states the field `step`. | `panel "NAME" states the field step. Only a panel of the kind timeseries reads that field` |
-| A panel that is not a time series panel states the field `marker`. | `panel "NAME" states the field marker. Only a panel of the kind timeseries reads that field` |
+| A panel that is not a time series panel or a strip panel states the field `step`. | `panel "NAME" states the field step. Only a panel of the kind timeseries or strip reads that field` |
+| A panel that is not a time series panel or a strip panel states the field `marker`. | `panel "NAME" states the field marker. Only a panel of the kind timeseries or strip reads that field` |
 | A row panel states a gradient. | `row "NAME" states the field gradient. A row panel shows no data` |
 | A gradient holds fewer than 2 colours. | `panel "NAME" states a gradient with fewer than 2 colours. A gradient needs 2 colours or more` |
 | A colour of a gradient is not a known name, and it does not have the form `#rrggbb`. | `panel "NAME" states the gradient colour "TEXT". The known colours are black, red, green, yellow, blue, magenta, cyan, gray, darkgray, lightred, lightgreen, lightyellow, lightblue, lightmagenta, lightcyan, white, and a text of the form #rrggbb` |
@@ -796,10 +796,10 @@ table `[time]`. Both texts name the same moment.
 | A grid panel states `join` in the field `border`, and it states neither `columns` nor `rows`. | `panel "NAME" states the key join in the field border, and it states no line. The key join needs the key columns or the key rows` |
 | A grid panel states `join` and `outer` in the field `border`. | `panel "NAME" states the keys join and outer in the field border. The lines join the frame, and they do not reach the border of the panel` |
 | A grid panel holds no part. | `panel "NAME" is a grid and holds no part. A grid needs at least one part, as in [[panel.part]]` |
-| A target of a panel that is not a time series panel states `below = true`. | `panel "NAME" states the field below for a target. Only a panel of the kind timeseries draws a series below a zero line` |
+| A target of a panel that is not a time series panel or a strip panel states `below = true`. | `panel "NAME" states the field below for a target. Only a panel of the kind timeseries or strip draws a series below a zero line` |
 | A panel states the field `min`, and one of its targets states `below = true`. | `panel "NAME" states the field min, and a target of it draws below the zero line. Each side of that chart starts at the zero line` |
 | A panel states a gradient, and one of its targets states `below = true`. | `panel "NAME" states a gradient, and a target of it draws below the zero line. That chart keeps the colour of each series` |
-| A panel that is not a time series panel states the field `stack_series`. | `panel "NAME" states the field stack_series. Only a panel of the kind timeseries reads that field` |
+| A panel that is not a time series panel or a strip panel states the field `stack_series`. | `panel "NAME" states the field stack_series. Only a panel of the kind timeseries or strip reads that field` |
 | A panel states `stack_series = true`, and one of its targets states `below = true`. | `panel "NAME" states the field stack_series, and a target of it draws below the zero line. A stack starts at the bottom of the axis` |
 | A panel states `stack_series = true` and a gradient. | `panel "NAME" states the field stack_series and a gradient. Each band of a stack keeps the colour of its series` |
 | A row panel does not span the whole width of the grid with one row. | `row "NAME" must span the whole grid with one row, as in grid = { x = 0, y = Y, w = 24, h = 1 }` |

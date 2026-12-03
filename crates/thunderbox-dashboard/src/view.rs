@@ -517,6 +517,9 @@ impl DashboardView {
             // `render` draws each row panel itself, because a row panel needs
             // the count of the panels that it holds and no data.
             PanelKind::Row => {}
+            // The view draws no strip panel yet. ADR 0149 in
+            // docs/contributor/adr records the panel.
+            PanelKind::Strip => {}
         }
     }
 }
