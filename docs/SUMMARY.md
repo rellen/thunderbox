@@ -228,6 +228,7 @@
   - [ADR 0147: The range of a window that follows the clock behind reads in the unit of its width](contributor/adr/0147-the-range-of-a-window-that-follows-the-clock-behind-reads-in-the-unit-of-its-width.md)
   - [ADR 0148: A module of the data source sysinfo reads the memory statistics of macOS with unsafe code](contributor/adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md)
   - [ADR 0150: The data source sysinfo reads the user share and the system share of the processor](contributor/adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md)
+  - [ADR 0151: The program restores the terminal when a signal stops it](contributor/adr/0151-the-program-restores-the-terminal-when-a-signal-stops-it.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

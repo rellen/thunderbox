@@ -27,6 +27,13 @@
 //! `[[variable]]` table to the text below reads that row, and the three keys
 //! then work.
 //!
+//! The example holds no handler for a signal. A stop signal belongs to the
+//! process, and a program that embeds the crate decides what it does with a
+//! signal. The program `thunderbox` registers a handler for `SIGTERM`, `SIGHUP`,
+//! `SIGINT`, and `SIGQUIT`, and it restores the terminal after each of them.
+//! ADR 0151 in `docs/contributor/adr` states the rule. A program that needs the
+//! same rule copies `crates/thunderbox/src/stop.rs`.
+//!
 //! Run the example with this command:
 //!
 //!     cargo run -p thunderbox-dashboard --example full_embed

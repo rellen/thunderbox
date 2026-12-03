@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 mod sources;
+mod stop;
 
 use anyhow::{Context, Result, bail};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -281,7 +282,15 @@ fn main() -> Result<()> {
                 .enable_all()
                 .build()
                 .context("The program cannot start the async runtime.")?;
-            runtime.block_on(run(path))
+            let code = runtime.block_on(run(path))?;
+            drop(runtime);
+            if code == 0 {
+                Ok(())
+            } else {
+                // A signal stopped the program. The code is 128 plus the number
+                // of the signal. ADR 0151 in `docs/contributor/adr` states it.
+                std::process::exit(code)
+            }
         }
     }
 }
@@ -311,7 +320,10 @@ fn load_dashboard(path: Option<PathBuf>) -> Result<Dashboard> {
 /// a program that reads the output of this one. ADR 0071 in
 /// `docs/contributor/adr` states why the check reads the output, and not the
 /// input.
-async fn run(path: Option<PathBuf>) -> Result<()> {
+///
+/// The function returns the code that the program returns: 0 after the key
+/// `q`, and 128 plus the number of the signal after a stop signal.
+async fn run(path: Option<PathBuf>) -> Result<i32> {
     let dashboard = load_dashboard(path)?;
     // The dashboard names each data source that it needs, and the `sources`
     // module makes them. A person can therefore mix real values and test
@@ -334,6 +346,11 @@ async fn run(path: Option<PathBuf>) -> Result<()> {
         );
     }
 
+    // The handlers come before the first change of the terminal, so no signal
+    // can end the process while the terminal is in raw mode.
+    let signals = stop::Signals::register()
+        .context("The program cannot register a handler for a stop signal.")?;
+
     // The program owns the terminal from this line to the call of restore. Each
     // call to try_init has one call to restore that answers it.
     let mut terminal = match ratatui::try_init() {
@@ -346,7 +363,7 @@ async fn run(path: Option<PathBuf>) -> Result<()> {
             return Err(error).context("The program cannot start the terminal.");
         }
     };
-    let result = draw_loop(&mut terminal, &mut dash).await;
+    let result = draw_loop(&mut terminal, &mut dash, &signals).await;
     ratatui::restore();
     result
 }
@@ -1920,7 +1937,7 @@ fn view_of(dashboard: &Dashboard) -> DashboardView {
         .with_marker(dashboard.marker_in_effect())
 }
 
-/// Draws the dashboard until a person stops the program.
+/// Draws the dashboard until a person or a signal stops the program.
 ///
 /// The loop wakes at least ten times each second, so a key reaches the program
 /// at once. A wake draws a frame only when a fact differs from the fact of the
@@ -1934,13 +1951,19 @@ fn view_of(dashboard: &Dashboard) -> DashboardView {
 /// 2. It draws a frame when [`must_draw`] says so.
 /// 3. It reports the area, the marker, and the time to the runtime.
 /// 4. It waits for an event, and then it applies each event that waits.
+/// 5. It ends when a key stops the program or when a stop signal came.
 ///
 /// The loop applies every event before the next wake reads the snapshot. A
 /// frame therefore never shows the state from before a key of the same burst.
+///
+/// The function returns the code that the program returns: 0 after a key, and
+/// the code of [`stop::exit_code_of`] after a signal. The caller restores the
+/// terminal in both cases.
 async fn draw_loop(
     terminal: &mut ratatui::DefaultTerminal,
     dash: &mut DashboardRuntime,
-) -> Result<()> {
+    signals: &stop::Signals,
+) -> Result<i32> {
     let mut view = view_of(dash.dashboard());
     // The receiver reports each change of the snapshot. A comparison of the
     // `Arc` would miss a change that edits the value in place.
@@ -2012,9 +2035,17 @@ async fn draw_loop(
         // than one wake. The refreshes then follow the clock of the runtime.
         let wait = wait_of(dash.time_until_refresh());
         let events = read_wake(wait, event::poll, event::read)?;
-        match apply_events(events, dash, &mut view) {
-            Outcome::Stop => return Ok(()),
-            Outcome::Applied(count) => event_count += count,
+        let key_stops = match apply_events(events, dash, &mut view) {
+            Outcome::Stop => true,
+            Outcome::Applied(count) => {
+                event_count += count;
+                false
+            }
+        };
+        // A stop signal ends the loop as the key `q` does, so the caller
+        // restores the terminal.
+        if let Some(code) = stop::end_of_wake(key_stops, signals) {
+            return Ok(code);
         }
     }
 }

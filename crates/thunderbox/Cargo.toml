@@ -25,6 +25,10 @@ thunderbox-widgets = { workspace = true }
 ratatui = { workspace = true }
 tokio = { workspace = true }
 
+# A system that is not Unix has no stop signal, so only Unix takes this library.
+[target.'cfg(unix)'.dependencies]
+signal-hook = { workspace = true }
+
 [dev-dependencies]
 rustix = { workspace = true }
 

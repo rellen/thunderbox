@@ -1680,3 +1680,141 @@ fn the_full_screen_of_a_local_dashboard_draws_each_time_of_day_in_the_zone_of_th
     );
     screen.stop();
 }
+
+/// The sequence that leaves the alternate screen. The function
+/// `ratatui::restore` writes it.
+const LEAVE_ALTERNATE_SCREEN: &[u8] = b"\x1b[?1049l";
+
+/// The sequence that shows the cursor. The program writes it when it drops
+/// its terminal, after the call of `ratatui::restore`.
+const SHOW_CURSOR: &[u8] = b"\x1b[?25h";
+
+impl Screen {
+    /// Sends a signal to the program, as the command `kill` does.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the test cannot send the signal.
+    fn send(&self, signal: rustix::process::Signal) {
+        let pid = rustix::process::Pid::from_child(&self.child);
+        rustix::process::kill_process(pid, signal)
+            .expect("The test must be able to send the signal.");
+    }
+
+    /// Waits until the program ends, and returns its status and every byte that
+    /// it wrote.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the program does not end within `LIMIT`.
+    fn ends(&mut self) -> (std::process::ExitStatus, Vec<u8>) {
+        let start = Instant::now();
+        let status = loop {
+            if let Some(status) = self
+                .child
+                .try_wait()
+                .expect("The test must be able to wait for the program.")
+            {
+                break status;
+            }
+            assert!(
+                start.elapsed() < LIMIT,
+                "The program must end after the signal."
+            );
+            thread::sleep(Duration::from_millis(20));
+        };
+        // The reader thread can still hold the last bytes of the pipe.
+        thread::sleep(Duration::from_millis(300));
+        (status, self.bytes())
+    }
+}
+
+/// Starts the program, waits for its first frame, sends the signal, and
+/// returns the status and the bytes of the program after it ends.
+fn end_with_signal(
+    name: &str,
+    signal: rustix::process::Signal,
+) -> (std::process::ExitStatus, Vec<u8>) {
+    let path = write_dashboard(name, QUIET_DASHBOARD);
+    let mut screen = Screen::start(&path, 80, 24);
+    assert!(
+        screen.draws_more_than(0, LIMIT),
+        "The program must draw a first frame."
+    );
+    screen.send(signal);
+    let ended = screen.ends();
+    let _ = std::fs::remove_file(&path);
+    ended
+}
+
+/// Checks that the output ends with the restore of the terminal.
+fn assert_restored(bytes: &[u8]) {
+    let mut expected = LEAVE_ALTERNATE_SCREEN.to_vec();
+    expected.extend_from_slice(SHOW_CURSOR);
+    assert!(
+        bytes.ends_with(&expected),
+        "The output must end with the sequence that leaves the alternate screen and the \
+         sequence that shows the cursor. The last bytes are {:?}.",
+        String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(40)..])
+    );
+}
+
+/// The key `q` is the way that the program ends today. The test fixes the
+/// bytes that the signals must also write.
+#[test]
+fn the_key_q_ends_the_output_with_the_restore_of_the_terminal() {
+    let path = write_dashboard("quit-restore.toml", QUIET_DASHBOARD);
+    let mut screen = Screen::start(&path, 80, 24);
+    assert!(
+        screen.draws_more_than(0, LIMIT),
+        "The program must draw a first frame."
+    );
+    let bytes = screen.stop();
+    let _ = std::fs::remove_file(&path);
+    assert_restored(&bytes);
+}
+
+#[test]
+fn the_signal_term_restores_the_terminal_and_returns_143() {
+    let (status, bytes) = end_with_signal("term-restore.toml", rustix::process::Signal::TERM);
+    assert_eq!(
+        status.code(),
+        Some(143),
+        "The program must return 128 plus 15 and not end by the signal itself."
+    );
+    assert_restored(&bytes);
+}
+
+#[test]
+fn the_signal_hup_restores_the_terminal_and_returns_129() {
+    let (status, bytes) = end_with_signal("hup-restore.toml", rustix::process::Signal::HUP);
+    assert_eq!(
+        status.code(),
+        Some(129),
+        "The program must return 128 plus 1 and not end by the signal itself."
+    );
+    assert_restored(&bytes);
+}
+
+#[test]
+fn the_signal_int_restores_the_terminal_and_returns_130() {
+    let (status, bytes) = end_with_signal("int-restore.toml", rustix::process::Signal::INT);
+    assert_eq!(
+        status.code(),
+        Some(130),
+        "The program must return 128 plus 2 and not end by the signal itself."
+    );
+    assert_restored(&bytes);
+}
+
+#[test]
+fn the_signal_quit_restores_the_terminal_and_returns_131() {
+    let (status, bytes) =
+        end_with_signal("quit-signal-restore.toml", rustix::process::Signal::QUIT);
+    assert_eq!(
+        status.code(),
+        Some(131),
+        "The program must return 128 plus 3 and not end by the signal itself."
+    );
+    assert_restored(&bytes);
+}

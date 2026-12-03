@@ -64,7 +64,31 @@ The block `Usage:` also states that the argument `--` ends the options:
 |---|---|
 | `0` | A person stopped the program with a key. The options `--help` and `--version` also return this code. They return it when the standard output is a closed pipe, as in `thunderbox --help \| head -1`. |
 | `1` | The program stopped with an error. The program also returns 1 when its standard output is not a terminal. Each error of the command line returns 1 as well. The next two sections list the errors that a person meets most often. |
+| `129` | The signal `SIGHUP` stopped the program. The terminal sends this signal when it closes. |
+| `130` | The signal `SIGINT` stopped the program. The command `kill -INT` sends it. |
+| `131` | The signal `SIGQUIT` stopped the program. The command `kill -QUIT` sends it. |
+| `143` | The signal `SIGTERM` stopped the program. The command `kill` sends it, and so does a tool that restarts the program. |
 | `101` | The program panicked. A panic is a fault that the program cannot report as an error, and the program stops at once. |
+
+### Stop signals
+
+A signal is a message that the system sends to a program. The program stops
+for each of the signals `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGTERM`. It
+restores the terminal first, in the same way as after the key `q`. The terminal
+then leaves raw mode and the alternate screen, and it shows the cursor again.
+The program needs at most one tenth of a second to read the signal.
+
+The exit code of such a stop is 128 plus the number of the signal. A script can
+therefore tell a signal from the key `q`, which returns 0.
+
+A second signal of the same kind ends the program at once, with the same code.
+The program then leaves the terminal as it is. Use the second signal only when
+the first signal did not stop the program.
+
+A system that is not Unix has no such signals. The program there stops with a
+key only.
+
+ADR 0151 in `docs/contributor/adr` records the decision.
 
 ## Errors of the command line
 

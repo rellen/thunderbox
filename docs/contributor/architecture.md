@@ -271,6 +271,20 @@ libraries hold no code that controls a terminal. On a panic, the hook of
 ratatui restores the terminal before the guard writes the end.
 [ADR 0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md) states the decision.
 
+### A signal stops the loop
+
+The program registers a handler for `SIGHUP`, `SIGINT`, `SIGQUIT`, and
+`SIGTERM` before it changes the terminal. A handler is a function that the
+system calls when a signal comes. Each handler only sets a flag. The type
+`Signals` in `crates/thunderbox/src/stop.rs` holds the flags. `draw_loop` calls
+`stop::end_of_wake` at the end of each wake. The loop then ends as the key `q`
+ends it, and `run` restores the terminal. The exit code is 128 plus the number
+of the signal, and the key `q` returns 0. A second signal of the same kind ends
+the process at once. The example `full_embed` holds no such handler, because a
+signal belongs to the process of the program that embeds the crate.
+[ADR 0151](adr/0151-the-program-restores-the-terminal-when-a-signal-stops-it.md)
+states the decision.
+
 The measurement ran the program for 10 seconds in a pseudo-terminal of 110 by
 32 cells. Before the change it wrote 37,957 bytes in 10 frames, with 0 starts
 and 0 ends. After the change it wrote 36,228 bytes in 10 frames, with 10 starts
@@ -845,6 +859,7 @@ documents of each feature that exists.
 | the footprint of the program, which the status row shows at its right end | [reference](../user/reference/command-line.md#footprint-of-the-program), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0122, 0127, 0133 |
 | the time range | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/time-ranges.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0035, 0036, 0037, 0038, 0073, 0074, 0075, 0076, 0077, 0091, 0092 |
 | the field `clock`, which shows each time of day in the local time of the machine | [reference of the dashboard file](../user/reference/dashboard-file.md#field-clock), [how-to](../user/how-to/show-the-local-time.md), [time ranges](../user/reference/time-ranges.md#clock-of-a-dashboard), [command line](../user/reference/command-line.md#title-bar), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0137 |
+| the stop signals `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGTERM`, which restore the terminal and return 128 plus the number of the signal | [reference](../user/reference/command-line.md#stop-signals) | 0151 |
 | the key `f`, which makes a held window follow the clock behind the present moment | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/command-line.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0093 |
 | the variables | [how-to](../user/how-to/let-a-person-select-a-value.md), [reference](../user/reference/variables.md) | 0040, 0041, 0042, 0043, 0044 |
 | the legend pattern | [how-to](../user/how-to/name-each-series.md), [reference](../user/reference/legend-patterns.md) | 0017 |

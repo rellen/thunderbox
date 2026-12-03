@@ -1760,6 +1760,7 @@ dependencies = [
  "anyhow",
  "ratatui",
  "rustix",
+ "signal-hook",
  "thunderbox-core",
  "thunderbox-dashboard",
  "thunderbox-source",

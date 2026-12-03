@@ -42,6 +42,12 @@ thunderbox-widgets = { path = "crates/thunderbox-widgets", version = "0.0.0" }
 # test set the size of the pseudo-terminal.
 rustix = { version = "1", features = ["pty", "process", "fs", "termios"] }
 
+# The library that registers the handler of a stop signal. The program of
+# `thunderbox` uses its safe `flag` module. The crate `crossterm` already uses
+# the library, so the lock file holds no new package. ADR 0151 in
+# docs/contributor/adr states the decision.
+signal-hook = { version = "0.3", default-features = false }
+
 # The libraries that draw. `thunderbox-widgets` takes `ratatui-core` and
 # `ratatui-widgets` alone. It holds no backend, no crossterm, and no tokio. ADR
 # 0004 and ADR 0006 in docs/contributor/adr state the reasons.
