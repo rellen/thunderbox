@@ -75,6 +75,8 @@ pub struct TimeSeriesPanel<'a> {
     diverging: bool,
     step: StepWidth,
     stack_series: bool,
+    border: bool,
+    time_axis: bool,
 }
 
 impl<'a> TimeSeriesPanel<'a> {
@@ -100,6 +102,8 @@ impl<'a> TimeSeriesPanel<'a> {
             diverging: false,
             step: StepWidth::default(),
             stack_series: false,
+            border: true,
+            time_axis: true,
         }
     }
 
@@ -306,6 +310,44 @@ impl<'a> TimeSeriesPanel<'a> {
         self
     }
 
+    /// States whether the panel draws its border and its title.
+    ///
+    /// The default is `true`. A panel with no border fills its whole area
+    /// with the chart. It draws in an area of one row, and the label column
+    /// takes no more than a third of the area. A strip panel draws several
+    /// charts inside its own border, and each chart draws no border (ADR 0149
+    /// in `docs/contributor/adr`). Each other part of the chart stays as it
+    /// is. Take the same chart with a border, in an area two cells wider and
+    /// two rows taller. The cells inside its border equal the cells of the
+    /// chart with no border. One style differs: ratatui draws the box of a
+    /// legend in the style of the first cell of the area. That cell is the
+    /// corner of the border, or a cell of the plot of a chart with no border.
+    ///
+    /// A chart with no border has no row of a border below its axis of time.
+    /// A chart that writes its time labels in the line of that axis
+    /// ([`TimeSeriesPanel::time_label_place`]) then puts the line in the last
+    /// row of its area.
+    pub fn border(mut self, border: bool) -> Self {
+        self.border = border;
+        self
+    }
+
+    /// States whether the chart draws its axis of time.
+    ///
+    /// The default is `true`. A chart with no axis of time draws no line of
+    /// that axis and no time label, and its plot takes those rows. The form
+    /// [`ChartAxis::InsideWithTime`] then draws the form [`ChartAxis::Inside`].
+    ///
+    /// The label column still counts the first time label, as the chart of
+    /// today counts it. The plot therefore keeps its columns, and its moments
+    /// stand in the columns of a chart that draws the axis. A strip panel
+    /// draws the axis of time under its last chart alone (ADR 0149 in
+    /// `docs/contributor/adr`).
+    pub fn time_axis(mut self, time_axis: bool) -> Self {
+        self.time_axis = time_axis;
+        self
+    }
+
     /// Sets the glyph that the chart draws each point with.
     pub fn marker(mut self, marker: Marker) -> Self {
         self.marker = marker;
@@ -459,14 +501,13 @@ impl<'a> TimeSeriesPanel<'a> {
         if self.axis != ChartAxis::Full {
             return 0;
         }
-        if self.step != StepWidth::Round || self.window.is_none() || !draws_a_panel(area.as_size())
-        {
+        if self.step != StepWidth::Round || self.window.is_none() || !self.fits(area) {
             return self.measure_label_width();
         }
         let Some((plot, now)) = self.plot() else {
             return 0;
         };
-        let block = panel_block(self.title, self.theme, self.focused, area.width);
+        let block = self.block(area);
         let settled = if self.diverges(&plot) {
             let (upper, zero, lower) = self.side_labels(&plot, &self.ends_of(&plot));
             let below = plot.series.iter().filter(|series| series.below).count();
@@ -520,6 +561,44 @@ impl<'a> TimeSeriesPanel<'a> {
             .into_iter()
             .map(|text| Line::from(Span::styled(text, self.theme.muted)))
             .collect()
+    }
+
+    /// Returns the border and the title of the panel, or a block that draws
+    /// nothing for a panel with no border ([`TimeSeriesPanel::border`]).
+    fn block(&self, area: Rect) -> Block<'a> {
+        if self.border {
+            panel_block(self.title, self.theme, self.focused, area.width)
+        } else {
+            Block::new()
+        }
+    }
+
+    /// Returns `true` when the panel draws in this area.
+    ///
+    /// A panel with a border needs the size of [`draws_a_panel`]. A panel with
+    /// no border needs one cell.
+    fn fits(&self, area: Rect) -> bool {
+        if self.border {
+            draws_a_panel(area.as_size())
+        } else {
+            !area.is_empty()
+        }
+    }
+
+    /// Returns the width of the area inside the border.
+    fn inner_width(&self, area: Rect) -> u16 {
+        if self.border {
+            area.width.saturating_sub(2)
+        } else {
+            area.width
+        }
+    }
+
+    /// Returns `true` when the chart draws its axis of time. A chart that
+    /// states no axis of time ([`TimeSeriesPanel::time_axis`]) and the forms
+    /// with no such axis return `false`.
+    fn draws_the_axis_of_time(&self) -> bool {
+        self.time_axis && self.axis.draws_the_axis_of_time()
     }
 
     /// Returns `true` when the chart of this plot is a diverging chart.
@@ -798,9 +877,25 @@ impl<'a> TimeSeriesPanel<'a> {
         let width = self
             .label_width
             .unwrap_or_else(|| self.options.format_for(&plot.config).widest_label());
+        // ratatui counts the first time label, less one cell, in the width of
+        // the label column. A chart with no axis of time gives ratatui no time
+        // label, so the padding counts it. The plot then keeps its columns.
+        let width = if self.time_axis {
+            width
+        } else {
+            let first = time.first().map_or(0, Line::width) as u16;
+            width.max(first.saturating_sub(1))
+        };
+        // ratatui gives no more than a third of the area inside the border to
+        // the labels.
+        let limit = if self.border {
+            label_width_limit(area)
+        } else {
+            area.width / 3
+        };
         pad_labels(
             &mut value_labels,
-            width.min(label_width_limit(area)),
+            width.min(limit),
             self.theme.muted,
             self.value_labels,
         );
@@ -808,8 +903,12 @@ impl<'a> TimeSeriesPanel<'a> {
             LabelAlign::Left => Alignment::Left,
             LabelAlign::Right => Alignment::Right,
         };
+        // A chart with no axis of time gives ratatui no time label, so
+        // ratatui reserves no row for that axis.
+        let time = if self.time_axis { time } else { Vec::new() };
         ChartParts {
             block,
+            border: self.border,
             x_axis: Axis::default()
                 .style(self.theme.axis)
                 .bounds(plot.x_bounds)
@@ -831,14 +930,16 @@ impl<'a> TimeSeriesPanel<'a> {
     /// axis of time. Only a form that draws an axis of time reads the place
     /// of [`TimeSeriesPanel::time_label_place`].
     fn labels_in_the_line(&self) -> bool {
-        self.time_label_place == TimeLabelPlace::InTheLine && self.axis.draws_the_axis_of_time()
+        self.time_label_place == TimeLabelPlace::InTheLine && self.draws_the_axis_of_time()
     }
 
     /// Returns `true` when the chart hides its legend. A legend takes width from
     /// the chart. The chart hides it when the chart holds one series only, or
     /// when the panel is too narrow.
     fn hides_the_legend(&self, plot: &Plot, area: Rect) -> bool {
-        !self.show_legend || plot.series.len() < 2 || area.width < 30
+        // The width inside the border decides, so a chart with no border
+        // shows the legend of the chart of today in the same cells.
+        !self.show_legend || plot.series.len() < 2 || self.inner_width(area) < 28
     }
 
     /// Returns the parts of a chart with an axis inside the plot.
@@ -866,10 +967,11 @@ impl<'a> TimeSeriesPanel<'a> {
         (time, in_line): (Vec<Line<'static>>, Option<Vec<Line<'static>>>),
         area: Rect,
     ) -> ChartParts<'a> {
-        let with_time = self.axis == ChartAxis::InsideWithTime;
+        let with_time = self.axis == ChartAxis::InsideWithTime && self.time_axis;
         let blank = vec![Line::default(); 3];
         ChartParts {
             block,
+            border: self.border,
             x_axis: Axis::default()
                 .style(self.theme.axis)
                 .bounds(plot.x_bounds)
@@ -1965,11 +2067,53 @@ impl Widget for &TimeSeriesPanel<'_> {
         // The panel draws inside the buffer only. ADR 0070 in docs/contributor/adr
         // states this rule for each panel.
         let area = area.intersection(buf.area);
-        if !draws_a_panel(area.as_size()) {
+        if !self.border && self.labels_in_the_line() {
+            return self.render_with_a_row_below(area, buf);
+        }
+        self.render_in(area, buf);
+    }
+}
+
+impl TimeSeriesPanel<'_> {
+    /// Draws a chart with no border that writes its time labels in the line
+    /// of the axis of time.
+    ///
+    /// ratatui reserves a row for the time labels below the line of the axis
+    /// of time. A chart with a border gives ratatui the row of its bottom
+    /// border for those labels (ADR 0142 in docs/contributor/adr). A chart with
+    /// no border has no such row. The chart therefore draws into a scratch
+    /// buffer that holds one more row below its area. It then copies each
+    /// cell of its area, and it drops the row below. A chart that draws a
+    /// message in place of a plot draws in its area alone.
+    fn render_with_a_row_below(&self, area: Rect, buf: &mut Buffer) {
+        let tall = Rect {
+            height: area.height.saturating_add(1),
+            ..area
+        };
+        if area.is_empty() || tall.bottom() == area.bottom() || self.plot().is_none() {
+            return self.render_in(area, buf);
+        }
+        let mut scratch = Buffer::empty(tall);
+        for y in area.top()..area.bottom() {
+            for x in area.left()..area.right() {
+                scratch[(x, y)] = buf[(x, y)].clone();
+            }
+        }
+        self.render_in(tall, &mut scratch);
+        for y in area.top()..area.bottom() {
+            for x in area.left()..area.right() {
+                buf[(x, y)] = scratch[(x, y)].clone();
+            }
+        }
+    }
+
+    /// Draws the chart in an area that lies inside the buffer.
+    fn render_in(&self, area: Rect, buf: &mut Buffer) {
+        if !self.fits(area) {
             return;
         }
 
-        let block = panel_block(self.title, self.theme, self.focused, area.width);
+        let block = self.block(area);
         if let Err((message, style)) = frames_or_message(self.data, self.theme) {
             return render_message(block, message, style, area, buf);
         }
@@ -2257,6 +2401,9 @@ enum Layer {
 /// ratatui therefore puts the plot of each chart in the same cells.
 struct ChartParts<'a> {
     block: Block<'a>,
+    /// States whether the block draws a border. A chart with no border
+    /// ([`TimeSeriesPanel::border`]) holds `false`.
+    border: bool,
     x_axis: Axis<'static>,
     y_axis: Axis<'static>,
     hide_legend: bool,
@@ -2298,7 +2445,7 @@ impl<'a> ChartParts<'a> {
         // block with no bottom border. ratatui then puts its row of time
         // labels on the row of that border, and the plot takes the row above
         // it. [`ChartParts::draw_in_the_line`] draws the border again.
-        let block = if self.in_line.is_some() {
+        let block = if self.in_line.is_some() && self.border {
             self.block
                 .clone()
                 .borders(Borders::TOP | Borders::LEFT | Borders::RIGHT)
@@ -6789,3 +6936,7 @@ mod in_line_tests;
 #[cfg(test)]
 #[path = "timeseries_stack_tests.rs"]
 mod stack_tests;
+
+#[cfg(test)]
+#[path = "timeseries_bare_tests.rs"]
+mod bare_tests;
