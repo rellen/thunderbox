@@ -169,8 +169,8 @@ states the rule.
   the chart with the largest remainder. Of two equal remainders, the first
   chart takes the row.
 - When one chart and the axis of time do not fit, the axis of time leaves
-  first. When one chart does not fit alone, the first chart draws its plot in
-  the one row, with no header.
+  first. When one chart does not fit alone, the one row holds the header row
+  of the first chart, and no plot.
 - A note at the right of the bottom border counts the charts that do not fit:
   `1 chart does not fit.`, `2 charts do not fit.`, or the short form `+2`.
 

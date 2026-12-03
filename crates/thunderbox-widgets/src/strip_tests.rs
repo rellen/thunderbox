@@ -455,14 +455,8 @@ fn a_header_that_does_not_fit_drops_the_values_then_the_names_then_the_marks() {
 
 #[test]
 fn the_panel_gives_the_rows_that_remain_to_the_charts_by_weight() {
-    assert_eq!(
-        rows(14, &[3, 1, 1], 2),
-        Rows {
-            plots: vec![5, 2, 2],
-            headers: true,
-            time: 2
-        }
-    );
+    let found = rows(14, &[3, 1, 1], 2);
+    assert_eq!((found.plots, found.time), (vec![5, 2, 2], 2));
     assert_eq!(rows(14, &[1, 1, 1], 2).plots, [3, 3, 3]);
     assert_eq!(rows(15, &[1, 1, 1], 1).plots, [4, 4, 3]);
     assert_eq!(rows(20, &[1], 2).plots, [17]);
@@ -480,27 +474,30 @@ fn the_panel_shows_the_first_charts_that_fit_with_the_axis_of_time() {
 #[test]
 fn the_axis_of_time_leaves_before_the_first_chart() {
     let three = rows(3, &[1, 1], 2);
-    assert_eq!((three.plots, three.time, three.headers), (vec![2], 0, true));
+    assert_eq!((three.plots, three.time), (vec![2], 0));
     let two = rows(2, &[1, 1], 1);
-    assert_eq!((two.plots, two.time, two.headers), (vec![1], 0, true));
+    assert_eq!((two.plots, two.time), (vec![1], 0));
+    // One row holds the header of the first chart, and no plot.
     let one = rows(1, &[1, 1], 2);
-    assert_eq!((one.plots, one.time, one.headers), (vec![1], 0, false));
+    assert_eq!((one.plots, one.time), (vec![0], 0));
     assert_eq!(rows(0, &[1], 2).plots, Vec::<u16>::new());
     assert_eq!(rows(10, &[], 2).plots, Vec::<u16>::new());
 }
 
 /// Every row inside the border belongs to a header, a plot, or the axis of
-/// time. Each chart that shows takes 1 row of plot at least.
+/// time. Each chart that shows takes 1 row of plot at least, except the first
+/// chart of a panel of one row, which shows its header alone.
 #[test]
 fn the_rows_of_the_charts_fill_the_area_at_each_height() {
     for weights in [&[1_u16][..], &[3, 1, 1], &[1, 2, 3, 4], &[9, 1]] {
         for time in [0, 1, 2] {
             for height in 1..=40_u16 {
                 let found = rows(height, weights, time);
-                let headers = if found.headers { found.plots.len() } else { 0 };
-                let sum: u16 = found.plots.iter().sum::<u16>() + headers as u16 + found.time;
+                let headers = found.plots.len() as u16;
+                let sum: u16 = found.plots.iter().sum::<u16>() + headers + found.time;
                 assert_eq!(sum, height, "{weights:?}, {time}, {height}: {found:?}");
-                assert!(found.plots.iter().all(|rows| *rows >= 1), "{found:?}");
+                let least = u16::from(height > 1);
+                assert!(found.plots.iter().all(|rows| *rows >= least), "{found:?}");
                 let room = height.saturating_sub(found.time) / 2;
                 assert_eq!(
                     found.plots.len(),
@@ -545,11 +542,20 @@ fn a_note_on_the_bottom_border_counts_the_charts_that_do_not_fit() {
 }
 
 #[test]
-fn a_panel_of_one_row_inside_the_border_draws_the_plot_of_the_first_chart() {
+fn a_panel_of_one_row_inside_the_border_shows_the_header_of_the_first_chart() {
     let rows = rows_of(&draw(&three_widths(), 40, 3));
-    assert!(rows[1].contains("100%│"), "{rows:#?}");
-    assert!(!rows[1].contains("pressure"), "{rows:#?}");
+    assert!(rows[1].contains("│pressure ■share "), "{rows:#?}");
+    assert!(
+        !rows[1].contains("100%"),
+        "The row holds no plot. {rows:#?}"
+    );
     assert!(rows[2].ends_with("2 charts do not fit.╯"), "{rows:#?}");
+    assert!(
+        rows[2].starts_with("╰─────"),
+        "No chart draws on the border. {rows:#?}"
+    );
+    let narrow = rows_of(&draw(&three_widths(), 14, 3));
+    assert!(narrow[1].contains("pres"), "{narrow:#?}");
 }
 
 #[test]

@@ -393,9 +393,8 @@ impl<'a> StripPanel<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Rows {
     /// The rows of the plot of each chart that the panel shows, from the top.
+    /// Each chart also takes one header row above its plot.
     pub(crate) plots: Vec<u16>,
-    /// States whether each chart takes a header row.
-    pub(crate) headers: bool,
     /// The rows of the axis of time under the last chart.
     pub(crate) time: u16,
 }
@@ -412,8 +411,8 @@ pub(crate) struct Rows {
 ///   shows the first charts, as many as fit with the axis of time.
 /// - When one chart and the axis of time do not fit, the axis of time leaves
 ///   first.
-/// - When one chart does not fit alone, the first chart takes the 1 row as a
-///   plot with no header.
+/// - When one chart does not fit alone, the 1 row holds the header row of the
+///   first chart, and no plot.
 /// - The rows that remain go to the charts in the ratio of their weights. Each
 ///   chart takes the whole part of its share. Each row that is left then goes
 ///   to the chart with the largest remainder, and the first of two equal
@@ -421,7 +420,6 @@ pub(crate) struct Rows {
 pub(crate) fn rows(height: u16, weights: &[u16], time: u16) -> Rows {
     let none = Rows {
         plots: Vec::new(),
-        headers: true,
         time: 0,
     };
     if weights.is_empty() || height == 0 {
@@ -430,10 +428,11 @@ pub(crate) fn rows(height: u16, weights: &[u16], time: u16) -> Rows {
     let fit = |time: u16| usize::from(height.saturating_sub(time) / 2).min(weights.len());
     let time = if height >= time + 2 { time } else { 0 };
     let shown = fit(time);
+    // The header of the first chart names the chart and the newest value of
+    // each series. One row then holds more facts than one row of plot.
     if shown == 0 {
         return Rows {
-            plots: vec![height],
-            headers: false,
+            plots: vec![0],
             time: 0,
         };
     }
@@ -441,7 +440,6 @@ pub(crate) fn rows(height: u16, weights: &[u16], time: u16) -> Rows {
     let extra = share(&weights[..shown], spare);
     Rows {
         plots: extra.into_iter().map(|rows| rows + 1).collect(),
-        headers: true,
         time,
     }
 }
@@ -609,18 +607,19 @@ impl Widget for &StripPanel<'_> {
         let shown = rows.plots.len();
         for (place, (&k, &plot)) in present.iter().zip(&rows.plots).enumerate() {
             let last = place + 1 == shown;
-            if rows.headers {
-                self.draw_header(
-                    &charts[k],
-                    self.charts[k].title,
-                    y,
-                    inner,
-                    (start, line),
-                    buf,
-                );
-                y += 1;
-            }
+            self.draw_header(
+                &charts[k],
+                self.charts[k].title,
+                y,
+                inner,
+                (start, line),
+                buf,
+            );
+            y += 1;
             let height = plot + if last { rows.time } else { 0 };
+            if height == 0 {
+                continue;
+            }
             let chart = Rect::new(inner.x, y, inner.width, height);
             // The panel builds the chart again, because the builder takes the
             // value. The chart borrows its frames, and it copies nothing.

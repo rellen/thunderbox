@@ -117,7 +117,9 @@ panel and its name, `strip`. These facts decided the design:
     k that fits. The rows that remain go to the charts by weight, with the
     largest remainder, and the first chart wins a tie. When one chart and the
     axis of time do not fit, the axis of time leaves first. One row inside the
-    border holds the plot of the first chart, with no header.
+    border holds the header row of the first chart, and no plot. The owner
+    chose that form on 2026-12-03: the header names the chart and the newest
+    value of each series, so the row holds more facts than one row of plot.
 15. **The note.** `dropped_text` of `table.rs` counts the charts that do not fit
     at the right of the bottom border: `1 chart does not fit.`,
     `2 charts do not fit.`, or `+2`. A chart that leaves by rule 4 counts in no
@@ -294,5 +296,10 @@ limit of ADR 0130 is 250,000 bytes.
   chart with no series.** Each value of `empty_chart` reads as a sentence about
   the chart: the empty chart stays, or it leaves. The word `leave` is the word
   of the project for a part that gives its room away (ADR 0132).
+- **The plot of the first chart in a panel of one row, with no header.** A
+  plot of one row shows the shape of one series and its top label, and it
+  names neither the chart nor a series. The header names the chart and the
+  newest value of each series. The first form of this branch drew the plot,
+  and the owner chose the header.
 - **The field `fill` in a chart.** The section 5.3 of the investigation named
   it. ADR 0140 states that the dashboard file holds no field for the fill.
