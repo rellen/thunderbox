@@ -99,7 +99,8 @@ impl VmCounts {
 
     /// Returns the sum of the pages that stand in a category of `vm_stat`.
     ///
-    /// The sum can not be larger than the pages of the machine.
+    /// The sum can be larger than the pages of a virtual machine. The macOS
+    /// machine of the workflow of GitHub reported such a sum.
     #[cfg(test)]
     pub fn counted_pages(&self) -> u64 {
         [
