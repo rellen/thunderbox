@@ -23,6 +23,12 @@
 //! nothing of the machine that draws it. The values of the list depend only on
 //! the end of the window, so the list keeps both properties above.
 //!
+//! The queries `memory.bytes`, `memory.cache`, `memory.free`, `swap.bytes`,
+//! `swap.in`, `swap.out`, and `memory.pressure` follow the sysinfo queries of the
+//! same names. They have the same names, units, and declared limits. A scene can
+//! draw a panel of the memory with no data of a machine. ADR 0144 in
+//! `docs/contributor/adr` records them.
+//!
 //! `docs/contributor/architecture.md` states that this data source comes before
 //! any data source that reads real values.
 
@@ -66,6 +72,21 @@ enum Shape {
     /// stays between 7 and 92. The signal does not follow the share of user
     /// code.
     CpuSystem,
+    /// The memory in use, in bytes. It stays under [`MEMORY_TOTAL`].
+    MemoryUsed,
+    /// The cache of the memory, in bytes. It stays under [`MEMORY_TOTAL`].
+    MemoryCache,
+    /// The free memory, in bytes. It is what the memory in use and the cache
+    /// leave of [`MEMORY_TOTAL`].
+    MemoryFree,
+    /// The swap area in use, in bytes. It stays under [`SWAP_TOTAL`].
+    SwapUsed,
+    /// The bytes in each second that move into memory from the swap area.
+    SwapIn,
+    /// The bytes in each second that move out of memory into the swap area.
+    SwapOut,
+    /// The share of time in which a task waits for memory, in percent.
+    Pressure,
 }
 
 impl Shape {
@@ -84,11 +105,66 @@ impl Shape {
             "cpu.cores" => Ok(Self::CpuCores),
             "cpu.user" => Ok(Self::CpuUser),
             "cpu.system" => Ok(Self::CpuSystem),
+            "memory.bytes" => Ok(Self::MemoryUsed),
+            "memory.cache" => Ok(Self::MemoryCache),
+            "memory.free" => Ok(Self::MemoryFree),
+            "swap.bytes" => Ok(Self::SwapUsed),
+            "swap.in" => Ok(Self::SwapIn),
+            "swap.out" => Ok(Self::SwapOut),
+            "memory.pressure" => Ok(Self::Pressure),
             other => Err(Error::Query(format!(
                 "The data source testdata knows no query {other:?}. The known queries are \
                  random_walk, sine, ramp, gappy, cpu.cores, cpu.user, cpu.system, \
-                 temperature.cores, and {PROCESSES}."
+                 temperature.cores, memory.bytes, memory.cache, memory.free, swap.bytes, \
+                 swap.in, swap.out, memory.pressure, and {PROCESSES}."
             ))),
+        }
+    }
+}
+
+/// The total memory of the invented machine, in bytes. The value is 16 Gi.
+const MEMORY_TOTAL: u64 = 16 << 30;
+
+/// The total swap area of the invented machine, in bytes. The value is 4 Gi.
+const SWAP_TOTAL: u64 = 4 << 30;
+
+/// The largest rate of the swap traffic, in bytes in each second. The value is
+/// 20 Mi.
+const SWAP_RATE_MAX: f64 = (20 << 20) as f64;
+
+/// The largest value of the invented pressure, in percent.
+const PRESSURE_MAX: f64 = 30.0;
+
+impl Shape {
+    /// Returns true when the signal describes the memory of the invented
+    /// machine. Such a signal holds one series, whatever the option `series`
+    /// states, as the sysinfo data source does.
+    fn is_memory(self) -> bool {
+        matches!(
+            self,
+            Self::MemoryUsed
+                | Self::MemoryCache
+                | Self::MemoryFree
+                | Self::SwapUsed
+                | Self::SwapIn
+                | Self::SwapOut
+                | Self::Pressure
+        )
+    }
+
+    /// Returns the unit, the label, and the limits of the column of this
+    /// signal.
+    fn column(self) -> (&'static str, &'static str, f64, Option<f64>) {
+        match self {
+            Self::Temperature => ("celsius", "core", 0.0, Some(100.0)),
+            Self::CpuCores => ("percent", "core", 0.0, Some(100.0)),
+            Self::MemoryUsed | Self::MemoryCache | Self::MemoryFree => {
+                ("bytes", "", 0.0, Some(MEMORY_TOTAL as f64))
+            }
+            Self::SwapUsed => ("bytes", "", 0.0, Some(SWAP_TOTAL as f64)),
+            Self::SwapIn | Self::SwapOut => ("bytes/s", "", 0.0, None),
+            Self::Pressure => ("percent", "", 0.0, Some(100.0)),
+            _ => ("percent", "series", 0.0, Some(100.0)),
         }
     }
 }
@@ -179,6 +255,34 @@ fn drift(seed: u64, series: usize, t_ms: i64) -> f64 {
         .map(|(grid, amp)| value_noise(seed, series, t_ms, *grid) * amp)
         .sum::<f64>()
         .clamp(0.0, 1.0)
+}
+
+/// Returns the memory in use of the invented machine, in whole bytes.
+///
+/// The value lies between 30 and 65 percent of [`MEMORY_TOTAL`]. The series
+/// numbers from 40 000 on keep the memory signals apart from the other
+/// signals. The shares of the processor use the numbers from 20 000 and from
+/// 30 000 on.
+fn memory_used(seed: u64, t_ms: i64) -> f64 {
+    (MEMORY_TOTAL as f64 * (0.30 + 0.35 * drift(seed, 40_000, t_ms))).round()
+}
+
+/// Returns the cache of the invented machine, in whole bytes.
+///
+/// The value lies between 10 and 30 percent of [`MEMORY_TOTAL`]. The memory in
+/// use and the cache together stay under 95 percent, so the free memory is
+/// never 0.
+fn memory_cache(seed: u64, t_ms: i64) -> f64 {
+    (MEMORY_TOTAL as f64 * (0.10 + 0.20 * drift(seed, 40_001, t_ms))).round()
+}
+
+/// Returns a number from 0 to 1 that rests at 0 while `level` is at or under
+/// `rest`, and that rises to 1 as `level` rises to 1.
+///
+/// A rate of swap traffic and a pressure of memory rest at 0 most of the
+/// time, and they rise in short bursts.
+fn burst(level: f64, rest: f64) -> f64 {
+    ((level - rest) / (1.0 - rest)).clamp(0.0, 1.0)
 }
 
 /// Returns the value of an option as a whole number that is 0 or more.
@@ -405,6 +509,19 @@ impl TestData {
             // share follows another signal of the same series.
             Shape::CpuUser => 5.0 + 60.0 * drift(self.seed, 20_000 + series, t_ms),
             Shape::CpuSystem => 2.0 + 25.0 * drift(self.seed, 30_000 + series, t_ms),
+            Shape::MemoryUsed => memory_used(self.seed, t_ms),
+            Shape::MemoryCache => memory_cache(self.seed, t_ms),
+            Shape::MemoryFree => {
+                // The three layers add up to the total. Each of the two other
+                // layers holds a whole number of bytes, so the sum is exact.
+                MEMORY_TOTAL as f64 - memory_used(self.seed, t_ms) - memory_cache(self.seed, t_ms)
+            }
+            Shape::SwapUsed => {
+                (SWAP_TOTAL as f64 * (0.05 + 0.5 * drift(self.seed, 40_002, t_ms))).round()
+            }
+            Shape::SwapIn => SWAP_RATE_MAX * burst(drift(self.seed, 40_003, t_ms), 0.45),
+            Shape::SwapOut => SWAP_RATE_MAX * burst(drift(self.seed, 40_004, t_ms), 0.45),
+            Shape::Pressure => PRESSURE_MAX * burst(drift(self.seed, 40_005, t_ms), 0.5),
             Shape::Ramp => {
                 // The rise follows absolute time, and not the window. Each
                 // period starts at 0 and reaches 100 at its end. The value
@@ -436,27 +553,24 @@ impl DataSource for TestData {
         let stamps = Self::timestamps(&req);
 
         let mut fields = vec![Field::time("time", stamps.clone())];
-        for s in 0..self.series {
+        let series = if shape.is_memory() { 1 } else { self.series };
+        for s in 0..series {
             let values: Vec<Option<f64>> =
                 stamps.iter().map(|t| self.value_at(shape, s, *t)).collect();
             // The load and the temperature of a core have the label and the
             // unit of the sysinfo data source. Every other signal has the
             // label `series`.
-            let (label, unit) = match shape {
-                Shape::Temperature => ("core", "celsius"),
-                Shape::CpuCores => ("core", "percent"),
-                _ => ("series", "percent"),
-            };
-            fields.push(
-                Field::f64(req.query.expr.clone(), values)
-                    .with_label(label, s.to_string())
-                    .with_config(FieldConfig {
-                        unit: Some(unit.into()),
-                        min: Some(0.0),
-                        max: Some(100.0),
-                        ..Default::default()
-                    }),
-            );
+            let (unit, label, min, max) = shape.column();
+            let mut field = Field::f64(req.query.expr.clone(), values).with_config(FieldConfig {
+                unit: Some(unit.into()),
+                min: Some(min),
+                max,
+                ..Default::default()
+            });
+            if !label.is_empty() {
+                field = field.with_label(label, s.to_string());
+            }
+            fields.push(field);
         }
         Ok(vec![Frame::named(req.query.expr.clone(), fields)])
     }
@@ -748,7 +862,7 @@ mod tests {
     /// One point of an answer: a time and a value that can be a hole.
     type Point = (Timestamp, Option<f64>);
 
-    const SIGNALS: [&str; 8] = [
+    const SIGNALS: [&str; 15] = [
         "random_walk",
         "sine",
         "ramp",
@@ -757,7 +871,178 @@ mod tests {
         "temperature.cores",
         "cpu.user",
         "cpu.system",
+        "memory.bytes",
+        "memory.cache",
+        "memory.free",
+        "swap.bytes",
+        "swap.in",
+        "swap.out",
+        "memory.pressure",
     ];
+
+    const MEMORY_QUERIES: [&str; 7] = [
+        "memory.bytes",
+        "memory.cache",
+        "memory.free",
+        "swap.bytes",
+        "swap.in",
+        "swap.out",
+        "memory.pressure",
+    ];
+
+    const DAY_MS: i64 = 86_400_000;
+
+    /// Returns the values of the only series of a query.
+    fn one_series(src: &TestData, expr: &str, from: i64, to: i64, points: u32) -> Vec<f64> {
+        let answer = answer(src, expr, from, to, points);
+        assert_eq!(answer.len(), 1, "{expr} must hold one series.");
+        answer[0]
+            .iter()
+            .map(|(_, v)| v.expect("A memory series holds no hole."))
+            .collect()
+    }
+
+    #[test]
+    fn the_three_layers_of_the_memory_add_up_to_the_total_at_each_point() {
+        let src = TestData::new();
+        let used = one_series(&src, "memory.bytes", 0, 30 * DAY_MS, 500);
+        let cache = one_series(&src, "memory.cache", 0, 30 * DAY_MS, 500);
+        let free = one_series(&src, "memory.free", 0, 30 * DAY_MS, 500);
+        for i in 0..used.len() {
+            assert_eq!(
+                used[i] + cache[i] + free[i],
+                MEMORY_TOTAL as f64,
+                "The layers must add up to the total at point {i}."
+            );
+            assert!(used[i] > 0.0 && cache[i] > 0.0, "Each layer needs a size.");
+            assert!(free[i] > 0.0, "The free memory must hold some bytes.");
+        }
+    }
+
+    #[test]
+    fn each_query_of_the_memory_states_its_unit_and_its_limits() {
+        let src = TestData::new();
+        let expect = [
+            ("memory.bytes", "bytes", Some(MEMORY_TOTAL as f64)),
+            ("memory.cache", "bytes", Some(MEMORY_TOTAL as f64)),
+            ("memory.free", "bytes", Some(MEMORY_TOTAL as f64)),
+            ("swap.bytes", "bytes", Some(SWAP_TOTAL as f64)),
+            ("swap.in", "bytes/s", None),
+            ("swap.out", "bytes/s", None),
+            ("memory.pressure", "percent", Some(100.0)),
+        ];
+        for (expr, unit, max) in expect {
+            let frames = run(&src, expr, 10).unwrap();
+            let (_, numeric) = frames[0].time_series().unwrap();
+            assert_eq!(numeric[0].config.unit.as_deref(), Some(unit), "{expr}");
+            assert_eq!(numeric[0].config.min, Some(0.0), "{expr}");
+            assert_eq!(numeric[0].config.max, max, "{expr}");
+        }
+    }
+
+    #[test]
+    fn the_series_of_the_memory_stay_inside_their_limits_for_a_long_window() {
+        let src = TestData::new();
+        let windows = [
+            (0, 365 * DAY_MS),
+            (-365 * DAY_MS, 0),
+            (i64::MIN / 2, i64::MAX / 2),
+        ];
+        for (from, to) in windows {
+            for expr in MEMORY_QUERIES {
+                let (_, _, _, max) = Shape::parse(expr).unwrap().column();
+                for v in one_series(&src, expr, from, to, 2_000) {
+                    assert!(v >= 0.0, "{expr} fell below 0. {v}");
+                    if let Some(max) = max {
+                        assert!(v <= max, "{expr} rose above its limit. {v}");
+                    }
+                    assert!(v.is_finite(), "{expr} gave a number that is not finite.");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_count_of_bytes_holds_whole_bytes() {
+        let src = TestData::new();
+        for expr in ["memory.bytes", "memory.cache", "memory.free", "swap.bytes"] {
+            for v in one_series(&src, expr, 0, DAY_MS, 500) {
+                assert_eq!(v, v.round(), "{expr} gave a part of a byte. {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_pressure_stays_under_its_own_largest_value_and_moves() {
+        let values = one_series(&TestData::new(), "memory.pressure", 0, DAY_MS, 1_000);
+        let top = values.iter().copied().fold(0.0, f64::max);
+        assert!(top <= PRESSURE_MAX, "The pressure rose to {top}.");
+        assert!(top > 1.0, "A panel needs a pressure to draw. {top}");
+        assert!(
+            values.contains(&0.0),
+            "The pressure must rest at 0 at times."
+        );
+    }
+
+    #[test]
+    fn the_swap_traffic_has_two_different_series_that_a_panel_can_draw() {
+        let src = TestData::new();
+        let rx = one_series(&src, "swap.in", 0, DAY_MS, 1_000);
+        let tx = one_series(&src, "swap.out", 0, DAY_MS, 1_000);
+        assert_ne!(rx, tx, "The two directions must differ.");
+        for series in [&rx, &tx] {
+            let top = series.iter().copied().fold(0.0, f64::max);
+            assert!(top > 1_048_576.0, "A panel needs a rate to draw. {top}");
+            assert!(top <= SWAP_RATE_MAX, "The rate rose to {top}.");
+        }
+    }
+
+    #[test]
+    fn the_swap_in_use_is_not_the_memory_in_use() {
+        let src = TestData::new();
+        assert_ne!(
+            one_series(&src, "swap.bytes", 0, DAY_MS, 100),
+            one_series(&src, "memory.bytes", 0, DAY_MS, 100)
+        );
+        assert_ne!(
+            one_series(&src, "memory.cache", 0, DAY_MS, 100),
+            one_series(&src, "memory.bytes", 0, DAY_MS, 100)
+        );
+    }
+
+    #[test]
+    fn a_query_of_the_memory_holds_one_series_with_no_label_whatever_the_option_says() {
+        let src = TestData::new().with_series(3);
+        for expr in MEMORY_QUERIES {
+            let frames = run(&src, expr, 10).unwrap();
+            let (_, numeric) = frames[0].time_series().unwrap();
+            assert_eq!(numeric.len(), 1, "{expr}");
+            assert!(numeric[0].labels.is_empty(), "{expr}");
+        }
+    }
+
+    #[test]
+    fn the_memory_in_use_moves_slowly() {
+        let values = one_series(&TestData::new(), "memory.bytes", 0, 60_000, 61);
+        let step = values
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f64::max);
+        assert!(
+            step < 0.05 * MEMORY_TOTAL as f64,
+            "Two points one second apart differ by {step}."
+        );
+    }
+
+    #[test]
+    fn the_error_for_an_unknown_query_lists_the_queries_of_the_memory() {
+        let err = run(&TestData::new(), "nonsense", 10)
+            .unwrap_err()
+            .to_string();
+        for expr in MEMORY_QUERIES {
+            assert!(err.contains(expr), "The message must list {expr}. {err}");
+        }
+    }
 
     #[test]
     fn each_time_of_an_answer_is_the_first_moment_of_a_step_of_the_grid() {

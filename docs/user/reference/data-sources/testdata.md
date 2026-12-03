@@ -18,8 +18,8 @@ The data source has two properties:
 - The data does not change between two runs. One window and one seed always
   give the same values.
 - Each value of `random_walk`, `sine`, `ramp`, `gappy`, `cpu.cores`,
-  `cpu.user`, `cpu.system`, and `temperature.cores` depends on its own moment
-  alone. A wider panel therefore
+  `cpu.user`, `cpu.system`, `temperature.cores`, and the queries of the memory
+  depends on its own moment alone. A wider panel therefore
   shows the same shape at a higher resolution. The same moment keeps its value
   while the window moves. The query `processes` reads the end of the window.
 
@@ -53,12 +53,19 @@ ignores the spaces around the name.
 | `cpu.user` | A share of the processor that user code takes. It moves slowly between 5 and 65 percent. |
 | `cpu.system` | A share of the processor that system code takes. It moves slowly between 2 and 27 percent, and it does not follow `cpu.user`. The sum of the two shares stays between 7 and 92 percent, so a stacked chart of the two stays inside 0 to 100. |
 | `temperature.cores` | A temperature that moves slowly between 35 and 95 degrees Celsius. Each series moves in its own way, and it stands for one core. |
+| `memory.bytes` | The memory in use of an invented machine that has 16 Gi of memory. It moves slowly between 30 and 65 percent of the total. |
+| `memory.cache` | The cache of the same machine. It moves slowly between 10 and 30 percent of the total. |
+| `memory.free` | The free memory of the same machine. It is what `memory.bytes` and `memory.cache` leave of the total. |
+| `swap.bytes` | The swap area in use of an invented machine that has 4 Gi of swap. It moves slowly between 5 and 55 percent of the swap total. |
+| `swap.in` | The bytes in each second that move into memory from the swap area. It rests at 0 for long stretches, and it rises in bursts to 20 Mi each second. |
+| `swap.out` | The bytes in each second that move out of memory into the swap area. It follows the same rule as `swap.in`, with its own bursts. |
+| `memory.pressure` | The share of time in which a task waits for memory. It rests at 0, and it rises in bursts to 30 percent. |
 | `processes` | A list of 12 invented processes. The section below states the list. |
 
 A query of another name gives this error in the panel:
 
 ```
-The data source returned an error. The data source testdata knows no query "NAME". The known queries are random_walk, sine, ramp, gappy, cpu.cores, cpu.user, cpu.system, temperature.cores, and processes.
+The data source returned an error. The data source testdata knows no query "NAME". The known queries are random_walk, sine, ramp, gappy, cpu.cores, cpu.user, cpu.system, temperature.cores, memory.bytes, memory.cache, memory.free, swap.bytes, swap.in, swap.out, memory.pressure, and processes.
 ```
 
 ## Answer of a signal
@@ -90,6 +97,33 @@ frame:
   does not fit in a 64-bit whole number of milliseconds, or its step is shorter
   than one millisecond. The points then stand at an even distance apart, from the start of
   the window.
+
+## The queries of the memory
+
+The seven queries of the memory have the names, the units, and the limits of the
+queries of the data source `sysinfo`. A panel that reads them from `sysinfo`
+can read them from this data source instead. The picture then shows nothing of
+the machine that draws it.
+
+| query | unit | the largest value that its column declares |
+|---|---|---|
+| `memory.bytes`, `memory.cache`, `memory.free` | `bytes` | 16 Gi, the total memory |
+| `swap.bytes` | `bytes` | 4 Gi, the swap total |
+| `swap.in`, `swap.out` | `bytes/s` | none |
+| `memory.pressure` | `percent` | 100 |
+
+- Every column declares 0 as its smallest value.
+- The three layers add up to 16 Gi at each point, and each layer holds whole
+  bytes. The free memory is never 0, because the memory in use and the cache
+  together stay under 95 percent of the total.
+- Each query of the memory returns one series with no label, whatever the option
+  `series` states. The queries of the data source `sysinfo` do the same.
+- The values depend on the seed, as the other signals do. Two data sources with
+  one seed give the same values.
+- The invented numbers hold no data of a machine.
+- The data source `sysinfo` answers an empty series for `swap.in`, `swap.out`,
+  and `memory.pressure` on a system that is not Linux. This data source always
+  answers numbers, so a scene can draw those charts on every system.
 
 Write `{{series}}` in the `legend` field to give each series a different name.
 The page [Legend patterns](../legend-patterns.md) states the rule.
@@ -155,6 +189,8 @@ The data source states no longest wait. thunderbox therefore waits 60 seconds.
 
 ## Pages that give the reason
 
+- [Architecture decision record 0144](../../../contributor/adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md)
+  states why the queries of the memory exist.
 - [Write your first dashboard](../../tutorials/write-your-first-dashboard.md)
   reads this data source.
 - [How thunderbox works](../../explanation/how-thunderbox-works.md) explains a
