@@ -156,7 +156,7 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0111](0111-a-chart-can-draw-some-series-below-a-zero-line.md) | A chart can draw some series below a zero line | Accepted | new |
 | [0112](0112-the-title-of-a-panel-can-have-padding-on-each-side.md) | The title of a panel can have padding on each side | Accepted | new |
 | [0113](0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md) | A chart puts each point on a grid of time that does not move with the window | Accepted | new |
-| [0114](0114-a-refresh-follows-a-fixed-clock.md) | A refresh follows a fixed clock | Accepted | new |
+| [0114](0114-a-refresh-follows-a-fixed-clock.md) | A refresh follows a fixed clock | Accepted. [0136](0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md) replaces the rule for the phase of the clock of an interval that is a whole count of seconds. | new |
 | [0115](0115-a-bar-gauge-can-draw-thin-bars-in-the-middle-of-its-row.md) | A bar gauge can draw thin bars in the middle of its row | Accepted | [ADR 0108](0108-a-gradient-can-colour-a-number-by-its-value.md) |
 | [0116](0116-a-panel-title-can-stand-between-square-corners-and-the-built-in-dashboard-uses-round-corners.md) | A panel title can stand between square corners, and the built-in dashboard uses round corners | Accepted | [ADR 0112](0112-the-title-of-a-panel-can-have-padding-on-each-side.md) |
 | [0117](0117-a-chart-of-one-row-colours-each-character-by-its-own-value.md) | A chart of one row colours each character by its own value | Accepted | [ADR 0109](0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md) and [ADR 0106](0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md) |
@@ -178,6 +178,7 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0133](0133-the-footprint-of-the-program-takes-a-short-form-on-a-narrow-terminal.md) | The footprint of the program takes a short form on a narrow terminal | Accepted. [0139](0139-a-key-shows-the-selected-panel-on-the-whole-screen.md) replaces the rule for the text before the footprint. | new |
 | [0134](0134-the-number-of-a-gauge-is-dark-where-it-stands-on-the-filled-part-of-the-bar.md) | The number of a gauge is dark where it stands on the filled part of the bar | Accepted. [0145](0145-the-text-on-a-gauge-bar-is-dark-or-light-by-the-colour-of-the-bar.md) replaces the rule for the colour of the number on the filled part of the bar. | new |
 | [0135](0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md) | The process list asks the operating system for the name of a system user | Accepted | new |
+| [0136](0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md) | A refresh of a whole count of seconds starts on the whole second | Accepted | new |
 | [0137](0137-a-dashboard-can-show-its-clock-times-in-local-time.md) | A dashboard can show its clock times in local time | Accepted | new |
 | [0138](0138-the-dashboard-file-can-state-the-marker-of-a-chart.md) | The dashboard file can state the marker of a chart | Accepted | new |
 | [0139](0139-a-key-shows-the-selected-panel-on-the-whole-screen.md) | A key shows the selected panel on the whole screen | Accepted | new |

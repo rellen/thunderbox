@@ -154,8 +154,8 @@ records govern that way:
 | the jobs of one set | [0030](adr/0030-a-set-of-queries-holds-one-job-for-each-panel.md), [0045](adr/0045-the-panels-of-one-set-of-queries-run-at-the-same-time.md) |
 | the tests of that way | [0032](adr/0032-each-rule-of-the-path-of-an-area-holds-a-test.md) |
 | the input unit of a target | [0098](adr/0098-a-target-can-state-an-input-unit.md), [0099](adr/0099-a-target-can-state-an-input-unit-of-bits.md) |
-| the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md), [0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md) |
-| the clock of the refreshes | [0114](adr/0114-a-refresh-follows-a-fixed-clock.md) |
+| the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md), [0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md), [0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md) |
+| the clock of the refreshes | [0114](adr/0114-a-refresh-follows-a-fixed-clock.md), [0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md) |
 
 ### 5.1 Facts of a frame
 
@@ -217,6 +217,21 @@ Five rules follow:
 
 [ADR 0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md)
 states the decision, and it records the designs that the project rejected.
+
+One more rule delays a frame. The loop holds a frame while the answer of a set
+of queries is near. An answer is near when a refresh is due now, and while a
+set of queries runs that is younger than `FRAME_HOLD`, which is 100
+milliseconds.
+A refresh of a whole count of seconds starts at a whole second, and the time
+now of the title bar changes at that moment. The hold puts the new second and
+the new numbers into one frame. The loop holds no frame of a key, no frame of a
+new size, and no first frame. `answer_age` and `holds_frame` in
+`crates/thunderbox/src/main.rs` hold the rule. While a set is that young, the
+loop waits for a time equal to the age of the set, and `hold_wait` gives that
+time. The example `full_embed` draws no clock, so it holds no such rule.
+Section 5.2 gives the measurement, and
+[ADR 0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md)
+states the decision.
 
 The method of the measurement, and the measurements of this change:
 
@@ -294,19 +309,55 @@ fault is inferred.
 
 ### 5.2 The clock of the refreshes
 
-The runtime holds the moment when the interval starts the next refresh. It
-starts the first refresh one interval after it starts. After a refresh that the
-interval started, the next moment is one interval after the last due moment. It
-is not one interval after the wake. A late wake therefore delays one refresh
-and no later refresh. A wake that comes more than one interval late starts one
-refresh. The next moment is then the first moment of the same clock that lies
-after the wake.
+The runtime holds the moment when the interval starts the next refresh. The
+type `Due` in `crates/thunderbox-dashboard/src/runtime.rs` holds that moment,
+and the interval selects one of two clocks. A steady clock is a clock that
+counts the time that passes, and that no person can set. The wall clock is the
+clock of the machine that tells the time of day.
 
-A refresh that another event started sets the clock again. These events start
-such a refresh when they cost a set of queries: the key `r`, a new variable, a
-new time range, a new marker, a new area, and a collapsed row. The next refresh
-is then due one interval after that start. The
-runtime held this rule before the fixed clock, and the fixed clock keeps it.
+An interval that is not a whole count of seconds follows the steady clock. The
+runtime starts the first refresh one interval after it starts. After a refresh
+that the interval started, the next moment is one interval after the last due
+moment. It is not one interval after the wake. A late wake therefore delays one
+refresh and no later refresh. A wake that comes more than one interval late
+starts one refresh. The next moment is then the first moment of the same clock
+that lies after the wake.
+
+A refresh that another event started sets the steady clock again. These events
+start such a refresh when they cost a set of queries:
+
+- the key `r`;
+- a new value of a variable;
+- a new time range;
+- a new marker;
+- a new area;
+- a collapsed row.
+
+The next refresh is then due one interval after that start. The runtime held
+this rule before the fixed clock, and the fixed clock keeps it.
+
+An interval that is a whole count of seconds follows the wall clock. Each
+refresh is due at a moment that is a whole multiple of the interval after the
+Unix epoch. The Unix epoch is the start of the year 1970 in UTC. An interval of
+5 seconds is therefore due at the seconds 0, 5, 10, and so on of each minute.
+These rules hold for that clock:
+
+- The first set of queries runs when the runtime starts. The next refresh is
+  due at the first such moment after that start.
+- A late wake starts the refresh, and the next refresh is due at the first
+  such moment after that wake.
+- A set of queries that another event started does not move the due moment.
+- The due moment is never later than the first such moment after the present
+  moment. A wall clock that jumps forward therefore starts one refresh. A wall
+  clock that jumps back starts none, and the runtime then waits no longer than
+  one interval.
+
+`tick` compares the wall clock in whole milliseconds, so a refresh never
+starts before its whole second. The type `Moment` holds one moment of each
+clock. `tick_at`, `time_until_refresh_at`, and `new_at` take a `Moment`, so a
+test drives both clocks with no wait.
+[ADR 0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md)
+states the decision.
 
 `DashboardRuntime::time_until_refresh` returns the time until the next due
 moment. It returns `None` for a dashboard with no interval, and while a set of
@@ -330,6 +381,21 @@ runs come from the time at which the script reads the pseudo-terminal. One late
 read makes one short gap and one long gap, and the two gaps sum to about
 2,000 milliseconds. [ADR 0114](adr/0114-a-refresh-follows-a-fixed-clock.md) states
 the decision.
+
+A later measurement ran the same dashboard for 10 seconds with the method of
+section 5.1. The script also recorded the time of the wall clock at which each
+frame arrived. Each number is the median of three runs of a debug build. Each
+run started only when the load average of one minute was below 8. The load
+average at the start of these runs was 4.70 to 7.52 on 10 cores.
+
+| program | frames | time from the whole second to the frame of the time now | time from the whole second to the frame of the new numbers | processor time |
+|---|---|---|---|---|
+| before ADR 0136 | 21 | 58 ms | 208, 438, and 643 ms in the three runs | 2.31 percent |
+| after ADR 0136 | 12 | 11 ms | 11 ms | 1.19 percent |
+
+Before ADR 0136, the time now and the numbers changed in two frames of each
+second. After it, one frame holds both. Two of the 12 frames belong to the
+start of the program.
 
 ## 6. How a panel draws
 
@@ -833,6 +899,7 @@ documents of each feature that exists.
 |---|---|---|
 | the dashboard file | [reference](../user/reference/dashboard-file.md), [tutorial](../user/tutorials/write-your-first-dashboard.md) | 0014, 0041, 0073, 0074, 0080 |
 | the program that runs alone | [tutorial](../user/tutorials/watch-this-machine.md), [reference](../user/reference/command-line.md) | 0010, 0071, 0072, 0094, 0101 |
+| the field `refresh`, and the clock that starts a refresh of a whole count of seconds on the whole second | [reference of the dashboard file](../user/reference/dashboard-file.md#field-refresh), [explanation](../user/explanation/how-thunderbox-works.md#the-runtime-runs-the-queries) | 0094, 0114, 0136 |
 | the time series panel | [reference](../user/reference/panels/timeseries.md) | 0007, 0008, 0036, 0069, 0091, 0096 |
 | the field `gradient` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [time series panel](../user/reference/panels/timeseries.md#gradient), [how-to](../user/how-to/colour-a-chart-by-its-height.md) | 0102, 0109 |
 | the field `gradient` of a panel of numbers | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [numbers and units](../user/reference/numbers-and-units.md#gradient-of-a-number), [how-to](../user/how-to/colour-a-number-by-its-value.md) | 0108 |

@@ -166,6 +166,18 @@ changes once each second, so the program draws at least one frame each second,
 also for a dashboard that never refreshes. A program that embeds a dashboard
 draws such a text only when its author adds it.
 
+A refresh interval that is a whole count of seconds starts each refresh on a
+whole second of the clock of the machine. The time now changes at that same
+moment, and the answer arrives a short time later. The program `thunderbox`
+holds the frame of the new second for up to 100 milliseconds, until the answer
+arrives. The time now and the numbers then change in one frame. A program that
+embeds a dashboard and draws a clock of its own can copy that rule. The
+functions `answer_age`, `holds_frame`, and `hold_wait` in
+`crates/thunderbox/src/main.rs` hold it.
+[ADR 0136](../../contributor/adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md)
+states the decision. The example `full_embed` draws no clock, so it needs no
+such rule.
+
 The program still wakes at least ten times each second. A key and a new size
 therefore reach the screen at once. The program applies each event that waits
 before it draws, so a burst of keys costs one frame.

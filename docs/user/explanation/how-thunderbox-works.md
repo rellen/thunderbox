@@ -119,9 +119,18 @@ runtime sends a set of queries in these conditions:
 The program that holds the dashboard calls the runtime on each wake. A wake is
 one pass of the loop of the program, and a wake comes at least ten times each
 second. The program also wakes at the moment when a refresh is due. The runtime
-then starts a refresh. The refreshes follow a fixed clock, so a late wake does
-not delay the refreshes that follow. thunderbox starts no timer of its own.
+then starts a refresh. The refreshes follow a clock that a late wake does not
+move, so a late wake does not delay the refreshes that follow. thunderbox
+starts no timer of its own.
 [Two ways into another program](two-ways-into-another-program.md) explains why.
+
+A refresh interval that is a whole count of seconds starts each refresh on a
+whole second of the clock of the machine. An interval of 5 seconds starts a
+refresh at the seconds 0, 5, 10, and so on of each minute. The first set of
+queries still runs when the program starts. An interval that is not a whole
+count of seconds, such as `500ms`, counts from the start of the program.
+[ADR 0136](../../contributor/adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md)
+states those rules.
 
 The program draws each frame between two sequences that start and end a
 synchronized update. A terminal that knows this mode shows each frame at once.
@@ -161,7 +170,11 @@ The title bar in the first row shows the facts that a person needs at each
 moment: the title of the dashboard, the time range that the panels show, the
 refresh rate, and the time now. A dashboard that reads this machine also shows
 the load average of the machine in the title bar. The time now changes once
-each second, so the program draws at least one frame each second. A line can go
+each second, so the program draws at least one frame each second. A dashboard
+that refreshes each second starts each refresh at that same moment. The
+program then holds the frame for up to 100 milliseconds, until the answer
+arrives. The time now and the numbers therefore change in one frame, and such
+a dashboard draws about one frame each second. A line can go
 through the title bar, as the border goes through the top line of a panel. The
 line follows the padding of the panel titles, unless the field `title_bar_line`
 of the dashboard file selects another form.

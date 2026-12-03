@@ -1480,6 +1480,88 @@ fn wait_of(until_refresh: Option<Duration>) -> Duration {
         .max(SHORTEST_WAIT)
 }
 
+/// The longest time that the loop holds a frame for the answer of a set of
+/// queries.
+///
+/// A refresh of a whole count of seconds starts at a whole second. The time
+/// now of the title bar changes at that same moment. The answer of a data
+/// source arrives a short time later. The loop holds the frame for that time,
+/// so the new second and the new numbers reach the screen in one frame.
+///
+/// The loop holds no frame for a longer time. A data source that needs more
+/// time for its answer therefore costs a second frame. The loop draws the
+/// first frame with the numbers that it has, and the answer draws the second.
+///
+/// The time equals [`WAKE`]. Before this hold, the frame of a new second could
+/// come one wake late. The hold therefore makes no frame later than that.
+/// ADR 0136 in `docs/contributor/adr` states the decision.
+const FRAME_HOLD: Duration = WAKE;
+
+/// Returns the age of the set of queries whose answer the screen waits for.
+///
+/// The function returns `None` when no answer is near. The three arguments
+/// are these:
+///
+/// - `snapshot_waits` is `true` when the snapshot of this wake reports that a
+///   set of queries runs.
+/// - `set_age` is the age that [`DashboardRuntime::refresh_age`] gives.
+/// - `until_refresh` is the time that
+///   [`DashboardRuntime::time_until_refresh`] gives.
+///
+/// A set of queries can end after the loop read the snapshot and before the
+/// loop read the age. The snapshot then reports a set, and the runtime
+/// reports none. The answer waits in the channel in that case, so the
+/// function returns an age of zero.
+///
+/// A refresh that is due now starts at the call of `tick` that follows the
+/// draw. The function returns an age of zero for such a refresh. The frame of
+/// the wake that starts the refresh then waits for its answer.
+fn answer_age(
+    snapshot_waits: bool,
+    set_age: Option<Duration>,
+    until_refresh: Option<Duration>,
+) -> Option<Duration> {
+    if snapshot_waits {
+        return Some(set_age.unwrap_or(Duration::ZERO));
+    }
+    (until_refresh == Some(Duration::ZERO)).then_some(Duration::ZERO)
+}
+
+/// Returns `true` when the loop holds the frame of this wake for an answer.
+///
+/// The loop holds a frame only while an answer is near, which means that the
+/// age that [`answer_age`] gives is less than [`FRAME_HOLD`]. The loop holds
+/// no frame that shows an event or a new size, so a key reaches the screen at
+/// once. The loop also holds no first frame.
+fn holds_frame(last: Option<&Facts<'_>>, now: &Facts<'_>, answer_age: Option<Duration>) -> bool {
+    let Some(last) = last else {
+        return false;
+    };
+    last.size == now.size
+        && last.events == now.events
+        && answer_age.is_some_and(|age| age < FRAME_HOLD)
+}
+
+/// Returns the wait of the loop while an answer is near, or `None` when the
+/// loop takes the wait of [`wait_of`].
+///
+/// `set_age` is the age of the set of queries that runs after the call of
+/// `tick`. While that set is younger than [`FRAME_HOLD`], the loop waits for
+/// a time equal to the age of the set. An answer that comes quickly therefore
+/// reaches the screen quickly, and an answer that comes slowly costs few wakes.
+/// The wait never passes the end of the hold, and it is never less than
+/// [`SHORTEST_WAIT`].
+///
+/// `held` is `true` when this wake held a frame. When no young set runs, the
+/// answer has arrived or the hold has ended. The loop then waits for
+/// [`SHORTEST_WAIT`], and the next wake draws the frame.
+fn hold_wait(set_age: Option<Duration>, held: bool) -> Option<Duration> {
+    match set_age.filter(|age| *age < FRAME_HOLD) {
+        Some(age) => Some(age.min(FRAME_HOLD - age).max(SHORTEST_WAIT)),
+        None => held.then_some(SHORTEST_WAIT),
+    }
+}
+
 /// Returns the whole seconds that the status row states as the age of the
 /// numbers.
 ///
@@ -1948,10 +2030,18 @@ fn view_of(dashboard: &Dashboard) -> DashboardView {
 /// Each wake follows these steps:
 ///
 /// 1. The loop reads the size of the terminal and the snapshot.
-/// 2. It draws a frame when [`must_draw`] says so.
+/// 2. It draws a frame when [`must_draw`] says so. It holds that frame for a
+///    short time while the answer of a set of queries is near, and
+///    [`holds_frame`] decides.
 /// 3. It reports the area, the marker, and the time to the runtime.
 /// 4. It waits for an event, and then it applies each event that waits.
+///    [`wait_of`] and [`hold_wait`] choose the time of that wait.
 /// 5. It ends when a key stops the program or when a stop signal came.
+///
+/// A refresh of a whole count of seconds starts at a whole second, and the
+/// time now of the title bar changes at that moment. The hold of step 2 puts
+/// the new second and the new numbers into one frame. A dashboard that
+/// refreshes each second therefore draws about one frame each second.
 ///
 /// The loop applies every event before the next wake reads the snapshot. A
 /// frame therefore never shows the state from before a key of the same burst.
@@ -1977,6 +2067,7 @@ async fn draw_loop(
     let mut event_count = 0_u64;
 
     loop {
+        let held;
         {
             let size = terminal.size()?;
             let new_snapshot = snapshots.has_changed().unwrap_or(true);
@@ -2007,7 +2098,17 @@ async fn draw_loop(
                 bar: BarFacts::new(dash.time_range(), now, view.clock_zone(dash.dashboard()))
                     .with_load(usage.load.clone()),
             };
-            if must_draw(last.as_ref(), &facts) {
+            // The loop holds a frame while the answer of a set of queries is
+            // near. The new second and the new numbers then reach the screen
+            // in one frame. ADR 0136 in `docs/contributor/adr` states the rule.
+            let answer = answer_age(
+                snapshot.is_refreshing(),
+                dash.refresh_age(),
+                dash.time_until_refresh(),
+            );
+            let changed = must_draw(last.as_ref(), &facts);
+            held = changed && holds_frame(last.as_ref(), &facts, answer);
+            if changed && !held {
                 panel_area = draw_frame(
                     terminal,
                     &view,
@@ -2033,7 +2134,9 @@ async fn draw_loop(
 
         // The loop wakes at the due moment of the next refresh, and no later
         // than one wake. The refreshes then follow the clock of the runtime.
-        let wait = wait_of(dash.time_until_refresh());
+        // The loop wakes sooner while the answer of a set of queries is near.
+        let wait = hold_wait(dash.refresh_age(), held)
+            .unwrap_or_else(|| wait_of(dash.time_until_refresh()));
         let events = read_wake(wait, event::poll, event::read)?;
         let key_stops = match apply_events(events, dash, &mut view) {
             Outcome::Stop => true,
@@ -3413,6 +3516,195 @@ mod tests {
         }
         assert!(wait_of(Some(Duration::ZERO)) > Duration::ZERO);
         assert!(wait_of(None) > Duration::ZERO);
+    }
+
+    /// A refresh that is due now starts at the call of `tick` that follows the
+    /// draw. The screen waits for the answer of that refresh.
+    #[test]
+    fn the_screen_waits_for_the_answer_of_a_refresh_that_is_due_now() {
+        assert_eq!(
+            answer_age(false, None, Some(Duration::ZERO)),
+            Some(Duration::ZERO),
+            "A refresh that is due now must count as a set of queries of the age zero."
+        );
+    }
+
+    #[test]
+    fn the_screen_waits_for_the_answer_of_the_set_of_queries_that_runs() {
+        let ms = Duration::from_millis;
+        assert_eq!(answer_age(true, Some(ms(30)), None), Some(ms(30)));
+        assert_eq!(
+            answer_age(true, Some(ms(5_000)), None),
+            Some(ms(5_000)),
+            "The function must give the age of an old set. The hold compares the age."
+        );
+    }
+
+    /// A set of queries can end after the loop read the snapshot. The answer
+    /// then waits in the channel, and the next wake reads it.
+    #[test]
+    fn an_answer_that_arrived_after_the_loop_read_the_snapshot_is_near() {
+        assert_eq!(
+            answer_age(true, None, Some(Duration::from_millis(900))),
+            Some(Duration::ZERO),
+            "The snapshot reports a set and the runtime reports none, so the answer has arrived."
+        );
+    }
+
+    #[test]
+    fn the_screen_waits_for_no_answer_while_no_set_of_queries_runs_and_none_is_due() {
+        let ms = Duration::from_millis;
+        assert_eq!(answer_age(false, None, Some(ms(1))), None);
+        assert_eq!(answer_age(false, None, Some(ms(900))), None);
+        assert_eq!(
+            answer_age(false, None, None),
+            None,
+            "A dashboard with no interval waits for no answer."
+        );
+    }
+
+    /// Returns the facts of the wake that follows `last` one second later,
+    /// with no other change.
+    fn one_second_later<'a>(last: &Facts<'a>) -> Facts<'a> {
+        let mut now = last.clone();
+        now.bar = BarFacts::new(&TimeRange::default(), BAR_NOW + 1_000, UTC);
+        now
+    }
+
+    #[test]
+    fn the_frame_of_a_new_second_waits_for_the_answer_of_a_young_set_of_queries() {
+        let variables = Variables::default();
+        let last = facts(&variables);
+        let now = one_second_later(&last);
+        assert!(draws(&last, &now), "The new second asks for a frame.");
+        for millis in [0, 1, 50, 99] {
+            assert!(
+                holds_frame(Some(&last), &now, Some(Duration::from_millis(millis))),
+                "The frame must wait for the answer of a set with an age of {millis} milliseconds."
+            );
+        }
+    }
+
+    #[test]
+    fn the_frame_of_a_new_snapshot_waits_for_the_answer_of_a_young_set_of_queries() {
+        let variables = Variables::default();
+        let last = facts(&variables);
+        let mut now = last.clone();
+        now.snapshots += 1;
+        assert!(
+            holds_frame(Some(&last), &now, Some(Duration::from_millis(2))),
+            "The snapshot that reports the start of a set must wait for the answer of that set."
+        );
+    }
+
+    #[test]
+    fn a_frame_waits_no_longer_than_the_hold() {
+        let variables = Variables::default();
+        let last = facts(&variables);
+        let now = one_second_later(&last);
+        assert!(
+            !holds_frame(Some(&last), &now, Some(Duration::from_millis(100))),
+            "A set of queries with an age of 100 milliseconds must hold no frame."
+        );
+        assert!(!holds_frame(
+            Some(&last),
+            &now,
+            Some(Duration::from_secs(5))
+        ));
+    }
+
+    #[test]
+    fn a_frame_does_not_wait_while_no_answer_is_near() {
+        let variables = Variables::default();
+        let last = facts(&variables);
+        let now = one_second_later(&last);
+        assert!(
+            !holds_frame(Some(&last), &now, None),
+            "The clock must draw its frame at once while no set of queries runs."
+        );
+    }
+
+    #[test]
+    fn the_frame_of_a_key_and_the_frame_of_a_new_size_do_not_wait() {
+        let variables = Variables::default();
+        let last = facts(&variables);
+        let young = Some(Duration::from_millis(2));
+        let mut key = one_second_later(&last);
+        key.events += 1;
+        assert!(
+            !holds_frame(Some(&last), &key, young),
+            "A key must reach the screen at once, also while an answer is near."
+        );
+        let mut size = one_second_later(&last);
+        size.size = Size::new(111, 32);
+        assert!(
+            !holds_frame(Some(&last), &size, young),
+            "A new size must reach the screen at once, also while an answer is near."
+        );
+    }
+
+    #[test]
+    fn the_first_frame_does_not_wait() {
+        let variables = Variables::default();
+        assert!(
+            !holds_frame(None, &facts(&variables), Some(Duration::ZERO)),
+            "No frame exists yet, so the loop must draw one at once."
+        );
+    }
+
+    /// The loop waits for a time equal to the age of a young set of queries.
+    #[test]
+    fn the_loop_wakes_soon_while_a_young_set_of_queries_runs() {
+        let ms = Duration::from_millis;
+        for held in [false, true] {
+            assert_eq!(hold_wait(Some(Duration::ZERO), held), Some(SHORTEST_WAIT));
+            assert_eq!(hold_wait(Some(ms(8)), held), Some(ms(8)));
+            assert_eq!(hold_wait(Some(ms(50)), held), Some(ms(50)));
+            assert_eq!(
+                hold_wait(Some(ms(60)), held),
+                Some(ms(40)),
+                "The wait must end at the end of the hold."
+            );
+        }
+    }
+
+    #[test]
+    fn the_loop_wakes_at_once_for_a_frame_that_it_held_when_no_young_set_runs() {
+        assert_eq!(
+            hold_wait(None, true),
+            Some(SHORTEST_WAIT),
+            "The answer has arrived, so the next wake must come at once."
+        );
+        assert_eq!(
+            hold_wait(Some(FRAME_HOLD), true),
+            Some(SHORTEST_WAIT),
+            "The hold has ended, so the next wake must come at once."
+        );
+    }
+
+    #[test]
+    fn the_hold_leaves_the_wait_alone_when_no_frame_waits_and_no_young_set_runs() {
+        assert_eq!(hold_wait(None, false), None);
+        assert_eq!(hold_wait(Some(FRAME_HOLD), false), None);
+        assert_eq!(hold_wait(Some(Duration::from_secs(5)), false), None);
+    }
+
+    /// A wait of zero makes the loop spin. A wait that passes the end of the
+    /// hold makes the frame late.
+    #[test]
+    fn the_wait_of_a_hold_is_never_zero_and_never_passes_the_end_of_the_hold() {
+        for micros in (0..100_000).step_by(250) {
+            let age = Duration::from_micros(micros);
+            let wait = hold_wait(Some(age), false).expect("A young set must give a wait.");
+            assert!(
+                wait >= SHORTEST_WAIT,
+                "The wait at the age {age:?} is {wait:?}."
+            );
+            assert!(
+                age + wait <= FRAME_HOLD.max(age + SHORTEST_WAIT),
+                "The wait {wait:?} at the age {age:?} passes the end of the hold."
+            );
+        }
     }
 
     /// The loop passes the wait that it chose to the first call of the

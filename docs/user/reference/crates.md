@@ -128,7 +128,11 @@ These rules bind a program that uses this crate:
   for no longer than the time that `DashboardRuntime::time_until_refresh`
   returns. Each refresh then starts when it is due. A program that ignores that
   time starts each refresh late by a part of its own wait. That error does not
-  add up, because the refreshes follow a fixed clock.
+  add up, because the refreshes follow a clock that a late wake does not move.
+- A refresh interval that is a whole count of seconds follows the clock of the
+  machine. Each refresh is due at a whole multiple of the interval after the
+  start of the year 1970 in UTC. It therefore starts on a whole second. Each
+  other interval counts from the start of the runtime.
 - The program reports the area of the panels with
   `DashboardRuntime::set_panel_area`.
 - The program starts its view with the marker of the dashboard file. It calls

@@ -927,25 +927,33 @@ fn write_dashboard(name: &str, text: &str) -> std::path::PathBuf {
 }
 
 /// A dashboard that refreshes each second changes its numbers once each
-/// second. Before the program drew a frame on each wake, it drew about ten
-/// frames each second. The program must now draw a frame only when the screen
-/// can change.
+/// second, and the time now of the title bar changes once each second. The
+/// program draws a frame only when the screen can change. ADR 0094 records
+/// that rule. A program that draws a frame on each wake draws about ten frames
+/// each second, and it fails this test.
 ///
-/// Each refresh can change the screen twice. The snapshot shows that a set of
-/// queries runs, and the next snapshot holds the answer. The clock of the
-/// title bar adds one frame each second, and its second does not start at the
-/// moment of the refresh. The limit below is therefore three frames each
-/// second, and a margin of two. The count changed from two to three with the
-/// title bar. ADR 0119 in `docs/contributor/adr` records the change.
+/// The limit below is three frames each second, and a margin of two. On a
+/// quick machine the program draws about one frame each second, because
+/// ADR 0136 puts the new second and the new numbers into one frame. ADR 0136
+/// records that count as a measurement. A slow machine can answer after the
+/// hold of 100 milliseconds. The snapshot that reports the set of queries and
+/// the answer can then each cost a frame, and the time now costs one more. The
+/// limit allows that case, so the test does not fail on a slow machine. The
+/// test `the_new_second_and_the_new_numbers_reach_the_screen_in_one_frame`
+/// holds the rule of ADR 0136.
+///
+/// The key `Tab` at the end must draw a frame of its own, before the frame of
+/// the next second. The limit of 400 milliseconds is about 23 times the
+/// longest delay of a key that ADR 0094 measured.
 #[test]
-fn an_idle_dashboard_that_refreshes_each_second_draws_about_three_frames_each_second() {
+fn an_idle_dashboard_that_refreshes_each_second_draws_no_more_than_three_frames_each_second_and_one_more_for_a_key()
+ {
     let mut screen = Screen::start(std::path::Path::new(dashboard_variables()), 110, 32);
     thread::sleep(Duration::from_secs(1));
     let before = screen.frames();
     let seconds = 5;
     thread::sleep(Duration::from_secs(seconds));
     let frames = screen.frames() - before;
-    screen.type_bytes(b"q");
     let limit = usize::try_from(3 * seconds + 2).expect("The limit must fit the number type.");
     assert!(
         frames >= 3,
@@ -955,6 +963,116 @@ fn an_idle_dashboard_that_refreshes_each_second_draws_about_three_frames_each_se
     assert!(
         frames <= limit,
         "The program drew {frames} frames in {seconds} seconds. The limit is {limit}."
+    );
+    // The test waits for the frame of the next second, and then for 500
+    // milliseconds. The key therefore arrives between two whole seconds.
+    let ticked = screen.frames();
+    assert!(
+        screen.draws_more_than(ticked, Duration::from_millis(2500)),
+        "The program must draw a frame each second."
+    );
+    thread::sleep(Duration::from_millis(500));
+    let settled = screen.frames();
+    screen.type_bytes(b"\t");
+    assert!(
+        screen.draws_more_than(settled, Duration::from_millis(400)),
+        "The key Tab moves the selection, so the program must draw a frame at once."
+    );
+    screen.type_bytes(b"q");
+}
+
+/// Returns the rows that each cursor move of `frame` names. A row counts from
+/// 1, as the cursor moves of a terminal count it.
+///
+/// A cursor move is the sequence `ESC [ row ; column H`. The backend of
+/// ratatui moves the cursor before each run of cells that it writes, so the
+/// result holds each row that the frame writes.
+fn rows_of_frame(frame: &[u8]) -> std::collections::BTreeSet<usize> {
+    let mut rows = std::collections::BTreeSet::new();
+    for start in positions(frame, b"\x1b[") {
+        let rest = &frame[start + 2..];
+        let row_digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        let after = &rest[row_digits..];
+        let column_digits = after
+            .iter()
+            .skip(1)
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        let is_move = row_digits > 0
+            && after.first() == Some(&b';')
+            && column_digits > 0
+            && after.get(1 + column_digits) == Some(&b'H');
+        if is_move {
+            let row = std::str::from_utf8(&rest[..row_digits])
+                .expect("Digits are text.")
+                .parse::<usize>()
+                .expect("The digits must fit the number type.");
+            rows.insert(row);
+        }
+    }
+    rows
+}
+
+/// Returns the rows that each whole frame of `bytes` writes, one set for each
+/// frame.
+///
+/// The function splits `bytes` at each end of a frame. It drops the part
+/// before the first end, because that frame can start before `bytes` starts.
+/// It drops the part after the last end, because that frame has not ended.
+fn rows_of_each_frame(bytes: &[u8]) -> Vec<std::collections::BTreeSet<usize>> {
+    positions(bytes, END_OF_FRAME)
+        .windows(2)
+        .map(|pair| rows_of_frame(&bytes[pair[0] + END_OF_FRAME.len()..pair[1]]))
+        .collect()
+}
+
+/// A refresh of one second starts on the whole second, and the time now of
+/// the title bar changes at the same moment. The program holds the frame of
+/// the new second until the answer arrives. The new second and the new
+/// numbers therefore reach the screen in one frame. ADR 0136 in
+/// `docs/contributor/adr` records the rule.
+///
+/// The test reads the rows that each frame writes. Row 1 holds the title bar,
+/// and the rows between the first row and the last row hold the panels. About
+/// six frames change the title bar in the six seconds of the test. The test
+/// asks that two of them also change a panel. A slow machine can therefore let
+/// four answers come after the hold of 100 milliseconds, and it still passes.
+/// Before ADR 0136 the time now and the numbers changed in two frames of each
+/// second. A frame then changed both only when the program started near a
+/// whole second.
+///
+/// The test reads no time of a frame. ADR 0136 records the time from the whole
+/// second to the frame as a measurement, because a slow machine changes that
+/// time.
+#[test]
+fn the_new_second_and_the_new_numbers_reach_the_screen_in_one_frame() {
+    let rows = 32;
+    let screen = Screen::start(std::path::Path::new(dashboard_variables()), 110, rows);
+    // The first frames belong to the start of the program.
+    thread::sleep(Duration::from_millis(1500));
+    let from = screen.bytes().len();
+    thread::sleep(Duration::from_secs(6));
+    let frames = rows_of_each_frame(&screen.bytes()[from..]);
+    let panels = 2..usize::from(rows);
+    let clock: Vec<_> = frames
+        .iter()
+        .filter(|written| written.contains(&1))
+        .collect();
+    let both = clock
+        .iter()
+        .filter(|written| written.iter().any(|row| panels.contains(row)))
+        .count();
+    assert!(
+        clock.len() >= 3,
+        "The time now changes each second, so at least three frames must change the title \
+         bar. The program drew {} such frames in 6 seconds.",
+        clock.len()
+    );
+    assert!(
+        both >= 2,
+        "{both} of the {} frames that changed the title bar also changed a panel. The \
+         limit is 2.",
+        clock.len()
     );
 }
 

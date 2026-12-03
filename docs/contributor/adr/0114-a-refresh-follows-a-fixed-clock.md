@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0136](0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md) replaces the rule for the phase of the clock of an interval that is a whole count of seconds. |
 | Recorded | 2026-12-01 |
 | Source | new |
 | Code | `crates/thunderbox-dashboard/src/runtime.rs`, `crates/thunderbox/src/main.rs`, `crates/thunderbox-dashboard/examples/full_embed.rs` |

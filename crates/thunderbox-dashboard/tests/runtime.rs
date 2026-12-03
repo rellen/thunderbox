@@ -1837,6 +1837,59 @@ async fn tick_starts_the_queries_again_after_the_interval() {
     );
 }
 
+/// A refresh of a whole count of seconds starts on a whole second of the clock
+/// of the machine. This test reads the real clock, and it counts the calls of
+/// the data source. It therefore holds the way from that clock to the data
+/// source. ADR 0136 in `docs/contributor/adr` states the rule.
+///
+/// The two limits are wide, so a machine that is busy still passes them. A
+/// runtime that counts one interval from its own start passes them only when
+/// it starts near a whole second.
+#[tokio::test]
+async fn a_refresh_of_one_second_starts_at_the_next_whole_second_of_the_clock_of_the_machine() {
+    let counter = Arc::new(Counter::default());
+    let mut runtime = with_counter(counter.clone(), Some("1s"));
+    settle(&runtime).await;
+    let before = counter.calls.load(Ordering::SeqCst);
+
+    let until = runtime
+        .time_until_refresh()
+        .expect("A runtime with an interval must give a time.");
+    let due = thunderbox_core::now_ms() + Timestamp::try_from(until.as_millis()).unwrap_or(0);
+    let from_the_second = due.rem_euclid(1_000).min(1_000 - due.rem_euclid(1_000));
+    assert!(
+        until <= Duration::from_secs(1),
+        "The runtime must wait no longer than one interval. The time is {until:?}."
+    );
+    assert!(
+        from_the_second <= 50,
+        "The next refresh is due {from_the_second} milliseconds away from a whole second."
+    );
+
+    // The loop wakes each millisecond, as a program that waits for the due
+    // moment does.
+    let mut started_at = None;
+    for _ in 0..3_000 {
+        if runtime.tick() {
+            started_at = Some(thunderbox_core::now_ms());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let started_at = started_at.expect("The interval must start a refresh within 3 seconds.");
+    let late = started_at.rem_euclid(1_000);
+    assert!(
+        late < 250,
+        "The refresh started {late} milliseconds after a whole second."
+    );
+    settle(&runtime).await;
+    assert_eq!(
+        counter.calls.load(Ordering::SeqCst),
+        before + 2,
+        "The refresh must reach the data source of each panel once."
+    );
+}
+
 /// A data source that answers slower than the interval must still finish one
 /// set of queries. A tick that stopped each set before its answer would leave
 /// the dashboard without a number for ever.

@@ -89,9 +89,27 @@ the field.
   for an answer.
 - A set of queries comes each interval on average. A set that starts late does
   not delay the next set.
-- A set of queries that an event starts restarts the clock. The key `r` and a
-  new time range are such events. The next set then comes one interval after
-  that set.
+- A duration that is a whole count of seconds starts each set at a whole second
+  of the clock of the machine. The durations `1s`, `5s`, and `1m` are examples.
+  The moment is a whole multiple of the duration after the start of the year
+  1970 in UTC. The duration `5s` therefore starts a set at the seconds 0, 5,
+  10, and so on of each minute. The duration `1m` starts a set at the second 0
+  of each minute.
+- The first set of queries starts when the program starts. For such a
+  duration, the next set starts at the first of those moments after that start.
+- For such a duration, the time now of the title bar and the numbers change in
+  one frame. A data source that needs more than 100 milliseconds for its answer
+  changes the numbers in a later frame.
+- For such a duration, a set of queries that an event starts does not move
+  those moments. The key `r` and a new time range are such events. The set of
+  the event starts at once, and the next set still starts at its whole second.
+- A person can set the clock of the machine. After such a change, thunderbox
+  starts one set of queries at most, and the next set comes no later than one
+  duration after the change.
+- A duration that is not a whole count of seconds counts from the start of the
+  program. The durations `500ms` and `1500ms` are examples. A set of queries
+  that an event starts restarts that clock, and the next set then comes one
+  duration after that set.
 - The program returns an error for a duration that is larger than
   9223372036854775807 milliseconds. It writes the error before it opens the
   terminal.

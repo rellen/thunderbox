@@ -845,8 +845,10 @@ SCENES = {
             (1.5, ""),
             # Each pause is short, so the picture stays under its limit of size.
             # The charts move while the selection moves, so a reader still sees
-            # the live data. A pause of 0.5 seconds puts each second key at the
-            # moment of a refresh, so the two changes share one frame.
+            # the live data. A refresh starts at each whole second of the clock,
+            # and the recorder starts at any moment of a second. The time
+            # between a key and the next refresh therefore differs from one
+            # run of the recorder to the next.
             (0.5, "\t"),  # Select the stat panel.
             (0.5, "\t"),  # Select the gauge panel.
             (0.5, "\t"),  # Select the bar gauge panel.
