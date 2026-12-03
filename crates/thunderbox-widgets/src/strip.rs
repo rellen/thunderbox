@@ -25,7 +25,9 @@ pub use thunderbox_core::EmptyChart;
 use crate::panel::{NO_DATA, clip, frames_or_message, panel_block, render_message};
 use crate::table::{Counted, dropped_text};
 use crate::timeseries::LegendEntry;
-use crate::{Marker, PanelData, PanelOptions, Theme, TimeLabels, TimeSeriesPanel, draws_a_panel};
+use crate::{
+    ClockZone, Marker, PanelData, PanelOptions, Theme, TimeLabels, TimeSeriesPanel, draws_a_panel,
+};
 
 /// The mark that stands before the name of each series in a header row.
 const MARK: &str = "■";
@@ -181,6 +183,7 @@ pub struct StripPanel<'a> {
     value_labels: LabelAlign,
     time_labels: TimeLabels,
     time_label_place: TimeLabelPlace,
+    clock: ClockZone<'a>,
     empty_chart: EmptyChart,
     label_width: Option<u16>,
 }
@@ -202,6 +205,7 @@ impl<'a> StripPanel<'a> {
             value_labels: LabelAlign::default(),
             time_labels: TimeLabels::default(),
             time_label_place: TimeLabelPlace::default(),
+            clock: ClockZone::Utc,
             empty_chart: EmptyChart::default(),
             label_width: None,
         }
@@ -219,6 +223,13 @@ impl<'a> StripPanel<'a> {
     /// frame with no entry, or with the entry `None`, belongs to no chart.
     pub fn targets(mut self, targets: &'a [Option<&'a str>]) -> Self {
         self.targets = targets;
+        self
+    }
+
+    /// Sets the clock that writes each label of [`TimeLabels::Clock`] under
+    /// the last chart. [`TimeSeriesPanel::clock`] states the rules.
+    pub fn clock(mut self, clock: ClockZone<'a>) -> Self {
+        self.clock = clock;
         self
     }
 
@@ -358,6 +369,7 @@ impl<'a> StripPanel<'a> {
             .value_labels(self.value_labels)
             .time_labels(self.time_labels)
             .time_label_place(self.time_label_place)
+            .clock(self.clock)
             .step(self.step);
         match self.window {
             Some(window) => panel.window(window),

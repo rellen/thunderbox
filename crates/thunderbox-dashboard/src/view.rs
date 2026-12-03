@@ -355,7 +355,7 @@ impl DashboardView {
             let need = if panel.kind == PanelKind::Strip {
                 let charts = strip_charts(panel);
                 let targets = frame_targets(self.data(index, snapshot));
-                self.strip(panel, index, snapshot, &charts, &targets)
+                self.strip(panel, index, snapshot, clock, &charts, &targets)
                     .measure_label_width_in(place)
             } else {
                 self.time_series(panel, index, snapshot, clock, false, None)
@@ -428,8 +428,9 @@ impl DashboardView {
 
     /// Returns the strip panel that draws one panel of the dashboard.
     ///
-    /// The panel takes the fields of the whole panel, the window, and the kind
-    /// of the time labels, as a time series panel does. The caller states the
+    /// The panel takes the fields of the whole panel, the window, the kind of
+    /// the time labels, and the clock of the dashboard. A time series panel
+    /// takes the same values. The caller states the
     /// selection and the width of the label column. ADR 0149 in
     /// `docs/contributor/adr` records the rules.
     fn strip<'p>(
@@ -437,6 +438,7 @@ impl DashboardView {
         panel: &'p Panel,
         index: usize,
         snapshot: &'p Snapshot,
+        clock: ClockZone<'p>,
         charts: &'p [StripChart<'p>],
         targets: &'p [Option<&'p str>],
     ) -> StripPanel<'p> {
@@ -460,7 +462,7 @@ impl DashboardView {
         // (ADR 0091 in docs/contributor/adr), as the time series panel above
         // states.
         if !snapshot.range.moves_with_the_clock() {
-            strip = strip.time_labels(TimeLabels::Clock);
+            strip = strip.time_labels(TimeLabels::Clock).clock(clock);
         }
         strip
     }
@@ -565,7 +567,7 @@ impl DashboardView {
                 let charts = strip_charts(panel);
                 let targets = frame_targets(data);
                 let mut strip = self
-                    .strip(panel, index, snapshot, &charts, &targets)
+                    .strip(panel, index, snapshot, clock, &charts, &targets)
                     .focused(selected);
                 if let Some(width) = label_width {
                     strip = strip.label_width(width);

@@ -689,3 +689,26 @@ fn the_selected_strip_panel_draws_its_border_in_the_colour_of_the_selection() {
     let plain = drawn(&text, range, TWO_PM, &away);
     assert_eq!(plain[(0, 0)].fg, theme.border.fg.unwrap_or_default());
 }
+
+/// A dashboard that states `clock = "local"` writes each time of day on the
+/// local clock (ADR 0137). The clock labels under the last chart of a strip
+/// panel follow that rule too.
+#[test]
+fn a_local_clock_writes_the_clock_labels_of_a_strip_panel() {
+    let range = thunderbox_core::TimeRange {
+        from: thunderbox_core::RelativeTime::Absolute(TWO_PM),
+        to: thunderbox_core::RelativeTime::Absolute(TWO_PM + 120_000),
+    };
+    let text = dashboard(
+        "clock = \"local\"",
+        "",
+        "{ x = 0, y = 0, w = 24, h = 20 }",
+        "",
+    );
+    let view = DashboardView::new().with_zone(thunderbox_widgets::FixedZone::new(3600));
+    let rows = rows_of(&drawn(&text, range, TWO_PM + 3_600_000, &view));
+    assert!(
+        rows[18].contains("15:00:00") && !rows[18].contains("14:00:00"),
+        "{rows:#?}"
+    );
+}

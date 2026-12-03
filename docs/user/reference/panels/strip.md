@@ -203,6 +203,8 @@ Each chart is a time series chart, so each rule of that chart applies:
 - the stacked chart of the field `stack_series`;
 - the diverging chart of a target that states `below = true`;
 - each marker, and the key `m`;
+- the field `clock` of the dashboard, which writes the clock labels of a held
+  window under the last chart;
 - the short plot, which writes the two ends of its axis.
 
 The page [Time series panel](timeseries.md) states each of these rules.

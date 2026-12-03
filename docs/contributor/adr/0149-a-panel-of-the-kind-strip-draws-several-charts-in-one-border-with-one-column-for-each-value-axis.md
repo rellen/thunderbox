@@ -131,7 +131,8 @@ panel and its name, `strip`. These facts decided the design:
     of a chart applies with no new code. These rules include the grid of time,
     the round step, the gradient, the stack, the diverging chart, the markers,
     and the short plot. One marker serves every chart, and the key `m` changes
-    them together.
+    them together. The panel gives the clock of the dashboard (ADR 0137) to
+    every chart, so the clock labels under the last chart take that clock.
 
 ### The dashboard
 

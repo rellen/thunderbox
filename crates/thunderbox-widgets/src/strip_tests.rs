@@ -1145,3 +1145,43 @@ fn the_time_labels_in_the_line_give_one_more_row_to_the_plots() {
     assert!(rows[6].contains("│swap ■swap"), "{rows:#?}");
     assert!(rows[10].contains("│swap in and out"), "{rows:#?}");
 }
+
+/// The axis of time under the last chart writes the clock labels of a held
+/// window on the clock of the panel (ADR 0137 in `docs/contributor/adr`).
+#[test]
+fn the_clock_labels_of_the_axis_of_time_take_the_clock_of_the_panel() {
+    let memory = Memory::new();
+    let charts = three_widths();
+    let zone = crate::FixedZone::new(3600);
+    let held = TimeWindow {
+        from: T - SPAN,
+        to: T,
+        now: T + 3_600_000,
+    };
+    let text = |clock: ClockZone<'_>| {
+        let theme = Theme::default();
+        let area = Rect::new(0, 0, 60, 16);
+        let mut buf = Buffer::empty(area);
+        StripPanel::new("memory", PanelData::Frames(&memory.frames), &theme)
+            .charts(&charts)
+            .targets(&memory.targets)
+            .window(held)
+            .time_labels(TimeLabels::Clock)
+            .clock(clock)
+            .render(area, &mut buf);
+        rows_of(&buf)[14].clone()
+    };
+    let utc = crate::format_time(T - SPAN);
+    let local = ClockZone::Local(&zone).time(T - SPAN);
+    assert_ne!(utc, local);
+    assert!(
+        text(ClockZone::Utc).contains(&utc),
+        "{}",
+        text(ClockZone::Utc)
+    );
+    assert!(
+        text(ClockZone::Local(&zone)).contains(&local),
+        "{}",
+        text(ClockZone::Local(&zone))
+    );
+}
