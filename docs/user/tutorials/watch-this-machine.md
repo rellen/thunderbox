@@ -101,8 +101,9 @@ The middle row holds three panels:
   axis is the total memory of the machine, so the empty space above the stack is
   the free memory. The header row of the chart lists the top band first. It
   writes the name and the newest value of each band when the row has room. This
-  panel is narrow, so its header shows one coloured mark for each band, and no
-  name. Press `z` to read the names.
+  panel is narrow, so its header shows the title, the sum of the four bands,
+  and the total memory of the machine. An example is `ram 9.4Gi of 16Gi`. Press
+  `z` to read the names.
 - Press `Tab` until the border of the panel `memory` changes colour, and press
   `z`. The panel then fills the screen with each of its charts: `ram`, `swap`,
   and `pressure`. The chart `swap` shows the swap area in use under the swap

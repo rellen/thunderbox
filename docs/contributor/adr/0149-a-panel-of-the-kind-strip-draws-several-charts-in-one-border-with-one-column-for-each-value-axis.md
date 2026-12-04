@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0154](0154-a-header-of-a-strip-chart-that-drops-its-names-shows-the-title-and-the-total.md) replaces the rule for the short forms of the header. |
 | Recorded | 2026-12-03 |
 | Source | new |
 | Code | `crates/thunderbox-core/src/strip.rs`; `PanelKind::Strip`, `Panel::charts`, `Panel::empty_chart`, `Panel::draws_charts`, and `Dashboard::validate` in `crates/thunderbox-core/src/dashboard.rs`; `crates/thunderbox-widgets/src/strip.rs`; `TimeSeriesPanel::border`, `TimeSeriesPanel::time_axis`, `TimeSeriesPanel::axes_with_no_series`, `TimeSeriesPanel::legend_entries`, and `render_with_a_row_below` in `crates/thunderbox-widgets/src/timeseries.rs`; `Counted::Chart` in `crates/thunderbox-widgets/src/table.rs`; `DashboardView::strip`, `label_widths`, and `render_panel` in `crates/thunderbox-dashboard/src/view.rs`; `DashboardRuntime::plot_dots_of` in `crates/thunderbox-dashboard/src/runtime.rs` |

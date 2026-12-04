@@ -420,37 +420,417 @@ fn the_mark_of_a_series_takes_the_colour_of_the_series() {
     assert_eq!(marks, [theme.series_color(1), theme.series_color(0)]);
 }
 
+/// Returns three entries for the header tests, with the top band first. Each
+/// entry has a colour of its own.
+fn bands() -> [LegendEntry; 3] {
+    let band = |name: &str, color: Color, value: &str| LegendEntry {
+        name: name.into(),
+        color,
+        value: value.into(),
+    };
+    [
+        band("cache", Color::Blue, "9.1Gi"),
+        band("wired", Color::Green, "5.0Gi"),
+        band("apps", Color::Red, "20.3Gi"),
+    ]
+}
+
+/// Returns a total of the header tests.
+fn total_of(sum: &str, top: Option<&str>) -> LegendTotal {
+    LegendTotal {
+        sum: sum.into(),
+        top: top.map(String::from),
+    }
+}
+
 #[test]
-fn a_header_that_does_not_fit_drops_the_values_then_the_names_then_the_marks() {
+fn a_header_that_does_not_fit_drops_the_values_then_the_names_then_the_top_then_the_total() {
     let theme = Theme::default();
-    let entries = [
-        LegendEntry {
-            name: "used".into(),
-            color: Color::Red,
-            value: "9.6Gi".into(),
-        },
-        LegendEntry {
-            name: "cache".into(),
-            color: Color::Blue,
-            value: "3.7Gi".into(),
-        },
-    ];
-    let text = |width| header("ram", &entries, width, &theme).to_string();
-    assert_eq!(text(40), "ram ■used 9.6Gi ■cache 3.7Gi");
-    assert_eq!(text(28), "ram ■used 9.6Gi ■cache 3.7Gi");
-    assert_eq!(text(27), "ram ■used ■cache");
-    assert_eq!(text(16), "ram ■used ■cache");
-    assert_eq!(text(15), "ram ■■");
-    assert_eq!(text(6), "ram ■■");
-    assert_eq!(text(5), "ram");
+    let entries = bands();
+    let total = total_of("34.4Gi", Some("64Gi"));
+    let text = |width| header("ram", &entries, Some(&total), width, &theme).to_string();
+    let full = "ram ■cache 9.1Gi ■wired 5.0Gi ■apps 20.3Gi";
+    assert_eq!(text(60), full);
+    assert_eq!(text(42), full);
+    assert_eq!(text(41), "ram ■cache ■wired ■apps");
+    assert_eq!(text(23), "ram ■cache ■wired ■apps");
+    assert_eq!(text(22), "ram 34.4Gi of 64Gi");
+    assert_eq!(text(18), "ram 34.4Gi of 64Gi");
+    assert_eq!(text(17), "ram 34.4Gi");
+    assert_eq!(text(10), "ram 34.4Gi");
+    assert_eq!(text(9), "ram");
     assert_eq!(text(3), "ram");
     assert_eq!(text(2), "r.");
     assert_eq!(text(0), "");
-    assert_eq!(
-        header("", &entries, 40, &theme).to_string(),
-        "■used 9.6Gi ■cache 3.7Gi"
+}
+
+#[test]
+fn a_header_with_no_top_goes_from_the_names_to_the_total_alone() {
+    let theme = Theme::default();
+    let entries = bands();
+    let total = total_of("34.4Gi", None);
+    let text = |width| header("ram", &entries, Some(&total), width, &theme).to_string();
+    assert_eq!(text(23), "ram ■cache ■wired ■apps");
+    assert_eq!(text(22), "ram 34.4Gi");
+    assert_eq!(text(10), "ram 34.4Gi");
+    assert_eq!(text(9), "ram");
+}
+
+#[test]
+fn a_header_with_no_total_goes_from_the_names_to_the_title_alone() {
+    let theme = Theme::default();
+    let entries = bands();
+    let text = |width| header("ram", &entries, None, width, &theme).to_string();
+    assert_eq!(text(23), "ram ■cache ■wired ■apps");
+    assert_eq!(text(22), "ram");
+    assert_eq!(header("ram", &[], None, 40, &theme).to_string(), "ram");
+}
+
+#[test]
+fn a_header_with_no_title_starts_with_the_names_or_the_total() {
+    let theme = Theme::default();
+    let entries = bands();
+    let total = total_of("34.4Gi", Some("64Gi"));
+    let text = |width| header("", &entries, Some(&total), width, &theme).to_string();
+    assert_eq!(text(60), "■cache 9.1Gi ■wired 5.0Gi ■apps 20.3Gi");
+    assert_eq!(text(30), "■cache ■wired ■apps");
+    assert_eq!(text(14), "34.4Gi of 64Gi");
+    assert_eq!(text(13), "34.4Gi");
+}
+
+#[test]
+fn a_header_never_draws_the_marks_with_no_names() {
+    let theme = Theme::default();
+    let entries = bands();
+    let total = total_of("34.4Gi", Some("64Gi"));
+    for given in [Some(&total), None] {
+        for width in 0..=60 {
+            let text = header("ram", &entries, given, width, &theme).to_string();
+            if text.contains(MARK) {
+                assert!(
+                    entries.iter().all(|entry| text.contains(&entry.name)),
+                    "The header draws no mark with no name. Width {width}: {text:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Returns a fixture of series with one value each. Each tuple holds a name,
+/// the configuration, and the value in gibibytes.
+fn flat(list: &[(&'static str, FieldConfig, f64)]) -> Memory {
+    Memory {
+        frames: list
+            .iter()
+            .map(|(name, config, value)| series(name, config.clone(), |_| value * GI))
+            .collect(),
+        targets: list.iter().map(|(name, _, _)| Some(*name)).collect(),
+    }
+}
+
+/// Returns the text of the header of the chart `title`, and the number of
+/// cells that its header row gives it.
+fn header_of(buf: &Buffer, title: &str) -> (String, usize) {
+    for row in rows_of(buf) {
+        let parts: Vec<&str> = row.split('│').collect();
+        if parts.len() == 4 && parts[1].trim().is_empty() && parts[2].starts_with(title) {
+            return (parts[2].trim_end().to_string(), parts[2].chars().count());
+        }
+    }
+    panic!(
+        "The panel draws no header of {title:?}. {:#?}",
+        rows_of(buf)
     );
-    assert_eq!(header("ram", &[], 40, &theme).to_string(), "ram");
+}
+
+/// Draws the charts at each width of the panel, from 12 cells to 90 cells.
+/// At each width the header of `title` must hold the first form of `forms`
+/// that fits its row. When no form fits, it must hold the cut title. The
+/// function returns each text that a header held.
+fn check_forms(
+    memory: &Memory,
+    charts: &[StripChart<'_>],
+    title: &str,
+    forms: &[&str],
+) -> std::collections::BTreeSet<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    for width in 12..=90 {
+        let buf = draw_with(memory, charts, width, 14, |panel| panel);
+        let (text, cells) = header_of(&buf, title);
+        let expected = forms
+            .iter()
+            .find(|form| form.chars().count() <= cells)
+            .map_or_else(|| clip(title, cells), |form| form.to_string());
+        assert_eq!(text, expected, "The panel is {width} cells wide.");
+        seen.insert(text);
+    }
+    seen
+}
+
+#[test]
+fn the_header_of_a_stacked_chart_with_a_declared_top_shows_the_title_and_the_total() {
+    let memory = flat(&[
+        ("apps", unit_max("bytes", 64.0 * GI), 20.3),
+        ("wired", unit_max("bytes", 64.0 * GI), 5.5),
+        ("cache", unit_max("bytes", 64.0 * GI), 9.1),
+    ]);
+    let charts = [StripChart::new("ram", &["apps", "wired", "cache"])
+        .options(short())
+        .stack_series(true)];
+    let forms = [
+        "ram ■cache 9.1Gi ■wired 5.5Gi ■apps 20.3Gi",
+        "ram ■cache ■wired ■apps",
+        "ram 34.9Gi of 64Gi",
+        "ram 34.9Gi",
+        "ram",
+    ];
+    let seen = check_forms(&memory, &charts, "ram", &forms);
+    for form in forms {
+        assert!(seen.contains(form), "No width drew {form:?}. {seen:#?}");
+    }
+}
+
+#[test]
+fn the_header_of_a_stacked_chart_with_no_declared_top_shows_no_top() {
+    let memory = flat(&[
+        ("apps", unit("bytes"), 20.3),
+        ("wired", unit("bytes"), 5.5),
+        ("cache", unit("bytes"), 9.1),
+    ]);
+    let charts = [StripChart::new("ram", &["apps", "wired", "cache"])
+        .options(short())
+        .stack_series(true)];
+    let forms = [
+        "ram ■cache 9.1Gi ■wired 5.5Gi ■apps 20.3Gi",
+        "ram ■cache ■wired ■apps",
+        "ram 34.9Gi",
+        "ram",
+    ];
+    let seen = check_forms(&memory, &charts, "ram", &forms);
+    for form in forms {
+        assert!(seen.contains(form), "No width drew {form:?}. {seen:#?}");
+    }
+    assert!(
+        seen.iter().all(|text| !text.contains(" of ")),
+        "The round end of the data is not a top. {seen:#?}"
+    );
+}
+
+#[test]
+fn the_top_comes_from_the_max_of_the_chart_before_the_max_of_the_columns() {
+    let memory = flat(&[
+        ("programs", unit_max("bytes", 100.0 * GI), 20.3),
+        ("filecache", unit_max("bytes", 100.0 * GI), 9.1),
+    ]);
+    let none = PanelOptions {
+        max: None,
+        ..short()
+    };
+    let max = PanelOptions {
+        max: Some(64.0 * GI),
+        ..short()
+    };
+    let top_of = |options: PanelOptions<'static>| {
+        let charts = [StripChart::new("ram", &["programs", "filecache"])
+            .options(options)
+            .stack_series(true)];
+        header_of(&draw_with(&memory, &charts, 30, 14, |panel| panel), "ram").0
+    };
+    assert_eq!(top_of(none), "ram 29.4Gi of 100Gi");
+    assert_eq!(top_of(max), "ram 29.4Gi of 64Gi");
+}
+
+#[test]
+fn the_header_of_a_chart_that_does_not_stack_shows_the_first_series_as_the_total() {
+    let memory = flat(&[
+        ("reads", unit_max("bytes", 64.0 * GI), 10.0),
+        ("writes", unit_max("bytes", 64.0 * GI), 3.0),
+    ]);
+    let charts = [StripChart::new("disk", &["reads", "writes"]).options(short())];
+    let forms = [
+        "disk ■reads 10Gi ■writes 3Gi",
+        "disk ■reads ■writes",
+        "disk 10Gi of 64Gi",
+        "disk 10Gi",
+        "disk",
+    ];
+    let seen = check_forms(&memory, &charts, "disk", &forms);
+    for form in forms {
+        assert!(seen.contains(form), "No width drew {form:?}. {seen:#?}");
+    }
+}
+
+#[test]
+fn the_header_of_a_diverging_chart_shows_the_first_series_above_the_zero_line() {
+    let mut out = unit_max("bytes", 12.0 * GI);
+    out.below = Some(true);
+    // The series below the zero line stands first. The total skips it.
+    let memory = flat(&[
+        ("outgoing", out, 2.0),
+        ("incoming", unit_max("bytes", 8.0 * GI), 6.0),
+    ]);
+    let charts = [StripChart::new("net", &["outgoing", "incoming"])
+        .options(short())
+        .diverging(true)];
+    let forms = [
+        "net ■outgoing 2Gi ■incoming 6Gi",
+        "net ■outgoing ■incoming",
+        "net 6Gi of 8Gi",
+        "net 6Gi",
+        "net",
+    ];
+    let seen = check_forms(&memory, &charts, "net", &forms);
+    for form in forms {
+        assert!(seen.contains(form), "No width drew {form:?}. {seen:#?}");
+    }
+}
+
+#[test]
+fn the_header_of_each_chart_of_the_panel_follows_the_rules_of_the_forms() {
+    let memory = flat(&[
+        ("programs", unit_max("bytes", 64.0 * GI), 20.3),
+        ("filecache", unit_max("bytes", 64.0 * GI), 9.1),
+        ("reads", unit_max("bytes", 64.0 * GI), 10.0),
+        ("writes", unit_max("bytes", 64.0 * GI), 3.0),
+    ]);
+    let charts = [
+        StripChart::new("ram", &["programs", "filecache"])
+            .options(short())
+            .stack_series(true),
+        StripChart::new("disk", &["reads", "writes"]).options(short()),
+    ];
+    let forms_of_ram = [
+        "ram ■filecache 9.1Gi ■programs 20.3Gi",
+        "ram ■filecache ■programs",
+        "ram 29.4Gi of 64Gi",
+        "ram 29.4Gi",
+        "ram",
+    ];
+    let forms_of_disk = [
+        "disk ■reads 10Gi ■writes 3Gi",
+        "disk ■reads ■writes",
+        "disk 10Gi of 64Gi",
+        "disk 10Gi",
+        "disk",
+    ];
+    for (title, forms) in [("ram", &forms_of_ram[..]), ("disk", &forms_of_disk[..])] {
+        let seen = check_forms(&memory, &charts, title, forms);
+        for form in forms {
+            assert!(seen.contains(*form), "No width drew {form:?}. {seen:#?}");
+        }
+    }
+}
+
+#[test]
+fn the_total_takes_the_number_format_of_the_chart() {
+    let memory = flat(&[
+        ("apps", unit_max("bytes", 64.0 * GI), 20.3),
+        ("cache", unit_max("bytes", 64.0 * GI), 9.1),
+    ]);
+    let theme = Theme::default();
+    let total = |options: PanelOptions<'static>| {
+        let frames = &memory.frames;
+        TimeSeriesPanel::new("ram", PanelData::Frames(frames), &theme)
+            .options(options)
+            .stack_series(true)
+            .legend_total()
+    };
+    assert_eq!(total(short()), Some(total_of("29.4Gi", Some("64Gi"))));
+    assert_eq!(
+        total(PanelOptions::default()),
+        Some(total_of("29.4GiB", Some("64GiB")))
+    );
+    assert_eq!(
+        total(PanelOptions {
+            decimals: Some(2),
+            ..short()
+        }),
+        Some(total_of("29.40Gi", Some("64.00Gi")))
+    );
+    let si = PanelOptions {
+        scale: Some(thunderbox_core::Scale::Si),
+        ..short()
+    };
+    assert_eq!(total(si), Some(total_of("31.6G", Some("68.7G"))));
+}
+
+#[test]
+fn a_stacked_chart_with_a_hole_in_the_newest_column_adds_the_newest_value_of_each_series() {
+    let stamps: Vec<i64> = (0..3).map(|s| T - 2000 + s * 1000).collect();
+    let apps = Frame::new(vec![
+        Field::time("time", stamps.clone()),
+        Field::f64("apps", vec![Some(20.3 * GI), Some(20.3 * GI), None]).with_config(unit("bytes")),
+    ]);
+    let cache = Frame::new(vec![
+        Field::time("time", stamps),
+        Field::f64("cache", vec![Some(9.1 * GI); 3]).with_config(unit("bytes")),
+    ]);
+    let frames = [apps, cache];
+    let theme = Theme::default();
+    let chart = TimeSeriesPanel::new("ram", PanelData::Frames(&frames), &theme)
+        .options(short())
+        .stack_series(true);
+    let names: Vec<(String, String)> = chart
+        .legend_entries()
+        .into_iter()
+        .map(|entry| (entry.name, entry.value))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("cache".into(), "9.1Gi".into()),
+            ("apps".into(), "20.3Gi".into())
+        ]
+    );
+    assert_eq!(chart.legend_total(), Some(total_of("29.4Gi", None)));
+}
+
+#[test]
+fn a_stacked_chart_adds_a_value_below_zero_as_zero() {
+    let memory = flat(&[
+        ("apps", unit("bytes"), 20.3),
+        ("cache", unit("bytes"), -1.0),
+    ]);
+    let theme = Theme::default();
+    let chart = TimeSeriesPanel::new("ram", PanelData::Frames(&memory.frames), &theme)
+        .options(short())
+        .stack_series(true);
+    assert_eq!(chart.legend_total(), Some(total_of("20.3Gi", None)));
+}
+
+#[test]
+fn a_chart_with_no_value_shows_the_title_alone() {
+    let frames = [Frame::new(vec![
+        Field::time("time", vec![T - 1000, T]),
+        Field::f64("apps", vec![None, None]),
+    ])];
+    let theme = Theme::default();
+    let chart = TimeSeriesPanel::new("ram", PanelData::Frames(&frames), &theme)
+        .options(short())
+        .stack_series(true);
+    assert_eq!(chart.legend_total(), None);
+    // A diverging chart with no series above the zero line has no total.
+    let mut below = unit("bytes");
+    below.below = Some(true);
+    let memory = flat(&[("out", below, 2.0)]);
+    let chart = TimeSeriesPanel::new("net", PanelData::Frames(&memory.frames), &theme)
+        .options(short())
+        .diverging(true);
+    assert_eq!(chart.legend_total(), None);
+    // A panel that keeps a chart with no value draws its title alone.
+    let memory = Memory {
+        frames: frames.to_vec(),
+        targets: vec![Some("apps")],
+    };
+    let charts = [StripChart::new("ram", &["apps"]).options(short())];
+    for width in 12..=60 {
+        let buf = draw_with(&memory, &charts, width, 14, |panel| panel);
+        let found = rows_of(&buf);
+        assert!(
+            found.iter().all(|row| !row.contains("Gi")),
+            "No total stands with no value. {found:#?}"
+        );
+    }
 }
 
 #[test]

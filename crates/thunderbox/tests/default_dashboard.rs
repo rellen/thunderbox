@@ -1378,8 +1378,20 @@ async fn the_panel_memory_shows_the_chart_ram_and_a_note_for_the_other_charts() 
     let rows = rows_of_the_panel(&screen, "memory");
     let dump = rows.join("\n");
     // The panel is 36 cells wide. The names of four bands do not fit in the
-    // header, so the header keeps the four marks (ADR 0149, decision 12).
-    assert!(rows[1].contains("│ram ■■■■"), "{dump}");
+    // header, so the header shows the title, the total, and the top. The data
+    // source testdata declares 16 Gi as the total memory (ADR 0154).
+    let header = rows[1].split('│').nth(2).unwrap_or_default().trim_end();
+    let total = header
+        .strip_prefix("ram ")
+        .and_then(|rest| rest.strip_suffix("Gi of 16Gi"))
+        .unwrap_or_else(|| panic!("The header must hold the total and the top. {dump}"));
+    assert!(
+        total
+            .parse::<f64>()
+            .is_ok_and(|value| (0.0..=16.0).contains(&value)),
+        "The total must be a number of gibibytes under 16. {header:?}"
+    );
+    assert!(!dump.contains("■■"), "{dump}");
     assert!(!dump.contains("pressure"), "{dump}");
     assert!(
         rows.last().unwrap().ends_with("2 charts do not fit.╯"),

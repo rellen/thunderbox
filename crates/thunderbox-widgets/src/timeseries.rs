@@ -95,6 +95,18 @@ pub(crate) struct LegendEntry {
     pub(crate) value: String,
 }
 
+/// The total of a chart and the top of its axis of values, as text.
+///
+/// A strip panel writes these in the header row of a chart that drops the
+/// names of its series (ADR 0154 in `docs/contributor/adr`).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LegendTotal {
+    /// The text of the total, in the format of the axis of values.
+    pub(crate) sum: String,
+    /// The text of the top of the axis, or `None` when no limit states it.
+    pub(crate) top: Option<String>,
+}
+
 impl<'a> TimeSeriesPanel<'a> {
     /// Returns a panel that uses the default settings.
     pub fn new(title: &'a str, data: PanelData<'a>, theme: &'a Theme) -> Self {
@@ -176,6 +188,68 @@ impl<'a> TimeSeriesPanel<'a> {
         } else {
             entries.collect()
         }
+    }
+
+    /// Returns the total of the chart and the top of its axis of values, or
+    /// `None` when the chart holds no total.
+    ///
+    /// The total follows these rules (ADR 0154 in `docs/contributor/adr`):
+    ///
+    /// - A stacked chart adds the newest value of each series. That sum is
+    ///   the top edge of the stack. A series with a hole in its newest column
+    ///   adds its newest value that exists, as its entry in the header does.
+    ///   A value below 0 adds 0, as the stack does.
+    /// - A chart that does not stack takes the newest value of its first
+    ///   series. A diverging chart takes the first series above the zero line,
+    ///   and it holds no total when no series stands above that line.
+    ///
+    /// The top is the `max` of the panel or of the chart. A chart with no such
+    /// limit takes the `max` that the columns declare. A diverging chart reads
+    /// the columns above the zero line only. The top of a chart with no limit
+    /// of either kind is `None`. The round end of the data is not a fact of
+    /// the machine. The total and the top take the format of the axis
+    /// of values.
+    pub(crate) fn legend_total(&self) -> Option<LegendTotal> {
+        let PanelData::Frames(frames) = self.data else {
+            return None;
+        };
+        let plot = collect(frames)?;
+        let format = self.options.format_for(&plot.config);
+        let diverges = self.diverges(&plot);
+        let newest = |series: &Series| {
+            series
+                .points
+                .iter()
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|point| point.1)
+        };
+        let sum = if self.stack_series && !diverges {
+            plot.series
+                .iter()
+                .filter_map(newest)
+                .map(|value| value.max(0.0))
+                .sum()
+        } else {
+            newest(plot.series.iter().find(|series| !series.below)?)?
+        };
+        let declared = if diverges {
+            plot.series
+                .iter()
+                .filter(|series| !series.below)
+                .filter_map(|series| series.declared_max)
+                .reduce(f64::max)
+        } else {
+            plot.declared_y[1]
+        };
+        let (_, stated) = self.options.limits_of_panel(&plot.config);
+        let top = stated
+            .or(declared)
+            .filter(|value| value.is_finite())
+            .map(|value| format.text(value));
+        Some(LegendTotal {
+            sum: format.text(sum),
+            top,
+        })
     }
 
     /// Returns the points to draw and the present moment, or the empty plot

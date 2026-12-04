@@ -235,6 +235,7 @@
   - [ADR 0151: The program restores the terminal when a signal stops it](contributor/adr/0151-the-program-restores-the-terminal-when-a-signal-stops-it.md)
   - [ADR 0152: The built-in dashboard shows the memory in a strip panel](contributor/adr/0152-the-built-in-dashboard-shows-the-memory-in-a-strip-panel.md)
   - [ADR 0153: The built-in memory panel splits the memory in use, and it drops the swap traffic](contributor/adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md)
+  - [ADR 0154: A header of a strip chart that drops its names shows the title and the total](contributor/adr/0154-a-header-of-a-strip-chart-that-drops-its-names-shows-the-title-and-the-total.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

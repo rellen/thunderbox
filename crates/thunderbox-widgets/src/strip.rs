@@ -24,7 +24,7 @@ pub use thunderbox_core::EmptyChart;
 
 use crate::panel::{NO_DATA, clip, frames_or_message, panel_block, render_message};
 use crate::table::{Counted, dropped_text};
-use crate::timeseries::LegendEntry;
+use crate::timeseries::{LegendEntry, LegendTotal};
 use crate::{
     ClockZone, Marker, PanelData, PanelOptions, Theme, TimeLabels, TimeSeriesPanel, draws_a_panel,
 };
@@ -130,7 +130,9 @@ impl<'a> StripChart<'a> {
 /// The rules of the panel:
 ///
 /// - Each chart takes one header row above its plot. The row holds the title
-///   of the chart, and the name and the newest value of each series.
+///   of the chart, and the name and the newest value of each series. A row
+///   with no room for the names holds the title, the total, and the top of
+///   the axis.
 /// - The line of the value axis of every chart stands in one column. The
 ///   panel measures the labels of every chart, and it gives the widest width
 ///   to each chart.
@@ -492,14 +494,23 @@ pub(crate) fn columns(inner: Rect, width: u16, axis: ChartAxis) -> (u16, Option<
 
 /// Returns the text of a header row that fits `width` cells.
 ///
-/// The full form holds the title, and for each series a mark in the colour of
-/// the series, its name, and its value: `ram ■used 9.6Gi ■cache 3.7Gi`. A
-/// form that does not fit drops the values first, then the names, then the
-/// marks: `ram ■used ■cache`, `ram ■■`, and `ram`. A title that does not fit
-/// alone takes the cut of [`clip`].
+/// The function returns the first of these forms that fits:
+///
+/// 1. The full form holds the title, and for each series a mark in the colour
+///    of the series, its name, and its value: `ram ■cache 9.1Gi ■apps 20.3Gi`.
+/// 2. The form of names drops the values: `ram ■cache ■apps`.
+/// 3. The form of the total holds the title, the total, and the top of the
+///    axis: `ram 29.4Gi of 64Gi`. A chart with no top skips this form.
+/// 4. The form of the total alone drops the top: `ram 29.4Gi`.
+/// 5. The title alone: `ram`.
+///
+/// A header never draws the marks with no names, because colours with no
+/// names tell a reader nothing. A title that does not fit alone takes the
+/// cut of [`clip`]. A chart with no total skips the forms 3 and 4.
 pub(crate) fn header(
     title: &str,
     entries: &[LegendEntry],
+    total: Option<&LegendTotal>,
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
@@ -535,18 +546,22 @@ pub(crate) fn header(
         }
         spans
     };
-    let marks = {
+    let with_total = |top: bool| {
+        let total = total?;
         let mut spans = Vec::new();
         lead(&mut spans);
-        if !entries.is_empty() {
-            gap(&mut spans);
+        gap(&mut spans);
+        match (&total.top, top) {
+            (Some(top), true) => spans.push(text(format!("{} of {top}", total.sum))),
+            (None, true) => return None,
+            (_, false) => spans.push(text(total.sum.clone())),
         }
-        spans.extend(entries.iter().map(mark));
-        spans
+        Some(spans)
     };
     let mut alone = Vec::new();
     lead(&mut alone);
-    for spans in [full, names, marks, alone] {
+    let forms = [Some(full), Some(names), with_total(true), with_total(false)];
+    for spans in forms.into_iter().flatten().chain([alone]) {
         let line = Line::from(spans);
         if line.width() <= width {
             return line;
@@ -669,6 +684,7 @@ impl StripPanel<'_> {
         let text = header(
             title,
             &chart.legend_entries(),
+            chart.legend_total().as_ref(),
             usize::from(width),
             self.theme,
         );

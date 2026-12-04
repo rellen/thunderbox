@@ -151,7 +151,10 @@ grid = { x = 0, y = 0, w = 12, h = 16 }
 
 ## Read the panel
 
-- The header row of each chart names each series, with its newest value.
+- The header row of each chart names each series, with its newest value. A
+  chart with no room for the names shows its total, for example
+  `ram 34.9Gi of 64Gi`. The page [Strip panel](../reference/panels/strip.md#total-in-the-header)
+  states the forms.
 - Only the last chart draws the axis of time. Its labels name the window of
   every chart.
 - A short panel shows the first charts that fit. A note on the bottom border

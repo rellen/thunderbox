@@ -126,10 +126,43 @@ of the series, and its newest value:
 - The value takes the unit and the format of the labels of the axis of values
   of the chart.
 - A stacked chart names the top band first.
-- A header that does not fit drops the values first, then the names, and then
-  the marks: `ram ■used ■cache`, `ram ■■`, and `ram`. A title that does not
-  fit alone loses its end, and a full stop marks the cut.
+- A header that does not fit drops the values first, then the names, then the
+  top of the axis, and then the total. The section [Total in the header](#total-in-the-header)
+  states the forms. A title that does not fit alone loses its end, and a full
+  stop marks the cut.
 - The header is the legend of the chart, so no chart draws a legend box.
+
+## Total in the header
+
+A header that has no room for the names of the series shows the title and the
+total. The header takes the first of these forms that fits its row:
+
+| form | example |
+|---|---|
+| The title, and for each series its mark, its name, and its value. | `ram ■cache 9.1Gi ■wired 5.5Gi ■apps 20.3Gi` |
+| The title, and for each series its mark and its name. | `ram ■cache ■wired ■apps` |
+| The title, the total, and the top of the axis. | `ram 34.9Gi of 64Gi` |
+| The title and the total. | `ram 34.9Gi` |
+| The title alone. | `ram` |
+
+A header never draws the marks with no names. The rules of the total:
+
+- The total of a stacked chart is the sum of the newest values of its series.
+  That sum is the top edge of the stack. A value below 0 adds 0. A series with
+  a hole in its newest column adds its newest value that exists. The full form
+  shows that value beside the name of the series.
+- The total of a chart that does not stack is the newest value of its first
+  series. A diverging chart takes the first series above the zero line.
+- A chart that holds no value shows no total. Its header then skips the third
+  form and the fourth form.
+- The top is the `max` that the chart states, or else the `max` of the panel.
+  When neither states a `max`, the top is the `max` that the columns of the
+  data source declare. A diverging chart reads the columns above the zero
+  line. A chart with no `max` of any kind shows no top. The round end of the
+  data is not a top, because it is not a fact of the machine.
+- The total and the top take the unit and the format of the labels of the axis
+  of values of the chart. The header of every chart of the panel follows these
+  rules.
 
 ## Label column
 
