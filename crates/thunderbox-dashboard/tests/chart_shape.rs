@@ -486,6 +486,11 @@ async fn a_chart_with_an_axis_inside_the_plot_holds_a_point_in_each_column_of_it
     // cells, which are 196 columns of dots. After `set_panel_area`, the runtime
     // must ask the data source for that many columns. It must not ask for the
     // range of a label column, because the chart draws no such column.
+    //
+    // The test reads every row of the plot, and it accepts any braille
+    // character. The value of a column can lie near 0, and then the fill of
+    // that column holds the bottom rows alone. A fixed window keeps the values
+    // the same at each run.
     let lines = "step = \"round\"\naxis = \"inside\"";
     let dashboard = dashboard(lines);
     let registry =
@@ -498,21 +503,29 @@ async fn a_chart_with_an_axis_inside_the_plot_holds_a_point_in_each_column_of_it
     .expect("The runtime must start.");
     runtime.set_panel_area(Size::new(AREA.width, AREA.height));
     runtime.set_time_range(TimeRange {
-        from: RelativeTime::Offset(-60_000),
-        to: RelativeTime::Now,
+        from: RelativeTime::Absolute(START),
+        to: RelativeTime::Absolute(START + 60_000),
     });
     settle(&runtime).await;
     let mut buf = Buffer::empty(AREA);
     DashboardView::new().render(&dashboard, &runtime.snapshot(), AREA, &mut buf);
-    // The row above the bottom label holds the fill of each column that holds
-    // a point.
-    let y = row_of_the_bottom_label(&buf) - 1;
+    // The plot ends at the row of the bottom label, and it starts below the
+    // title row.
+    let last = row_of_the_bottom_label(&buf);
     let empty: Vec<u16> = (1..AREA.width - 1)
-        .filter(|&x| buf[(x, y)].symbol() == " ")
+        .filter(|&x| {
+            !(1..=last).any(|y| {
+                buf[(x, y)]
+                    .symbol()
+                    .chars()
+                    .next()
+                    .is_some_and(|c| ('\u{2800}'..='\u{28FF}').contains(&c) && c != '\u{2800}')
+            })
+        })
         .collect();
     assert!(
         empty.is_empty(),
-        "{} cells of the plot hold no point. {empty:?}",
+        "{} columns of the plot hold no point. {empty:?}",
         empty.len()
     );
 }
