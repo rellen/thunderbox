@@ -665,10 +665,14 @@ part reads `reduce`, because a value part always shows the last number.
   count. A panel that states no such count drops at least two cells with its
   note, because the note takes one row. The singular sentence follows the rule
   that the other panels use.
-- A chart that is 4 cells wide shows 8 points with the marker `braille`. The
-  runtime asks the data source for the points of the width of the whole panel
-  (ADR 0023). A chart therefore shows the end of the window, and not the whole
-  window.
+- A chart puts each point in the column of dots of its moment, so it shows
+  the whole window at each width (ADR 0155). A chart that is 4 cells wide holds
+  8 columns of dots with the marker `braille`. One column of dots can then
+  hold several points.
+- A panel with no window keeps the older rule. A program that embeds the panel
+  and states no window gets this rule. A chart then draws the most recent
+  points that fit, one in each column of dots. A chart that is 4 cells wide
+  therefore shows the last 8 points, and not a fixed span of time.
 
 ## Pages that give the reason
 
