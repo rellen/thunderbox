@@ -80,6 +80,9 @@ title = "memory"
 kind = "strip"
 short = true
 empty_chart = "leaves"
+# The labels of the axis of time stand in the line of that axis, so the plot
+# takes the row below the line.
+time_labels = "in the line"
 grid = { x = 0, y = 7, w = 8, h = 6 }
 [[panel.target]]
 name = "apps"

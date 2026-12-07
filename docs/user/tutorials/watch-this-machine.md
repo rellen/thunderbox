@@ -93,8 +93,10 @@ The top row holds two panels:
 The middle row holds three panels:
 
 - The panel `memory` is a strip panel, which draws several charts inside one
-  border. On a terminal of 110 by 32 cells it shows the chart `ram` and a note
-  on its bottom border, such as `2 charts do not fit.`. The chart `ram` stacks
+  border. On a terminal of 110 by 32 cells it shows the charts `ram` and `swap`,
+  and a note on its bottom border, such as `1 chart does not fit.`. The panel
+  states `time_labels = "in the line"`, so the labels of the axis of time stand
+  in the line of that axis, and the second chart fits. The chart `ram` stacks
   four bands. From the bottom they are the memory of programs (`apps`), the
   wired memory (`wired`), the compressed memory (`compressed`), and the cache
   (`cache`). The first three bands add up to the memory in use. The top of its

@@ -170,7 +170,8 @@ What to expect:
   label leaves first, and then the last label.
 - The labels hold the same texts as the labels below the line.
 
-The built-in dashboard states `time_labels = "in the line"` for its panel `cpu`.
+The built-in dashboard states `time_labels = "in the line"` for its panels
+`cpu`, `user+system`, and `memory`.
 
 ## Pages for the facts and the reasons
 

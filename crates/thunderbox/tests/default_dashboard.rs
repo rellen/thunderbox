@@ -857,15 +857,16 @@ fn only_the_panel_of_the_network_states_the_axis_inside() {
     }
 }
 
-/// The panels `cpu` and `user+system` state `time_labels = "in the line"`, so
-/// their plots take the row of their time labels. No other panel states the field. ADR 0142 in
-/// `docs/contributor/adr` records the decision.
+/// The panels `cpu`, `user+system`, and `memory` state `time_labels = "in the
+/// line"`, so their plots take the row of their time labels. No other panel
+/// states the field. ADR 0142 and ADR 0162 in `docs/contributor/adr` record the
+/// decision.
 #[test]
-fn only_the_panels_cpu_and_user_and_system_state_the_time_labels_in_the_line() {
+fn only_the_panels_cpu_and_user_and_system_and_memory_state_the_time_labels_in_the_line() {
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
     for panel in &dashboard.panels {
-        let expected = ["cpu", "user+system"]
+        let expected = ["cpu", "user+system", "memory"]
             .contains(&panel.title.as_str())
             .then_some(thunderbox_core::TimeLabelPlace::InTheLine);
         assert_eq!(panel.time_labels, expected, "The panel {:?}.", panel.title);
@@ -1384,10 +1385,11 @@ fn axis_columns(rows: &[String]) -> std::collections::BTreeSet<usize> {
         .collect()
 }
 
-/// The panel `memory` of the `app` scene shows the chart `ram` and a note that
-/// counts the two other charts. The key `z` shows them all.
+/// The panel `memory` of the `app` scene shows the charts `ram` and `swap`, and
+/// a note that counts the chart `pressure`. The labels of the time stand in the
+/// line (ADR 0162), so the second chart fits. The key `z` shows them all.
 #[tokio::test]
-async fn the_panel_memory_shows_the_chart_ram_and_a_note_for_the_other_charts() {
+async fn the_panel_memory_shows_the_charts_ram_and_swap_and_a_note_for_the_other_chart() {
     let screen = draw_the_built_in_dashboard(None).await;
     let rows = rows_of_the_panel(&screen, "memory");
     let dump = rows.join("\n");
@@ -1406,9 +1408,10 @@ async fn the_panel_memory_shows_the_chart_ram_and_a_note_for_the_other_charts() 
         "The total must be a number of gibibytes under 16. {header:?}"
     );
     assert!(!dump.contains("■■"), "{dump}");
+    assert!(dump.contains("│swap ■used"), "{dump}");
     assert!(!dump.contains("pressure"), "{dump}");
     assert!(
-        rows.last().unwrap().ends_with("2 charts do not fit.╯"),
+        rows.last().unwrap().ends_with("1 chart does not fit.╯"),
         "{dump}"
     );
     assert_eq!(axis_columns(&rows).len(), 1, "{dump}");
@@ -1463,5 +1466,35 @@ async fn on_the_full_screen_the_chart_ram_takes_more_rows_than_each_other_chart(
     assert!(
         heights[0] > heights[1] && heights[0] > heights[2],
         "The chart ram must take the most rows. {heights:?}\n{dump}"
+    );
+}
+
+/// The panel `memory` writes its time labels in the line of its axis of time,
+/// in the form `─ -1m ─`. The row below the line belongs to the plot, so the
+/// bottom border follows the line. ADR 0162 in `docs/contributor/adr` records
+/// the decision.
+#[tokio::test]
+async fn the_panel_memory_writes_its_time_labels_in_the_line_of_its_axis_of_time() {
+    let screen = draw_the_built_in_dashboard(None).await;
+    let rows = rows_of_the_panel(&screen, "memory");
+    let dump = rows.join("\n");
+    let line = rows
+        .iter()
+        .position(|row| row.contains('└'))
+        .unwrap_or_else(|| panic!("The panel memory must draw its corner. {dump}"));
+    let labels: Vec<&str> = rows[line]
+        .split([' ', '─', '└', '│'])
+        .filter(|text| !text.is_empty())
+        .collect();
+    assert_eq!(labels, ["-2m", "-1m", "now"], "{dump}");
+    let row = &rows[line];
+    let at = row.find("-1m").expect("The row must hold the label.");
+    assert!(
+        row[..at].ends_with("─ ") && row[at + 3..].starts_with(" ─"),
+        "Line characters must stand on both sides of the label. {row:?}"
+    );
+    assert!(
+        rows[line + 1].starts_with('╰'),
+        "The bottom border follows the line. {dump}"
     );
 }
