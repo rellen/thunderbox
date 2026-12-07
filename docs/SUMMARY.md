@@ -239,6 +239,7 @@
   - [ADR 0155: A small chart draws the whole window across its width](contributor/adr/0155-a-small-chart-draws-the-whole-window-across-its-width.md)
   - [ADR 0156: A dialog asks the person to confirm before the program stops](contributor/adr/0156-a-dialog-asks-the-person-to-confirm-before-the-program-stops.md)
   - [ADR 0158: A chart that colours each cell by its value moves by whole cells](contributor/adr/0158-a-chart-that-colours-each-cell-by-its-value-moves-by-whole-cells.md)
+  - [ADR 0160: The data source sysinfo can state how long it keeps its history](contributor/adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md)
   - [ADR 0162: The panel memory of the built-in dashboard writes its time labels in the line](contributor/adr/0162-the-panel-memory-of-the-built-in-dashboard-writes-its-time-labels-in-the-line.md)
   - [ADR 0163: The time column of the table of the built-in dashboard keeps 8 cells](contributor/adr/0163-the-time-column-of-the-table-of-the-built-in-dashboard-keeps-8-cells.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)

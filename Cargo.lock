@@ -1829,6 +1829,7 @@ dependencies = [
  "sysinfo",
  "thunderbox-core",
  "thunderbox-source",
+ "toml",
 ]
 
 [[package]]

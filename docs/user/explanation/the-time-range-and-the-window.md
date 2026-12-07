@@ -175,13 +175,19 @@ is never less than 250 milliseconds, because the data source takes no sample
 closer than that to the sample before. A dashboard of six panels therefore
 takes one sample for each refresh, and not six.
 
-The store holds at most 4096 samples of each series. A full store drops its
-oldest sample for each new sample. A dashboard that refreshes each second
-therefore keeps a little more than one hour of samples.
+The store keeps each sample for the time that the option `history` of the data
+source states. The default is one hour, and the longest history is 24 hours.
+The refresh interval does not change that time. The store drops each sample
+that is older than that. It counts the age of a sample from the newest sample
+of the same series. A series that gets no new sample therefore keeps its last
+samples until it gets a new sample, or until the program stops. The store lives
+in memory alone, so a restart of the program empties it.
 
-Two effects follow. In the first minutes of each run, each chart draws a short
-line at its right edge. The rest of the window holds no sample. A window far in
-the past holds no sample at all, and each panel then shows `no data`. The
+Three effects follow. In the first minutes of each run, each chart draws a
+short line at its right edge. The rest of the window holds no sample. A window
+that is wider than the history draws only the part that the store holds, and
+the program writes no warning. A window far in the past holds no sample at all,
+and each panel then shows `no data`. The
 list of processes keeps no past at all. It shows `no data` for each window that
 does not hold the most recent sample.
 

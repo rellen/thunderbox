@@ -138,11 +138,81 @@ mod tests {
         );
     }
 
+    /// Runs the query `cpu` of the data source `machine` at the moment `now`.
+    ///
+    /// The function returns the count of samples between the moment 0 and the
+    /// moment 120,000.
+    fn samples(registry: &Registry, runtime: &tokio::runtime::Runtime, now: i64) -> usize {
+        let request = thunderbox_core::QueryRequest {
+            query: thunderbox_core::Query {
+                source: "machine".into(),
+                expr: "cpu".into(),
+            },
+            from: 0,
+            to: 120_000,
+            now,
+            step_ms: 1_000,
+            max_data_points: 1_000,
+        };
+        let source = registry
+            .get("machine")
+            .expect("The registry must hold the source.");
+        let frames = runtime
+            .block_on(source.query(request))
+            .expect("The query must answer.");
+        frames[0].len()
+    }
+
+    #[test]
+    fn build_gives_a_sysinfo_source_the_history_that_its_declaration_states() {
+        let short = build(&dashboard(
+            "[source.machine]\nkind = \"sysinfo\"\nhistory = \"1m\"\n",
+        ))
+        .expect("A history of one minute must load.");
+        let long = build(&dashboard("[source.machine]\nkind = \"sysinfo\"\n")).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+
+        // Each data source takes its first sample at the moment 0.
+        samples(&short, &runtime, 0);
+        samples(&long, &runtime, 0);
+        // The data source takes no second sample within 250 ms of the first.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+
+        assert_eq!(
+            samples(&short, &runtime, 120_000),
+            1,
+            "A history of one minute must drop the sample of two minutes before."
+        );
+        assert_eq!(
+            samples(&long, &runtime, 120_000),
+            2,
+            "The default history of one hour must keep both samples."
+        );
+    }
+
     #[test]
     fn the_dashboard_inside_the_program_names_a_type_that_this_program_makes() {
         let text = include_str!("default.toml");
         let dash = Dashboard::from_toml(text).expect("The dashboard must be correct.");
         build(&dash).expect("The program must be able to make its own data sources.");
+    }
+
+    #[test]
+    fn the_dashboard_inside_the_program_states_no_history() {
+        // The comment above the table [source.machine] of default.toml states
+        // that the built-in dashboard keeps the default history. ADR 0160 in
+        // docs/contributor/adr records that rule.
+        let dash = Dashboard::from_toml(include_str!("default.toml"))
+            .expect("The dashboard must be correct.");
+        let machine = dash
+            .sources
+            .get("machine")
+            .expect("The dashboard must declare the data source machine.");
+        assert!(
+            !machine.options.contains_key("history"),
+            "The built-in dashboard must keep the default history. {:?}",
+            machine.options
+        );
     }
 
     #[cfg(feature = "prometheus")]

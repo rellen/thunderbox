@@ -4,33 +4,112 @@ use std::collections::{BTreeMap, VecDeque};
 
 use thunderbox_core::{TimeGrid, Timestamp};
 
-/// The largest number of samples that one series holds.
+use crate::MIN_SAMPLE_GAP;
+
+/// The history that a store keeps when the declaration states none, in
+/// milliseconds. The value is one hour.
+pub const DEFAULT_HISTORY_MS: i64 = 3_600_000;
+
+/// The shortest history that a declaration can state, in milliseconds. The
+/// value is one minute.
+pub const MIN_HISTORY_MS: i64 = 60_000;
+
+/// The longest history that a declaration can state, in milliseconds. The
+/// value is 24 hours.
 ///
-/// A dashboard that refreshes once a second fills this store in about one hour.
-/// The store then drops its oldest sample for each new one.
-pub const CAPACITY: usize = 4096;
+/// The limit keeps the memory of the store small. At one sample each second,
+/// 24 hours is 86,400 samples of 16 bytes for each series. ADR 0160 in
+/// `docs/contributor/adr` states the total for the built-in dashboard.
+pub const MAX_HISTORY_MS: i64 = 86_400_000;
+
+/// The shortest time between two samples, in milliseconds.
+const GAP_MS: i64 = MIN_SAMPLE_GAP.as_millis() as i64;
 
 /// One series of samples, in the order that the machine produced them.
 type Series = VecDeque<(Timestamp, f64)>;
 
 /// The samples of this machine, by the name of the series.
-#[derive(Debug, Default)]
+///
+/// The store applies two rules to each series:
+///
+/// - The rule of time. A series keeps each sample whose age is from 0 to the
+///   history, and it drops each other sample. The age of a sample is the
+///   moment of the newest sample less the moment of that sample. The newest
+///   sample is the sample that arrived last. A new sample can be earlier than
+///   the newest sample, for example after the clock of the machine moves to
+///   an earlier time. Each sample that is later than the new sample then has
+///   an age below 0, and the series drops it. The samples of a series
+///   therefore stay in the order of time.
+/// - The rule of count. A series holds `history / MIN_SAMPLE_GAP + 1` samples
+///   or fewer. A series that holds that count drops its oldest sample before
+///   it takes a new one.
+///
+/// A sampler that keeps the gap of 250 ms meets both rules at the same sample.
+/// The rule of count therefore drops a sample only when the samples arrive
+/// closer together than that gap. The rule of count keeps the memory of a
+/// series inside a limit that the refresh of a dashboard cannot pass.
+///
+/// The age counts from the newest sample of the same series. A series that
+/// gets no new sample therefore keeps its last samples until it gets a new
+/// sample, or until the program stops.
+///
+/// A series starts at its first sample, and its buffer then doubles as it
+/// fills. A new store therefore reserves no room for a series. ADR 0160 in
+/// `docs/contributor/adr` records the two rules.
+#[derive(Debug)]
 pub struct History {
     series: BTreeMap<String, Series>,
+    /// The history, in milliseconds.
+    keep_ms: i64,
+    /// The largest count of samples that one series holds.
+    max_samples: usize,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self::with_duration(DEFAULT_HISTORY_MS)
+    }
 }
 
 impl History {
-    /// Returns a store that holds no sample.
+    /// Returns a store that holds no sample and keeps one hour of history.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Returns a store that holds no sample and keeps `keep_ms` milliseconds
+    /// of history.
+    ///
+    /// The caller checks the range of the value.
+    pub fn with_duration(keep_ms: i64) -> Self {
+        let max_samples = usize::try_from(keep_ms / GAP_MS)
+            .unwrap_or(usize::MAX)
+            .saturating_add(1);
+        Self {
+            series: BTreeMap::new(),
+            keep_ms,
+            max_samples,
+        }
+    }
+
     /// Adds one sample to one series.
     ///
-    /// The method drops the oldest sample when the series is full.
+    /// The method first drops the samples that the rule of time or the rule of
+    /// count removes. It then adds the sample. The comment of the struct
+    /// states both rules.
     pub fn push(&mut self, name: &str, at: Timestamp, value: f64) {
+        let (keep_ms, max_samples) = (self.keep_ms, self.max_samples);
         let series = self.series.entry(name.to_string()).or_default();
-        if series.len() >= CAPACITY {
+        // The rule of time drops each sample that is later than the new
+        // sample, because its age is below 0. The series is in the order of
+        // time, so each such sample sits at the back.
+        while series.back().is_some_and(|&(newest, _)| newest > at) {
+            series.pop_back();
+        }
+        // The subtraction saturates, because a moment can be any number.
+        while let Some(&(oldest, _)) = series.front()
+            && (at.saturating_sub(oldest) > keep_ms || series.len() >= max_samples)
+        {
             series.pop_front();
         }
         series.push_back((at, value));
@@ -141,12 +220,172 @@ mod tests {
         history
     }
 
+    /// Returns the moment of each sample of the series `cpu`.
+    fn moments(history: &History) -> Vec<Timestamp> {
+        history
+            .range("cpu", Timestamp::MIN, Timestamp::MAX, u32::MAX)
+            .iter()
+            .map(|(at, _)| *at)
+            .collect()
+    }
+
     #[test]
-    fn a_full_series_drops_its_oldest_sample() {
-        let history = filled(CAPACITY + 10);
-        let all = history.range("cpu", 0, Timestamp::MAX, u32::MAX);
-        assert_eq!(all.len(), CAPACITY);
-        assert_eq!(all[0].1, 10.0, "The store must drop the oldest sample.");
+    fn a_new_store_keeps_one_hour_of_samples() {
+        let mut history = History::new();
+        history.push("cpu", 0, 1.0);
+        history.push("cpu", 3_600_000, 2.0);
+        assert_eq!(
+            moments(&history),
+            vec![0, 3_600_000],
+            "The store must keep a sample that is one hour older than the newest sample."
+        );
+        history.push("cpu", 3_600_001, 3.0);
+        assert_eq!(
+            moments(&history),
+            vec![3_600_000, 3_600_001],
+            "The store must drop a sample that is more than one hour older than the newest sample."
+        );
+    }
+
+    #[test]
+    fn a_stated_duration_keeps_each_younger_sample_and_drops_each_older_one() {
+        let mut history = History::with_duration(1_800_000);
+        for second in 0..=3_600 {
+            history.push("cpu", second * 1000, second as f64);
+        }
+        let kept = moments(&history);
+        let expected: Vec<Timestamp> = (1_800..=3_600).map(|second| second * 1000).collect();
+        assert_eq!(
+            kept, expected,
+            "A history of 30 minutes must keep the last 30 minutes and no older sample."
+        );
+    }
+
+    #[test]
+    fn a_sample_after_a_gap_longer_than_the_history_drops_each_older_sample() {
+        // The data source takes a sample only when a query asks for one. A
+        // machine that sleeps for ten minutes therefore gives a gap of ten
+        // minutes between two samples.
+        let mut history = History::with_duration(60_000);
+        for second in 0..60 {
+            history.push("cpu", second * 1000, 1.0);
+        }
+        history.push("cpu", 600_000, 2.0);
+        assert_eq!(
+            moments(&history),
+            vec![600_000],
+            "One new sample must drop each sample that is older than the history."
+        );
+    }
+
+    #[test]
+    fn a_sample_from_before_the_newest_sample_drops_each_later_sample() {
+        // The clock of the machine moves from the moment 600 s to the moment
+        // 480 s. The series must then hold no sample from the time before
+        // that move, and it must hold the new samples in the order of time.
+        let mut history = History::with_duration(60_000);
+        for second in 0..=600 {
+            history.push("cpu", second * 1000, 1.0);
+        }
+        history.push("cpu", 480_000, 2.0);
+        assert_eq!(
+            moments(&history),
+            vec![480_000],
+            "A sample at an earlier moment must drop each sample after that moment."
+        );
+        for second in 481..=600 {
+            history.push("cpu", second * 1000, 2.0);
+        }
+        let expected: Vec<Timestamp> = (540..=600).map(|second| second * 1000).collect();
+        assert_eq!(
+            moments(&history),
+            expected,
+            "The series must hold the last minute of the new samples alone."
+        );
+    }
+
+    #[test]
+    fn a_sample_at_the_moment_of_the_newest_sample_drops_no_sample() {
+        // A caller can pass the same moment to two queries. The older sample
+        // then has an age of 0, and the rule of time keeps it.
+        let mut history = History::with_duration(60_000);
+        history.push("cpu", 1_000, 1.0);
+        history.push("cpu", 1_000, 2.0);
+        assert_eq!(
+            history.range("cpu", Timestamp::MIN, Timestamp::MAX, u32::MAX),
+            vec![(1_000, 1.0), (1_000, 2.0)],
+            "A sample with an age of 0 must stay."
+        );
+    }
+
+    #[test]
+    fn a_fast_sampler_meets_the_limit_of_count() {
+        // A history of one minute holds 60,000 / 250 + 1 = 241 samples or
+        // fewer. These samples stand 1 millisecond apart, so the rule of time
+        // drops none of them.
+        let mut history = History::with_duration(60_000);
+        for i in 0..1000 {
+            history.push("cpu", i, i as f64);
+        }
+        let kept = history.range("cpu", Timestamp::MIN, Timestamp::MAX, u32::MAX);
+        assert_eq!(kept.len(), 241, "The rule of count must limit the series.");
+        assert_eq!(kept[0].1, 759.0, "The store must drop the oldest samples.");
+        assert_eq!(kept[240].1, 999.0, "The store must keep the newest sample.");
+    }
+
+    #[test]
+    fn a_sampler_at_the_shortest_gap_fills_the_limit_of_count_exactly() {
+        // A sampler that keeps the gap of 250 ms meets both rules at the same
+        // sample. The limit of count then drops no sample that the rule of
+        // time keeps.
+        let mut history = History::with_duration(60_000);
+        for i in 0..=480 {
+            history.push("cpu", i * 250, i as f64);
+        }
+        let kept = moments(&history);
+        let expected: Vec<Timestamp> = (240..=480).map(|i| i * 250).collect();
+        assert_eq!(
+            kept, expected,
+            "The store must keep each sample of the last minute and no older sample."
+        );
+    }
+
+    #[test]
+    fn a_full_series_does_not_grow_its_buffer_past_the_limit_of_count() {
+        // A history of 63,750 ms holds 63,750 / 250 + 1 = 256 samples or fewer.
+        // The buffer doubles from 4 to 256. Assume that a series takes a new
+        // sample before it drops the oldest one. It then holds 257 samples for
+        // a moment, and its buffer doubles again to 512.
+        let mut history = History::with_duration(63_750);
+        for i in 0..1000 {
+            history.push("cpu", i, i as f64);
+        }
+        let series = &history.series["cpu"];
+        assert_eq!(
+            series.len(),
+            256,
+            "The rule of count must limit the series."
+        );
+        assert!(
+            series.capacity() < 512,
+            "The buffer must not grow past the limit of count. {}",
+            series.capacity()
+        );
+    }
+
+    #[test]
+    fn a_series_allocates_nothing_before_its_first_sample() {
+        let mut history = History::with_duration(86_400_000);
+        assert!(
+            history.series.is_empty(),
+            "A new store must hold no series, so it holds no buffer."
+        );
+        history.push("cpu", 0, 1.0);
+        let capacity = history.series["cpu"].capacity();
+        assert!(
+            capacity < 1024,
+            "The first sample must not reserve the room of the whole history. {capacity}"
+        );
     }
 
     #[test]

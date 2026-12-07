@@ -910,8 +910,11 @@ of this step. The program rejects each of these faults:
 - an option holds a value that its data source cannot read.
 
 The reason of a fault of this step starts with `The dashboard is not correct.`
-Two faults are the exception. They are a duration of the wrong form, and a
-duration that does not fit. The reason of each starts with `The time value`.
+Two faults of the data source `prometheus` are the exception. They are a
+duration of the wrong form, and a duration that does not fit. The reason of
+each starts with `The time value`. The option `history` of the data source
+`sysinfo` has no such exception. Its error names the option, the value, and
+the range.
 
 The page [The data sources](data-sources/README.md) lists the options of each
 kind, and the text of each error.

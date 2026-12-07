@@ -275,6 +275,9 @@ word pair that no dictionary entry explains.
 |---|---|
 | `line up` | `start at the same cell` |
 | `fall back to` | `take` |
+| `hold to`, as in `hold each series to two rules` | `apply to` |
+| `hold down`, as in `hold the memory down` | `limit` |
+| `pass on`, as in `pass on an error` | `return` |
 
 Add a row when a reviewer finds another phrase.
 
@@ -682,7 +685,7 @@ kilobytes to 204 kilobytes today, and `demo.gif` holds the largest of those. ADR
 command measures a picture against the limit, and the workflow reads no file of
 `docs/media`. Measure the picture yourself after you record a scene.
 
-Two settings hold the size down. `--fps-cap 10` is the first, and the section
+Two settings limit the size. `--fps-cap 10` is the first, and the section
 "The commands" below gives it. The list `steps` of the scene is the second. A
 scene that sends more keys records more frames, and it therefore writes a larger
 picture.

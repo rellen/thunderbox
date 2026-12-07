@@ -8,6 +8,7 @@ title_padding = "corners"
 from = "now-2m"
 to = "now"
 
+# The table states no option history, so the store keeps the default of 1h.
 [source.machine]
 kind = "sysinfo"
 

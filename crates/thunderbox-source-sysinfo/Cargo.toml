@@ -18,6 +18,9 @@ sysinfo = "0.38.4"
 # no `unsafe` code. The crate `crossterm` already uses `rustix`, so the lock file
 # holds no new package.
 rustix = { version = "1", features = ["param"] }
+# The option `history` of a declaration is a value of TOML. The lock file
+# already holds `toml`, because `thunderbox-core` uses it.
+toml = { workspace = true }
 
 # The module `macos_vm` calls the kernel of macOS through `libc`. The lock file
 # already holds `libc`, because `sysinfo` uses it, so it gains no package.

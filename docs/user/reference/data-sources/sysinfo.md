@@ -15,13 +15,45 @@ kind = "sysinfo"
 
 ## Options
 
-The data source takes no option. It ignores the field `url`. Any other field
-gives this error. The program writes it under the line
-`The program cannot make the data sources of the dashboard.`
+| option | type | default | what it states |
+|---|---|---|---|
+| `history` | a duration from `"1m"` to `"24h"` | `"1h"` | The data source keeps each sample for this time. The section [Store of samples](#store-of-samples) states the rules. |
 
+The example below keeps 4 hours of samples. It is a part of a dashboard file,
+and it does not load alone. The file also needs a `title`.
+
+```toml
+[source.machine]
+kind = "sysinfo"
+history = "4h"
 ```
-The dashboard is not correct. a sysinfo source has no option "NAME"; it reads the machine that the program runs on
-```
+
+- The data source ignores the field `url`.
+- The option `history` takes the form of the other durations of a dashboard
+  file, for example `"30m"`, `"4h"`, or `"1d"`. The page
+  [Time ranges](../time-ranges.md#form-of-a-duration) states that form.
+- The range holds both of its ends. `"24h"` and `"1d"` state the same
+  duration.
+- The range stops at 24 hours, because the store lives in memory. The section
+  [Memory of the store](#memory-of-the-store) states the cost.
+
+### Errors of the options
+
+| fault | the text of the error |
+|---|---|
+| The table holds another option. | `a sysinfo source has no option "NAME"; it takes history` |
+| The option `history` holds a value that is not text. | `the option history of a sysinfo source holds 60, and the value must be a duration from 1m to 24h` |
+| The option `history` holds a text that is not a duration. | `the option history of a sysinfo source holds "soon", and the value must be a duration from 1m to 24h.` and the reason |
+| The option `history` holds a duration outside the range. | `the option history of a sysinfo source holds "25h", and the value must be a duration from 1m to 24h` |
+
+The program writes `The dashboard is not correct.` before each text of the
+table. The message of each of these errors starts with the line
+`Error: The program cannot make the data sources of the dashboard.` The program
+writes the error before it opens the terminal.
+
+Each text names the value that the file holds. The reason of a text that is not
+a duration comes from the reader of durations. The text `"soon"` gives the
+reason `The text does not start with a whole number.`
 
 ## Queries
 
@@ -310,11 +342,39 @@ so this data source keeps a store of samples.
   dashboard.
 - The data source takes no more than one sample in 250 milliseconds. The panels
   of one set of queries therefore share one sample.
-- The store holds nothing from before the program started. A window that ends
-  before the first sample shows `no data`.
-- Each series holds 4096 samples or fewer. A full series drops its oldest
-  sample for each new sample. A dashboard that refreshes each second fills a
-  series in about one hour.
+- The store lives in memory alone. It holds nothing from before the program
+  started, and a restart of the program empties it. A window that ends before
+  the first sample shows `no data`.
+- The option `history` states how long the store keeps each sample. The
+  default is 1 hour. Two rules limit each series:
+  - The rule of time. A series keeps each sample whose age is from 0 to the
+    history, and it drops each other sample. The age of a sample is the time
+    from that sample to the newest sample of the series. The newest sample is
+    the sample that arrived last. A sample has an age below 0 when it is later
+    than the newest sample. That case occurs after the clock of the machine
+    moves to an earlier time. The samples of each series therefore stay in the
+    order of time.
+  - The rule of count. A series holds the history divided by 250
+    milliseconds, plus one, samples or fewer. A full series drops its oldest
+    sample for each new sample. A history of 1 hour holds 14,401 samples or
+    fewer.
+- The rule of count drops a sample only when two samples arrive closer
+  together than 250 milliseconds. The first query of `temperature.cores` is
+  one such case, because it takes a sample at once.
+- The rule of time does not depend on the field `refresh`. A history of 1 hour
+  keeps 3,601 samples at a refresh of 1 second, and 361 samples at a refresh
+  of 10 seconds.
+- A time range that is wider than the history draws the part of the range that
+  the store holds. The rest of each chart stays empty. The program writes no
+  error and no warning for such a range. A series that gets a sample at each
+  refresh keeps one hour with the default history. A range of `now-6h`
+  therefore draws such a series in one hour or less at the right edge of each
+  chart.
+- The age counts from the newest sample of the same series. A series that gets
+  no new sample keeps its last samples until it gets a new sample, or until the
+  program stops. A chart of such a series then draws no sample near its right
+  edge. The signals `swap` and `swap.bytes` are an example. A sample writes
+  them only while the machine has a swap area.
 - A window can hold more samples than the point limit of the panel. The data
   source then divides the window into steps. The width of a step is the width
   of the window divided by the point limit. The steps do not move with the
@@ -326,6 +386,39 @@ so this data source keeps a store of samples.
   window belong to it. A step that holds no sample gives no point.
 - A window can hold no more samples than the point limit. The query then
   returns each sample with its own time.
+
+### Memory of the store
+
+One sample takes 16 bytes. The buffer of a series doubles as it fills, so its
+room is the smallest power of 2 that holds the count of samples. A new series
+reserves no room before its first sample.
+
+| history | refresh | samples of one series | buffer of one series |
+|---|---|---|---|
+| `"1h"`, the default | `"1s"` | 3,601 | 64 KiB |
+| `"1h"`, the default | `"250ms"` | 14,401 | 256 KiB |
+| `"24h"` | `"1s"` | 86,401 | 2 MiB |
+| `"24h"` | `"250ms"` | 345,601 | 8 MiB |
+
+The store holds one series for each signal that a sample writes. A sample
+writes each signal except the temperature. It writes the temperature of each
+core only after a query of `temperature.cores`. The built-in dashboard asks for
+the temperature. It then keeps 17 series and two series for each core on
+Linux. It keeps 16 series and two series for each core on macOS, because macOS
+gives no pressure. The count is lower on a machine with no swap area.
+
+On a machine with 8 cores and a swap area that runs Linux, the store
+therefore holds 33 series. At a refresh of 1 second, the store of the built-in
+dashboard then takes these buffers:
+
+- about 2.1 MiB with the default history of 1 hour;
+- 66 MiB with a history of 24 hours.
+
+The same machine at a refresh of 250 milliseconds and a history of 24 hours
+takes 264 MiB. A longer history costs more in proportion, so the range of the
+option stops at 24 hours.
+
+### Signals that need two samples
 
 Some signals need two samples:
 
@@ -463,3 +556,6 @@ The data source states no longest wait. thunderbox therefore waits 60 seconds.
   states why one module of the data source holds `unsafe` code for macOS.
 - [Architecture decision record 0083](../../../contributor/adr/0083-a-column-can-hold-identifiers.md)
   states why the number of a process is an identifier.
+- [Architecture decision record 0160](../../../contributor/adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md)
+  states why the option `history` states a duration, and why its range stops
+  at 24 hours.

@@ -6,7 +6,10 @@ its data from data sources that a person can add.
 
 **What thunderbox is not:** a place to store data. thunderbox stores a dashboard,
 and it never stores a measurement. The system that thunderbox queries keeps the
-measurements, and that system decides how long to keep them.
+measurements, and that system decides how long to keep them. The data source
+sysinfo is the one exception. It keeps its samples in memory for the time that
+its option `history` states, and it writes no sample to a disk. Section 9
+states the rules.
 
 This document describes the parts of the program and how they fit together. It
 states no decision of its own. Each decision has a record in [the folder of the
@@ -768,9 +771,20 @@ microseconds before the grid and 36 with it. A chart of 110 by 32 cells took
 [The research](research.md) records the evidence for each library. These
 records govern the data sources that exist:
 
-- sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md);
+- sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md), [0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md);
 - prometheus: [0033](adr/0033-no-text-writes-the-password-of-an-address.md), [0064](adr/0064-plain-http-needs-no-ca-file.md);
 - more than one data source on one dashboard: [0034](adr/0034-a-dashboard-reads-more-than-one-data-source.md).
+
+The data source sysinfo is the one data source that keeps samples. Its store
+lives in memory, and a restart of the program empties it. The option `history`
+of its declaration states how long the store keeps each sample: a duration from
+`1m` to `24h`, and `1h` by default. `History` in
+`crates/thunderbox-source-sysinfo/src/history.rs` holds two rules. A series
+drops each sample that is older than the history, and each sample that is later
+than a new sample. A series holds the history divided by `MIN_SAMPLE_GAP`, plus
+one, samples or fewer.
+[ADR 0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md)
+records the rules.
 
 ## 10. The program, and the keys
 
@@ -1003,7 +1017,8 @@ documents of each feature that exists.
 | the marker | [how-to](../user/how-to/change-the-glyph-of-a-chart.md) | 0009 |
 | the field `marker` of the dashboard and of a time series panel, which states the marker of a chart | [reference of the dashboard file](../user/reference/dashboard-file.md#field-marker), [reference of the panel](../user/reference/panels/timeseries.md#field-marker), [how-to](../user/how-to/change-the-glyph-of-a-chart.md#start-with-a-glyph-that-the-file-states), [reference](../user/reference/command-line.md) | 0138 |
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |
-| the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153 |
+| the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160 |
+| the option `history` of the data source sysinfo, which states how long the store keeps each sample | [reference](../user/reference/data-sources/sysinfo.md#options), [store of samples](../user/reference/data-sources/sysinfo.md#store-of-samples), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0160 |
 | the data source prometheus | [tutorial](../user/tutorials/read-a-prometheus-server.md), [how-to](../user/how-to/give-the-prometheus-source-a-ca-file.md), [reference](../user/reference/data-sources/prometheus.md) | 0009, 0033, 0064, 0073 |
 | the data source testdata | [reference](../user/reference/data-sources/testdata.md) | 0010, 0141 |
 | more than one data source | [how-to](../user/how-to/show-two-data-sources-on-one-dashboard.md) | 0034 |

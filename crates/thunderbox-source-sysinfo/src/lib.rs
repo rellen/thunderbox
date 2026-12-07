@@ -18,6 +18,19 @@
 //!   dashboard. A dashboard that refreshes every ten seconds cannot draw a
 //!   change that lasted one second.
 //!
+//! # The history
+//!
+//! The option `history` of a declaration states how long the store keeps each
+//! sample. The value is a duration from `1m` to `24h`, and the default is `1h`.
+//! The store keeps each sample whose age is from 0 to the history, and it drops
+//! each other sample. The age of a sample is the moment of the newest sample of
+//! its series less the moment of that sample. An age below 0 occurs after the
+//! clock of the machine moves to an earlier time. The store also applies a
+//! limit of count, so that samples that arrive faster than `MIN_SAMPLE_GAP`
+//! cannot grow it without end. The store lives in memory alone, so a restart of
+//! the program empties it. ADR 0160 in `docs/contributor/adr` records the
+//! rules.
+//!
 //! # The labels of this data source
 //!
 //! The signal `cpu.cores` returns one series for each core that the machine
@@ -140,13 +153,14 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use thunderbox_core::{
     Error, Field, FieldConfig, Frame, QueryRequest, Result, SourceDecl, Timestamp,
+    parse_duration_ms,
 };
 use thunderbox_source::{DataSource, SourceDescriptor};
 
 /// The type name that a dashboard writes in the `kind` field.
 pub const KIND: &str = "sysinfo";
 
-use crate::history::History;
+use crate::history::{DEFAULT_HISTORY_MS, History, MAX_HISTORY_MS, MIN_HISTORY_MS};
 use crate::process::{PROCESSES, ProcessSampler};
 use crate::sample::{Sampler, Signal, query_names};
 pub use crate::usage::{Usage, UsageReader};
@@ -157,6 +171,51 @@ pub use crate::usage::{Usage, UsageReader};
 /// machine. This limit stops a dashboard of six panels from taking six samples
 /// for one refresh.
 const MIN_SAMPLE_GAP: Duration = Duration::from_millis(250);
+
+/// The name of the option that states how long the store keeps each sample.
+const HISTORY: &str = "history";
+
+/// The range of the option `history`, in the words of an error.
+///
+/// The text names [`MIN_HISTORY_MS`] and [`MAX_HISTORY_MS`] in the units of a
+/// dashboard file.
+const HISTORY_RANGE: &str = "from 1m to 24h";
+
+/// Returns the history that the value of the option `history` states, in
+/// milliseconds.
+///
+/// # Errors
+///
+/// This function returns an error in each of these conditions:
+///
+/// - the value is not a text;
+/// - the text is not a duration;
+/// - the duration is outside the range.
+///
+/// Each error names the option, the value, and the range.
+fn history_ms(value: &toml::Value) -> Result<i64> {
+    // The error writes a text in quotes, as the other errors of an option do.
+    // It writes any other value in its TOML form.
+    let shown = value
+        .as_str()
+        .map_or_else(|| value.to_string(), |text| format!("{text:?}"));
+    let wrong = |reason: &str| {
+        Error::Dashboard(format!(
+            "the option {HISTORY} of a sysinfo source holds {shown}, and the value \
+             must be a duration {HISTORY_RANGE}{reason}"
+        ))
+    };
+    let text = value.as_str().ok_or_else(|| wrong(""))?;
+    let ms = parse_duration_ms(text).map_err(|error| match error {
+        Error::Time { reason, .. } => wrong(&format!(". {reason}")),
+        other => other,
+    })?;
+    if (MIN_HISTORY_MS..=MAX_HISTORY_MS).contains(&ms) {
+        Ok(ms)
+    } else {
+        Err(wrong(""))
+    }
+}
 
 /// A data source that reads the processor, the memory, the network, and the
 /// processes of this machine.
@@ -183,11 +242,19 @@ impl SysinfoSource {
     /// The first query takes the first sample. The processor needs two samples
     /// before it can report a share of use, so the first chart of the processor
     /// holds one point at zero.
+    ///
+    /// The store keeps one hour of history. ADR 0160 in `docs/contributor/adr`
+    /// states that default.
     pub fn new() -> Self {
+        Self::with_history(History::new())
+    }
+
+    /// Returns a data source that holds no sample yet and fills `history`.
+    fn with_history(history: History) -> Self {
         Self {
             inner: Mutex::new(Inner {
                 sampler: Sampler::new(),
-                history: History::new(),
+                history,
                 last_sample: None,
                 processes: ProcessSampler::new(),
             }),
@@ -197,19 +264,33 @@ impl SysinfoSource {
     /// Returns a data source from the declaration in a dashboard.
     ///
     /// This data source reads the machine that the program runs on, so it takes
-    /// no address and no option.
+    /// no address. It reads one option:
+    ///
+    /// - `history`, a duration from `1m` to `24h`. The store keeps each sample
+    ///   for that time. The default is `1h`. ADR 0160 in `docs/contributor/adr`
+    ///   records the option.
     ///
     /// # Errors
     ///
-    /// This function returns an error if the declaration holds an option.
+    /// This function returns an error in each of these conditions:
+    ///
+    /// - the declaration holds an option that is not in the list above;
+    /// - the value of `history` is not a text;
+    /// - the text of `history` is not a duration;
+    /// - the duration of `history` is outside the range.
     pub fn from_declaration(declaration: &SourceDecl) -> Result<Self> {
-        if let Some(key) = declaration.options.keys().next() {
-            return Err(Error::Dashboard(format!(
-                "a sysinfo source has no option {key:?}; it reads the machine \
-                 that the program runs on"
-            )));
+        let mut keep_ms = DEFAULT_HISTORY_MS;
+        for (key, value) in &declaration.options {
+            match key.as_str() {
+                HISTORY => keep_ms = history_ms(value)?,
+                other => {
+                    return Err(Error::Dashboard(format!(
+                        "a sysinfo source has no option {other:?}; it takes {HISTORY}"
+                    )));
+                }
+            }
         }
-        Ok(Self::new())
+        Ok(Self::with_history(History::with_duration(keep_ms)))
     }
 
     /// Takes a sample when enough time has passed since the last one.
@@ -369,6 +450,151 @@ mod tests {
             .iter()
             .map(|(at, _)| *at)
             .collect()
+    }
+
+    /// Returns a data source from the text of a declaration.
+    fn declared(text: &str) -> Result<SysinfoSource> {
+        let declaration: SourceDecl =
+            toml::from_str(text).expect("The test must hold a correct declaration.");
+        SysinfoSource::from_declaration(&declaration)
+    }
+
+    /// Returns the text of the error that a declaration gives.
+    fn error_of(text: &str) -> String {
+        declared(text)
+            .err()
+            .expect("The declaration must give an error.")
+            .to_string()
+    }
+
+    /// Returns `true` when the store of a data source keeps a sample that is
+    /// `age` milliseconds older than the newest sample.
+    ///
+    /// Each call writes a series of its own, so two calls do not meet.
+    fn keeps(source: &SysinfoSource, age: Timestamp) -> bool {
+        let name = format!("test.{age}");
+        let mut inner = source.inner.lock().unwrap();
+        inner.history.push(&name, 0, 1.0);
+        inner.history.push(&name, age, 2.0);
+        inner
+            .history
+            .range(&name, Timestamp::MIN, Timestamp::MAX, u32::MAX)
+            .len()
+            == 2
+    }
+
+    #[test]
+    fn a_declaration_with_no_option_keeps_one_hour_of_history() {
+        let source =
+            declared("kind = \"sysinfo\"").expect("A declaration with no option must load.");
+        assert!(
+            keeps(&source, 3_600_000),
+            "The default history must keep a sample that is one hour old."
+        );
+        assert!(
+            !keeps(&source, 3_600_001),
+            "The default history must drop a sample that is more than one hour old."
+        );
+    }
+
+    #[test]
+    fn a_new_data_source_keeps_one_hour_of_history() {
+        let source = SysinfoSource::new();
+        assert!(
+            keeps(&source, 3_600_000),
+            "A new data source must keep a sample that is one hour old."
+        );
+        assert!(
+            !keeps(&source, 3_600_001),
+            "A new data source must drop a sample that is more than one hour old."
+        );
+    }
+
+    #[test]
+    fn a_declaration_gives_the_store_the_history_that_it_states() {
+        for (text, ms) in [("30m", 1_800_000), ("4h", 14_400_000), ("90s", 90_000)] {
+            let source = declared(&format!("kind = \"sysinfo\"\nhistory = \"{text}\""))
+                .expect("The declaration must load.");
+            assert!(
+                keeps(&source, ms),
+                "A history of {text} must keep a sample of that age."
+            );
+            assert!(
+                !keeps(&source, ms + 1),
+                "A history of {text} must drop an older sample."
+            );
+        }
+    }
+
+    #[test]
+    fn the_option_history_accepts_each_end_of_its_range() {
+        for (text, ms) in [("1m", 60_000), ("24h", 86_400_000)] {
+            let source = declared(&format!("kind = \"sysinfo\"\nhistory = \"{text}\""))
+                .expect("Each end of the range must load.");
+            assert!(
+                keeps(&source, ms),
+                "A history of {text} must keep a sample of that age."
+            );
+            assert!(
+                !keeps(&source, ms + 1),
+                "A history of {text} must drop an older sample."
+            );
+        }
+    }
+
+    #[test]
+    fn the_option_history_returns_an_error_for_a_duration_below_one_minute() {
+        assert_eq!(
+            error_of("kind = \"sysinfo\"\nhistory = \"59999ms\""),
+            "The dashboard is not correct. the option history of a sysinfo source holds \
+             \"59999ms\", and the value must be a duration from 1m to 24h"
+        );
+    }
+
+    #[test]
+    fn the_option_history_returns_an_error_for_a_duration_above_24_hours() {
+        assert_eq!(
+            error_of("kind = \"sysinfo\"\nhistory = \"86400001ms\""),
+            "The dashboard is not correct. the option history of a sysinfo source holds \
+             \"86400001ms\", and the value must be a duration from 1m to 24h"
+        );
+    }
+
+    #[test]
+    fn the_option_history_returns_an_error_for_a_text_that_is_not_a_duration() {
+        assert_eq!(
+            error_of("kind = \"sysinfo\"\nhistory = \"soon\""),
+            "The dashboard is not correct. the option history of a sysinfo source holds \
+             \"soon\", and the value must be a duration from 1m to 24h. The text does not \
+             start with a whole number."
+        );
+        assert_eq!(
+            error_of("kind = \"sysinfo\"\nhistory = \"60\""),
+            "The dashboard is not correct. the option history of a sysinfo source holds \
+             \"60\", and the value must be a duration from 1m to 24h. The text holds no \
+             unit. The known units are ms, s, m, h, d, and w."
+        );
+    }
+
+    #[test]
+    fn the_option_history_returns_an_error_for_a_value_that_is_not_a_text() {
+        assert_eq!(
+            error_of("kind = \"sysinfo\"\nhistory = 60"),
+            "The dashboard is not correct. the option history of a sysinfo source holds \
+             60, and the value must be a duration from 1m to 24h"
+        );
+    }
+
+    #[test]
+    fn a_declaration_with_another_option_returns_an_error() {
+        let expected = "The dashboard is not correct. a sysinfo source has no option \
+                        \"interval\"; it takes history";
+        assert_eq!(error_of("kind = \"sysinfo\"\ninterval = \"1s\""), expected);
+        assert_eq!(
+            error_of("kind = \"sysinfo\"\nhistory = \"1h\"\ninterval = \"1s\""),
+            expected,
+            "A correct history must not hide another option."
+        );
     }
 
     /// The fields of a request are public, so a caller can state any number.

@@ -1337,6 +1337,14 @@ mod tests {
         for at in [i64::MAX, i64::MIN, i64::MAX, 0, i64::MIN] {
             sampler.sample(&mut history, at);
         }
-        assert_eq!(history.range("cpu", i64::MIN, i64::MAX, 100).len(), 5);
+        // The rule of time drops each sample that is later than a new sample,
+        // and each sample that is older than the history. The series therefore
+        // holds the last sample alone.
+        let kept = history.range("cpu", i64::MIN, i64::MAX, 100);
+        assert_eq!(
+            kept.iter().map(|(at, _)| *at).collect::<Vec<_>>(),
+            vec![i64::MIN],
+            "The series must hold the sample of the last moment alone."
+        );
     }
 }

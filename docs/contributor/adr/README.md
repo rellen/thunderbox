@@ -200,5 +200,6 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0155](0155-a-small-chart-draws-the-whole-window-across-its-width.md) | A small chart draws the whole window across its width | Accepted. [ADR 0158](0158-a-chart-that-colours-each-cell-by-its-value-moves-by-whole-cells.md) replaces the rule for the move of the small chart. | new |
 | [0156](0156-a-dialog-asks-the-person-to-confirm-before-the-program-stops.md) | A dialog asks the person to confirm before the program stops | Accepted | new |
 | [0158](0158-a-chart-that-colours-each-cell-by-its-value-moves-by-whole-cells.md) | A chart that colours each cell by its value moves by whole cells | Accepted | new |
+| [0160](0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md) | The data source sysinfo can state how long it keeps its history | Accepted | The owner of the project wrote "add a history duration field to the sysinfo source" on 2026-12-07. |
 | [0162](0162-the-panel-memory-of-the-built-in-dashboard-writes-its-time-labels-in-the-line.md) | The panel memory of the built-in dashboard writes its time labels in the line | Accepted | new |
 | [0163](0163-the-time-column-of-the-table-of-the-built-in-dashboard-keeps-8-cells.md) | The time column of the table of the built-in dashboard keeps 8 cells | Accepted | new |
