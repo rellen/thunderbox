@@ -5,8 +5,11 @@
 //! with the bar characters, and this module holds that code for both users.
 //! ADR 0008 in `docs/contributor/adr` asks for a wrapper of the project around
 //! each chart. [`SmallChart`] is that wrapper for the chart of one series.
-
-use std::ops::Range;
+//!
+//! A chart that knows its window puts each point on the column of its moment.
+//! The oldest moment of the window then stands at the left edge, and the
+//! newest moment stands at the right edge. ADR 0155 in `docs/contributor/adr`
+//! records the rule.
 
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
@@ -16,9 +19,11 @@ use ratatui_core::widgets::Widget;
 use ratatui_widgets::chart::{Axis, Chart, Dataset, GraphType};
 use ratatui_widgets::sparkline::{RenderDirection, Sparkline};
 
+use thunderbox_core::{StepWidth, TimeWindow, Timestamp};
+
 use crate::Marker;
-use crate::cellvalue::values_of_cells;
 use crate::marker::MarkerDraw;
+use crate::timecolumns::TimeColumns;
 
 /// The largest bar height that the bar chart uses.
 ///
@@ -71,15 +76,18 @@ pub(crate) fn bar_set(marker: Marker) -> symbols::bar::Set<'static> {
     }
 }
 
-/// Draws one bar for each point, one point for each cell of the width.
+/// Draws one bar for each cell.
 ///
-/// The chart shows the most recent points that fit, and it draws the most
-/// recent point at the right edge. It scales each point against `bounds`, which
-/// holds the smallest and the largest value. A hole draws a light shade in the
-/// style `absent`. The caller keeps the area inside the buffer.
+/// The argument `cells` holds what each cell of the width shows, from the left
+/// edge. [`Series::cells`] returns that list. A cell with a number draws a bar,
+/// which the function scales against `bounds`. The argument `bounds` holds the
+/// smallest and the largest value. A cell in a hole draws a light shade in the
+/// style `absent`. A blank cell between two cells that are not blank also lies
+/// in a hole, and it draws the same shade. Each other blank cell draws nothing.
+/// The caller keeps the area inside the buffer.
 pub(crate) fn draw_bars(
     area: Rect,
-    points: &[Option<f64>],
+    cells: &[Shown],
     bounds: (f64, f64),
     color: Color,
     absent: Style,
@@ -87,23 +95,196 @@ pub(crate) fn draw_bars(
     buf: &mut Buffer,
 ) {
     let (min, max) = bounds;
-    let first = points.len().saturating_sub(usize::from(area.width));
-    // The most recent point comes first, because the chart draws from the
-    // right edge.
-    let data: Vec<Option<u64>> = points[first..]
+    let cells = &cells[..cells.len().min(usize::from(area.width))];
+    let (Some(first), Some(last)) = (
+        cells.iter().position(|cell| *cell != Shown::Blank),
+        cells.iter().rposition(|cell| *cell != Shown::Blank),
+    ) else {
+        return;
+    };
+    let data: Vec<Option<u64>> = cells[first..=last]
         .iter()
-        .rev()
-        .map(|v| scale_point(*v, min, max))
+        .map(|cell| match cell {
+            Shown::Number(value) => scale_point(Some(*value), min, max),
+            Shown::Hole | Shown::Blank => None,
+        })
         .collect();
+    // The two indexes lie inside the width of the area, so each fits a `u16`.
+    let span = Rect {
+        x: area.x + first as u16,
+        width: (last - first + 1) as u16,
+        ..area
+    };
     Sparkline::default()
         .data(data)
-        .direction(RenderDirection::RightToLeft)
+        .direction(RenderDirection::LeftToRight)
         .max(CHART_SCALE)
         .style(Style::default().fg(color))
         .absent_value_style(absent)
         .absent_value_symbol(symbols::shade::LIGHT)
         .bar_set(bar_set(marker))
-        .render(area, buf);
+        .render(span, buf);
+}
+
+/// What one cell of a small chart shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Shown {
+    /// The cell holds no point, and no line of the chart crosses it.
+    Blank,
+    /// The cell holds a hole of the data and no number. A bar chart draws a
+    /// light shade there, and a chart of dots draws nothing.
+    Hole,
+    /// The cell shows this number.
+    Number(f64),
+}
+
+impl Shown {
+    /// Returns the number of the cell, or `None` for a cell that shows no
+    /// number.
+    pub(crate) fn number(self) -> Option<f64> {
+        match self {
+            Self::Number(value) => Some(value),
+            Self::Hole | Self::Blank => None,
+        }
+    }
+}
+
+/// The points of one series, and the moment of each point when the chart knows
+/// its window.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Series<'a> {
+    points: &'a [Option<f64>],
+    time: Option<(&'a [Timestamp], TimeWindow)>,
+}
+
+impl<'a> Series<'a> {
+    /// Returns a series that knows no moment. A chart of it draws the most
+    /// recent points that fit, and it draws the most recent point at the right
+    /// edge.
+    pub(crate) fn new(points: &'a [Option<f64>]) -> Self {
+        Self { points, time: None }
+    }
+
+    /// Puts each point on the column of its moment in the window.
+    ///
+    /// The list `times` holds the moment of each point, in the order of the
+    /// points. The chart keeps the rule of [`Series::new`] in each of these
+    /// conditions:
+    ///
+    /// - the list `times` holds another count of items than the points;
+    /// - [`TimeColumns::of`] gives no grid for the window and the width.
+    pub(crate) fn on_window(mut self, times: &'a [Timestamp], window: TimeWindow) -> Self {
+        self.time = Some((times, window));
+        self
+    }
+
+    /// Returns the column of dots and the value of each point that a row draws.
+    ///
+    /// The row holds `room` columns of dots, and the list keeps the order of
+    /// the points. Column 0 is the left edge of the row. A series that knows
+    /// its moments takes the column of each moment from a grid of time. That
+    /// grid does not move with the window (ADR 0113 in `docs/contributor/adr`).
+    /// The list then also holds the nearest point on each side of the row, so
+    /// that a line can enter the row and leave it. Each other series takes the
+    /// most recent points that fit, one in each column. The most recent point
+    /// then stands in the last column.
+    fn placed(&self, room: usize) -> Vec<(i64, Option<f64>)> {
+        if let Some((times, window)) = self.time
+            && times.len() == self.points.len()
+            && let Some(columns) = u32::try_from(room)
+                .ok()
+                .and_then(|dots| TimeColumns::of(window, dots, 1, StepWidth::Exact))
+        {
+            let all: Vec<(i64, Option<f64>)> = times
+                .iter()
+                .zip(self.points)
+                .map(|(at, value)| (columns.column_of(*at), *value))
+                .collect();
+            let room = i64::from(columns.dots());
+            let start = all
+                .iter()
+                .position(|(column, _)| *column >= 0)
+                .unwrap_or(all.len())
+                .saturating_sub(1);
+            let end = all
+                .iter()
+                .rposition(|(column, _)| *column < room)
+                .map_or(0, |last| (last + 2).min(all.len()));
+            return all.get(start..end).map(<[_]>::to_vec).unwrap_or_default();
+        }
+        let count = self.points.len();
+        let first = count.saturating_sub(room);
+        let offset = room - (count - first);
+        self.points[first..]
+            .iter()
+            .enumerate()
+            .map(|(i, value)| ((offset + i) as i64, *value))
+            .collect()
+    }
+
+    /// Returns what each cell of a row of `width` cells shows.
+    ///
+    /// A cell of the row holds `sub` columns of dots. These rules give what a
+    /// cell shows:
+    ///
+    /// - A cell that holds a number shows the largest number that it holds. A
+    ///   hole never wins over a number.
+    /// - A cell that holds holes alone lies in a hole.
+    /// - A cell that holds no point and lies between two numbers that follow
+    ///   each other shows the number of the cell on its left. The line of the
+    ///   chart crosses such a cell. The plot of a time series panel of one row
+    ///   gives such a cell the same value (ADR 0117 in `docs/contributor/adr`).
+    /// - Each other cell is blank. A blank cell between two cells that are not
+    ///   blank lies beside a hole, because no line crosses a hole.
+    pub(crate) fn cells(&self, width: u16, sub: u16) -> Vec<Shown> {
+        let width = usize::from(width);
+        let sub = i64::from(sub.max(1));
+        let placed = self.placed(width * sub as usize);
+        let mut cells = vec![Shown::Blank; width];
+        let index = |column: i64| usize::try_from(column.div_euclid(sub)).ok();
+        for &(column, value) in &placed {
+            let Some(cell) = index(column).and_then(|i| cells.get_mut(i)) else {
+                continue;
+            };
+            match value.filter(|v| v.is_finite()) {
+                Some(value) => {
+                    let held = cell.number().map_or(value, |held| held.max(value));
+                    *cell = Shown::Number(held);
+                }
+                None if *cell == Shown::Blank => *cell = Shown::Hole,
+                None => {}
+            }
+        }
+        for pair in placed.windows(2) {
+            let (left, right) = (pair[0], pair[1]);
+            // The line of the chart joins two numbers that follow each other,
+            // and a hole ends the line.
+            let (Some(value), Some(_)) = (
+                left.1.filter(|v| v.is_finite()),
+                right.1.filter(|v| v.is_finite()),
+            ) else {
+                continue;
+            };
+            // The cell on the left can lie outside the row. The number of the
+            // point on the left then stands in for the number of that cell.
+            let fill = Shown::Number(
+                index(left.0)
+                    .and_then(|i| cells.get(i))
+                    .and_then(|cell| cell.number())
+                    .unwrap_or(value),
+            );
+            let start = usize::try_from(left.0.div_euclid(sub).saturating_add(1)).unwrap_or(0);
+            let end = usize::try_from(right.0.div_euclid(sub))
+                .unwrap_or(0)
+                .min(width);
+            for cell in cells.iter_mut().take(end).skip(start) {
+                if *cell == Shown::Blank {
+                    *cell = fill;
+                }
+            }
+        }
+        cells
+    }
 }
 
 /// A chart of one series that has no axis and no label.
@@ -114,12 +295,13 @@ pub(crate) fn draw_bars(
 /// A chart of one row with that marker therefore draws the bar characters, as
 /// the stat panel does.
 ///
-/// The chart shows the most recent points that fit the width. It draws the most
-/// recent point at the right edge. A hole in the data draws no dot, and no line
-/// or fill crosses the hole.
+/// A chart that knows its window puts each point on the column of its moment
+/// ([`SmallChart::window`]). Each other chart shows the most recent points that
+/// fit the width, and it draws the most recent point at the right edge. A hole
+/// in the data draws no dot, and no line or fill crosses the hole.
 #[derive(Debug, Clone)]
 pub(crate) struct SmallChart<'a> {
-    points: &'a [Option<f64>],
+    series: Series<'a>,
     min: Option<f64>,
     max: Option<f64>,
     color: Color,
@@ -134,7 +316,7 @@ impl<'a> SmallChart<'a> {
     /// default style, with the braille marker.
     pub(crate) fn new(points: &'a [Option<f64>]) -> Self {
         Self {
-            points,
+            series: Series::new(points),
             min: None,
             max: None,
             color: Color::Reset,
@@ -182,31 +364,39 @@ impl<'a> SmallChart<'a> {
         self
     }
 
-    /// Returns the range of the points that fit in `room` positions.
-    fn shown(&self, room: usize) -> Range<usize> {
-        self.points.len().saturating_sub(room)..self.points.len()
+    /// Puts each point on the column of its moment in the window.
+    ///
+    /// The oldest moment of the window then stands at the left edge, and the
+    /// newest moment stands at the right edge. A part of the window that holds
+    /// no point stays empty. [`Series::on_window`] states the conditions in
+    /// which the chart keeps the rule of a chart with no window.
+    pub(crate) fn window(mut self, times: &'a [Timestamp], window: TimeWindow) -> Self {
+        self.series = self.series.on_window(times, window);
+        self
+    }
+
+    /// Returns the values of the points that a row of `room` columns of dots
+    /// shows. The list leaves out each point outside the row.
+    fn shown(&self, room: usize) -> Vec<Option<f64>> {
+        self.series
+            .placed(room)
+            .into_iter()
+            .filter(|(column, _)| usize::try_from(*column).is_ok_and(|c| c < room))
+            .map(|(_, value)| value)
+            .collect()
     }
 
     /// Returns the value of each cell of a chart that is `width` cells wide.
     ///
-    /// The chart draws the most recent points that fit, and it draws the most
-    /// recent point at the right edge. [`values_of_cells`] holds the rule of
-    /// the value of a cell. A cell with no point, and a cell that stands left
-    /// of the oldest point, has the value `None`. The values are the numbers of
+    /// [`Series::cells`] holds the rule of the value of a cell. A cell that
+    /// shows no number has the value `None`. The values are the numbers of
     /// the series, and not the numbers that the limits clamp.
     pub(crate) fn cell_values(&self, width: u16) -> Vec<Option<f64>> {
-        let sub = usize::from(self.marker.horizontal_subcells());
-        let room = usize::from(width) * sub;
-        let shown = &self.points[self.shown(room)];
-        let offset = room - shown.len();
-        values_of_cells(
-            usize::from(width),
-            sub,
-            shown
-                .iter()
-                .enumerate()
-                .filter_map(|(i, v)| v.map(|v| (offset + i, v))),
-        )
+        self.series
+            .cells(width, self.marker.horizontal_subcells())
+            .into_iter()
+            .map(Shown::number)
+            .collect()
     }
 
     /// Returns the limits of the chart for the points that it shows.
@@ -228,17 +418,16 @@ impl<'a> SmallChart<'a> {
     /// Draws the points as runs of a filled chart of ratatui.
     ///
     /// ratatui joins each point to the next point of its dataset. Each run of
-    /// points that holds no hole therefore takes a dataset of its own.
+    /// points that holds no hole therefore takes a dataset of its own. The axis
+    /// of the chart holds the row, so ratatui cuts a line that enters the row
+    /// or leaves it.
     fn draw_filled(&self, area: Rect, buf: &mut Buffer) {
         let sub = usize::from(self.marker.horizontal_subcells());
         let room = usize::from(area.width) * sub;
-        let shown = &self.points[self.shown(room)];
-        let (min, max) = self.limits(shown);
-        // The most recent point stands at the right edge.
-        let offset = room - shown.len();
+        let (min, max) = self.limits(&self.shown(room));
         let mut runs: Vec<Vec<(f64, f64)>> = Vec::new();
         let mut open = false;
-        for (i, v) in shown.iter().enumerate() {
+        for (column, v) in self.series.placed(room) {
             match v.filter(|v| v.is_finite()) {
                 Some(v) => {
                     if !open {
@@ -246,7 +435,7 @@ impl<'a> SmallChart<'a> {
                         open = true;
                     }
                     if let Some(run) = runs.last_mut() {
-                        run.push(((offset + i) as f64, v.clamp(min, max)));
+                        run.push((column as f64, v.clamp(min, max)));
                     }
                 }
                 None => open = false,
@@ -279,15 +468,15 @@ impl Widget for SmallChart<'_> {
         // The chart writes a cell without a check of its own. The area must
         // therefore stay inside the buffer.
         let area = area.intersection(buf.area);
-        if area.width == 0 || area.height == 0 || self.points.is_empty() {
+        if area.width == 0 || area.height == 0 || self.series.points.is_empty() {
             return;
         }
         if self.marker == Marker::Block && area.height == 1 {
-            let shown = &self.points[self.shown(usize::from(area.width))];
+            let shown = self.shown(usize::from(area.width));
             draw_bars(
                 area,
-                self.points,
-                self.limits(shown),
+                &self.series.cells(area.width, 1),
+                self.limits(&shown),
                 self.color,
                 self.absent,
                 self.marker,
@@ -607,5 +796,177 @@ mod tests {
             limited(&hole).cell_values(3),
             vec![Some(2.0), None, Some(8.0)]
         );
+    }
+    /// Returns a window of 10 seconds that ends on no whole second.
+    ///
+    /// A chart of 10 columns of dots then holds one second in each column.
+    /// The grid of time counts whole seconds from the Unix epoch, so the moment
+    /// `1_001_000 + 1_000 * k` stands in column `k`.
+    fn ten_seconds() -> TimeWindow {
+        TimeWindow {
+            from: 1_000_337,
+            to: 1_010_337,
+            now: 1_010_337,
+        }
+    }
+
+    /// Returns the moment of column `k` of a chart of 10 columns over
+    /// [`ten_seconds`].
+    fn second(k: i64) -> Timestamp {
+        1_001_000 + 1_000 * k
+    }
+
+    #[test]
+    fn a_chart_with_a_window_puts_the_oldest_moment_at_the_left_edge() {
+        let points = some(&[100.0, 100.0, 100.0]);
+        let times = [second(0), second(4), second(9)];
+        let chart = limited(&points).window(&times, ten_seconds());
+        // The line joins the three points, so the fill covers each column.
+        assert_eq!(draw(chart, 5, 1), vec!["⣿⣿⣿⣿⣿"]);
+        let chart = limited(&points).window(&times, ten_seconds());
+        assert_eq!(chart.cell_values(5), vec![Some(100.0); 5]);
+    }
+
+    #[test]
+    fn a_chart_with_a_window_draws_the_whole_window_when_it_holds_more_points_than_columns() {
+        // Forty points stand 250 milliseconds apart, so each column holds four
+        // points. The first 22 points hold 100, and the others hold 0. The
+        // first two points stand before the first column.
+        let points: Vec<Option<f64>> = (0..40)
+            .map(|i| Some(if i < 22 { 100.0 } else { 0.0 }))
+            .collect();
+        let times: Vec<Timestamp> = (0..40).map(|i| 1_000_500 + 250 * i).collect();
+        let chart = limited(&points).window(&times, ten_seconds());
+        assert_eq!(
+            chart.cell_values(5),
+            vec![Some(100.0), Some(100.0), Some(100.0), Some(0.0), Some(0.0)]
+        );
+    }
+
+    #[test]
+    fn a_chart_with_a_window_leaves_the_time_before_its_first_point_empty() {
+        // Two points cover the last 4 columns. A chart with no window would
+        // draw them in the last 2 columns.
+        let points = some(&[100.0, 100.0]);
+        let times = [second(6), second(9)];
+        let chart = limited(&points).window(&times, ten_seconds());
+        assert_eq!(draw(chart, 5, 1), vec!["   ⣿⣿"]);
+        let chart = limited(&points).window(&times, ten_seconds());
+        assert_eq!(
+            chart.cell_values(5),
+            vec![None, None, None, Some(100.0), Some(100.0)]
+        );
+    }
+
+    #[test]
+    fn a_cell_between_two_points_shows_the_number_of_the_cell_on_its_left() {
+        let points = some(&[10.0, 50.0, 90.0]);
+        let times = [second(0), second(4), second(8)];
+        let chart = limited(&points).window(&times, ten_seconds());
+        assert_eq!(
+            chart.cell_values(5),
+            vec![Some(10.0), Some(10.0), Some(50.0), Some(50.0), Some(90.0)]
+        );
+    }
+
+    #[test]
+    fn a_cell_between_two_points_takes_the_largest_number_of_the_cell_on_its_left() {
+        // The first cell holds 90 and then 10. The cells after it take 90, the
+        // number of that cell, and not 10, the number of its last point.
+        let points = some(&[90.0, 10.0, 50.0]);
+        let times = [second(0), second(1), second(6)];
+        let chart = limited(&points).window(&times, ten_seconds());
+        assert_eq!(
+            chart.cell_values(5),
+            vec![Some(90.0), Some(90.0), Some(90.0), Some(50.0), None]
+        );
+    }
+
+    #[test]
+    fn a_bar_chart_with_a_window_puts_each_bar_on_the_cell_of_its_moment() {
+        // A bar chart of 10 cells holds one second in each cell. A cell between
+        // two points takes the bar of the cell on its left.
+        let points = some(&[100.0, 50.0, 100.0]);
+        let times = [second(0), second(4), second(7)];
+        let chart = limited(&points)
+            .marker(Marker::Block)
+            .window(&times, ten_seconds());
+        assert_eq!(draw(chart, 10, 1), vec!["████▄▄▄█  "]);
+    }
+
+    #[test]
+    fn a_bar_chart_with_a_window_draws_the_light_shade_from_the_last_number_to_the_next() {
+        let points = vec![Some(100.0), None, Some(100.0)];
+        let times = [second(0), second(3), second(6)];
+        let chart = limited(&points)
+            .marker(Marker::Block)
+            .window(&times, ten_seconds());
+        assert_eq!(draw(chart, 10, 1), vec!["█░░░░░█   "]);
+    }
+
+    #[test]
+    fn a_chart_with_a_window_draws_no_dot_between_a_number_and_a_hole() {
+        let points = vec![Some(100.0), None, Some(100.0)];
+        let times = [second(0), second(4), second(8)];
+        let chart = limited(&points).window(&times, ten_seconds());
+        // No line joins a number to a hole. Each number therefore draws the
+        // top dot of its own column alone.
+        assert_eq!(draw(chart, 5, 1), vec!["⠁   ⠁"]);
+        let chart = limited(&points).window(&times, ten_seconds());
+        assert_eq!(
+            chart.cell_values(5),
+            vec![Some(100.0), None, None, None, Some(100.0)]
+        );
+    }
+
+    #[test]
+    fn a_chart_whose_moments_do_not_match_its_points_keeps_the_newest_point_at_the_right_edge() {
+        let points = some(&[100.0]);
+        let times = [second(0), second(1)];
+        let chart = limited(&points).window(&times, ten_seconds());
+        assert_eq!(draw(chart, 3, 1), vec!["  ⠈"]);
+    }
+
+    #[test]
+    fn a_chart_of_one_column_of_dots_keeps_the_newest_point_at_the_right_edge() {
+        // A grid of time needs 2 columns of dots, and a bar chart of one cell
+        // holds one column.
+        let points = some(&[0.0, 100.0]);
+        let times = [second(0), second(9)];
+        let chart = limited(&points)
+            .marker(Marker::Block)
+            .window(&times, ten_seconds());
+        assert_eq!(draw(chart, 1, 1), vec!["█"]);
+    }
+    #[test]
+    fn a_point_before_the_window_changes_no_limit_of_the_chart() {
+        // The chart states no limit, so the points in the window give both
+        // limits: 10 and 40. The line from the point before the window enters
+        // the chart, and the limit clamps that point to 40. The point of 500
+        // therefore draws as a point of 40 does.
+        let times = [second(-1), second(6), second(7), second(8), second(9)];
+        let high = some(&[500.0, 10.0, 20.0, 30.0, 40.0]);
+        let clamped = some(&[40.0, 10.0, 20.0, 30.0, 40.0]);
+        assert_eq!(
+            draw(SmallChart::new(&high).window(&times, ten_seconds()), 5, 2),
+            draw(
+                SmallChart::new(&clamped).window(&times, ten_seconds()),
+                5,
+                2
+            )
+        );
+    }
+
+    #[test]
+    fn a_cell_after_a_point_before_the_window_shows_the_number_of_that_point() {
+        // The first point stands two columns before the window, and the next
+        // point stands in column 2. The line between them crosses the first
+        // two cells of the bar chart.
+        let points = some(&[50.0, 100.0]);
+        let times = [second(-2), second(2)];
+        let chart = limited(&points)
+            .marker(Marker::Block)
+            .window(&times, ten_seconds());
+        assert_eq!(draw(chart, 10, 1), vec!["▄▄█       "]);
     }
 }

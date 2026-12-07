@@ -109,9 +109,17 @@ The program rejects a key that the kind of the part does not read.
 - The chart draws the series of the target that the key `target` names.
 - The keys `min` and `max` set the bottom and the top of the chart. A chart that
   states neither takes the smallest and the largest number of its series.
-- The chart draws the most recent points that fit its width. A hole in the data
-  draws no dot. The panel draws the chart with the marker of the program. The
-  default marker is `braille`.
+- The chart shows the whole window of the dashboard across its width. The
+  oldest moment of the window stands at the left edge, and the newest moment
+  stands at the right edge. Each point stands in the column of dots of its
+  moment. The count of points that the data source gives does not change the
+  time that the chart shows.
+- A part of the window that holds no point stays empty. The chart of a program
+  that started 30 seconds ago therefore fills only the last quarter of a window
+  of 2 minutes. The chart then grows to the left.
+- A line joins two points that follow each other. A hole in the data draws no
+  dot, and no line crosses it. The panel draws the chart with the marker of the
+  program. The default marker is `braille`.
 - A chart keeps its shape while the window moves when the points stand on a
   grid of time and the range is fixed. The data sources `sysinfo` and `testdata`
   put their points on such a grid. A part needs `min` and `max` for this still
@@ -124,7 +132,8 @@ The program rejects a key that the kind of the part does not read.
   [The width of a part](#the-width-of-a-part) states the rule.
 - Each character of a chart takes the colour of the threshold that its own
   value reaches. The value of a character is the largest value of the points
-  in that character.
+  in that character. A character with no point between two points takes the
+  value of the character on its left.
 - A character that reaches no threshold takes the colour of series number `k`
   of the theme. The number `k` is the place of the chart among the charts of the cell.
   The first chart takes series colour 0.

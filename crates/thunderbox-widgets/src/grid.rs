@@ -6,7 +6,9 @@
 //! belongs to one target gives each part its data. The panel therefore joins
 //! the series of several targets by the label.
 //!
-//! ADR 0106 in `docs/contributor/adr` records the rules of this panel.
+//! ADR 0106 in `docs/contributor/adr` records the rules of this panel. A small
+//! chart of a panel with a window shows the whole window across its width, and
+//! ADR 0155 in the same folder records that rule.
 
 use std::collections::{HashMap, HashSet};
 
@@ -14,7 +16,9 @@ use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
 use ratatui_core::style::{Color, Style};
 use ratatui_core::widgets::Widget;
-use thunderbox_core::{BarHeight, Field, FieldConfig, Frame, Gradient, Threshold, legend};
+use thunderbox_core::{
+    BarHeight, Field, FieldConfig, Frame, Gradient, Threshold, TimeWindow, Timestamp, legend,
+};
 
 use crate::bar::{bar_and_track, ratio_of};
 use crate::cells;
@@ -385,6 +389,7 @@ pub struct GridPanel<'a> {
     targets: &'a [Option<&'a str>],
     marker: Marker,
     border: GridBorder,
+    window: Option<TimeWindow>,
     focused: bool,
 }
 
@@ -403,6 +408,7 @@ impl<'a> GridPanel<'a> {
             targets: &[],
             marker: Marker::default(),
             border: GridBorder::default(),
+            window: None,
             focused: false,
         }
     }
@@ -467,6 +473,22 @@ impl<'a> GridPanel<'a> {
     /// records the rules.
     pub fn border(mut self, border: GridBorder) -> Self {
         self.border = border;
+        self
+    }
+
+    /// Sets the window of time that each small chart shows.
+    ///
+    /// A chart then puts each point on the column of its moment. The oldest
+    /// moment of the window stands at the left edge of the chart, and the
+    /// newest moment stands at the right edge. A part of the window that holds
+    /// no point stays empty. The chart reads the moment of each point from the
+    /// time field of its frame.
+    ///
+    /// A panel with no window draws the most recent points that fit, one in
+    /// each column of dots. The most recent point then stands at the right
+    /// edge. ADR 0155 in `docs/contributor/adr` records the rule.
+    pub fn window(mut self, window: TimeWindow) -> Self {
+        self.window = Some(window);
         self
     }
 
@@ -633,12 +655,22 @@ fn target_of<'t>(targets: &[Option<&'t str>], index: usize) -> Option<&'t str> {
     targets.get(index).copied().flatten()
 }
 
+/// One series of a target, beside the moments of its points.
+#[derive(Clone, Copy)]
+struct Joined<'a> {
+    /// The series.
+    field: &'a Field,
+    /// The moment of each point of the series. The list is empty when the
+    /// frame of the series holds no time field.
+    times: &'a [Timestamp],
+}
+
 /// The data that one render reads.
 struct Join<'a> {
     /// The value of the label and the first series of that value, for each cell.
     keys: Vec<(&'a str, &'a Field)>,
     /// For each part, the series of its target by the value of the label.
-    series: Vec<HashMap<&'a str, &'a Field>>,
+    series: Vec<HashMap<&'a str, Joined<'a>>>,
 }
 
 impl<'a> Join<'a> {
@@ -679,9 +711,13 @@ impl<'a> Join<'a> {
                     if target_of(targets, index) != Some(target) {
                         continue;
                     }
+                    let times = frame
+                        .time_field()
+                        .and_then(|field| field.values.as_time())
+                        .unwrap_or(&[]);
                     for field in frame.numeric_fields() {
                         if let Some(key) = field.labels.get(by) {
-                            map.entry(key.as_str()).or_insert(field);
+                            map.entry(key.as_str()).or_insert(Joined { field, times });
                         }
                     }
                 }
@@ -721,8 +757,8 @@ impl Texts {
                     return None;
                 }
                 let lasts = join.keys.iter().filter_map(|(key, _)| {
-                    let field = join.series[index].get(key)?;
-                    latest(field.values.as_f64().unwrap_or(&[]))
+                    let joined = join.series[index].get(key)?;
+                    latest(joined.field.values.as_f64().unwrap_or(&[]))
                 });
                 lasts.fold(None, |range, value| match range {
                     None => Some((value, value)),
@@ -774,7 +810,7 @@ impl Texts {
                     let unit = join.keys.iter().find_map(|(key, _)| {
                         join.series[index]
                             .get(key)
-                            .and_then(|field| options.unit_for(&field.config))
+                            .and_then(|joined| options.unit_for(&joined.field.config))
                     });
                     labels.push(Vec::new());
                     stated.unwrap_or(Slot::fixed(default_value_width(unit), false))
@@ -816,7 +852,8 @@ impl GridPanel<'_> {
                 height: 1,
                 ..cell
             };
-            let field = join.series[part_index].get(key).copied();
+            let joined = join.series[part_index].get(key).copied();
+            let field = joined.map(|joined| joined.field);
             match part {
                 GridPart::Label { .. } => {
                     let text = texts.labels[part_index][index].as_str();
@@ -837,7 +874,7 @@ impl GridPanel<'_> {
                         ..PanelOptions::default()
                     };
                     let range = texts.ranges[part_index];
-                    self.draw_chart(field, &options, range, chart_number, area, buf);
+                    self.draw_chart(joined, &options, range, chart_number, area, buf);
                     chart_number += 1;
                 }
                 GridPart::Bar {
@@ -876,26 +913,31 @@ impl GridPanel<'_> {
     /// that rule (ADR 0117 in docs/contributor/adr). The number beside the
     /// chart keeps the colour of the newest number.
     /// `range` holds the smallest and the largest last number of all the cells.
+    /// A panel with a window puts each point on the column of its moment
+    /// ([`GridPanel::window`]).
     fn draw_chart(
         &self,
-        field: Option<&Field>,
+        joined: Option<Joined<'_>>,
         options: &PanelOptions<'_>,
         range: Option<(f64, f64)>,
         number: usize,
         area: Rect,
         buf: &mut Buffer,
     ) {
-        let Some(field) = field else {
+        let Some(Joined { field, times }) = joined else {
             return;
         };
         let points = field.values.as_f64().unwrap_or(&[]);
         let series = self.theme.series_color(number);
-        let chart = SmallChart::new(points)
+        let mut chart = SmallChart::new(points)
             .min(options.min)
             .max(options.max)
             .color(series)
             .marker(self.marker)
             .absent_style(self.theme.muted);
+        if let Some(window) = self.window {
+            chart = chart.window(times, window);
+        }
         let values = chart.cell_values(area.width);
         chart.render(area, buf);
         for (x, value) in (area.x..area.right()).zip(values) {
@@ -2280,6 +2322,88 @@ mod tests {
         let block = with_marker(Marker::Block);
         assert_eq!(with_marker(Marker::Line), block);
         assert_eq!(with_marker(Marker::HeavyLine), block);
+    }
+
+    /// Returns a frame of one core whose load holds 100 at each moment, and the
+    /// parts of a label and a chart.
+    fn one_core(times: Vec<i64>) -> Frame {
+        let count = times.len();
+        Frame::new(vec![
+            Field::time("time", times),
+            Field::f64("cpu", vec![Some(100.0); count]).with_label("core", "0"),
+        ])
+    }
+
+    /// Returns the parts of a label and a chart of the load, which runs from 0
+    /// to 100.
+    fn label_and_chart() -> Vec<GridPart<'static>> {
+        vec![
+            GridPart::Label {
+                pattern: "C{{core}}",
+                width: None,
+                flex: None,
+                min_width: None,
+            },
+            GridPart::Chart {
+                target: "load",
+                min: Some(0.0),
+                max: Some(100.0),
+                thresholds: &[],
+                gradient: None,
+                width: None,
+                flex: None,
+                min_width: None,
+            },
+        ]
+    }
+
+    #[test]
+    fn a_chart_with_a_window_draws_the_whole_window_across_its_width() {
+        // The panel is 15 cells wide. The label takes 2 cells and the gap 1,
+        // so the chart takes 10 cells: 20 columns of dots. The window of 20
+        // seconds then holds one second in each column. The data source holds
+        // one point each 4 seconds, from the first column to the last.
+        let window = TimeWindow {
+            from: 1_000_337,
+            to: 1_020_337,
+            now: 1_020_337,
+        };
+        let frames = [one_core((0..5).map(|k| 1_001_000 + 4_750 * k).collect())];
+        let targets = [Some("load")];
+        let parts = label_and_chart();
+        let theme = Theme::default();
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .targets(&targets);
+        let without = rows(&draw(&panel, 15, 3))[1].clone();
+        let with = rows(&draw(&panel.window(window), 15, 3))[1].clone();
+        assert_eq!(with, "│C0 ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿│", "The chart covers its width.");
+        // A panel with no window draws the five points in the last five
+        // columns of dots.
+        assert_eq!(without, "│C0        ⢸⣿⣿│", "{without}");
+    }
+
+    #[test]
+    fn a_chart_with_a_window_leaves_the_time_before_its_first_point_empty() {
+        let window = TimeWindow {
+            from: 1_000_337,
+            to: 1_020_337,
+            now: 1_020_337,
+        };
+        // Two points cover the last 6 seconds of the window, so the chart
+        // draws in its last 3 cells alone. A panel with no window would draw
+        // them in the last cell.
+        let frames = [one_core(vec![1_015_000, 1_020_000])];
+        let targets = [Some("load")];
+        let parts = label_and_chart();
+        let theme = Theme::default();
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .targets(&targets)
+            .window(window);
+        assert_eq!(rows(&draw(&panel, 15, 3))[1], "│C0        ⣿⣿⣿│");
     }
 
     #[test]

@@ -10,14 +10,14 @@ use ratatui_core::layout::{Alignment, Rect};
 use ratatui_core::style::{Color, Style};
 use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
-use thunderbox_core::{Frame, Reduce};
+use thunderbox_core::{Frame, Reduce, TimeWindow, Timestamp};
 
 use crate::cells;
 use crate::panel::{
     NO_DATA, Reduced, cells_of, clip, dropped_text, frames_or_message, panel_block, reduce_frames,
     render_message,
 };
-use crate::smallchart::{bounds_of, draw_bars};
+use crate::smallchart::{Series, bounds_of, draw_bars};
 use crate::{MISSING, Marker, PanelData, PanelOptions, Theme, draws_a_panel};
 
 /// The number of rows that one large character holds.
@@ -94,6 +94,7 @@ pub struct StatPanel<'a> {
     theme: &'a Theme,
     options: PanelOptions<'a>,
     marker: Marker,
+    window: Option<TimeWindow>,
     focused: bool,
 }
 
@@ -106,6 +107,7 @@ impl<'a> StatPanel<'a> {
             theme,
             options: PanelOptions::default(),
             marker: Marker::default(),
+            window: None,
             focused: false,
         }
     }
@@ -124,6 +126,22 @@ impl<'a> StatPanel<'a> {
     /// finer height.
     pub fn marker(mut self, marker: Marker) -> Self {
         self.marker = marker;
+        self
+    }
+
+    /// Sets the window of time that the small chart of each tile shows.
+    ///
+    /// The chart then puts each point on the column of its moment. The oldest
+    /// moment of the window stands at the left edge of the chart, and the
+    /// newest moment stands at the right edge. A part of the window that holds
+    /// no point stays empty. The chart reads the moment of each point from the
+    /// time field of its frame.
+    ///
+    /// A panel with no window draws the most recent points that fit, one in
+    /// each cell. The most recent point then stands at the right edge. ADR
+    /// 0155 in `docs/contributor/adr` records the rule.
+    pub fn window(mut self, window: TimeWindow) -> Self {
+        self.window = Some(window);
         self
     }
 
@@ -314,20 +332,26 @@ fn plan_large(text: &str, width: u16, height: u16) -> Option<Large<'_>> {
     })
 }
 
-/// Returns the column of numbers of each series that the panel draws.
+/// Returns the column of numbers of each series that the panel draws, beside
+/// the moments of its frame.
 ///
 /// The function walks the frames in the order that `reduce_frames` walks them,
 /// and it keeps a column under the same condition. The result therefore holds
 /// the points of each series at the same place as `reduce_frames` holds the
 /// number of that series. The panel needs this function because `reduce_frames`
-/// returns one number for each series and drops the points.
-fn series_points(frames: &[Frame], reduce: Reduce) -> Vec<&[Option<f64>]> {
+/// returns one number for each series and drops the points. A frame with no
+/// time field gives an empty list of moments.
+fn series_points(frames: &[Frame], reduce: Reduce) -> Vec<(&[Option<f64>], &[Timestamp])> {
     let mut out = Vec::new();
     for frame in frames {
+        let times = frame
+            .time_field()
+            .and_then(|field| field.values.as_time())
+            .unwrap_or(&[]);
         for field in frame.numeric_fields() {
             let values = field.values.as_f64().unwrap_or(&[]);
             if reduce.apply(values).is_some() {
-                out.push(values);
+                out.push((values, times));
             }
         }
     }
@@ -417,13 +441,15 @@ impl StatPanel<'_> {
     ///
     /// The `named` argument states whether the tile shows the name of the
     /// series. The `points` argument holds the column of numbers that the small
-    /// chart draws.
+    /// chart draws, and the `times` argument holds the moment of each number.
+    #[allow(clippy::too_many_arguments)]
     fn render_tile(
         &self,
         grid: &Grid,
         index: usize,
         series: &Reduced<'_>,
         points: &[Option<f64>],
+        times: &[Timestamp],
         named: bool,
         buf: &mut Buffer,
     ) {
@@ -503,7 +529,7 @@ impl StatPanel<'_> {
             };
             // The chart must stay inside the tile. A cell outside the buffer
             // would stop the program.
-            self.draw_chart(chart.intersection(body), series, points, color, buf);
+            self.draw_chart(chart.intersection(body), series, points, times, color, buf);
         }
     }
 
@@ -555,13 +581,16 @@ impl StatPanel<'_> {
 
     /// Draws the small chart of one series.
     ///
-    /// The chart shows the most recent points that fit. It scales each point
-    /// against the bounds that the panel settings return.
+    /// A panel with a window puts each point on the cell of its moment
+    /// ([`StatPanel::window`]). Each other panel shows the most recent points
+    /// that fit. The chart scales each point against the bounds that the panel
+    /// settings return.
     fn draw_chart(
         &self,
         area: Rect,
         series: &Reduced<'_>,
         points: &[Option<f64>],
+        times: &[Timestamp],
         color: Color,
         buf: &mut Buffer,
     ) {
@@ -572,9 +601,13 @@ impl StatPanel<'_> {
             return;
         }
         let (min, max) = self.options.bounds_for(series.config, bounds_of(points));
+        let mut placed = Series::new(points);
+        if let Some(window) = self.window {
+            placed = placed.on_window(times, window);
+        }
         draw_bars(
             area,
-            points,
+            &placed.cells(area.width, 1),
             (min, max),
             color,
             self.theme.muted,
@@ -616,8 +649,8 @@ impl Widget for &StatPanel<'_> {
         let grid = grid_for(series.len(), inner);
         let named = series.len() > 1;
         for (index, one) in series.iter().enumerate().take(grid.shown) {
-            let column = points.get(index).copied().unwrap_or(&[]);
-            self.render_tile(&grid, index, one, column, named, buf);
+            let (column, times) = points.get(index).copied().unwrap_or((&[], &[]));
+            self.render_tile(&grid, index, one, column, times, named, buf);
         }
         if let Some(note) = grid.note {
             draw_note(note, grid.dropped, self.theme, buf);
@@ -966,6 +999,64 @@ mod tests {
         );
     }
 
+    /// Returns a frame of one series that holds 9 at the moments `1_001_000 +
+    /// 1_000 * k` for each `k` of the list.
+    fn nines_at(seconds: &[i64]) -> Vec<Frame> {
+        let stamps: Vec<i64> = seconds.iter().map(|k| 1_001_000 + 1_000 * k).collect();
+        let values = vec![Some(9.0); stamps.len()];
+        vec![Frame::named(
+            "cpu",
+            vec![Field::time("time", stamps), Field::f64("usage", values)],
+        )]
+    }
+
+    /// Returns the bottom row of the chart of a panel of 20 by 10 cells over
+    /// the frames, with a window of 18 seconds when `window` is true. The chart
+    /// is 18 cells wide, so the window holds one second in each cell.
+    fn bottom_row_of_the_chart(f: &[Frame], window: bool) -> String {
+        let theme = Theme::default();
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(10.0),
+            ..PanelOptions::default()
+        };
+        let mut p = StatPanel::new("n", PanelData::Frames(f), &theme).options(options);
+        if window {
+            p = p.window(TimeWindow {
+                from: 1_000_337,
+                to: 1_018_337,
+                now: 1_018_337,
+            });
+        }
+        cells(&render(&p, 20, 10), 1, 8, 18)
+    }
+
+    #[test]
+    fn the_small_chart_with_a_window_draws_the_whole_window_across_its_width() {
+        // The three points stand in the first cell, in cell 8, and in the last
+        // cell. A cell between two points takes the bar of the cell on its
+        // left, so each cell holds a bar.
+        let f = nines_at(&[0, 8, 17]);
+        assert_eq!(bottom_row_of_the_chart(&f, true), "█".repeat(18));
+        // A panel with no window draws the three points in the last three
+        // cells.
+        assert_eq!(
+            bottom_row_of_the_chart(&f, false),
+            format!("{}███", " ".repeat(15))
+        );
+    }
+
+    #[test]
+    fn the_small_chart_with_a_window_leaves_the_time_before_its_first_point_empty() {
+        // Two points cover the last 6 cells. A panel with no window would draw
+        // them in the last 2 cells.
+        let f = nines_at(&[12, 17]);
+        assert_eq!(
+            bottom_row_of_the_chart(&f, true),
+            format!("{}██████", " ".repeat(12))
+        );
+    }
+
     #[test]
     fn a_line_marker_draws_the_small_chart_as_the_block_marker_does() {
         let f = frames(vec![Some(1.0), Some(5.0), Some(9.0)]);
@@ -1189,8 +1280,8 @@ mod tests {
         let points = series_points(&f, Reduce::Last);
         let series = reduce_frames(&f, Reduce::Last);
         assert_eq!(points.len(), series.len());
-        assert_eq!(points[0], &[Some(1.0), Some(2.0), Some(3.0)]);
-        assert_eq!(points[1], &[Some(2.0), Some(4.0), Some(6.0)]);
+        assert_eq!(points[0].0, &[Some(1.0), Some(2.0), Some(3.0)]);
+        assert_eq!(points[1].0, &[Some(2.0), Some(4.0), Some(6.0)]);
     }
 
     #[test]
@@ -1208,7 +1299,12 @@ mod tests {
         assert_eq!(points.len(), 1);
         assert_eq!(series.len(), 1);
         assert_eq!(series[0].name, "usage");
-        assert_eq!(points[0], &[Some(1.0), Some(2.0)]);
+        assert_eq!(points[0].0, &[Some(1.0), Some(2.0)]);
+        assert_eq!(
+            points[0].1,
+            &[0, 1000],
+            "The column keeps the moments of its frame."
+        );
     }
 
     #[test]

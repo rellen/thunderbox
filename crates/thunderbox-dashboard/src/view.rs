@@ -504,11 +504,19 @@ impl DashboardView {
             PanelKind::TimeSeries => self
                 .time_series(panel, index, snapshot, clock, selected, label_width)
                 .render(area, buf),
-            PanelKind::Stat => StatPanel::new(title, data, &self.theme)
-                .marker(self.marker)
-                .options(options)
-                .focused(selected)
-                .render(area, buf),
+            PanelKind::Stat => {
+                let mut stat = StatPanel::new(title, data, &self.theme)
+                    .marker(self.marker)
+                    .options(options)
+                    .focused(selected);
+                // The small chart of a tile shows the window that a person
+                // asked for, from its left edge to its right edge. ADR 0155 in
+                // docs/contributor/adr records the rule.
+                if let Some(window) = snapshot.window() {
+                    stat = stat.window(window);
+                }
+                stat.render(area, buf);
+            }
             PanelKind::Gauge => GaugePanel::new(title, data, &self.theme)
                 .options(options)
                 .focused(selected)
@@ -556,6 +564,12 @@ impl DashboardView {
                 }
                 if let Some(border) = panel.border {
                     grid = grid.border(border);
+                }
+                // Each small chart shows the window that a person asked for,
+                // from its left edge to its right edge (ADR 0155 in
+                // docs/contributor/adr).
+                if let Some(window) = snapshot.window() {
+                    grid = grid.window(window);
                 }
                 grid.render(area, buf);
             }

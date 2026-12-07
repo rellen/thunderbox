@@ -82,6 +82,10 @@ unit = "celsius"
 /// as the data source sysinfo does. Each answer holds one series for each of 4
 /// cores, with the label `core`. Core `n` holds the load `10 + 20 n` and the
 /// temperature `45 + 5 n`, and each number stays the same for every moment.
+///
+/// Each answer holds 4 points at an even distance across the range of the
+/// request. A small chart puts each point on the column of its moment (ADR
+/// 0155 in `docs/contributor/adr`), so each chart then covers its width.
 struct Machine;
 
 #[async_trait]
@@ -95,7 +99,10 @@ impl DataSource for Machine {
             "cpu.cores" => (10.0, 20.0, "percent"),
             _ => (45.0, 5.0, "celsius"),
         };
-        let mut fields = vec![Field::time("time", vec![0, 1000, 2000, 3000])];
+        let times = (0..4)
+            .map(|i| req.from + (req.to - req.from) * i / 3)
+            .collect();
+        let mut fields = vec![Field::time("time", times)];
         for core in 0..4 {
             let level = base + step * f64::from(core);
             fields.push(

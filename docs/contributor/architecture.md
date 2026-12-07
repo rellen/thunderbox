@@ -464,11 +464,16 @@ number and the same width ([ADR 0121](adr/0121-a-part-of-a-grid-can-draw-a-bar-a
 `crates/thunderbox-widgets/src/smallchart.rs` holds the small chart, which is
 the wrapper of ADR 0008 for one series. The chart has no axis, no label, and no
 legend, so the plot fills the whole area, and the area can be one row high. It
-takes the points, optional limits, a colour, and a marker. It draws the most
-recent points that fit the width, and a hole in the data draws no dot. The
-marker `Block` holds one level in a row, so a chart of one row with that marker
-draws the bar characters. The stat panel draws its own small chart with the same
-bar code. The grid panel uses the wrapper.
+takes the points, optional limits, a colour, and a marker. A hole in the data
+draws no dot. The marker `Block` holds one level in a row, so a chart of one
+row with that marker draws the bar characters. The stat panel draws its own
+small chart with the same bar code. The grid panel uses the wrapper.
+`Series` of the same file puts the points on the columns of the chart, and
+`Series::cells` gives what each cell shows. A chart with a window puts each
+point on the column of its moment, so it shows the whole window across its
+width. A chart with no window draws the most recent points that fit the width.
+[ADR 0155](adr/0155-a-small-chart-draws-the-whole-window-across-its-width.md)
+records the rule.
 `crates/thunderbox-widgets/src/grid.rs` holds the grid panel. It makes one cell
 for each value of one label. A cell is one row of parts: a label, a chart, a
 bar, and a value. The panel joins the series of several targets by that label. It
@@ -665,6 +670,15 @@ column of dots, and it draws nothing. `TimeSeriesPanel::settle` in
    The axis of time of the chart then runs from column 0 to the last column,
    so ratatui puts each point in its own column.
 4. The labels of the axis of time still name the two ends of the window.
+
+The small chart of a grid part and of a stat tile follows the same rule. The
+view gives the window of the snapshot to `GridPanel::window` and to
+`StatPanel::window`. `Series` in `crates/thunderbox-widgets/src/smallchart.rs`
+then puts each point on a column of dots with `TimeColumns::of`. The count of
+points that a data source gives therefore no longer sets the time that a small
+chart shows.
+[ADR 0155](adr/0155-a-small-chart-draws-the-whole-window-across-its-width.md)
+records the rule.
 
 The axis of values follows a rule of the same kind. `axis_ends` in
 `crates/thunderbox-widgets/src/axis.rs` holds it, and it draws nothing. It
@@ -932,13 +946,13 @@ documents of each feature that exists.
 | the strip panel, which draws several charts in one border with one column for each value axis, and its field `empty_chart` | [reference](../user/reference/panels/strip.md), [how-to](../user/how-to/show-several-charts-in-one-panel.md), [reference of the dashboard file](../user/reference/dashboard-file.md#table-panelchart) | 0149 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
 | the grid of time of a chart, and the field `step` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#grid-of-time), [explanation](../user/explanation/why-each-panel-asks-for-its-own-points.md) | 0113 |
-| the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065 |
+| the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065, 0155 |
 | the field `bar` of a bar gauge panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [bar gauge panel](../user/reference/panels/bargauge.md), [how-to](../user/how-to/draw-thin-bars-with-space-between-them.md) | 0115 |
 | the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087 |
 | the top panel | [how-to](../user/how-to/show-the-busiest-processes.md), [reference](../user/reference/panels/top.md) | 0046, 0047, 0048, 0049, 0063, 0065, 0083, 0084, 0085, 0086, 0087, 0120 |
 | the field `left` of a table panel and a top panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-the-busiest-processes.md) | 0085 |
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |
-| the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107 |
+| the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107, 0155 |
 | the part `bar` of a grid panel, and the built-in panel `cores` | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md#bar), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0121 |
 | the field `axis` of a time series panel, which draws the ends of the range inside the plot | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#axes-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md) | 0126 |
 | the field `time_labels` of a time series panel, which writes the time labels in the line of the axis of time | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-labels-in-the-line), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) | 0142 |

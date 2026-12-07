@@ -168,7 +168,9 @@ parts, from the left to the right:
 
 The chart of the load takes three quarters of the room of the two charts. The
 chart of the temperature takes the other quarter, and it leaves the cell first
-when the cell is narrow. Each chart takes a colour from a gradient, and so do the digits of each number. The unit of a number stays grey. The load runs from
+when the cell is narrow. Each chart shows the last 2 minutes across its width,
+as the panel `cpu` does. The program holds no value from before it started, so
+each chart starts at its right edge and grows to the left. Each chart takes a colour from a gradient, and so do the digits of each number. The unit of a number stays grey. The load runs from
 0 to 100 percent. The temperature runs from 40 to 100 degrees. A part is green
 at the low end of its range, yellow in the middle, and red at the high end.
 

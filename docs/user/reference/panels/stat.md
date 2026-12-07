@@ -73,10 +73,20 @@ reads no threshold.
 
 ### Small chart
 
-- The chart draws one bar for each point of the series. The most recent point
-  stands at the right edge.
-- The chart draws the most recent points that fit its width.
-- The chart draws a light shade, `░`, in the place of a hole in the data.
+- The chart shows the whole window of the dashboard across its width. The
+  oldest moment of the window stands at the left edge, and the newest moment
+  stands at the right edge. Each point stands in the cell of its moment. The
+  count of points that the data source gives does not change the time that the
+  chart shows.
+- A part of the window that holds no point stays empty. The chart of a program
+  that started 30 seconds ago therefore fills only the last quarter of a window
+  of 2 minutes. The chart then grows to the left.
+- A cell that holds several points draws the bar of the largest. A cell with no
+  point between two points draws the bar of the cell on its left, so each bar
+  stays until the next point.
+- The chart draws a light shade, `░`, in the place of a hole in the data. The
+  shade covers the time from the last number before the hole to the first
+  number after it.
 - The glyph `block` gives each bar 3 levels. Every other glyph gives each bar 9
   levels.
 - The fields `min` and `max` of the panel set the range of the chart. A panel
