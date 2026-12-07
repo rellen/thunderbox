@@ -706,3 +706,119 @@ fn a_configuration_of_a_column_with_no_unit_takes_the_unit_of_the_panel() {
     let top = row(&render(&chart, 60, 10), 0);
     assert!(top.ends_with("■in 12%╮"), "{top}");
 }
+
+/// Returns the field with the shorter forms `names` of its name.
+fn shorter(mut field: Field, names: &[&str]) -> Field {
+    field.config.short_names = names.iter().map(|name| (*name).to_string()).collect();
+    field
+}
+
+/// Returns the frames of [`cpu`], with the shorter names of the built-in
+/// dashboard: `usr` and `u` for `user`, and `sys` and `s` for `system`.
+fn cpu_with_short_names() -> Vec<Frame> {
+    frame(vec![
+        shorter(rising("user", "percent", 12.0), &["usr", "u"]),
+        shorter(rising("system", "percent", 5.0), &["sys", "s"]),
+    ])
+}
+
+/// Returns the frames of [`network`], with the shorter names of the built-in
+/// dashboard: `▼` for `in`, and `▲` for `out`.
+fn network_with_short_names() -> Vec<Frame> {
+    frame(vec![
+        shorter(below(rising("out", "bytes/s", 30.0 * 1024.0)), &["▲"]),
+        shorter(rising("in", "bytes/s", 1.5 * MI), &["▼"]),
+    ])
+}
+
+#[test]
+fn the_top_border_of_user_and_system_takes_each_level_of_names_at_each_width() {
+    let (frames, theme) = (cpu_with_short_names(), theme_with(TitlePadding::Corners));
+    let top = |width| row(&render(&user_and_system(&frames, &theme), width, 10), 0);
+    let title = "─╮user+system╭";
+    let full = "╮■system 5% ■user 12%╭─";
+    let sys = "╮■sys 5% ■usr 12%╭─";
+    let s = "╮■s 5% ■u 12%╭─";
+    let sys_names = "╮■sys ■usr╭─";
+    let s_names = "╮■s ■u╭─";
+    assert_eq!(top(40), border(title, 1, full));
+    assert_eq!(top(39), border(title, 4, sys));
+    assert_eq!(top(36), border(title, 1, sys));
+    assert_eq!(top(35), border(title, 4, s));
+    assert_eq!(top(32), border(title, 1, s));
+    assert_eq!(top(31), border(title, 3, sys_names));
+    assert_eq!(top(29), border(title, 1, sys_names));
+    assert_eq!(top(28), border(title, 4, s_names));
+    assert_eq!(top(25), border(title, 1, s_names));
+    assert_eq!(top(24), border(title, 8, ""));
+}
+
+#[test]
+fn the_top_border_of_network_takes_the_triangles_after_the_names_in_and_out() {
+    let (frames, theme) = (
+        network_with_short_names(),
+        theme_with(TitlePadding::Corners),
+    );
+    let chart = |width| {
+        let chart = panel("network", &frames, &theme)
+            .options(short())
+            .legend(ChartLegend::Border);
+        row(&render(&chart, width, 12), 0)
+    };
+    let title = "─╮network╭";
+    assert_eq!(chart(39), border(title, 1, "╮■in 1.5Mi/s ■out 30Ki/s╭─"));
+    assert_eq!(chart(38), border(title, 3, "╮■▼ 1.5Mi/s ■▲ 30Ki/s╭─"));
+    assert_eq!(chart(36), border(title, 1, "╮■▼ 1.5Mi/s ■▲ 30Ki/s╭─"));
+    assert_eq!(chart(35), border(title, 12, "╮■in ■out╭─"));
+    assert_eq!(chart(24), border(title, 1, "╮■in ■out╭─"));
+    assert_eq!(chart(23), border(title, 3, "╮■▼ ■▲╭─"));
+    assert_eq!(chart(21), border(title, 1, "╮■▼ ■▲╭─"));
+    assert_eq!(chart(20), border(title, 8, ""));
+}
+
+#[test]
+fn the_entries_of_a_chart_carry_the_shorter_names_of_each_series() {
+    let (frames, theme) = (network_with_short_names(), Theme::default());
+    let chart = panel("network", &frames, &theme).options(short());
+    let names: Vec<(String, Vec<String>)> = chart
+        .border_entries()
+        .into_iter()
+        .map(|entry| (entry.name, entry.shorter))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("in".to_string(), vec!["▼".to_string()]),
+            ("out".to_string(), vec!["▲".to_string()]),
+        ]
+    );
+    let frames = cpu_with_short_names();
+    let stacked = user_and_system(&frames, &theme);
+    let names: Vec<(String, Vec<String>)> = stacked
+        .legend_entries()
+        .into_iter()
+        .map(|entry| (entry.name, entry.shorter))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (
+                "system".to_string(),
+                vec!["sys".to_string(), "s".to_string()]
+            ),
+            ("user".to_string(), vec!["usr".to_string(), "u".to_string()]),
+        ],
+        "The stacked chart keeps each list with its band."
+    );
+}
+
+#[test]
+fn the_box_of_ratatui_keeps_the_longest_name() {
+    let (frames, theme) = (cpu_with_short_names(), Theme::default());
+    let buf = render(&panel("cpu", &frames, &theme), 70, 20);
+    assert_eq!(
+        buf,
+        render(&panel("cpu", &cpu(), &theme), 70, 20),
+        "The shorter names change nothing in the box."
+    );
+}

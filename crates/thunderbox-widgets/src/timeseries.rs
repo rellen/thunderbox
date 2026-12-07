@@ -85,19 +85,42 @@ pub struct TimeSeriesPanel<'a> {
     max_percentile: Option<f64>,
 }
 
-/// The name, the colour, and the newest value of one series of a chart.
+/// The name, the shorter names, the colour, and the newest value of one
+/// series of a chart.
 ///
 /// A strip panel writes these in the header row of each chart, in place of
-/// the legend of the chart (ADR 0149 in `docs/contributor/adr`).
+/// the legend of the chart (ADR 0149 in `docs/contributor/adr`). The legend in
+/// the top border of a time series panel writes them too (ADR 0159).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LegendEntry {
     /// The name of the series, as the legend of the chart writes it.
     pub(crate) name: String,
+    /// The shorter forms of the name, from the longest to the shortest. The
+    /// list comes from [`thunderbox_core::FieldConfig::short_names`].
+    pub(crate) shorter: Vec<String>,
     /// The colour of the series.
     pub(crate) color: Color,
     /// The text of the newest value of the series, in the format of the axis
     /// of values of the chart.
     pub(crate) value: String,
+}
+
+impl LegendEntry {
+    /// Returns the name of the entry at the level `level`.
+    ///
+    /// Level 0 is the name. Level `k` is the shorter name `k`, counted from 1.
+    /// An entry whose list holds fewer shorter names keeps its shortest name
+    /// (ADR 0165 in `docs/contributor/adr`).
+    pub(crate) fn name_at(&self, level: usize) -> &str {
+        match level.checked_sub(1) {
+            None => &self.name,
+            Some(index) => self
+                .shorter
+                .get(index)
+                .or(self.shorter.last())
+                .unwrap_or(&self.name),
+        }
+    }
 }
 
 /// The total of a chart and the top of its axis of values, as text.
@@ -162,7 +185,8 @@ impl<'a> TimeSeriesPanel<'a> {
         matches!(self.data, PanelData::Frames(frames) if collect(frames).is_some())
     }
 
-    /// Returns the name, the colour, and the newest value of each series.
+    /// Returns the name, the shorter names, the colour, and the newest value
+    /// of each series.
     ///
     /// The order is the order of the legend: the order of the series, or the
     /// top band first for a stacked chart (ADR 0140 in
@@ -183,6 +207,7 @@ impl<'a> TimeSeriesPanel<'a> {
             .enumerate()
             .map(|(i, series)| LegendEntry {
                 name: series.name.clone(),
+                shorter: series.shorter.clone(),
                 color: self.theme.series_color(i),
                 value: newest(series)
                     .map(|value| format.text(value))
@@ -2227,6 +2252,9 @@ impl Plot {
 /// One series of the chart.
 struct Series {
     name: String,
+    /// The shorter forms of the name, from the longest to the shortest. The
+    /// column states them in [`FieldConfig::short_names`].
+    shorter: Vec<String>,
     /// Each point of the series that holds a value, in the order of the column.
     points: Vec<(f64, f64)>,
     /// The runs of the series. Each run is a range of `points`.
@@ -2324,6 +2352,7 @@ fn collect(frames: &[Frame]) -> Option<Plot> {
                 }
                 series.push(Series {
                     name: field.display_name(),
+                    shorter: field.config.short_names.clone(),
                     points,
                     runs,
                     below: field.config.below == Some(true),
@@ -2420,6 +2449,7 @@ fn stack_plot(plot: &Plot) -> Plot {
         .zip(edges)
         .map(|(s, edge)| Series {
             name: s.name.clone(),
+            shorter: s.shorter.clone(),
             points: edge.points,
             runs: edge.runs,
             below: s.below,
@@ -2563,6 +2593,7 @@ fn diverge(plot: &Plot, ends: &Ends, axis: &DotAxis) -> Plot {
             };
             Series {
                 name: s.name.clone(),
+                shorter: s.shorter.clone(),
                 points,
                 runs,
                 below: s.below,
@@ -3126,6 +3157,7 @@ fn on_columns(plot: &Plot, columns: &TimeColumns, window: TimeWindow) -> Plot {
             }
             Series {
                 name: s.name.clone(),
+                shorter: s.shorter.clone(),
                 points,
                 runs,
                 below: s.below,

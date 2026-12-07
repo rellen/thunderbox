@@ -105,10 +105,51 @@ each number is the newest value of that series.
   `■in ■out`. A border that is too narrow for the names shows no legend.
 - The line `legend = "none"` in the table `[[panel]]` removes the legend.
 
+## Give each name a shorter form
+
+A narrow panel has little room in its top border. Each target can state
+shorter forms of its name, and the legend takes them before it drops the
+values or the names.
+
+1. Find each table `[[panel.target]]` of the panel.
+2. Replace the text of the field `legend` with a list. Start the list with the
+   name, and then write each shorter form. Each form must take fewer cells than
+   the form before it:
+
+   ```toml
+   [[panel.target]]
+   source = "machine"
+   expr = "network.rx"
+   legend = ["in", "▼"]
+
+   [[panel.target]]
+   source = "machine"
+   expr = "network.tx"
+   legend = ["out", "▲"]
+   below = true
+   ```
+
+3. Run the program with your dashboard file.
+
+The legend now takes the first of these forms that fits the border:
+
+1. `■in 1.2Mi/s ■out 40Ki/s`, the names and the values;
+2. `■▼ 1.2Mi/s ■▲ 40Ki/s`, the shorter forms and the values;
+3. `■in ■out`, the names alone;
+4. `■▼ ■▲`, the shorter forms alone;
+5. no legend.
+
+- A list can hold more than two forms, as `["system", "sys", "s"]`.
+- Each form can be a pattern, as `["core {{core}}", "C{{core}}"]`.
+- The targets of one panel can state lists of different lengths. A target
+  whose list is shorter keeps its last form.
+- The header of each chart of a strip panel takes the shorter forms in the
+  same order.
+
 ## Pages for the facts and the reasons
 
 - [Legend patterns](../reference/legend-patterns.md) states the whole form of a
-  pattern.
+  pattern, and the rules of a list of shorter names.
 - [Time series panel](../reference/panels/timeseries.md#field-legend) states
   each rule of the legend in the top border.
 - [The data sources](../reference/data-sources/README.md) states the labels of

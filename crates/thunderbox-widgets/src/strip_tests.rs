@@ -494,6 +494,7 @@ fn the_mark_of_a_series_takes_the_colour_of_the_series() {
 fn bands() -> [LegendEntry; 3] {
     let band = |name: &str, color: Color, value: &str| LegendEntry {
         name: name.into(),
+        shorter: Vec::new(),
         color,
         value: value.into(),
     };
@@ -565,6 +566,73 @@ fn a_header_with_no_title_starts_with_the_names_or_the_total() {
     assert_eq!(text(30), "■cache ■wired ■apps");
     assert_eq!(text(14), "34.4Gi of 64Gi");
     assert_eq!(text(13), "34.4Gi");
+}
+
+/// Returns the entries of a stacked chart of the share of the processor, top
+/// band first, with the shorter names of the built-in dashboard.
+fn short_bands() -> [LegendEntry; 2] {
+    let band = |names: [&str; 3], color: Color, value: &str| LegendEntry {
+        name: names[0].into(),
+        shorter: names[1..].iter().map(|name| (*name).to_string()).collect(),
+        color,
+        value: value.into(),
+    };
+    [
+        band(["system", "sys", "s"], Color::Magenta, "5%"),
+        band(["user", "usr", "u"], Color::Cyan, "12%"),
+    ]
+}
+
+#[test]
+fn a_header_takes_the_shorter_names_before_it_drops_the_names() {
+    let theme = Theme::default();
+    let entries = short_bands();
+    let total = total_of("17%", Some("100%"));
+    let text = |width| header("cpu", &entries, Some(&total), width, &theme).to_string();
+    assert_eq!(text(40), "cpu ■system 5% ■user 12%");
+    assert_eq!(text(24), "cpu ■system 5% ■user 12%");
+    assert_eq!(text(23), "cpu ■sys 5% ■usr 12%");
+    assert_eq!(text(20), "cpu ■sys 5% ■usr 12%");
+    assert_eq!(text(19), "cpu ■s 5% ■u 12%");
+    assert_eq!(text(16), "cpu ■s 5% ■u 12%");
+    // The form of the total "cpu 17% of 100%" holds 15 cells. The names come
+    // first while a level of them fits.
+    assert_eq!(text(15), "cpu ■sys ■usr");
+    assert_eq!(text(13), "cpu ■sys ■usr");
+    assert_eq!(text(12), "cpu ■s ■u");
+    assert_eq!(text(9), "cpu ■s ■u");
+    assert_eq!(text(8), "cpu 17%");
+    assert_eq!(text(7), "cpu 17%");
+    assert_eq!(text(6), "cpu");
+}
+
+#[test]
+fn the_header_of_a_strip_chart_draws_the_shorter_names_of_its_series() {
+    let compressed = FieldConfig {
+        short_names: vec!["comp".into()],
+        ..unit_max("bytes", 64.0 * GI)
+    };
+    let memory = flat(&[
+        ("apps", unit_max("bytes", 64.0 * GI), 20.3),
+        ("compressed", compressed, 1.5),
+        ("cache", unit_max("bytes", 64.0 * GI), 9.1),
+    ]);
+    let charts = [StripChart::new("ram", &["apps", "compressed", "cache"])
+        .options(short())
+        .stack_series(true)];
+    let forms = [
+        "ram ■cache 9.1Gi ■compressed 1.5Gi ■apps 20.3Gi",
+        "ram ■cache 9.1Gi ■comp 1.5Gi ■apps 20.3Gi",
+        "ram ■cache ■compressed ■apps",
+        "ram ■cache ■comp ■apps",
+        "ram 30.9Gi of 64Gi",
+        "ram 30.9Gi",
+        "ram",
+    ];
+    let seen = check_forms(&memory, &charts, "ram", &forms);
+    for form in forms {
+        assert!(seen.contains(form), "No width drew {form:?}. {seen:#?}");
+    }
 }
 
 #[test]

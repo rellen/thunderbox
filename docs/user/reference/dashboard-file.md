@@ -683,7 +683,7 @@ The page [Strip panel](panels/strip.md) states how the panel draws its charts.
 | `name` | text | none | The name of the target. The runtime writes the name on each frame of the answer of the target. A grid panel and a strip panel use the name to find the frames of one target. Each target of a strip panel needs a name. The name must not be empty. Two targets of one panel must not state the same name. |
 | `source` | text | required | The name of a data source of the dashboard. |
 | `expr` | text | required | The text of the query. Only the data source reads this text. The text can hold a reference to a variable. |
-| `legend` | text | none | The pattern that names each series of the answer. The page [Legend patterns](legend-patterns.md) states the form. |
+| `legend` | text, or a list of texts | none | The pattern that names each series of the answer. The page [Legend patterns](legend-patterns.md) states the form. A list states the name and its shorter forms, from the longest to the shortest, as in `legend = ["system", "sys", "s"]`. The legend in the top border of a time series panel and the header of a strip chart take a shorter form when the name does not fit. The page [Legend patterns](legend-patterns.md#shorter-names) states the rules. |
 | `input` | text | none | The unit that the tool behind the query reports. The runtime multiplies each number of the answer, so that it holds bytes, or bytes for each second. The tool can report bytes or bits. The values for bytes are `B`, `kB`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB`, and `TiB`. The values for bits are `bit`, `kbit`, `Kbit`, `Mbit`, `Gbit`, `Tbit`, `Kibit`, `Mibit`, `Gibit`, and `Tibit`. Each value can end in `/s`. The page [Numbers and units](numbers-and-units.md#input-unit) states the rule. |
 | `below` | true or false | `false` | The side of a diverging chart. The value `true` draws each series of this target below the zero line of a time series panel, and the chart mirrors those series. The numbers do not change. The page [Time series panel](panels/timeseries.md#diverging-chart) states the rule. |
 
@@ -746,6 +746,8 @@ The program rejects each of these faults:
 - the field `marker` of the top level or of a panel holds a text that is not one of the six texts;
 - the field `legend` of a panel holds a text that is not `"box"`, `"border"`,
   or `"none"`;
+- the field `legend` of a target holds a value that is not a text or a list
+  of texts;
 - the field `title_bar_line` holds a table with a key other than `left` and
   `right`, or a table that omits one of them;
 - a moment of the table `[time]` has a form that the program cannot read;
@@ -894,6 +896,9 @@ table `[time]`. Both texts name the same moment.
 | A panel refers to a variable that the dashboard does not declare. | `panel "NAME" refers to undeclared variable "VARIABLE"` |
 | A target states the `name` with an empty text. | `panel "NAME" states a target with an empty name` |
 | Two targets of one panel state the same `name`. | `panel "NAME" states the target name "TEXT" two times. Each target of a panel needs its own name` |
+| A target states the field `legend` as an empty list. | `panel "NAME" states the field legend of a target as an empty list. The list needs one name or more` |
+| A target states an empty name, or a name of spaces alone, in the field `legend`. | `panel "NAME" states an empty name in the field legend of a target` |
+| A name of the list of the field `legend` takes as many cells as the name before it, or more. | `panel "NAME" states the legend names "LONGER" and "SHORTER" in this order. Each name of the list must take fewer cells than the name before it` |
 | A target states an `input` that is not one of the known texts. | `panel "NAME" states the input unit "TEXT". The known input units are B, kB, KB, MB, GB, TB, KiB, MiB, GiB, TiB, bit, kbit, Kbit, Mbit, Gbit, Tbit, Kibit, Mibit, Gibit, Tibit, each with or without /s` |
 | A target states an `input`, and its panel states the unit `percent`, the unit `seconds`, or the unit `celsius`. | `panel "NAME" states the unit UNIT, and a target of it states the input unit "TEXT". An input unit gives a count of bytes` |
 | A part states a key that its kind does not read. | `part N of panel "NAME" is a KIND and states the field FIELD. A KIND does not read that field` |

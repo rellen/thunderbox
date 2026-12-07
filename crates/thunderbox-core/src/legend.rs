@@ -4,6 +4,11 @@
 //! applies the pattern after the data source answers. A data source never
 //! reads a pattern, because [`crate::Query`] holds no pattern.
 //!
+//! The field can also hold a list of patterns, from the longest name to the
+//! shortest name. The first pattern builds the name of the series, and each
+//! other pattern builds a shorter form of it. [`apply_names`] applies such a
+//! list.
+//!
 //! The rule has two parts. A name between two pairs of brace brackets reads a
 //! label of the column. The reserved word [`RESERVED_NAME`] reads the name of
 //! the column itself.
@@ -77,6 +82,56 @@ pub fn apply(pattern: Option<&str>, frames: &mut [Frame]) {
             if let Some(name) = render(pattern, field) {
                 field.config.display_name = Some(name);
             }
+        }
+    }
+}
+
+/// Applies the list of patterns of a target to every column of numbers.
+///
+/// A target states its names from the longest to the shortest, as in
+/// `legend = ["system", "sys", "s"]`. The function takes these steps for each
+/// column of numbers:
+///
+/// 1. The first pattern builds the display name, as [`apply`] does.
+/// 2. Each other pattern builds one shorter name. The function writes these
+///    names into the field `short_names` of the column configuration, in the
+///    order of the list. A list of one pattern writes an empty list there.
+/// 3. A pattern that gives an empty text takes the name of the level before
+///    it. Each column of one target therefore holds the same count of
+///    names.
+///
+/// The function changes nothing when `patterns` is empty. A legend that does
+/// not fit takes the shorter names. ADR 0165 in `docs/contributor/adr` states
+/// the rules of the legend.
+///
+/// # Examples
+///
+/// ```
+/// use thunderbox_core::{Field, Frame, legend};
+///
+/// let mut frames = vec![Frame::new(vec![
+///     Field::f64("load", vec![Some(1.0)]).with_label("core", "3"),
+/// ])];
+/// let patterns = vec!["core {{core}}".to_string(), "C{{core}}".to_string()];
+/// legend::apply_names(&patterns, &mut frames);
+/// assert_eq!(frames[0].fields[0].display_name(), "core 3");
+/// assert_eq!(frames[0].fields[0].config.short_names, ["C3"]);
+/// ```
+pub fn apply_names(patterns: &[String], frames: &mut [Frame]) {
+    let Some((first, rest)) = patterns.split_first() else {
+        return;
+    };
+    apply(Some(first), frames);
+    for frame in frames {
+        for field in frame.fields.iter_mut().filter(|f| f.is_numeric()) {
+            let mut before = field.display_name();
+            let mut short_names = Vec::with_capacity(rest.len());
+            for pattern in rest {
+                let name = render(pattern, field).unwrap_or(before);
+                short_names.push(name.clone());
+                before = name;
+            }
+            field.config.short_names = short_names;
         }
     }
 }
@@ -324,6 +379,108 @@ mod tests {
         assert_eq!(frames[0].fields[0].display_name(), "s a");
         assert_eq!(frames[1].fields[0].display_name(), "s b");
         assert_eq!(frames[1].fields[1].display_name(), "s c");
+    }
+
+    /// Returns the list of patterns `patterns` as texts.
+    fn list(patterns: &[&str]) -> Vec<String> {
+        patterns
+            .iter()
+            .map(|pattern| (*pattern).to_string())
+            .collect()
+    }
+
+    #[test]
+    fn apply_names_writes_the_first_name_as_the_display_name_and_the_others_as_short_names() {
+        let mut frames = vec![Frame::new(vec![Field::f64("cpu.system", vec![Some(1.0)])])];
+        apply_names(&list(&["system", "sys", "s"]), &mut frames);
+        let config = &frames[0].fields[0].config;
+        assert_eq!(frames[0].fields[0].display_name(), "system");
+        assert_eq!(config.short_names, list(&["sys", "s"]));
+    }
+
+    #[test]
+    fn apply_names_builds_each_short_name_from_its_pattern() {
+        let mut frames = vec![Frame::new(vec![
+            Field::f64("load", vec![Some(1.0)]).with_label("core", "3"),
+        ])];
+        apply_names(&list(&["core {{core}}", "C{{core}}"]), &mut frames);
+        assert_eq!(frames[0].fields[0].display_name(), "core 3");
+        assert_eq!(frames[0].fields[0].config.short_names, list(&["C3"]));
+    }
+
+    #[test]
+    fn apply_names_gives_a_pattern_that_builds_nothing_the_name_of_the_level_before_it() {
+        let mut frames = vec![Frame::new(vec![
+            Field::f64("load", vec![Some(1.0)]).with_label("core", "3"),
+        ])];
+        apply_names(
+            &list(&["core {{core}}", "{{nope}}", "{{core}}"]),
+            &mut frames,
+        );
+        assert_eq!(
+            frames[0].fields[0].config.short_names,
+            list(&["core 3", "3"]),
+            "Each column of one target keeps the same count of levels."
+        );
+    }
+
+    #[test]
+    fn apply_names_of_one_pattern_writes_no_short_name() {
+        let mut frames = vec![Frame::new(vec![
+            Field::f64("up", vec![Some(1.0)]).with_config(FieldConfig {
+                short_names: list(&["u"]),
+                ..Default::default()
+            }),
+        ])];
+        apply_names(&list(&["{{__name__}} now"]), &mut frames);
+        assert_eq!(frames[0].fields[0].display_name(), "up now");
+        assert!(
+            frames[0].fields[0].config.short_names.is_empty(),
+            "The shorter names belong to the names of the pattern, and a list of one \
+             pattern holds none."
+        );
+    }
+
+    #[test]
+    fn apply_names_of_no_pattern_changes_nothing() {
+        let mut frames = vec![Frame::new(vec![
+            Field::f64("up", vec![Some(1.0)]).with_label("job", "api"),
+        ])];
+        let before = frames.clone();
+        apply_names(&[], &mut frames);
+        assert_eq!(frames, before);
+    }
+
+    #[test]
+    fn apply_names_keeps_the_name_of_a_time_column_and_of_an_identifier() {
+        let mut frames = vec![Frame::new(vec![
+            Field::time("time", vec![0]),
+            Field::f64("pid", vec![Some(1.0)]).with_config(FieldConfig {
+                identifier: true,
+                ..Default::default()
+            }),
+            Field::f64("cpu", vec![Some(1.0)]),
+        ])];
+        apply_names(&list(&["user", "u"]), &mut frames);
+        let fields = &frames[0].fields;
+        assert_eq!(fields[0].display_name(), "time");
+        assert!(fields[0].config.short_names.is_empty());
+        assert_eq!(fields[1].display_name(), "pid");
+        assert!(fields[1].config.short_names.is_empty());
+        assert_eq!(fields[2].display_name(), "user");
+        assert_eq!(fields[2].config.short_names, list(&["u"]));
+    }
+
+    #[test]
+    fn apply_names_gives_the_same_answer_on_a_second_call() {
+        let mut frames = vec![Frame::new(vec![
+            Field::f64("load", vec![Some(1.0)]).with_label("core", "3"),
+        ])];
+        let patterns = list(&["core {{core}}", "C{{core}}", "{{core}}"]);
+        apply_names(&patterns, &mut frames);
+        let once = frames.clone();
+        apply_names(&patterns, &mut frames);
+        assert_eq!(frames, once);
     }
 
     #[test]

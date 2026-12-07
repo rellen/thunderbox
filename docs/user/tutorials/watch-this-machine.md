@@ -87,12 +87,15 @@ The top row holds two panels:
   upper edge of the top band is the whole share. A program that you run adds to
   the user band. The work of the operating system on behalf of programs adds to
   the system band. The panel is too small for the box of a legend, so it writes
-  its legend at the right end of its top border: `■system ■user`. The legend
-  names the top band first, and each mark has the colour of its band. The
-  legend needs a terminal of 97 columns or more. A narrower terminal shows the
-  title alone. Press `Tab` until the border of the panel `user+system` changes
-  colour, and press `z`. The panel then fills the screen, and the legend also
-  shows the newest share of each band. Press `Esc` to return. The panel shows
+  its legend at the right end of its top border. On a terminal of 80 columns
+  the legend reads `■s ■u`. The letter `s` is the shortest form of `system`,
+  and the letter `u` is the shortest form of `user`. The legend names the top
+  band first, and each mark has the colour of its band. A wider terminal shows
+  longer forms and the newest share of each band, as `■sys 5% ■usr 12%`. Press
+  `Tab` until the border of the panel `user+system` changes colour, and press
+  `z`. The panel then fills the screen, and the legend shows the whole names
+  and the newest share of each band: `■system 5% ■user 12%`. Press `Esc` to
+  return. The panel shows
   `no data` for the first second, because the data source needs two samples to
   measure a share.
 
@@ -143,7 +146,8 @@ The middle row holds three panels:
   draws at the end, and the cell of its column at the end takes the colour
   white. Its top border ends with the legend `■in ■out`, which names the side
   above the zero line first. A border with room also shows the newest value of
-  each side.
+  each side. A border with less room shows a triangle in place of each name:
+  `▼` for the download, which comes in, and `▲` for the upload, which goes out.
 
 ## Step 5: Read the row of the table
 

@@ -78,6 +78,50 @@ that applies:
 
 The labels of the second form stand in the alphabetical order of their names.
 
+## Shorter names
+
+The field `legend` can hold a list of patterns in place of one pattern. The
+first pattern builds the name of the series. Each other pattern builds a
+shorter form of that name, from the longest to the shortest. The example below
+is a part of a dashboard file, and it does not load alone:
+
+```toml
+[[panel.target]]
+source = "machine"
+expr = "cpu.system"
+legend = ["system", "sys", "s"]
+```
+
+These rules apply to a list:
+
+- One text is a list of one name. `legend = "user"` and `legend = ["user"]`
+  state the same target, and the program writes the second form as the first.
+- Each name of the list can be a pattern, as `["core {{core}}", "C{{core}}"]`.
+- A shorter pattern that gives an empty name takes the name of the pattern
+  before it.
+- The list must hold one name or more, and no name can be empty.
+- Each name must take fewer cells of the terminal than the name before it. One
+  character of a Chinese script or a Japanese script takes two cells. The
+  program measures each pattern as the file writes it. A pattern can therefore
+  build a name that is not shorter, and the legend then never shows that
+  level.
+
+Two places take a shorter name: the legend in the top border of a time series
+panel, and the header of each chart of a strip panel. Each other place of the
+table [Where a name appears](#where-a-name-appears) shows the first name. A
+legend that does not fit tries its forms in this order:
+
+1. each level of the names, from the longest to the shortest, with the values;
+2. each level of the names in the same order, without the values;
+3. no legend in the border. The header of a strip chart takes the title and
+   the total instead.
+
+A level takes the name of that place in each list. A list that is shorter
+keeps its last name. The lists `["system", "sys", "s"]` and `["in", "▼"]` in
+one legend give `system` and `in`, then `sys` and `▼`, then `s` and `▼`. The
+pages [Time series panel](panels/timeseries.md#field-legend) and
+[Strip panel](panels/strip.md) show the forms.
+
 ## Names and the labels of each data source
 
 | kind | the name of a column | the labels |
@@ -102,7 +146,8 @@ the metric, as `sum by (instance) (up)` does.
 
 | kind | the place of the name |
 |---|---|
-| `timeseries` | the legend |
+| `timeseries` | the legend. The legend in the top border also takes a shorter name. |
+| `strip` | the header of each chart. The header also takes a shorter name. |
 | `stat` | the top row of each tile |
 | `gauge` | the row above each meter |
 | `bargauge` | the left part of each row |
@@ -118,3 +163,5 @@ header.
   states why the dashboard applies the pattern.
 - [Architecture decision record 0012](../../contributor/adr/0012-the-five-duties-of-a-data-source.md)
   states the duties of a data source for the name and the labels of a column.
+- [Architecture decision record 0165](../../contributor/adr/0165-a-series-can-state-shorter-forms-of-its-legend-name.md)
+  states the rules of the shorter names.

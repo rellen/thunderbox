@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use unicode_width::UnicodeWidthStr;
 
 use crate::{
     EmptyChart, Error, Gradient, INPUT_UNITS, InputUnit, Marker, Query, Reduce, Result, Scale,
@@ -266,6 +267,10 @@ impl Dashboard {
     /// - a panel refers to a variable that the dashboard does not declare;
     /// - a target states a name that is empty;
     /// - two targets of one panel state the same name;
+    /// - a target states the field `legend` as an empty list;
+    /// - a target states an empty name in the field `legend`;
+    /// - a name of the field `legend` of a target takes as many cells as the
+    ///   name before it, or more;
     /// - a target states an input unit that [`INPUT_UNITS`] does not hold, with
     ///   or without the suffix `/s`;
     /// - a target states an input unit, and its panel states the unit `percent`
@@ -758,6 +763,9 @@ impl Dashboard {
                             panel.title
                         )));
                     }
+                }
+                if let Some(names) = &target.legend {
+                    check_legend_names(&panel.title, names)?;
                 }
                 if !self.sources.is_empty() && !self.sources.contains_key(&target.source) {
                     return Err(Error::Dashboard(format!(
@@ -2093,14 +2101,28 @@ pub struct Target {
     pub source: String,
     /// The query text. Only the data source reads this text.
     pub expr: String,
-    /// The pattern that builds the name of each series.
+    /// The patterns that build the name of each series, from the longest name
+    /// to the shortest name.
     ///
     /// A name between two pairs of brace brackets reads a label of the column.
     /// The pattern `{{instance}}` is an example. The reserved word
     /// `{{__name__}}` reads the name of the column itself.
     /// [`crate::legend`] states the whole rule.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub legend: Option<String>,
+    ///
+    /// The file states one text, as in `legend = "user"`, or a list of texts,
+    /// as in `legend = ["user", "usr", "u"]`. One text is a list of one name.
+    /// The first name is the name of the series. A legend that does not fit
+    /// takes the next name, and then the name after it.
+    /// [`crate::legend::apply_names`] states that rule, and ADR 0165 in
+    /// `docs/contributor/adr` records it. The writer writes a list of one name
+    /// as one text.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_legend_names",
+        serialize_with = "write_legend_names"
+    )]
+    pub legend: Option<Vec<String>>,
     /// The unit that the tool behind the query reports.
     ///
     /// The runtime multiplies each number of the answer so that it holds
@@ -2127,6 +2149,90 @@ pub struct Target {
     /// the line. ADR 0111 in `docs/contributor/adr` states the rule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub below: Option<bool>,
+}
+
+/// Reads the field `legend` of a target: one text, or a list of texts.
+///
+/// The reader accepts an empty list and an empty name.
+/// [`Dashboard::validate`] returns the error for each of them, with the title
+/// of the panel, as it does for each other fault of a target.
+fn read_legend_names<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Vec<String>>, D::Error> {
+    struct Names;
+
+    impl<'de> serde::de::Visitor<'de> for Names {
+        type Value = Vec<String>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a name, or a list of names from the longest to the shortest")
+        }
+
+        fn visit_str<E: serde::de::Error>(self, name: &str) -> std::result::Result<Self::Value, E> {
+            Ok(vec![name.to_string()])
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut names = Vec::new();
+            while let Some(name) = seq.next_element::<String>()? {
+                names.push(name);
+            }
+            Ok(names)
+        }
+    }
+
+    deserializer.deserialize_any(Names).map(Some)
+}
+
+/// Writes the field `legend` of a target. A list of one name becomes one
+/// text.
+fn write_legend_names<S: serde::Serializer>(
+    names: &Option<Vec<String>>,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    match names.as_deref() {
+        Some([name]) => serializer.serialize_str(name),
+        _ => serializer.collect_seq(names.iter().flatten()),
+    }
+}
+
+/// Checks the field `legend` of a target of the panel `panel`.
+///
+/// The list must hold one name or more. No name can be empty, and each name
+/// must take fewer cells than the name before it. Take a name that is as wide
+/// as the name before it. Where that name does not fit, the name before it
+/// does not fit either. The legend would therefore never draw it.
+///
+/// The function measures the text of each name as the file writes it, and a
+/// pattern can build a wider name. ADR 0165 in `docs/contributor/adr` states
+/// the rules.
+fn check_legend_names(panel: &str, names: &[String]) -> Result<()> {
+    if names.is_empty() {
+        return Err(Error::Dashboard(format!(
+            "panel {panel:?} states the field legend of a target as an empty list. The list \
+             needs one name or more"
+        )));
+    }
+    if names.iter().any(|name| name.trim().is_empty()) {
+        return Err(Error::Dashboard(format!(
+            "panel {panel:?} states an empty name in the field legend of a target"
+        )));
+    }
+    for pair in names.windows(2) {
+        let [longer, shorter] = pair else {
+            continue;
+        };
+        if UnicodeWidthStr::width(shorter.as_str()) >= UnicodeWidthStr::width(longer.as_str()) {
+            return Err(Error::Dashboard(format!(
+                "panel {panel:?} states the legend names {longer:?} and {shorter:?} in this \
+                 order. Each name of the list must take fewer cells than the name before it"
+            )));
+        }
+    }
+    Ok(())
 }
 
 impl Target {
@@ -6632,3 +6738,7 @@ mod chart_legend_tests;
 #[cfg(test)]
 #[path = "label_width_tests.rs"]
 mod label_width_tests;
+
+#[cfg(test)]
+#[path = "legend_names_tests.rs"]
+mod legend_names_tests;

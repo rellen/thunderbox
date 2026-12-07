@@ -130,7 +130,10 @@ legend = "in"
 "#;
     let dash = Dashboard::from_toml(text).expect("The reader must accept both fields.");
     assert_eq!(dash.panels[0].legend, Some(ChartLegend::Border));
-    assert_eq!(dash.panels[0].targets[0].legend.as_deref(), Some("in"));
+    assert_eq!(
+        dash.panels[0].targets[0].legend.as_deref(),
+        Some(&["in".to_string()][..])
+    );
 }
 
 #[test]

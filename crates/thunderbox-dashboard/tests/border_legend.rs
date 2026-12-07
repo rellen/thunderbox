@@ -137,6 +137,12 @@ legend = "in"
 /// Runs the dashboard, draws it on 60 by 20 cells through a view of the
 /// theme, and returns the buffer.
 async fn screen_with(toml: &str, theme: Theme) -> Buffer {
+    screen_at(toml, theme, 60).await
+}
+
+/// Runs the dashboard, draws it on `width` by 20 cells through a view of the
+/// theme, and returns the buffer.
+async fn screen_at(toml: &str, theme: Theme, width: u16) -> Buffer {
     let dashboard = Dashboard::from_toml(toml).expect("The test dashboard must be correct.");
     let sources = Registry::new().with("fixed", Arc::new(Fixed));
     let runtime = DashboardRuntime::new(
@@ -146,7 +152,7 @@ async fn screen_with(toml: &str, theme: Theme) -> Buffer {
     )
     .expect("The runtime must start.");
     settle(&runtime).await;
-    let area = Rect::new(0, 0, 60, 20);
+    let area = Rect::new(0, 0, width, 20);
     let mut buf = Buffer::empty(area);
     DashboardView::new()
         .with_theme(theme)
@@ -256,4 +262,59 @@ const SCREEN_OF_TODAY: &str = "\
 async fn a_file_that_states_no_legend_draws_the_screen_of_today() {
     let buf = screen(&cpu("")).await;
     assert_eq!(text(&buf), SCREEN_OF_TODAY);
+}
+
+/// Returns the text of a dashboard, with the shorter names of the built-in
+/// dashboard in the field `legend` of each target.
+fn with_short_names(text: &str) -> String {
+    text.replace("legend = \"user\"", "legend = [\"user\", \"usr\", \"u\"]")
+        .replace(
+            "legend = \"system\"",
+            "legend = [\"system\", \"sys\", \"s\"]",
+        )
+        .replace("legend = \"in\"", "legend = [\"in\", \"▼\"]")
+        .replace("legend = \"out\"", "legend = [\"out\", \"▲\"]")
+}
+
+#[tokio::test]
+async fn a_file_that_states_shorter_legend_names_draws_each_level_in_a_narrower_border() {
+    let theme = Theme {
+        title_padding: TitlePadding::Corners,
+        ..Theme::default()
+    };
+    let toml = with_short_names(&cpu("legend = \"border\""));
+    for (width, line, legend) in [
+        (60, 29, "■system 5% ■user 12%"),
+        (30, 3, "■sys 5% ■usr 12%"),
+        (25, 2, "■s 5% ■u 12%"),
+        (21, 1, "■sys ■usr"),
+        (20, 4, "■s ■u"),
+    ] {
+        let buf = screen_at(&toml, theme.clone(), width).await;
+        assert_eq!(
+            row(&buf, 0),
+            format!("╭─╮cpu╭{}╮{legend}╭─╮", "─".repeat(line)),
+            "{width}\n{}",
+            text(&buf)
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_file_that_states_the_triangles_draws_them_after_the_names_in_and_out() {
+    let toml = with_short_names(&network("legend = \"border\""));
+    for (width, line, legend) in [
+        (60, 28, "■in 1.5Mi/s ■out 30Ki/s"),
+        (31, 2, "■▼ 1.5Mi/s ■▲ 30Ki/s"),
+        (20, 3, "■in ■out"),
+        (16, 2, "■▼ ■▲"),
+    ] {
+        let buf = screen_at(&toml, Theme::default(), width).await;
+        assert_eq!(
+            row(&buf, 0),
+            format!("╭network{}{legend}╮", "─".repeat(line)),
+            "{width}\n{}",
+            text(&buf)
+        );
+    }
 }

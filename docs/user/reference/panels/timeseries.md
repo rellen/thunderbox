@@ -961,12 +961,70 @@ These rules apply to the legend in the border:
   `■system ■user`. A border that is too narrow for the names shows no legend.
   The legend never shows a part of its entries, and it never shows a mark with
   no name.
+- A target can state shorter forms of its name, as
+  `legend = ["system", "sys", "s"]`. A border that is too narrow takes the
+  shorter forms before it drops the values. It then drops the values, and it
+  takes the forms again from the longest. The section
+  [Shorter names in the border](#shorter-names-in-the-border) shows each form.
 - A panel that waits for an answer, that shows an error, or that has no data
   shows no legend.
 - The legend covers no cell of the plot, so a chart of one series shows it too.
 - Only a time series panel reads this field. The program rejects the field on
   each other kind of panel. A strip panel writes a header row above each chart
   in place of a legend.
+
+### Shorter names in the border
+
+Each target of a panel can state its name and shorter forms of that name, in
+the field `legend` of the target. The page
+[Legend patterns](../legend-patterns.md#shorter-names) states the rules of the
+list. The panel `user+system` of the built-in dashboard states these targets:
+
+```toml
+[[panel.target]]
+source = "machine"
+expr = "cpu.user"
+legend = ["user", "usr", "u"]
+[[panel.target]]
+source = "machine"
+expr = "cpu.system"
+legend = ["system", "sys", "s"]
+```
+
+The legend takes the first form that fits, in this order:
+
+1. each level of the names with the values;
+2. each level of the names without the values;
+3. no legend.
+
+A level changes every name at once, so the legend of this panel never shows
+`sys` beside `user`. The top border of that panel reads as follows, at each width of the panel, with the newest values 5% and 12% and the
+padding `"corners"`:
+
+| width of the panel | top border |
+|---|---|
+| 40 cells or more | `╭─╮user+system╭─╮■system 5% ■user 12%╭─╮` |
+| 36 to 39 cells | `╭─╮user+system╭─╮■sys 5% ■usr 12%╭─╮` |
+| 32 to 35 cells | `╭─╮user+system╭─╮■s 5% ■u 12%╭─╮` |
+| 29 to 31 cells | `╭─╮user+system╭─╮■sys ■usr╭─╮` |
+| 25 to 28 cells | `╭─╮user+system╭─╮■s ■u╭─╮` |
+| 24 cells or fewer | `╭─╮user+system╭────────╮` |
+
+Each row shows the border at the smallest width of its form. A wider panel puts
+more cells of the line between the title and the legend. The form `■system ■user` does not
+appear in this table. It holds 13 cells, and the form `■s 5% ■u 12%` holds 12
+cells, so the narrower form with the values comes first at each width. A wider
+value, such as `100%`, can let the form `■system ■user` show.
+
+The panel `network` states `legend = ["in", "▼"]` and `legend = ["out", "▲"]`.
+The triangle `▼` points down for the download, and `▲` points up for the
+upload. A triangle takes one cell. On a panel of 24 cells, the top border
+reads `╭─╮network╭─╮■in ■out╭─╮`. On a panel of 21 cells, it reads
+`╭─╮network╭─╮■▼ ■▲╭─╮`.
+
+A value can change its width from one refresh to the next, as from `5%` to
+`12%`. The legend then can change its form at that refresh.
+
 
 ## The point limit
 
@@ -1027,8 +1085,8 @@ The legend names each series. The page
   legend box, because the box needs a quarter of the height of the chart or
   less.
 - A short panel can state `legend = "border"`. The legend then stands in the
-  top border, and it takes no row of the plot. A narrow border shows the names
-  alone, or no legend.
+  top border, and it takes no row of the plot. A narrow border shows the
+  shorter names that the targets state, the names alone, or no legend.
 - Under the rule `align = "column"`, the column of the labels takes a third of
   the width inside the border, or less.
 
@@ -1053,6 +1111,9 @@ The legend names each series. The page
 - [Architecture decision record 0159](../../../contributor/adr/0159-a-chart-can-write-its-legend-in-the-top-border-of-its-panel.md)
   states the rules of the legend in the top border, and the designs that the
   project rejected.
+- [Architecture decision record 0165](../../../contributor/adr/0165-a-series-can-state-shorter-forms-of-its-legend-name.md)
+  states the rules of the shorter names, and the designs that the project
+  rejected.
 - [Architecture decision record 0089](../../../contributor/adr/0089-the-labels-of-the-axis-of-values-stand-at-the-right.md)
   states why the labels of the axis of values stand at the right, and why a
   panel can choose the side.

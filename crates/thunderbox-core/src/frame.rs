@@ -236,6 +236,16 @@ impl Field {
 pub struct FieldConfig {
     /// The name that a legend shows in place of the column name.
     pub display_name: Option<String>,
+    /// The shorter forms of the name of the column, from the longest to the
+    /// shortest.
+    ///
+    /// Two places take a shorter form when the name does not fit: the legend
+    /// in the top border of a time series panel, and the header of a chart of
+    /// a strip panel. [`crate::legend::apply_names`] writes this list from
+    /// the field `legend` of a target. An empty list holds no shorter form.
+    /// ADR 0165 in `docs/contributor/adr` states the rules.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub short_names: Vec<String>,
     /// The name of the unit. The values `percent`, `bytes`, and `bytes/s` are
     /// examples.
     pub unit: Option<String>,

@@ -70,7 +70,7 @@ records the decision.
 
 | crate | what it holds | what it depends on |
 |---|---|---|
-| `thunderbox-core` | the frame, the query, the time range, the dashboard document, the marker, the legend pattern, the variables | `serde`, `toml`, `thiserror`. No `ratatui`, no `tokio`. |
+| `thunderbox-core` | the frame, the query, the time range, the dashboard document, the marker, the legend pattern, the variables | `serde`, `toml`, `thiserror`, `unicode-width`. No `ratatui`, no `tokio`. |
 | `thunderbox-widgets` | one renderer for each kind of panel | `thunderbox-core`, `ratatui-core`, `ratatui-widgets` alone |
 | `thunderbox-source` | the trait `DataSource`, and the registry of data sources | `thunderbox-core`, `async-trait` |
 | `thunderbox-source-testdata` | a data source that makes test data | `thunderbox-source` |
@@ -619,13 +619,25 @@ no legend. `view.rs` passes the field to `TimeSeriesPanel::legend`.
 of the panel. The module `legend.rs` of `thunderbox-widgets` holds the rules,
 and it draws nothing. `border_legend` places the legend in the cells of the
 line that the title and its padding leave, after one cell of that line. It
-takes the first form that fits: each entry with its value, then each entry
-with no value. `entry_spans` writes the entries, and the header row of a strip
-chart calls the same function. `legend_padding_texts` of `panel.rs` gives the
+takes the first form that fits. `forms` of `legend.rs` holds the order of the
+forms: each level of the names with the values, then each level without the
+values. `entry_spans` writes the entries of one form, and the header row of a
+strip chart calls `forms` and `entry_spans` too. `legend_padding_texts` of `panel.rs` gives the
 padding on each side of the legend, in the style of the padding of the title.
 `TimeSeriesPanel::border_entries` lists the upper side of a diverging chart
 first.
 [ADR 0159](adr/0159-a-chart-can-write-its-legend-in-the-top-border-of-its-panel.md)
+states the rules.
+
+The field `legend` of a target holds one name or a list of names, from the
+longest to the shortest. `Target::legend` of `thunderbox-core` holds the list,
+and `Dashboard::validate` measures each name with the crate `unicode-width`.
+`legend::apply_names` builds the display name from the first pattern, and each
+shorter name into `FieldConfig::short_names`. The runtime calls it in
+`run_panel`. A time series panel copies the list into `Series::shorter` and
+`LegendEntry::shorter`, and `LegendEntry::name_at` returns the name of one
+level. The box of ratatui and every other panel read the first name alone.
+[ADR 0165](adr/0165-a-series-can-state-shorter-forms-of-its-legend-name.md)
 states the rules.
 
 A strip panel draws several charts, one above the other, inside one border.
@@ -860,6 +872,8 @@ holds eight panels. The panel `user+system` is a stacked chart of the user share
 and the system share of the processor ([ADR 0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md)).
 The panels `user+system` and `network` write their legend in their top border
 ([ADR 0159](adr/0159-a-chart-can-write-its-legend-in-the-top-border-of-its-panel.md)).
+Their targets state shorter names for a narrow border
+([ADR 0165](adr/0165-a-series-can-state-shorter-forms-of-its-legend-name.md)).
 The panel `memory` is a strip panel of three charts: `ram`, `swap`, and
 `pressure`. The chart `ram` stacks four bands: the memory of programs, the wired
 memory, the compressed memory, and the cache. A chart with no series leaves, so
@@ -1049,6 +1063,7 @@ documents of each feature that exists.
 | the field `below` of a target, and the diverging chart | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [time series panel](../user/reference/panels/timeseries.md#diverging-chart), [how-to](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) | 0096, 0111 |
 | the field `stack_series` of a time series panel, and the stacked chart | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#stacked-chart), [how-to](../user/how-to/stack-the-series-of-a-chart.md) | 0140, 0141 |
 | the field `legend` of a time series panel, which writes the legend in the top border of the panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#field-legend), [how-to](../user/how-to/name-each-series.md#show-the-names-in-the-top-border), [tutorial](../user/tutorials/watch-this-machine.md) | 0159 |
+| the list of shorter names in the field `legend` of a target | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [legend patterns](../user/reference/legend-patterns.md#shorter-names), [time series panel](../user/reference/panels/timeseries.md#shorter-names-in-the-border), [strip panel](../user/reference/panels/strip.md#total-in-the-header), [how-to](../user/how-to/name-each-series.md#give-each-name-a-shorter-form), [tutorial](../user/tutorials/watch-this-machine.md) | 0165 |
 | the strip panel, which draws several charts in one border with one column for each value axis, and its field `empty_chart` | [reference](../user/reference/panels/strip.md), [how-to](../user/how-to/show-several-charts-in-one-panel.md), [reference of the dashboard file](../user/reference/dashboard-file.md#table-panelchart) | 0149 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
 | the grid of time of a chart, and the field `step` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#grid-of-time), [explanation](../user/explanation/why-each-panel-asks-for-its-own-points.md) | 0113, 0158 |

@@ -37,9 +37,15 @@ expr = "cpu"
 #
 # A panel of 7 rows is too small for the box of a legend. The panel therefore
 # writes its legend at the right end of its top border:
-# ╭─╮user+system╭──╮■system ■user╭─╮. The legend names the top band first. A
-# wide panel also shows the newest value of each band. ADR 0159 in
+# ╭─╮user+system╭──╮■system 5% ■user 12%╭─╮. The legend names the top band
+# first, and it shows the newest value of each band. ADR 0159 in
 # docs/contributor/adr records the rules.
+#
+# Each target states its name and two shorter forms of it. A legend that does
+# not fit takes the next form of every name at once: ■sys 5% ■usr 12%, then
+# ■s 5% ■u 12%. It drops the values after the last form, and it takes the
+# forms again from the longest: ■sys ■usr, then ■s ■u. A terminal of 80
+# columns shows ■s ■u. ADR 0165 in docs/contributor/adr records the rules.
 [[panel]]
 title = "user+system"
 kind = "timeseries"
@@ -55,11 +61,11 @@ grid = { x = 16, y = 0, w = 8, h = 7 }
 [[panel.target]]
 source = "machine"
 expr = "cpu.user"
-legend = "user"
+legend = ["user", "usr", "u"]
 [[panel.target]]
 source = "machine"
 expr = "cpu.system"
-legend = "system"
+legend = ["system", "sys", "s"]
 
 # The strip panel draws three charts, one above the other, inside one border.
 # The line of the value axis of each chart stands in one column, so one moment
@@ -75,6 +81,12 @@ legend = "system"
 # of the axis, and the empty space above the stack is the free memory. The chart
 # swap shows the swap area in use under the swap total. The chart pressure shows
 # the share of time in which a task waited for memory.
+#
+# The header of each chart takes the names of the targets as they are. The
+# names state no shorter form: compressed and cache start with the same
+# letter, and a header takes a shorter form before the total. A narrow panel
+# therefore keeps the form ram 11Gi of 16Gi. ADR 0165 in docs/contributor/adr
+# records the decision.
 #
 # The panel of 6 rows of the grid shows the chart ram, and a note on its
 # bottom border counts the other charts. The key z shows every chart. A chart
@@ -206,6 +218,14 @@ gradient = true
 # The legend names the side above the zero line first: ■in ■out. The names in
 # and out are plain words. The names rx and tx are abbreviations that a reader
 # must know.
+#
+# Each target states a triangle as the shorter form of its name. The download
+# is the way in, and the triangle ▼ points down. The upload is the way out,
+# and the triangle ▲ points up. Each triangle names the direction of the
+# data, and not the side of the zero line: the chart draws in above that line
+# and out below it. A legend that does not fit takes the triangles with the
+# values, then ■in ■out, then ■▼ ■▲. ADR 0165 in docs/contributor/adr records
+# the decision.
 [[panel]]
 title = "network"
 kind = "timeseries"
@@ -219,11 +239,11 @@ grid = { x = 16, y = 7, w = 8, h = 6 }
 [[panel.target]]
 source = "machine"
 expr = "network.rx"
-legend = "in"
+legend = ["in", "▼"]
 [[panel.target]]
 source = "machine"
 expr = "network.tx"
-legend = "out"
+legend = ["out", "▲"]
 below = true
 
 # The gradient colours each number of the table by its value. The fields min

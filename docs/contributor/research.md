@@ -3,7 +3,8 @@
 This document records the evidence for the choices of [the
 architecture](architecture.md) and of [the decision records](adr/README.md).
 Each download count is the count for 90 days, from crates.io, on 26 August
-2026. The section of the time zone library states its own date.
+2026. The section of the time zone library and the section of the width of a
+text state their own dates.
 
 ---
 
@@ -328,6 +329,39 @@ The measurement: a program of ten lines read these texts with
   this project must then maintain.
 - **The program `date`.** A program that starts another program for each
   moment is slow, and the project decided against that design on 2026-12-03.
+
+---
+
+## Width of a text: unicode-width
+
+A target can state shorter forms of its legend name, and each form must take
+fewer cells of the terminal than the form before it.
+[ADR 0165](adr/0165-a-series-can-state-shorter-forms-of-its-legend-name.md)
+records that decision. `Dashboard::validate` in `thunderbox-core` checks the
+rule when the file loads, so `thunderbox-core` needs the count of cells of a
+text. One character of a Chinese script or a Japanese script takes two cells,
+so a count of the characters is not that count. Each fact of this section comes
+from `Cargo.lock` and from the source of the crate in the registry of Cargo,
+on 8 December 2026.
+
+- **The crate.** `unicode-width` 0.2.2 of the project `unicode-rs` holds the
+  tables of the Unicode standard for the width of each character. Its licence
+  is MIT or Apache 2.0, as the licence of this project is. Its field
+  `rust-version` names release 1.66.
+- **The same rule as the panels.** `ratatui-core` 0.1.2 measures each span with
+  `UnicodeWidthStr::width` of this crate. `cells_of` of `panel.rs` and
+  `display_width` of `table.rs` call `Span::width`, so the check of the file
+  and the legend on the screen count with one rule.
+- **No new package.** `ratatui-core` already depends on the crate, so
+  `Cargo.lock` held version 0.2.2 before this change. The change adds one line
+  to the entry of `thunderbox-core` in `Cargo.lock`, and no package.
+- **No `unsafe` code.** The file `src/lib.rs` of the crate states
+  `#![forbid(unsafe_code)]` and `#![no_std]`. The crate holds no required
+  dependency.
+
+The project examined a count of the characters, which needs no library. That
+count rejects `["メモリ", "mem"]`, because both names hold 3 characters, and the
+first name takes 6 cells.
 
 ---
 

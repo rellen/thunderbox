@@ -47,6 +47,12 @@ fn names(snapshot: &Snapshot, panel: usize) -> Vec<String> {
         .collect()
 }
 
+/// Returns the first name of the field `legend` of a target, or `None` when
+/// the target states no field. The first name is the name of the series.
+fn first_legend_name(target: &thunderbox_core::Target) -> Option<&str> {
+    target.legend.as_deref()?.first().map(String::as_str)
+}
+
 /// Returns the answer of the default dashboard, over the real data source of
 /// this machine.
 async fn answer() -> Arc<Snapshot> {
@@ -472,7 +478,7 @@ fn the_panel_user_and_system_stands_in_the_place_of_the_panel_cpu_now() {
     let targets: Vec<(&str, Option<&str>)> = panel
         .targets
         .iter()
-        .map(|t| (t.expr.as_str(), t.legend.as_deref()))
+        .map(|t| (t.expr.as_str(), first_legend_name(t)))
         .collect();
     assert_eq!(
         targets,
@@ -1259,7 +1265,7 @@ fn the_chart_ram_stacks_apps_wired_compressed_and_cache_from_the_bottom() {
                 .iter()
                 .find(|t| t.name.as_deref() == Some(name.as_str()))
                 .expect("Each name names a target.");
-            (target.expr.as_str(), target.legend.as_deref())
+            (target.expr.as_str(), first_legend_name(target))
         })
         .collect();
     assert_eq!(
@@ -1619,7 +1625,7 @@ fn only_the_panels_user_and_system_and_network_write_their_legend_in_the_border(
     let names: Vec<(&str, Option<&str>)> = network
         .targets
         .iter()
-        .map(|target| (target.expr.as_str(), target.legend.as_deref()))
+        .map(|target| (target.expr.as_str(), first_legend_name(target)))
         .collect();
     assert_eq!(
         names,
@@ -1662,7 +1668,9 @@ fn legend_names(border: &str, title: &str, unit: &str) -> Vec<String> {
 /// panels `user+system` and `network` then write their legend at the right end
 /// of their top border, after the title and its round corners. The stacked
 /// chart names the top band first, and the diverging chart names the series
-/// above the zero line first.
+/// above the zero line first. The panel `user+system` is 37 cells wide there.
+/// Its legend holds 17 cells, so it takes the shorter names `sys` and `usr`
+/// with their values (ADR 0165 in `docs/contributor/adr`).
 #[tokio::test]
 async fn the_panels_user_and_system_and_network_write_their_legend_in_the_top_border() {
     let theme = thunderbox_widgets::Theme {
@@ -1672,7 +1680,7 @@ async fn the_panels_user_and_system_and_network_write_their_legend_in_the_top_bo
     let screen = draw_the_built_in_dashboard_with(None, theme, 1, 110).await;
     let dump = screen.join("\n");
     for (title, unit, expected) in [
-        ("user+system", "%", ["system", "user"]),
+        ("user+system", "%", ["sys", "usr"]),
         ("network", "/s", ["in", "out"]),
     ] {
         let part = format!("─╮{title}╭");
@@ -1693,40 +1701,122 @@ async fn the_panels_user_and_system_and_network_write_their_legend_in_the_top_bo
     }
 }
 
-/// The tutorial `watch-this-machine.md` names a terminal of 80 columns. The
-/// panel `user+system` takes 8 of the 24 columns of the grid, which is a third
-/// of the width. Its top border holds the title part `─╮user+system╭` of 14
-/// cells. The form with the names takes 16 cells with its padding, and one
-/// cell of the line stands between the two parts. With the two corners, the
-/// panel needs 33 cells. The legend of that panel therefore needs a terminal
-/// of 97 columns or more, and a narrower terminal shows the title alone. The
-/// panel `network` shows its names on a terminal of 80 columns. The tutorial
-/// and ADR 0159 in `docs/contributor/adr` state both facts.
+/// Returns the top border of the panel `title` on the screen. The panel is
+/// the last panel of its row of the grid, so its top border ends the row.
+fn top_border<'a>(screen: &'a [String], title: &str) -> &'a str {
+    let part = format!("─╮{title}╭");
+    let row = screen
+        .iter()
+        .find(|row| row.contains(&part))
+        .unwrap_or_else(|| panic!("The screen shows the panel {title}.\n{}", screen.join("\n")));
+    let start = row.find(&part).expect("The row holds the title part.");
+    let corner = row[..start]
+        .char_indices()
+        .last()
+        .map_or(start, |(index, _)| index);
+    &row[corner..]
+}
+
+/// The built-in dashboard states shorter names for the series of the panels
+/// `user+system` and `network`. A narrow terminal then shows a legend in the
+/// border of each panel. The panel `user+system` takes 8 of the 24 columns of
+/// the grid, so a terminal of 80 columns gives it 27 cells. Its title part
+/// `─╮user+system╭` takes 14 cells. The legend then holds 7 cells or fewer,
+/// and only `■s ■u` fits. The panel `network` keeps `■in ■out` on that
+/// terminal, and a terminal of 66 columns gives it 22 cells and `■▼ ■▲`. A
+/// terminal of 110 columns gives the panel `user+system` 37 cells, and the
+/// legend holds `sys` and `usr` with the values. The tutorial
+/// `watch-this-machine.md` and ADR 0165 in `docs/contributor/adr` state these
+/// facts.
 #[tokio::test]
-async fn the_legend_of_the_panel_user_and_system_needs_a_terminal_of_97_columns() {
-    for (width, legend) in [(80, false), (96, false), (97, true), (110, true)] {
-        let theme = thunderbox_widgets::Theme {
-            title_padding: thunderbox_core::TitlePadding::Corners,
-            ..thunderbox_widgets::Theme::default()
-        };
-        let screen = draw_the_built_in_dashboard_with(None, theme, 1, width).await;
-        let dump = screen.join("\n");
-        let row = |title: &str| {
-            screen
+async fn each_legend_in_a_border_takes_a_shorter_level_of_names_on_a_narrow_terminal() {
+    let theme = || thunderbox_widgets::Theme {
+        title_padding: thunderbox_core::TitlePadding::Corners,
+        ..thunderbox_widgets::Theme::default()
+    };
+    let screen = draw_the_built_in_dashboard_with(None, theme(), 1, 80).await;
+    let dump = screen.join("\n");
+    assert_eq!(
+        top_border(&screen, "user+system"),
+        "╭─╮user+system╭───╮■s ■u╭─╮",
+        "{dump}"
+    );
+    assert_eq!(
+        top_border(&screen, "network"),
+        "╭─╮network╭────╮■in ■out╭─╮",
+        "{dump}"
+    );
+    let screen = draw_the_built_in_dashboard_with(None, theme(), 1, 66).await;
+    let dump = screen.join("\n");
+    assert_eq!(
+        top_border(&screen, "network"),
+        "╭─╮network╭──╮■▼ ■▲╭─╮",
+        "{dump}"
+    );
+    let screen = draw_the_built_in_dashboard_with(None, theme(), 1, 110).await;
+    let dump = screen.join("\n");
+    assert_eq!(
+        legend_names(top_border(&screen, "user+system"), "─╮user+system╭", "%"),
+        ["sys", "usr"],
+        "{dump}"
+    );
+}
+
+/// The built-in dashboard states the lists of names of ADR 0165 in
+/// `docs/contributor/adr`. Each other target states one name or none.
+#[test]
+fn the_built_in_dashboard_states_shorter_legend_names_for_user_and_system_and_network() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let lists = |title: &str| -> Vec<(String, Vec<String>)> {
+        dashboard
+            .panels
+            .iter()
+            .find(|panel| panel.title == title)
+            .unwrap_or_else(|| panic!("The default dashboard must hold the panel {title}."))
+            .targets
+            .iter()
+            .map(|target| {
+                (
+                    target.expr.clone(),
+                    target.legend.clone().unwrap_or_default(),
+                )
+            })
+            .collect()
+    };
+    let list = |expr: &str, names: &[&str]| {
+        (
+            expr.to_string(),
+            names
                 .iter()
-                .find(|row| row.contains(&format!("─╮{title}╭")))
-                .unwrap_or_else(|| panic!("The screen shows the panel {title}. {dump}"))
-        };
-        assert_eq!(
-            row("user+system").ends_with("╮■system ■user╭─╮"),
-            legend,
-            "The panel user+system shows its legend only on a terminal of 97 columns or more. \
-             This terminal holds {width} columns.\n{dump}"
-        );
-        if width == 80 {
+                .map(|name| (*name).to_string())
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(
+        lists("user+system"),
+        vec![
+            list("cpu.user", &["user", "usr", "u"]),
+            list("cpu.system", &["system", "sys", "s"]),
+        ]
+    );
+    assert_eq!(
+        lists("network"),
+        vec![
+            list("network.rx", &["in", "▼"]),
+            list("network.tx", &["out", "▲"])
+        ]
+    );
+    for panel in &dashboard.panels {
+        if ["user+system", "network"].contains(&panel.title.as_str()) {
+            continue;
+        }
+        for target in &panel.targets {
             assert!(
-                row("network").ends_with("╮■in ■out╭─╮"),
-                "The panel network shows its names on a terminal of 80 columns.\n{dump}"
+                target.legend.as_ref().is_none_or(|names| names.len() == 1),
+                "The panel {:?} states no shorter name. {:?}",
+                panel.title,
+                target.legend
             );
         }
     }

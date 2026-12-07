@@ -21,7 +21,7 @@ use thunderbox_core::{ChartAxis, Frame, LabelAlign, Panel, StepWidth, TimeLabelP
 
 pub use thunderbox_core::EmptyChart;
 
-use crate::legend::entry_spans;
+use crate::legend::{Form, entry_spans, forms};
 use crate::panel::{NO_DATA, clip, frames_or_message, panel_block, render_message};
 use crate::table::{Counted, dropped_text};
 use crate::timeseries::{LegendEntry, LegendTotal};
@@ -608,17 +608,15 @@ pub(crate) fn header(
     };
     // The legend in the top border of a time series panel writes the same
     // entries (ADR 0159 in docs/contributor/adr).
-    let with_entries = |values: bool| {
+    let with_entries = |form: Form| {
         let mut spans = Vec::new();
         lead(&mut spans);
         if !entries.is_empty() {
             gap(&mut spans);
-            spans.extend(entry_spans(entries, values, theme));
+            spans.extend(entry_spans(entries, form, theme));
         }
         spans
     };
-    let full = with_entries(true);
-    let names = with_entries(false);
     let with_total = |top: bool| {
         let total = total?;
         let mut spans = Vec::new();
@@ -633,8 +631,9 @@ pub(crate) fn header(
     };
     let mut alone = Vec::new();
     lead(&mut alone);
-    let forms = [Some(full), Some(names), with_total(true), with_total(false)];
-    for spans in forms.into_iter().flatten().chain([alone]) {
+    let named = forms(entries).into_iter().map(with_entries);
+    let totals = [with_total(true), with_total(false)].into_iter().flatten();
+    for spans in named.chain(totals).chain([alone]) {
         let line = Line::from(spans);
         if line.width() <= width {
             return line;

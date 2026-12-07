@@ -363,7 +363,7 @@ async fn run_panel(
                 {
                     return PanelState::Error(error);
                 }
-                legend::apply(target.legend.as_deref(), &mut answer);
+                legend::apply_names(target.legend.as_deref().unwrap_or_default(), &mut answer);
                 name_frames(target.name.as_deref(), &mut answer);
                 if target.below == Some(true) {
                     mark_below(&mut answer);
@@ -929,7 +929,7 @@ mod tests {
             source: "s".into(),
             expr: expr.into(),
             name: None,
-            legend: pattern.map(str::to_string),
+            legend: pattern.map(|pattern| vec![pattern.to_string()]),
             input: None,
             below: None,
         }
@@ -1477,7 +1477,7 @@ mod tests {
             Field::f64("v", vec![Some(1.0)]).with_label("host", "a"),
         ]);
         let mut with_both = target_with_input("KB");
-        with_both.legend = Some("{{host}}".into());
+        with_both.legend = Some(vec!["{{host}}".into()]);
         let frames = answered(run_fixed(vec![frame], with_both).await);
         assert_eq!(frames[0].fields[0].display_name(), "a");
         assert_eq!(numbers(&frames[0].fields[0]), vec![Some(1000.0)]);

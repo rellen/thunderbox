@@ -133,10 +133,11 @@ of the series, and its newest value:
 - The value takes the unit and the format of the labels of the axis of values
   of the chart.
 - A stacked chart names the top band first.
-- A header that does not fit drops the values first, then the names, then the
-  top of the axis, and then the total. The section [Total in the header](#total-in-the-header)
-  states the forms. A title that does not fit alone loses its end, and a full
-  stop marks the cut.
+- A header that does not fit takes the shorter names that the targets state,
+  first with the values and then without them. It then drops the names, then
+  the top of the axis, and then the total. The section
+  [Total in the header](#total-in-the-header) states the forms. A title that
+  does not fit alone loses its end, and a full stop marks the cut.
 - The header is the legend of the chart, so no chart draws a legend box. The
   program rejects the field `legend` of a time series panel on a strip panel.
 - The legend in the top border of a time series panel writes each entry in
@@ -158,10 +159,19 @@ total. The header takes the first of these forms that fits its row:
 | form | example |
 |---|---|
 | The title, and for each series its mark, its name, and its value. | `ram ■cache 9.1Gi ■wired 5.5Gi ■apps 20.3Gi` |
+| The title, and for each series its mark, each shorter level of its name, and its value. | `ram ■cache 9.1Gi ■w 5.5Gi ■apps 20.3Gi` |
 | The title, and for each series its mark and its name. | `ram ■cache ■wired ■apps` |
+| The title, and for each series its mark and each shorter level of its name. | `ram ■cache ■w ■apps` |
 | The title, the total, and the top of the axis. | `ram 34.9Gi of 64Gi` |
 | The title and the total. | `ram 34.9Gi` |
 | The title alone. | `ram` |
+
+The second form and the fourth form appear only when a target states shorter
+names in its field `legend`. The example states `legend = ["wired", "w"]` for
+the band `wired`, and one name for each other band. A level of the names
+changes every name of the header at once. A series whose list is shorter keeps
+its last name. The page [Legend patterns](../legend-patterns.md#shorter-names)
+states the rules of the list.
 
 A header never draws the marks with no names. The rules of the total:
 
@@ -307,3 +317,5 @@ gives the text of each error.
   shows the steps.
 - [Architecture decision record 0149](../../../contributor/adr/0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md)
   states each rule, and the designs that the project rejected.
+- [Architecture decision record 0165](../../../contributor/adr/0165-a-series-can-state-shorter-forms-of-its-legend-name.md)
+  states the rules of the shorter names in the header.

@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0165](0165-a-series-can-state-shorter-forms-of-its-legend-name.md) replaces the rule for the forms of the legend and the fact of a terminal of 97 columns. |
 | Recorded | 2026-12-07 |
 | Source | The owner of the project wrote "these two need a legend" beside a picture of the panels `user+system` and `network` on 2026-12-07. |
 | Code | `ChartLegend`, `Panel::legend`, and `Dashboard::validate` in `crates/thunderbox-core/src/dashboard.rs`; `MARK`, `entry_spans`, and `border_legend` in `crates/thunderbox-widgets/src/legend.rs`; `legend_padding_texts` and `padding_spans` in `crates/thunderbox-widgets/src/panel.rs`; `TimeSeriesPanel::legend`, `TimeSeriesPanel::show_legend`, `border_entries`, `draw_border_legend`, `hides_the_legend`, and `newest` in `crates/thunderbox-widgets/src/timeseries.rs`; `header` in `crates/thunderbox-widgets/src/strip.rs`; `DashboardView::time_series` in `crates/thunderbox-dashboard/src/view.rs`; the panels `user+system` and `network` of `crates/thunderbox/src/default.toml` |

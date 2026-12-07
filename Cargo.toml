@@ -61,6 +61,13 @@ thiserror = "2"
 toml = "0.9"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 
+# The library that counts the cells of a text on a terminal. `thunderbox-core`
+# measures each name of the field `legend` of a target with it, and ratatui
+# measures each span with the same library. The crate `ratatui-core` already
+# uses it, so the lock file holds no new package. ADR 0165 in
+# docs/contributor/adr states the decision.
+unicode-width = "0.2"
+
 # The library that reads the rules of a time zone. `thunderbox-dashboard` reads
 # the local time of the machine with it, for a dashboard that states
 # `clock = "local"`. The crate holds no `unsafe` code and no dependency, and it
