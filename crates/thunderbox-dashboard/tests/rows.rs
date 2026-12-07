@@ -19,6 +19,13 @@ use tokio::sync::Semaphore;
 
 mod common;
 
+// A test that reads `is_refreshing` at once after an action runs on the runtime
+// of one thread. There, a set of queries that starts cannot answer before the
+// next `await` of the test. The data source of these tests answers at once. On
+// the runtime of several threads, the set can end before the test reads the
+// value, and the test then reads `false`. The workflow met that fault on Linux
+// in the file `marker.rs`.
+
 use common::settle;
 
 /// A dashboard of two row panels. The second one starts collapsed.
@@ -209,7 +216,7 @@ async fn expanding_a_row_panel_asks_about_the_panels_that_it_holds() {
 
 /// A collapse changes no width, and a width decides the point limit of a
 /// panel. A collapse that only hides panels therefore asks for nothing.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn collapsing_a_row_panel_asks_about_nothing() {
     let source = Arc::new(Asked::default());
     let mut dash = runtime(&source);
@@ -361,7 +368,7 @@ async fn a_height_that_only_uncovers_a_row_panel_starts_no_set_of_queries() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn toggle_row_does_nothing_for_a_panel_that_is_not_a_row_panel() {
     let source = Arc::new(Asked::default());
     let mut dash = runtime(&source);

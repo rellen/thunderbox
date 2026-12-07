@@ -18,6 +18,14 @@ use thunderbox_source::{DataSource, Registry, SourceDescriptor};
 
 mod common;
 
+// A test that reads `is_refreshing` at once after an action runs on the runtime
+// of one thread. There, a set of queries that starts cannot answer before the
+// next `await` of the test. The data source of these tests answers at once. On
+// the runtime of several threads, the set can end before the test reads the
+// value, and the test then reads `false`. The workflow met that fault on Linux
+// in the test
+// `a_panel_with_a_marker_of_one_column_of_dots_asks_for_half_the_points_of_its_neighbour`.
+
 use common::settle;
 
 /// The positions of the three panels of the test dashboard.
@@ -201,7 +209,7 @@ fn want(dotted: u32, level: u32, lined: u32) -> Vec<(String, u32)> {
 /// Rule 6 of ADR 0138 holds on the whole way from `set_panel_area` to the data
 /// source. The panel `lined` draws with one column of dots for each cell, and
 /// the panel `dotted` draws with two. The two panels hold 50 cells each.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_panel_with_a_marker_of_one_column_of_dots_asks_for_half_the_points_of_its_neighbour() {
     let source = Arc::new(Seen::default());
     let dashboard = Dashboard::from_toml(&text("", "marker = \"block\"", ""))
@@ -262,7 +270,7 @@ async fn the_key_m_changes_each_panel_that_states_no_marker_and_no_other() {
 /// The program passes the marker of its view to the runtime on each wake. A
 /// view that starts with the marker of the file finds the runtime in the same
 /// state. The call must then start no set of queries.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn the_first_wake_of_a_program_that_starts_with_the_marker_of_the_file_starts_no_set_of_queries()
  {
     let (mut dash, source) = ready(&text("marker = \"block\"", "", "")).await;
