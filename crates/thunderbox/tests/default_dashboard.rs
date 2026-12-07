@@ -1498,3 +1498,26 @@ async fn the_panel_memory_writes_its_time_labels_in_the_line_of_its_axis_of_time
         "The bottom border follows the line. {dump}"
     );
 }
+
+/// The table of the cores keeps its whole time. The panel states a fixed width
+/// of 8 cells for the column time. A flex column shrinks to 4 cells when the
+/// table holds 16 cores, and it then cuts the time. ADR 0163 records the rule.
+#[tokio::test]
+async fn the_table_of_the_cores_shows_a_whole_time_when_the_machine_has_16_cores() {
+    let screen = draw_with_cores_and_width(16, 110).await;
+    let rows = rows_of_the_panel(&screen, "the most recent rows for each core");
+    let first = rows
+        .get(2)
+        .expect("The table must hold a first row of data.");
+    let chars: Vec<char> = first.chars().collect();
+    let whole_time = chars.windows(8).any(|w| {
+        w.iter().enumerate().all(|(i, c)| match i {
+            2 | 5 => *c == ':',
+            _ => c.is_ascii_digit(),
+        })
+    });
+    assert!(
+        whole_time,
+        "The first row of the table must hold a time of the form HH:MM:SS. {first:?}"
+    );
+}

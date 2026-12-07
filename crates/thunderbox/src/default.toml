@@ -212,6 +212,8 @@ min = 0.0
 max = 100.0
 gradient = true
 grid = { x = 0, y = 13, w = 10, h = 6 }
+# The column time keeps 8 cells, so a table of many cores never cuts the time.
+widths = { time = 8 }
 [[panel.target]]
 source = "machine"
 expr = "cpu.cores"

@@ -139,7 +139,8 @@ The third row holds two panels:
 
 - The panel `the most recent rows for each core` is a table. Each row holds one
   sample, and the newest row is at the bottom. The first column holds the time
-  of the sample, in Coordinated Universal Time. Each other column holds the
+  of the sample, in Coordinated Universal Time. The column keeps 8 cells, so a
+  machine with many cores never cuts the time. Each other column holds the
   share of one core, as a whole percent, under the name of that core, such as
   `C0`. Each share takes the colour of its value, with the same three colours
   as the bars of the panel `cores`.

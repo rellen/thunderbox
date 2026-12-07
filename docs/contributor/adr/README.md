@@ -201,3 +201,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0156](0156-a-dialog-asks-the-person-to-confirm-before-the-program-stops.md) | A dialog asks the person to confirm before the program stops | Accepted | new |
 | [0158](0158-a-chart-that-colours-each-cell-by-its-value-moves-by-whole-cells.md) | A chart that colours each cell by its value moves by whole cells | Accepted | new |
 | [0162](0162-the-panel-memory-of-the-built-in-dashboard-writes-its-time-labels-in-the-line.md) | The panel memory of the built-in dashboard writes its time labels in the line | Accepted | new |
+| [0163](0163-the-time-column-of-the-table-of-the-built-in-dashboard-keeps-8-cells.md) | The time column of the table of the built-in dashboard keeps 8 cells | Accepted | new |
