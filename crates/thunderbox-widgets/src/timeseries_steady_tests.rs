@@ -168,8 +168,12 @@ fn corner(buf: &Buffer) -> (u16, u16) {
 /// - The labels below the line take two rows.
 /// - The labels in the line take one row.
 /// - The place `none` takes no row.
+/// - The place `inside` takes no row. It writes the line and its labels over
+///   the last row of the plot, and the bottom label stands in the row above
+///   it. The comparison skips both rows.
 ///
-/// ADR 0142 and ADR 0164 in `docs/contributor/adr` state the rules.
+/// ADR 0142, ADR 0164, and ADR 0168 in `docs/contributor/adr` state the
+/// rules.
 fn compared_cells(
     buf: &Buffer,
     axis: ChartAxis,
@@ -182,6 +186,7 @@ fn compared_cells(
             (axis_x + 1..w - 1, 1..axis_y)
         }
         (_, TimeLabelPlace::Hidden) => (1..w - 1, 2..h - 2),
+        (_, TimeLabelPlace::Inside) => (1..w - 1, 2..h - 3),
         (_, TimeLabelPlace::InTheLine) => (1..w - 1, 2..h - 3),
         (_, TimeLabelPlace::Below) => (1..w - 1, 2..h - 4),
     }
@@ -1074,13 +1079,16 @@ fn a_line_marker_changes_no_column_but_the_oldest_and_the_newest() {
     }
 }
 
-/// The three pairs of the value axis and the time axis that draw the ends of
+/// The four pairs of the value axis and the time axis that draw the ends of
 /// the range inside the plot. The first two pairs draw no time axis. The
-/// third pair draws the time axis below the plot.
-const INSIDE_FORMS: [(ChartAxis, TimeLabelPlace); 3] = [
+/// third pair draws the time axis below the plot. The fourth pair draws the
+/// time axis over the last row of the plot (ADR 0168 in
+/// `docs/contributor/adr`).
+const INSIDE_FORMS: [(ChartAxis, TimeLabelPlace); 4] = [
     (ChartAxis::Inside, TimeLabelPlace::Hidden),
     (ChartAxis::InsideRight, TimeLabelPlace::Hidden),
     (ChartAxis::Inside, TimeLabelPlace::Below),
+    (ChartAxis::Inside, TimeLabelPlace::Inside),
 ];
 
 /// Rule 3.3 of ADR 0126 in `docs/contributor/adr`: a chart with an axis inside
@@ -1142,17 +1150,27 @@ fn the_two_labels_of_an_axis_inside_the_plot_do_not_move_while_the_window_moves(
             let text = |y: u16, columns: Range<u16>| -> Vec<String> {
                 columns.map(|x| buf[(x, y)].symbol().to_string()).collect()
             };
-            let last = if time_labels == TimeLabelPlace::Below {
-                10
-            } else {
-                12
+            // The axis inside the plot takes the last row of the plot, so the
+            // bottom label stands one row higher.
+            let last = match time_labels {
+                TimeLabelPlace::Below => 10,
+                TimeLabelPlace::Inside => 11,
+                _ => 12,
             };
             let (top, bottom) = match axis {
                 ChartAxis::InsideRight => ((55..59), (57..59)),
                 _ => ((1..5), (1..3)),
             };
             assert_eq!(text(1, top.clone()).join("").trim(), "100", "{axis:?}");
-            seen.push([text(1, top), text(last, bottom)].concat());
+            let mut cells = [text(1, top), text(last, bottom)].concat();
+            // The time axis inside the plot stands in the last row of the plot,
+            // and its line and its labels do not move either.
+            if time_labels == TimeLabelPlace::Inside {
+                let row = text(12, 1..59);
+                assert!(row.join("").contains("now"), "{row:?}");
+                cells.extend(row);
+            }
+            seen.push(cells);
         }
         assert!(
             seen.iter().all(|cells| *cells == seen[0]),

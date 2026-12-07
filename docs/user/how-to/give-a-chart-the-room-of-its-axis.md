@@ -15,11 +15,14 @@ Two fields remove them, and each field sets one axis:
   and the line of the value axis. The chart then writes the two ends of its
   range over the plot.
 - The field `time_labels` sets the time axis. It moves the time labels into the
-  line, or it removes the line and the labels.
+  line, or it puts the axis inside the plot. It can also remove the line and
+  the labels.
 
 The section [Write the time labels in the line](#write-the-time-labels-in-the-line)
 shows the first choice of the field `time_labels`. The section
-[Remove the time axis](#remove-the-time-axis) shows the second choice.
+[Put the time axis inside the plot](#put-the-time-axis-inside-the-plot) shows
+the second choice. The section [Remove the time axis](#remove-the-time-axis)
+shows the third choice.
 
 One spike can also take the room of the plot, because the axis then reaches
 the spike. The field `max_percentile` gives that room to the other values
@@ -127,7 +130,8 @@ expr = "sine"
   `align = "column"`. It gives no width to the stack, and it takes none.
 
 The built-in dashboard states `axis = "inside"` for its panel `network`. That
-panel also states `time_labels = "none"`.
+panel also states `time_labels = "inside"`, so its time axis stands on its zero
+line.
 
 ## Write the time labels in the line
 
@@ -140,8 +144,10 @@ one row.
 2. Add the line `time_labels = "in the line"` to the panel.
 3. Run the program with your dashboard file.
 
-This dashboard file draws three charts. The first chart keeps the labels below
-the line. The second chart and the third chart write them in the line:
+This dashboard file draws four charts. The first chart keeps the labels below
+the line. The second chart and the third chart write them in the line. The
+fourth chart puts the time axis inside its plot, as the section
+[Put the time axis inside the plot](#put-the-time-axis-inside-the-plot) states:
 
 ```toml
 title = "time labels"
@@ -160,7 +166,7 @@ kind = "timeseries"
 unit = "percent"
 min = 0
 max = 100
-grid = { x = 0, y = 0, w = 8, h = 8 }
+grid = { x = 0, y = 0, w = 6, h = 8 }
 [[panel.target]]
 source = "test"
 expr = "sine"
@@ -172,7 +178,7 @@ unit = "percent"
 min = 0
 max = 100
 time_labels = "in the line"
-grid = { x = 8, y = 0, w = 8, h = 8 }
+grid = { x = 6, y = 0, w = 6, h = 8 }
 [[panel.target]]
 source = "test"
 expr = "sine"
@@ -185,13 +191,26 @@ min = 0
 max = 100
 axis = "inside"
 time_labels = "in the line"
-grid = { x = 16, y = 0, w = 8, h = 8 }
+grid = { x = 12, y = 0, w = 6, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "inside, inside"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+axis = "inside"
+time_labels = "inside"
+grid = { x = 18, y = 0, w = 6, h = 8 }
 [[panel.target]]
 source = "test"
 expr = "sine"
 ```
 
-![Three charts of one sine. The first chart draws the line of the axis of time and a row of labels below it. The second chart writes the labels into the line, and its plot holds one row more. The third chart writes the labels into the line, and it has the axis inside.](../../media/time_labels.gif)
+![Four charts of one sine. The first chart draws the line of the axis of time and a row of labels below it. The second chart writes the labels into the line, and its plot holds one row more. The third chart writes the labels into the line, and it has the axis inside. The fourth chart writes the line and the labels over the last row of its plot. Its bottom label 0% stands in the row above them.](../../media/time_labels.gif)
 
 What to expect:
 
@@ -212,6 +231,82 @@ What to expect:
 
 The built-in dashboard states `time_labels = "in the line"` for its panels
 `cpu`, `user+system`, and `memory`.
+
+## Put the time axis inside the plot
+
+The value `"inside"` of the field `time_labels` gives both rows of the time
+axis to the plot. The chart then writes the line of the time axis and its
+labels over one row of the plot. That row hides its data, as a value label of
+the axis `"inside"` hides the cells below it.
+
+1. Find the panel of the kind `timeseries` or `strip` in your dashboard file.
+2. Add the line `time_labels = "inside"` to the panel.
+3. Run the program with your dashboard file.
+
+The fourth chart of the picture above states this value. This dashboard file
+draws the bytes that the network cards of the machine receive above a zero
+line. It draws the bytes that they send below that line. It puts both axes inside the
+plot, as the panel `network` of the built-in dashboard does:
+
+```toml
+title = "network"
+refresh = "1s"
+
+[source.machine]
+kind = "sysinfo"
+
+[[panel]]
+title = "network"
+kind = "timeseries"
+unit = "bytes/s"
+short = true
+axis = "inside"
+time_labels = "inside"
+grid = { x = 0, y = 0, w = 12, h = 7 }
+[[panel.target]]
+source = "machine"
+expr = "network.rx"
+legend = "in"
+[[panel.target]]
+source = "machine"
+expr = "network.tx"
+legend = "out"
+below = true
+```
+
+A plot of 5 rows takes the shape of this sketch. The numbers are made up:
+
+```text
+╭network────────────────────────────╮
+│4Ki/s   ⣀⣤⣶⡇       ⢀⣠⣴⣾        ⣀⣠⣶⣾│
+│   ⢀⣠⣴⣾⣿⣿⣿⣿⣧   ⣀⣤⣶⣾⣿⣿⣿⣿⡄  ⢀⣀⣤⣶⣿⣿⣿⣿⣿│
+│-2m ─────────── -1m ─────────── now│
+│⠿⣿⣿⣿⣿⡿⠉⠛⠛⠛⠿⠿⢿⣿⣿⣿⣿⡏⠙⠛⠛⠻⠿⠿⢿⣿⣿⣿⣿⠏⠛⠛⠛⠿⠿│
+│2Ki/s          ⠈⠉⠁         ⠉⠉      │
+╰───────────────────────────────────╯
+```
+
+What to expect:
+
+- A diverging chart writes the axis over the last row of its upper side, which
+  holds its zero line. A plot of 5 rows then shows 2 rows of each side.
+- Each other chart writes the axis over the last row of its plot. The fourth
+  chart of the picture above shows it.
+- The labels follow the rules of the labels in the line. A narrow chart shows
+  fewer labels, and it never cuts a label.
+- No value label of the axis `"inside"` stands in the row of the time axis. A
+  chart that does not diverge writes its bottom label in the row above the
+  axis.
+- The axis `"full"` writes the tee `├` where the line of the value axis meets
+  the time axis. Its label column holds the value labels alone, as with the
+  value `"none"`. A held window therefore gives the plot the cells that a
+  clock label below the line needs.
+- A plot of 1 row draws no time axis. A diverging chart of 1 row or 2 rows
+  draws no time axis either, because the axis would hide a whole side.
+- A strip panel writes the axis over the plot of its last chart, and it gives
+  the axis no row.
+
+The built-in dashboard states `time_labels = "inside"` for its panel `network`.
 
 ## Let the top of the axis follow a percentile
 
@@ -304,8 +399,8 @@ What to expect:
 - The label column holds the value labels alone. A held window therefore gives
   the plot the cells that a clock label below the line needs.
 
-The built-in dashboard states `axis = "inside"` and `time_labels = "none"` for
-its panel `network`.
+The first two charts of the section [Add the field axis](#add-the-field-axis)
+state `time_labels = "none"`.
 
 ## Give the label column a fixed width
 
@@ -363,6 +458,9 @@ The reference page of the panel lists the order of the rules in its section
   states why the project added the field `axis`.
 - [Architecture decision record 0142](../../contributor/adr/0142-a-chart-can-write-its-time-labels-in-the-line-of-the-axis-of-time.md)
   states why the project added the field `time_labels`.
+- [Architecture decision record 0168](../../contributor/adr/0168-the-time-axis-can-stand-inside-the-plot-on-the-zero-line-of-a-diverging-chart.md)
+  states why the project added the value `"inside"` of the field
+  `time_labels`.
 - [The time series panel](../reference/panels/timeseries.md#top-at-a-percentile)
   lists each rule of the field `max_percentile`.
 - [Architecture decision record 0161](../../contributor/adr/0161-the-label-column-of-a-chart-takes-a-width-that-is-planned-ahead.md)

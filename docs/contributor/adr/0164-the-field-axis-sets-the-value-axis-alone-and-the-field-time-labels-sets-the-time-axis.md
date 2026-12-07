@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0168](0168-the-time-axis-can-stand-inside-the-plot-on-the-zero-line-of-a-diverging-chart.md) replaces the rule for the texts of the field `time_labels`. |
 | Recorded | 2026-12-08 |
 | Source | new |
 | Code | `ChartAxis`, `TimeLabelPlace`, and the field `Panel::axis` and the field `Panel::time_labels` in `crates/thunderbox-core/src/dashboard.rs`; `TimeSeriesPanel::draws_the_axis_of_time`, `parts_with_labels`, `parts_inside`, and `ChartParts::draw_ends` in `crates/thunderbox-widgets/src/timeseries.rs`; `StripPanel::time_rows` in `crates/thunderbox-widgets/src/strip.rs`; the panel `network` in `crates/thunderbox/src/default.toml`; `scripts/record-demo.py`; `dashboards/strip.toml` |

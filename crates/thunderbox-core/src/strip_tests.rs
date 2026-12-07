@@ -631,7 +631,7 @@ fn validate_returns_an_error_for_value_labels_with_an_axis_inside_a_strip() {
 #[test]
 fn validate_accepts_each_text_of_time_labels_with_an_axis_inside_a_strip() {
     for axis in ["inside", "inside right"] {
-        for place in ["below", "in the line", "none"] {
+        for place in ["below", "in the line", "none", "inside"] {
             let panel = strip_panel(&board(
                 &format!("axis = \"{axis}\"\ntime_labels = \"{place}\""),
                 "",

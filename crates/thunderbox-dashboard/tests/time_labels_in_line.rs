@@ -273,3 +273,55 @@ fn the_place_none_draws_no_time_axis_with_each_value_of_the_axis() {
         }
     }
 }
+
+/// The place `inside` writes the line of the axis of time and its labels over
+/// the last row of the plot. This holds for each value of `axis`. The row of the axis is
+/// the last row inside the border, so no row of the panel goes to the axis.
+/// The labels are the labels of the place `in the line`. ADR 0168 in
+/// `docs/contributor/adr` records the rules.
+#[test]
+fn the_place_inside_draws_the_time_axis_over_the_last_row_of_the_plot() {
+    // The form full keeps the label of the lower end in its label column,
+    // beside the axis. The comparison leaves that label out.
+    let time_labels = |row: &str| -> Vec<String> {
+        labels_of(&row.replace('├', " "))
+            .into_iter()
+            .filter(|label| !label.ends_with('%'))
+            .collect()
+    };
+    for axis in [
+        "",
+        "axis = \"full\"",
+        "axis = \"inside\"",
+        "axis = \"inside right\"",
+    ] {
+        let inside = dashboard(&format!("{axis}\ntime_labels = \"inside\""));
+        let in_line = dashboard(&format!("{axis}\ntime_labels = \"in the line\""));
+        assert_eq!(
+            inside.panels[0].time_labels,
+            Some(thunderbox_core::TimeLabelPlace::Inside)
+        );
+        for (what, range, updated_at) in ranges() {
+            let got = rows(&inside, range.clone(), updated_at);
+            let line = rows(&in_line, range, updated_at);
+            let last = usize::from(HEIGHT) - 1;
+            assert!(got[last].starts_with('╰'), "{axis} {what}: {:?}", got[last]);
+            assert_eq!(
+                time_labels(&got[last - 1]),
+                time_labels(&line[last - 1]),
+                "{axis} {what}: the axis holds the labels of the place in the line."
+            );
+            assert!(
+                got[last - 1].contains('─'),
+                "{axis} {what}: {:?}",
+                got[last - 1]
+            );
+            for row in &got[1..last - 1] {
+                assert!(
+                    !row.contains(['─', '└', '├']),
+                    "{axis} {what}: only the last row holds the axis of time. {row:?}"
+                );
+            }
+        }
+    }
+}

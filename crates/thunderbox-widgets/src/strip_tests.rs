@@ -438,6 +438,87 @@ fn a_strip_with_the_time_labels_none_draws_no_time_axis_with_each_value_axis() {
     }
 }
 
+/// A strip that states `time_labels = "inside"` gives no row to the axis of
+/// time. The last chart draws the axis over the last row of its upper side,
+/// because that chart diverges. ADR 0168 in `docs/contributor/adr` records
+/// the rule.
+#[test]
+fn a_strip_with_the_time_axis_inside_draws_it_on_the_zero_line_of_the_last_chart_alone() {
+    for form in [ChartAxis::Full, ChartAxis::Inside, ChartAxis::InsideRight] {
+        let none = rows_of(&draw_with(&Memory::new(), &three_widths(), 60, 16, |p| {
+            p.axis(form).time_label_place(TimeLabelPlace::Hidden)
+        }));
+        let inside = rows_of(&draw_with(&Memory::new(), &three_widths(), 60, 16, |p| {
+            p.axis(form).time_label_place(TimeLabelPlace::Inside)
+        }));
+        let dump = inside.join("\n");
+        // The headers stand where the place none puts them, because the axis
+        // takes no row. The last chart holds the 3 rows from row 12, and its
+        // upper side holds the first 2 of them.
+        let axis: Vec<usize> = (0..inside.len())
+            .filter(|&y| inside[y].contains("now"))
+            .collect();
+        assert_eq!(axis, [13], "{form:?}\n{dump}");
+        // The form full writes the label of the value 0 beside the axis, in
+        // its label column.
+        let labels: Vec<&str> = inside[13]
+            .split([' ', '─', '├', '│'])
+            .filter(|text| !text.is_empty() && !text.ends_with("/s"))
+            .collect();
+        assert_eq!(labels, ["-2m", "-1m", "now"], "{form:?}\n{dump}");
+        for y in (0..inside.len()).filter(|&y| y != 13) {
+            assert_eq!(inside[y], none[y], "{form:?}: row {y}\n{dump}");
+        }
+        if form == ChartAxis::Full {
+            assert!(inside[13].contains("0/s├ -2m"), "{dump}");
+        }
+    }
+}
+
+/// The last chart of a strip that does not diverge draws the axis inside its
+/// plot over its last row. A chart with no series writes `no data` in the
+/// middle row of its plot. A plot of 2 rows has the axis in its middle row, so
+/// the text stands one row higher.
+#[test]
+fn the_last_chart_draws_the_axis_over_its_last_row_and_keeps_its_text_no_data() {
+    let charts = [
+        StripChart::new("pressure", &["share"]),
+        StripChart::new("nothing", &["missing"]),
+    ];
+    let theme = Theme::default();
+    let memory = Memory::new();
+    for (empty, rows) in [(false, 8), (true, 8), (true, 10)] {
+        let charts: &[StripChart<'_>] = if empty { &charts } else { &charts[..1] };
+        let area = Rect::new(0, 0, 50, rows);
+        let mut buf = Buffer::empty(area);
+        StripPanel::new("memory", PanelData::Frames(&memory.frames), &theme)
+            .charts(charts)
+            .targets(&memory.targets)
+            .window(window_at(T))
+            .empty_chart(EmptyChart::Stays)
+            .time_label_place(TimeLabelPlace::Inside)
+            .render(area, &mut buf);
+        let text = rows_of(&buf);
+        let dump = text.join("\n");
+        let last = usize::from(rows) - 2;
+        assert!(text[last].contains("now"), "{dump}");
+        assert_eq!(
+            (0..text.len()).filter(|&y| text[y].contains("now")).count(),
+            1,
+            "{dump}"
+        );
+        // The row above the axis belongs to the plot, so it holds no line.
+        assert!(!text[last - 1].contains('─'), "{dump}");
+        if empty {
+            let at = text
+                .iter()
+                .position(|row| row.contains("no data"))
+                .unwrap_or_else(|| panic!("The chart must write no data. {dump}"));
+            assert_eq!(at, last - 1, "{dump}");
+        }
+    }
+}
+
 /// A strip that states the axis `inside` and no place draws the axis of time,
 /// because the default place is `below`. ADR 0164 in `docs/contributor/adr`
 /// records the rule.
@@ -1380,11 +1461,12 @@ fn the_panel_draws_inside_its_area_at_every_size() {
         TimeLabelPlace::Below,
         TimeLabelPlace::InTheLine,
         TimeLabelPlace::Hidden,
+        TimeLabelPlace::Inside,
     ];
     for w in 0..=120_u16 {
         for h in 0..=20_u16 {
             let form = forms[usize::from(w % 3)];
-            let place = places[usize::from(h % 3)];
+            let place = places[usize::from((h + w) % 4)];
             let mut buf = Buffer::empty(Rect::new(0, 0, w + 4, h + 4));
             for y in 0..h + 4 {
                 for x in 0..w + 4 {

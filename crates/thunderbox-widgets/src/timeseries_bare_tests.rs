@@ -179,11 +179,12 @@ fn charts() -> Vec<(&'static str, Build)> {
 /// The forms of the value axis of a chart.
 const FORMS: [ChartAxis; 3] = [ChartAxis::Full, ChartAxis::Inside, ChartAxis::InsideRight];
 
-/// The three places of the time labels.
-const PLACES: [TimeLabelPlace; 3] = [
+/// The four places of the time labels.
+const PLACES: [TimeLabelPlace; 4] = [
     TimeLabelPlace::Below,
     TimeLabelPlace::InTheLine,
     TimeLabelPlace::Hidden,
+    TimeLabelPlace::Inside,
 ];
 
 /// Returns the cells of an area of a buffer, one row at a time.

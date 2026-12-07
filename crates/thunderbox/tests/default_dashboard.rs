@@ -890,9 +890,10 @@ fn only_the_panel_of_the_network_states_the_percentile_90_as_the_top_of_its_axis
 
 /// The panels `cpu`, `user+system`, and `memory` state `time_labels = "in the
 /// line"`, so their plots take the row of their time labels. The panel
-/// `network` states `time_labels = "none"`, so its plot takes both rows of the
-/// time axis. No other panel states the field. ADR 0142, ADR 0162, and ADR 0164
-/// in `docs/contributor/adr` record the decision.
+/// `network` states `time_labels = "inside"`, so its plot takes both rows of
+/// the time axis, and the axis stands on its zero line. No other panel states
+/// the field. ADR 0142, ADR 0162, ADR 0164, and ADR 0168 in
+/// `docs/contributor/adr` record the decision.
 #[test]
 fn only_the_panels_cpu_and_user_and_system_and_memory_state_the_time_labels_in_the_line() {
     let dashboard =
@@ -900,7 +901,7 @@ fn only_the_panels_cpu_and_user_and_system_and_memory_state_the_time_labels_in_t
     for panel in &dashboard.panels {
         let expected = match panel.title.as_str() {
             "cpu" | "user+system" | "memory" => Some(thunderbox_core::TimeLabelPlace::InTheLine),
-            "network" => Some(thunderbox_core::TimeLabelPlace::Hidden),
+            "network" => Some(thunderbox_core::TimeLabelPlace::Inside),
             _ => None,
         };
         assert_eq!(panel.time_labels, expected, "The panel {:?}.", panel.title);
@@ -941,37 +942,146 @@ async fn the_panel_cpu_writes_its_time_labels_in_the_line_of_its_axis_of_time() 
     );
 }
 
-/// The panel `network` draws no line and no label of the axis of time, as it
-/// did before ADR 0164 in `docs/contributor/adr` split the field `axis`.
-#[tokio::test]
-async fn the_panel_network_draws_no_axis_of_time() {
-    let screen = draw_with_cores(4).await;
-    let top = screen
-        .iter()
-        .position(|l| l.contains("╭network"))
-        .expect("The screen must show the panel network.");
-    let chars: Vec<char> = screen[top].chars().collect();
-    let left = (0..chars.len())
-        .find(|&x| chars[x..].iter().take(8).collect::<String>() == "╭network")
-        .expect("The title row must start the panel.");
-    let right = (left..chars.len())
-        .find(|&x| chars[x] == '╮')
-        .expect("The title row must end the panel.");
-    let rows: Vec<String> = screen[top + 1..]
-        .iter()
-        .map(|row| row.chars().skip(left).take(right - left + 1).collect())
-        .take_while(|row: &String| !row.starts_with('╰'))
+/// The moment of the last refresh of the tests of the exact rows of the panel
+/// `network`, in milliseconds after the Unix epoch. The moment is made up.
+const NETWORK_NOW: i64 = 1_764_500_000_000;
+
+/// Returns the frames of the two targets of the panel `network`: a download
+/// that climbs in steps, and an upload below the zero line. Each series holds
+/// a point in each second of the two minutes before [`NETWORK_NOW`]. The values
+/// are made up, so the rows of the panel do not change from one run to the
+/// next.
+fn network_frames() -> Vec<thunderbox_core::Frame> {
+    let stamps: Vec<i64> = (0..=120_i64)
+        .map(|i| NETWORK_NOW - 120_000 + i * 1000)
         .collect();
-    assert_eq!(rows.len(), 6, "{rows:#?}");
-    // The plot takes the last row inside the border, so the label of the lower
-    // end of the range stands there.
-    assert!(rows[5].contains("/s"), "{rows:#?}");
-    for row in &rows {
-        assert!(
-            !row.contains("now") && !row.contains("-2m") && !row.contains('─'),
-            "The panel network holds no part of the axis of time. {row:?}"
-        );
+    let rate = |values: Vec<Option<f64>>, name: &str, below: bool| {
+        let config = thunderbox_core::FieldConfig {
+            unit: Some("bytes/s".into()),
+            below: below.then_some(true),
+            ..thunderbox_core::FieldConfig::default()
+        };
+        thunderbox_core::Frame::new(vec![
+            Field::time("time", stamps.clone()),
+            Field::f64(name, values).with_config(config),
+        ])
+    };
+    let down = (0..=120).map(|i| Some(100.0 * f64::from(i % 40) + 50.0));
+    let up = (0..=120).map(|i| Some(30.0 * f64::from((i + 20) % 40) + 10.0));
+    vec![
+        rate(down.collect(), "in", false),
+        rate(up.collect(), "out", true),
+    ]
+}
+
+/// Draws the built-in dashboard in the area of the panels of the `app` scene,
+/// 110 by 30 cells, and returns the rows of the panel `network`.
+///
+/// Each title stands between two round corners, as the program draws it for
+/// this dashboard. The panel `network` holds the frames of [`network_frames`],
+/// and each other panel waits for its first answer. The argument
+/// `full_screen` shows the panel `network` on the whole area.
+fn rows_of_the_panel_network(full_screen: bool) -> Vec<String> {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use thunderbox_dashboard::DashboardView;
+
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let index = dashboard
+        .panels
+        .iter()
+        .position(|panel| panel.title == "network")
+        .expect("The default dashboard must hold the panel of the network.");
+    let mut snapshot = Snapshot::loading(dashboard.panels.len(), dashboard.time.clone());
+    snapshot.panels[index] = PanelState::Ready(Arc::new(network_frames()));
+    snapshot.updated_at = Some(NETWORK_NOW);
+    snapshot.full_screen = full_screen.then_some(index);
+    let theme = thunderbox_widgets::Theme {
+        title_padding: thunderbox_core::TitlePadding::Corners,
+        ..thunderbox_widgets::Theme::default()
+    };
+    let area = Rect::new(0, 0, 110, 30);
+    let mut buf = Buffer::empty(area);
+    DashboardView::new()
+        .with_theme(theme)
+        .render(&dashboard, &snapshot, area, &mut buf);
+    let screen: Vec<Vec<String>> = (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect()
+        })
+        .collect();
+    let dump = screen
+        .iter()
+        .map(|row| row.concat())
+        .collect::<Vec<_>>()
+        .join("\n");
+    // The title part reads `─╮network╭`, and the corner of the panel stands
+    // two cells before the title. The panel is the last panel of its row of
+    // the grid, so it ends at the right edge of the area.
+    let (top, left) = screen
+        .iter()
+        .enumerate()
+        .find_map(|(y, row)| {
+            (0..row.len().saturating_sub(9))
+                .find(|&x| row[x..x + 9].concat() == "╮network╭")
+                .map(|x| (y, x - 2))
+        })
+        .unwrap_or_else(|| panic!("The screen must show the panel network. {dump}"));
+    let mut rows = Vec::new();
+    for row in &screen[top..] {
+        let cut = row[left..].concat();
+        let end = cut.starts_with('╰');
+        rows.push(cut);
+        if end {
+            break;
+        }
     }
+    rows
+}
+
+/// The panel `network` states `time_labels = "inside"`. Its time axis then
+/// stands on its zero line, inside the plot, and it hides the data of that
+/// row. The plot keeps the 5 rows inside the border. The upper side holds the
+/// row in the middle, so the axis takes that row, and each side shows 2 rows.
+/// Each row of this test except the third row is the row that the panel drew
+/// with `time_labels = "none"`. ADR 0168 in `docs/contributor/adr` records the
+/// decision.
+#[test]
+fn the_panel_network_draws_its_time_axis_on_its_zero_line_at_the_size_of_the_scene_app() {
+    let rows = rows_of_the_panel_network(false);
+    let want = [
+        "╭─╮network╭───╮■in 50/s ■out 610/s╭─╮",
+        "│4Ki/s   ⣀⣤⣶⡇       ⢀⣠⣴⣾        ⣀⣠⣶⣾│",
+        "│   ⢀⣠⣴⣾⣿⣿⣿⣿⣧   ⣀⣤⣶⣾⣿⣿⣿⣿⡄  ⢀⣀⣤⣶⣿⣿⣿⣿⣿│",
+        "│-2m ─────────── -1m ─────────── now│",
+        "│⠿⣿⣿⣿⣿⡿⠉⠛⠛⠛⠿⠿⢿⣿⣿⣿⣿⡏⠙⠛⠛⠻⠿⠿⢿⣿⣿⣿⣿⠏⠛⠛⠛⠿⠿│",
+        "│2Ki/s          ⠈⠉⠁         ⠉⠉      │",
+        "╰───────────────────────────────────╯",
+    ];
+    assert_eq!(rows, want, "\n{}", rows.join("\n"));
+}
+
+/// The full screen draws the panel `network` on the whole area. The axis of
+/// time stays on the zero line, which is the last row of the upper side.
+#[test]
+fn the_full_screen_keeps_the_time_axis_of_the_panel_network_on_its_zero_line() {
+    let rows = rows_of_the_panel_network(true);
+    let dump = rows.join("\n");
+    let inner = rows.len() - 2;
+    assert_eq!(inner, 28, "{dump}");
+    let axis: Vec<usize> = (1..=inner).filter(|&y| rows[y].contains("now")).collect();
+    // The upper side of a plot of 28 rows holds 14 rows.
+    assert_eq!(axis, [14], "{dump}");
+    let labels: Vec<&str> = rows[14]
+        .split([' ', '─', '│'])
+        .filter(|text| !text.is_empty())
+        .collect();
+    assert_eq!(labels, ["-2m", "-1m", "now"], "{dump}");
+    assert!(rows[1].starts_with("│4Ki/s "), "{dump}");
+    assert!(rows[inner].starts_with("│2Ki/s "), "{dump}");
 }
 
 /// Returns the rows of the panel `cores` between its title row and its bottom

@@ -1489,9 +1489,11 @@ pub struct Panel {
     /// The value `below` draws the labels in a row below the line of the axis
     /// of time. The value `in the line` writes the labels into that line, and
     /// the plot takes the row below it. The value `none` draws no line and no
-    /// label, and the plot takes those rows. A panel that states no value uses
-    /// [`TimeLabelPlace::Below`], for every value of `axis`. ADR 0142 and ADR
-    /// 0164 in `docs/contributor/adr` record the rules.
+    /// label, and the plot takes those rows. The value `inside` writes the
+    /// line and the labels over one row of the plot, and the plot takes the
+    /// rows of the axis. A panel that states no value uses
+    /// [`TimeLabelPlace::Below`], for every value of `axis`. ADR 0142, ADR
+    /// 0164, and ADR 0168 in `docs/contributor/adr` record the rules.
     ///
     /// Only a panel of the kind [`PanelKind::TimeSeries`] or
     /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
@@ -2818,9 +2820,10 @@ pub enum ChartLegend {
 /// The time axis of a chart.
 ///
 /// A chart draws a line for the axis of time. The labels of that axis stand
-/// in a row below the line, or in the line itself. A chart can also draw no
-/// axis of time. The value of [`ChartAxis`] does not change this choice. ADR
-/// 0142 and ADR 0164 in `docs/contributor/adr` record the rules.
+/// in a row below the line, or in the line itself. The line and its labels
+/// can also stand inside the plot. A chart can also draw no axis of time. The
+/// value of [`ChartAxis`] does not change this choice. ADR 0142, ADR 0164, and
+/// ADR 0168 in `docs/contributor/adr` record the rules.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TimeLabelPlace {
     /// The labels stand in a row below the line of the axis of time. This
@@ -2836,6 +2839,13 @@ pub enum TimeLabelPlace {
     /// takes those rows.
     #[serde(rename = "none")]
     Hidden,
+    /// The line of the axis of time and its labels stand inside the plot.
+    /// They replace the cells of one row of the plot, and that row hides its
+    /// data. A diverging chart takes the last row of its upper side, which
+    /// holds its zero line. Each other chart takes the last row of its plot.
+    /// The plot keeps every row.
+    #[serde(rename = "inside")]
+    Inside,
 }
 
 /// The height of a bar that a bar gauge panel draws.
@@ -3483,6 +3493,7 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
             ("below", TimeLabelPlace::Below),
             ("in the line", TimeLabelPlace::InTheLine),
             ("none", TimeLabelPlace::Hidden),
+            ("inside", TimeLabelPlace::Inside),
         ] {
             let dash = Dashboard::from_toml(&one_panel(
                 "timeseries",
@@ -3512,13 +3523,15 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
     }
 
     #[test]
-    fn the_reader_rejects_a_text_of_time_labels_that_is_not_one_of_the_three_texts() {
+    fn the_reader_rejects_a_text_of_time_labels_that_is_not_one_of_the_four_texts() {
         let err = Dashboard::from_toml(&one_panel("timeseries", "time_labels = \"above\""))
             .unwrap_err()
             .to_string();
         assert!(
-            err.contains("unknown variant `above`, expected one of `below`, `in the line`, `none`"),
-            "The message must name the text and the three choices. {err}"
+            err.contains(
+                "unknown variant `above`, expected one of `below`, `in the line`, `none`, `inside`"
+            ),
+            "The message must name the text and the four choices. {err}"
         );
     }
 
@@ -3546,7 +3559,7 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
             "axis = \"inside right\"",
             "axis = \"inside with time\"",
         ] {
-            for place in ["below", "in the line", "none"] {
+            for place in ["below", "in the line", "none", "inside"] {
                 Dashboard::from_toml(&one_panel(
                     "timeseries",
                     &format!("time_labels = \"{place}\"\n{axis}"),

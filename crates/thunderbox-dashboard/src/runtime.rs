@@ -2825,6 +2825,44 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         assert_eq!(queries.plot_dots, Some((154, 190)));
     }
 
+    /// ADR 0023, ADR 0161, and ADR 0168 in `docs/contributor/adr` state this
+    /// rule. The label column of a chart with the time axis inside the plot
+    /// counts no time label. The column of a chart with the labels in the line
+    /// counts none either. The runtime therefore asks for the columns that it
+    /// asks for the place `none`. Its narrowest column holds 1 cell, and the narrowest column of
+    /// the labels below the line holds 2 cells.
+    #[test]
+    fn a_chart_with_the_time_axis_inside_the_plot_asks_for_the_columns_of_the_place_none() {
+        let jobs = jobs_of_charts(&[
+            "step = \"round\"",
+            "step = \"round\"\ntime_labels = \"inside\"",
+            "step = \"round\"\ntime_labels = \"none\"",
+            "step = \"round\"\ntime_labels = \"in the line\"",
+            "step = \"round\"\naxis = \"inside\"",
+            "step = \"round\"\naxis = \"inside\"\ntime_labels = \"inside\"",
+            "step = \"round\"\naxis = \"inside right\"\ntime_labels = \"inside\"",
+        ]);
+        let plot_dots = |job: &PanelJob| match job {
+            PanelJob::Ask(queries) => queries.plot_dots,
+            PanelJob::Skip(_) => panic!("The runtime must ask about this panel."),
+        };
+        assert_eq!(plot_dots(&jobs[0]), Some((170, 190)), "full, below");
+        assert_eq!(plot_dots(&jobs[1]), Some((170, 192)), "full, inside");
+        assert_eq!(plot_dots(&jobs[2]), plot_dots(&jobs[1]), "full, none");
+        assert_eq!(
+            plot_dots(&jobs[3]),
+            plot_dots(&jobs[1]),
+            "full, in the line"
+        );
+        assert_eq!(plot_dots(&jobs[4]), Some((196, 196)), "inside, below");
+        assert_eq!(plot_dots(&jobs[5]), Some((196, 196)), "inside, inside");
+        assert_eq!(
+            plot_dots(&jobs[6]),
+            Some((196, 196)),
+            "inside right, inside"
+        );
+    }
+
     #[test]
     fn a_chart_with_the_exact_step_and_a_gauge_ask_for_no_plot() {
         let jobs = two_forms_of_the_step();

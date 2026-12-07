@@ -84,7 +84,7 @@ A strip panel reads these fields of the table `[[panel]]`:
 | `axis` | The form of the value axis of every chart. It does not set the time axis. The page [Time series panel](timeseries.md#axes-inside-the-plot) states the forms. |
 | `value_labels` | The side of the label column where the value labels of every chart stand. |
 | `label_width` | The width of the label column of every chart, as a count of cells from 1 to 32. A chart cannot state this field. The section [Label column](#label-column) states the rules. |
-| `time_labels` | The time axis under the last chart: `"below"`, `"in the line"`, or `"none"`. The default is `"below"` for every value of `axis`. |
+| `time_labels` | The time axis of the last chart: `"below"`, `"in the line"`, `"none"`, or `"inside"`. The default is `"below"` for every value of `axis`. The value `"inside"` writes the axis over a row of the plot of the last chart. |
 | `step` | The width of one step of the grid of time of every chart. |
 | `marker` | The marker of every chart. The key `m` does not change a marker that the panel states. |
 | `empty_chart` | What a chart with no series does: `"stays"` or `"leaves"`. The section [Chart with no series](#chart-with-no-series) states the rule. |
@@ -255,7 +255,12 @@ states the rule.
 - Each chart needs 2 rows: its header row and 1 row of plot.
 - The axis of time under the last chart needs 2 rows, or 1 row with
   `time_labels = "in the line"`. It needs no row with `time_labels = "none"`.
-  The field `axis` does not change this count. The default of `time_labels` is
+  It needs no row with `time_labels = "inside"` either, because the last chart
+  writes the axis over a row of its own plot. A last chart that diverges takes
+  the last row of its upper side, and each other last chart takes the last row
+  of its plot. The page
+  [Time series panel](timeseries.md#time-axis-inside-the-plot) states the
+  rules. The field `axis` does not change this count. The default of `time_labels` is
   `"below"` for every value of `axis`, so a panel that states
   `axis = "inside"` and no `time_labels` draws the axis of time.
 - The panel shows the first charts in the order of the file, as many as fit.

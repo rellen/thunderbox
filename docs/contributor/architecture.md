@@ -802,7 +802,7 @@ records the rules.
 [ADR 0164](adr/0164-the-field-axis-sets-the-value-axis-alone-and-the-field-time-labels-sets-the-time-axis.md)
 splits the two axes: the field `axis` sets the value axis, and the field
 `time_labels` sets the time axis. The enum `TimeLabelPlace` of
-`thunderbox-core` holds the three choices of the time axis, and the widgets read
+`thunderbox-core` holds the four choices of the time axis, and the widgets read
 the time axis from that enum alone.
 
 A chart can also give the row of its time labels to its plot. The field
@@ -819,6 +819,25 @@ corner.
 border again, and it writes each label that `places_in_the_line` places into the
 line of the axis of time.
 [ADR 0142](adr/0142-a-chart-can-write-its-time-labels-in-the-line-of-the-axis-of-time.md)
+records the rules.
+
+The value `inside` of `time_labels` puts the time axis inside the plot. The
+method `reserves_the_rows_of_the_axis_of_time` returns `false` for it, so
+ratatui gets no time label and reserves no row, as for the value `none`.
+`counts_the_first_time_label` returns `false` for it, so the label column
+counts no time label, as for the value `none`
+([ADR 0161](adr/0161-the-label-column-of-a-chart-takes-a-width-that-is-planned-ahead.md)).
+`DashboardRuntime::plot_dots_of` reads each place other than `below` in the same
+way, so it asks for the columns of that plot. `parts_with_labels` puts the
+three time labels into the field `axis_inside` of `ChartParts`, beside the
+fact that the plot diverges. `ChartParts::draw_ends` then calls
+`ChartParts::draw_the_axis_inside`, which writes the line and the labels over
+one row of the plot. `AxisInside::row` selects that row: the last row of the
+upper side of a diverging chart (`diverging::side_rows`), or the last row of
+each other plot. The same method keeps the value labels of the forms inside the
+plot out of that row. A strip panel gives the axis no row, and its last chart
+takes `time_axis(true)`.
+[ADR 0168](adr/0168-the-time-axis-can-stand-inside-the-plot-on-the-zero-line-of-a-diverging-chart.md)
 records the rules.
 
 A chart that holds two series or more on one side of its plot moves by whole
@@ -1079,6 +1098,7 @@ documents of each feature that exists.
 | the field `max_percentile` of a time series panel and of a chart of a strip panel, which sets the top of the axis of values at a percentile of the values, and the built-in panel `network` | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#top-at-a-percentile), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile) | 0157 |
 | the field `label_width` of a time series panel and of a strip panel, and the width of the label column that a chart plans before the data arrives | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#the-label-column), [reference of the strip panel](../user/reference/panels/strip.md#label-column), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#give-the-label-column-a-fixed-width) | 0161 |
 | the field `time_labels` of a time series panel, which writes the time labels in the line of the axis of time | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-labels-in-the-line), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) | 0142, 0164 |
+| the value `inside` of the field `time_labels`, which writes the time axis over one row of the plot, and the built-in panel `network`, which draws its time axis on its zero line | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-axis-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#put-the-time-axis-inside-the-plot), [tutorial](../user/tutorials/watch-this-machine.md) | 0168 |
 | the field `border` of a grid panel, which draws lines between the cells, a frame, and a box round each cell | [reference of the dashboard file](../user/reference/dashboard-file.md#border-of-a-grid), [reference](../user/reference/panels/grid.md#lines-between-the-cells), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#draw-lines-between-the-cells) | 0125 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |
 | the full screen, on which the key `z` shows the selected panel alone | [how-to](../user/how-to/show-one-panel-on-the-whole-screen.md), [reference](../user/reference/command-line.md#rules-of-the-keys-of-the-full-screen), [explanation](../user/explanation/two-ways-into-another-program.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0139 |

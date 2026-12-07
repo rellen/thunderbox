@@ -140,8 +140,9 @@ The middle row holds three panels:
   sent. Each side has a scale of its own. The panel states `axis = "inside"`, so
   it draws no label column and no line of the value axis. It writes the end of
   each side over the first row and over the last row of the plot. The panel
-  also states `time_labels = "none"`, so it draws no time axis. The panel
-  states `max_percentile = 90`, so the end of each side is the round number
+  also states `time_labels = "inside"`. The line of the time axis and its
+  labels `-2m`, `-1m`, and `now` then stand on the zero line, inside the plot.
+  They hide the data of that row. The panel states `max_percentile = 90`, so the end of each side is the round number
   above the 90th percentile of the values of that side. A spike above the end
   draws at the end, and the cell of its column at the end takes the colour
   white. Its top border ends with the legend `■in ■out`, which names the side

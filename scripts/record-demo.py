@@ -153,7 +153,9 @@ def stack_dashboard(align):
 # guide "Give a chart the room of its axis". The first chart keeps the time
 # labels below the line of the axis of time. The second chart and the third
 # chart state `time_labels = "in the line"`, so each plot takes the row below
-# the line. The title of a panel names its axis and the row of its labels.
+# the line. The fourth chart states `time_labels = "inside"`, so its plot takes
+# both rows, and the line and the labels stand over its last row. The title of
+# a panel names its axis and the place of its labels.
 TIME_LABELS_DASHBOARD = """
 title = "time labels"
 refresh = "1s"
@@ -171,7 +173,7 @@ kind = "timeseries"
 unit = "percent"
 min = 0
 max = 100
-grid = { x = 0, y = 0, w = 8, h = 8 }
+grid = { x = 0, y = 0, w = 6, h = 8 }
 [[panel.target]]
 source = "test"
 expr = "sine"
@@ -183,7 +185,7 @@ unit = "percent"
 min = 0
 max = 100
 time_labels = "in the line"
-grid = { x = 8, y = 0, w = 8, h = 8 }
+grid = { x = 6, y = 0, w = 6, h = 8 }
 [[panel.target]]
 source = "test"
 expr = "sine"
@@ -196,7 +198,20 @@ min = 0
 max = 100
 axis = "inside"
 time_labels = "in the line"
-grid = { x = 16, y = 0, w = 8, h = 8 }
+grid = { x = 12, y = 0, w = 6, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "inside, inside"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+axis = "inside"
+time_labels = "inside"
+grid = { x = 18, y = 0, w = 6, h = 8 }
 [[panel.target]]
 source = "test"
 expr = "sine"
@@ -1271,12 +1286,15 @@ SCENES = {
         ],
     },
     # This scene records the field `time_labels`. A reader compares the plot of
-    # the first chart with the two plots that take the row of the labels. The
-    # labels stay at their cells while the data moves.
+    # the first chart with the three plots that take the rows of the labels.
+    # The fourth chart writes its time axis over the last row of its plot. The
+    # labels stay at their cells while the data moves. The terminal holds 107
+    # columns, so each of the four charts keeps the width of about 27 cells
+    # that the three charts had on 80 columns.
     "time_labels": {
         "program": "target/debug/thunderbox",
         "dashboard": TIME_LABELS_DASHBOARD,
-        "cols": 80,
+        "cols": 107,
         "rows": 12,
         "steps": [
             # The testdata data source builds the points of the whole window at

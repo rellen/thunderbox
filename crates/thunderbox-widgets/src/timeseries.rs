@@ -6,7 +6,7 @@ use std::ops::Range;
 use ratatui_core::buffer::{Buffer, Cell};
 use ratatui_core::layout::{Alignment, Constraint, Rect};
 use ratatui_core::style::{Color, Style};
-use ratatui_core::symbols::half_block;
+use ratatui_core::symbols::{half_block, line};
 use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
 use ratatui_widgets::block::Block;
@@ -573,17 +573,21 @@ impl<'a> TimeSeriesPanel<'a> {
     /// row below the line of the axis of time. [`TimeLabelPlace::InTheLine`]
     /// writes the labels into that line, and the plot takes the row below it.
     /// [`TimeLabelPlace::Hidden`] draws no line and no label of the axis of
-    /// time, and the plot takes both rows.
+    /// time, and the plot takes both rows. [`TimeLabelPlace::Inside`] gives the
+    /// chart the layout of [`TimeLabelPlace::Hidden`]. It then writes the line
+    /// and the labels over one row of the plot, and that row hides its data.
+    /// A diverging chart takes the last row of its upper side, and each other
+    /// chart takes the last row of its plot.
     ///
     /// The label column of the form [`ChartAxis::Full`] counts the first time
     /// label only below the line. A first time label in the line stands to
     /// the right of the corner of the axes. The label column then holds the
     /// labels of the axis of values alone. The label column of a chart with no
-    /// time label holds them alone too. ADR 0161 in `docs/contributor/adr`
-    /// records that rule.
+    /// time label, or with the time axis inside the plot, holds them alone
+    /// too. ADR 0161 in `docs/contributor/adr` records that rule.
     ///
-    /// Every value of [`ChartAxis`] reads this value. ADR 0142 and ADR 0164
-    /// in `docs/contributor/adr` state each other rule.
+    /// Every value of [`ChartAxis`] reads this value. ADR 0142, ADR 0164, and
+    /// ADR 0168 in `docs/contributor/adr` state each other rule.
     pub fn time_label_place(mut self, place: TimeLabelPlace) -> Self {
         self.time_label_place = place;
         self
@@ -626,7 +630,8 @@ impl<'a> TimeSeriesPanel<'a> {
     ///
     /// The default is `true`. A chart with no axis of time draws no line of
     /// that axis and no time label, and its plot takes those rows. The value
-    /// [`TimeLabelPlace::Hidden`] has the same effect.
+    /// [`TimeLabelPlace::Hidden`] has the same effect. Such a chart also
+    /// ignores the value [`TimeLabelPlace::Inside`].
     ///
     /// The label column follows the place of the time labels
     /// ([`TimeSeriesPanel::time_label_place`]), as the column of a chart that
@@ -818,9 +823,10 @@ impl<'a> TimeSeriesPanel<'a> {
     /// The width is the planned width of the labels of the axis of values
     /// ([`TimeSeriesPanel::label_width`] lists the three rules). A chart that
     /// writes its time labels below the line draws the first label of the
-    /// axis of time in the same cells. The width then covers that label too. A chart with the time labels in the line, or with no time label,
-    /// counts no time label. The method returns 0 for a panel that draws a
-    /// message in place of a chart.
+    /// axis of time in the same cells. The width then covers that label too.
+    /// A chart with the time labels in the line, with the time axis inside the
+    /// plot, or with no time label counts no time label. The method returns 0
+    /// for a panel that draws a message in place of a chart.
     ///
     /// A caller passes the largest of these widths to
     /// [`TimeSeriesPanel::label_width`]. That method describes the whole rule.
@@ -902,9 +908,11 @@ impl<'a> TimeSeriesPanel<'a> {
     /// time and the labels below the line. Such a chart counts that label too,
     /// so its plot keeps the columns of the last chart, which draws the axis.
     /// A chart with the labels in the line draws the first time label to the
-    /// right of the corner. A chart with no time label draws none. The label
-    /// column of these two charts therefore counts no time label. ADR 0161 in `docs/contributor/adr`
-    /// records the rule.
+    /// right of the corner. A chart with no time label draws none. A chart
+    /// with the time axis inside the plot draws the first time label inside
+    /// the plot (ADR 0168). The label column of these three charts therefore
+    /// counts no time label. ADR 0161 in `docs/contributor/adr` records the
+    /// rule.
     fn counts_the_first_time_label(&self) -> bool {
         self.time_label_place == TimeLabelPlace::Below
     }
@@ -1042,12 +1050,27 @@ impl<'a> TimeSeriesPanel<'a> {
         }
     }
 
-    /// Returns `true` when the chart draws its axis of time. A chart that
-    /// states no axis of time ([`TimeSeriesPanel::time_axis`]) and a chart
-    /// that states [`TimeLabelPlace::Hidden`] return `false`. The value of
-    /// [`ChartAxis`] does not change the answer.
-    fn draws_the_axis_of_time(&self) -> bool {
-        self.time_axis && self.time_label_place != TimeLabelPlace::Hidden
+    /// Returns `true` when ratatui reserves the rows of the axis of time below
+    /// the plot. The places [`TimeLabelPlace::Below`] and
+    /// [`TimeLabelPlace::InTheLine`] return `true`. A chart that states no
+    /// axis of time ([`TimeSeriesPanel::time_axis`]) returns `false`. The
+    /// places [`TimeLabelPlace::Hidden`] and [`TimeLabelPlace::Inside`] return
+    /// `false` too, so the plot takes those rows. The value of [`ChartAxis`]
+    /// does not change the answer.
+    fn reserves_the_rows_of_the_axis_of_time(&self) -> bool {
+        self.time_axis
+            && matches!(
+                self.time_label_place,
+                TimeLabelPlace::Below | TimeLabelPlace::InTheLine
+            )
+    }
+
+    /// Returns `true` when the chart writes its axis of time over one row of
+    /// its plot ([`TimeLabelPlace::Inside`]). A chart that states no axis of
+    /// time ([`TimeSeriesPanel::time_axis`]) returns `false`. ADR 0168 in
+    /// `docs/contributor/adr` states the rules.
+    fn draws_the_axis_of_time_inside(&self) -> bool {
+        self.time_axis && self.time_label_place == TimeLabelPlace::Inside
     }
 
     /// Returns `true` when the chart of this plot is a diverging chart.
@@ -1485,8 +1508,19 @@ impl<'a> TimeSeriesPanel<'a> {
         // A chart that writes its time labels in the line writes them itself
         // (ADR 0142 in docs/contributor/adr).
         let in_line = self.labels_in_the_line().then(|| time.clone());
+        // A chart with the axis of time inside the plot gives ratatui no time
+        // label, as a chart with no axis of time does. It writes the line and
+        // the labels over one row of the plot itself (ADR 0168 in
+        // docs/contributor/adr).
+        let axis_inside = self.draws_the_axis_of_time_inside().then(|| AxisInside {
+            labels: time.clone(),
+            style: self.theme.axis,
+            diverging: plot.diverged,
+        });
         if self.axis != ChartAxis::Full {
-            return self.parts_inside(plot, block, &value_labels, (time, in_line), area);
+            let mut parts = self.parts_inside(plot, block, &value_labels, (time, in_line), area);
+            parts.axis_inside = axis_inside;
+            return parts;
         }
         // The column takes the width that the chart planned before the data
         // arrived, so the plot keeps its columns while the labels change. A
@@ -1527,13 +1561,14 @@ impl<'a> TimeSeriesPanel<'a> {
             LabelAlign::Right => Alignment::Right,
         };
         // A chart with no axis of time gives ratatui no time label, so
-        // ratatui reserves no row for that axis. A chart with the labels in
+        // ratatui reserves no row for that axis. A chart with the time axis
+        // inside the plot does the same (ADR 0168). A chart with the labels in
         // the line gives ratatui three blank labels. ratatui then reserves the
         // row of the line, and it counts no time label in the label column.
         // [`ChartParts::draw_in_the_line`] writes the labels, and it draws the
         // border over the row of the blank labels (ADR 0161 in
         // docs/contributor/adr).
-        let time = if !self.draws_the_axis_of_time() {
+        let time = if !self.reserves_the_rows_of_the_axis_of_time() {
             Vec::new()
         } else if in_line.is_some() {
             vec![Line::default(); 3]
@@ -1557,6 +1592,7 @@ impl<'a> TimeSeriesPanel<'a> {
             hide_legend: self.hides_the_legend(plot, area),
             inside: Inside::default(),
             in_line,
+            axis_inside,
         }
     }
 
@@ -1564,7 +1600,8 @@ impl<'a> TimeSeriesPanel<'a> {
     /// axis of time. A chart that draws no axis of time ignores the place of
     /// [`TimeSeriesPanel::time_label_place`].
     fn labels_in_the_line(&self) -> bool {
-        self.time_label_place == TimeLabelPlace::InTheLine && self.draws_the_axis_of_time()
+        self.time_label_place == TimeLabelPlace::InTheLine
+            && self.reserves_the_rows_of_the_axis_of_time()
     }
 
     /// Returns `true` when the chart hides its legend. A legend takes width from
@@ -1593,6 +1630,9 @@ impl<'a> TimeSeriesPanel<'a> {
     ///
     /// The argument `time` holds the labels of the axis of time twice. The
     /// second copy is `None` for a chart that writes the labels below the line.
+    ///
+    /// The parts hold no axis of time inside the plot.
+    /// [`TimeSeriesPanel::parts_with_labels`] adds it.
     fn parts_inside(
         &self,
         plot: &Plot,
@@ -1601,7 +1641,7 @@ impl<'a> TimeSeriesPanel<'a> {
         (time, in_line): (Vec<Line<'static>>, Option<Vec<Line<'static>>>),
         area: Rect,
     ) -> ChartParts<'a> {
-        let with_time = self.draws_the_axis_of_time();
+        let with_time = self.reserves_the_rows_of_the_axis_of_time();
         let blank = vec![Line::default(); 3];
         ChartParts {
             block,
@@ -1623,6 +1663,7 @@ impl<'a> TimeSeriesPanel<'a> {
                 },
             },
             in_line,
+            axis_inside: None,
         }
     }
 
@@ -2919,7 +2960,15 @@ impl<'a> TimeSeriesPanel<'a> {
         let Some((columns, rows)) = cells else {
             return;
         };
-        let y = rows.start + (rows.end - rows.start) / 2;
+        let middle = rows.start + (rows.end - rows.start) / 2;
+        // The text stands one row higher when the axis of time stands in the
+        // middle row (ADR 0168 in docs/contributor/adr). Only a plot of 2 rows
+        // puts the axis there, so the row above is the first row.
+        let y = if parts.row_of_the_axis_inside(&rows) == Some(middle) {
+            middle - 1
+        } else {
+            middle
+        };
         Line::from(Span::styled(NO_DATA, self.theme.muted))
             .alignment(Alignment::Center)
             .render(
@@ -2995,7 +3044,11 @@ impl<'a> TimeSeriesPanel<'a> {
                 }
             }
         }
-        if self.axis != ChartAxis::Full || parts.in_line.is_some() || !clipped.is_empty() {
+        if self.axis != ChartAxis::Full
+            || parts.in_line.is_some()
+            || parts.axis_inside.is_some()
+            || !clipped.is_empty()
+        {
             let cells = settled
                 .probed
                 .clone()
@@ -3242,6 +3295,46 @@ struct ChartParts<'a> {
     /// the line of that axis. Each other chart holds `None`. ADR 0142 in
     /// `docs/contributor/adr` states the rules.
     in_line: Option<Vec<Line<'static>>>,
+    /// The axis of time that a chart writes over one row of its plot. Each
+    /// other chart holds `None`. ADR 0168 in `docs/contributor/adr` states the
+    /// rules.
+    axis_inside: Option<AxisInside>,
+}
+
+/// The axis of time of a chart that states [`TimeLabelPlace::Inside`].
+///
+/// The chart takes the layout of a chart with no axis of time, so the plot
+/// takes every row. It then writes the line and the labels of the axis over
+/// one row of the plot ([`ChartParts::draw_the_axis_inside`]).
+#[derive(Clone)]
+struct AxisInside {
+    /// The three labels of the axis of time.
+    labels: Vec<Line<'static>>,
+    /// The style of the line of the axis.
+    style: Style,
+    /// States whether the chart diverges. The row of the axis depends on it.
+    diverging: bool,
+}
+
+impl AxisInside {
+    /// Returns the row of the axis in a plot of the rows `rows`, or `None`
+    /// when the plot has no room for the axis.
+    ///
+    /// - A chart that does not diverge takes the last row of its plot. A plot
+    ///   of one row has no room, because the axis would hide the whole plot.
+    /// - A diverging chart takes the last row of its upper side
+    ///   ([`diverging::side_rows`]). That row holds the zero of the upper side,
+    ///   and the label of the value 0 of the form full. A plot of fewer than 3
+    ///   rows has no room, because the axis would hide a whole side.
+    fn row(&self, rows: &Range<u16>) -> Option<u16> {
+        let count = rows.end.saturating_sub(rows.start);
+        if self.diverging {
+            let (above, below) = diverging::side_rows(count);
+            (above >= 2 && below >= 1).then(|| rows.start + above - 1)
+        } else {
+            (count >= 2).then(|| rows.end - 1)
+        }
+    }
 }
 
 /// The text that a chart with an axis inside the plot writes over its cells.
@@ -3319,8 +3412,14 @@ impl<'a> ChartParts<'a> {
     ///   label at the last column, and the space stands before it.
     /// - A plot that is narrower than its widest label and 5 more cells holds
     ///   no label.
+    /// - No label stands in the row of an axis of time inside the plot
+    ///   ([`ChartParts::draw_the_axis_inside`]). That row is never the first
+    ///   row. When it is the last row, the bottom label stands in the row
+    ///   above it. That row is the last row that the axis leaves (ADR 0168 in
+    ///   `docs/contributor/adr`).
     fn draw_ends(&self, cells: &PlotCells, area: Rect, buf: &mut Buffer) {
         self.draw_in_the_line(cells, area, buf);
+        self.draw_the_axis_inside(cells, area, buf);
         let inside = &self.inside;
         if inside.form == ChartAxis::Full {
             return;
@@ -3347,6 +3446,11 @@ impl<'a> ChartParts<'a> {
             return;
         }
         let last = rows.end.saturating_sub(1);
+        let last = if self.row_of_the_axis_inside(rows) == Some(last) {
+            last - 1
+        } else {
+            last
+        };
         let places = [
             (top, rows.start),
             (bottom.filter(|_| last > rows.start), last),
@@ -3413,6 +3517,71 @@ impl<'a> ChartParts<'a> {
         let lines = [first, middle, last];
         let widths = lines.map(|line| line.width() as u16);
         let places = places_in_the_line(widths, columns.clone(), gap);
+        for ((line, width), place) in lines.into_iter().zip(widths).zip(places) {
+            let Some(x) = place else { continue };
+            // The spaces stand inside the plot. The border needs no space.
+            let from = x.saturating_sub(1).max(columns.start);
+            let to = (x + width + 1).min(columns.end);
+            for space in from..to {
+                buf[(space, y)].reset();
+            }
+            buf.set_line(x, y, line, width);
+        }
+    }
+
+    /// Returns the row of the axis of time inside the plot of the rows `rows`.
+    ///
+    /// The method returns `None` for a chart with no such axis. It also
+    /// returns `None` for a plot with no room for the axis
+    /// ([`AxisInside::row`]).
+    fn row_of_the_axis_inside(&self, rows: &Range<u16>) -> Option<u16> {
+        self.axis_inside.as_ref()?.row(rows)
+    }
+
+    /// Writes the line of the axis of time and its labels over one row of the
+    /// plot.
+    ///
+    /// The method does nothing for a chart with another place of the time
+    /// labels. ADR 0168 in `docs/contributor/adr` states the rules:
+    ///
+    /// - [`AxisInside::row`] gives the row.
+    /// - Each cell of the row inside the columns of the plot takes the symbol
+    ///   of the line, in the style of the axis. The cell keeps no dot and no
+    ///   colour of the data.
+    /// - [`places_in_the_line`] gives the first column of each label that
+    ///   fits, as it does for the labels in the line (ADR 0142). A space
+    ///   stands between a label and each cell of the line beside it. A space
+    ///   takes no style, and a label keeps the style of a time label.
+    /// - The form full starts the first label one cell after the first column
+    ///   of the plot. The line of the value axis takes a tee in that row, so
+    ///   the two axes meet. A minus sign beside the tee would read as a part
+    ///   of the line, so a space stands between them.
+    fn draw_the_axis_inside(&self, cells: &PlotCells, area: Rect, buf: &mut Buffer) {
+        let (Some(axis), Some((columns, rows))) = (&self.axis_inside, cells) else {
+            return;
+        };
+        let Some(y) = axis.row(rows) else {
+            return;
+        };
+        for x in columns.clone() {
+            buf[(x, y)].reset();
+            buf[(x, y)]
+                .set_symbol(line::HORIZONTAL)
+                .set_style(axis.style);
+        }
+        let full = self.inside.form == ChartAxis::Full;
+        if full
+            && let Some(x) = columns.start.checked_sub(1).filter(|x| *x >= area.left())
+            && buf[(x, y)].symbol() == line::VERTICAL
+        {
+            buf[(x, y)].set_symbol(line::VERTICAL_RIGHT);
+        }
+        let [first, middle, last] = axis.labels.as_slice() else {
+            return;
+        };
+        let lines = [first, middle, last];
+        let widths = lines.map(|line| line.width() as u16);
+        let places = places_in_the_line(widths, columns.clone(), u16::from(full));
         for ((line, width), place) in lines.into_iter().zip(widths).zip(places) {
             let Some(x) = place else { continue };
             // The spaces stand inside the plot. The border needs no space.
@@ -7786,3 +7955,7 @@ mod legend_tests;
 #[cfg(test)]
 #[path = "timeseries_plan_tests.rs"]
 mod plan_tests;
+
+#[cfg(test)]
+#[path = "timeseries_time_inside_tests.rs"]
+mod time_inside_tests;

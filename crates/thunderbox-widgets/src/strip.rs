@@ -432,12 +432,14 @@ impl<'a> StripPanel<'a> {
 
     /// Returns the count of the rows of the axis of time under the last
     /// chart: 2 rows for labels below the line, 1 row for labels in the line,
-    /// and 0 rows when the panel draws no axis of time.
+    /// and 0 rows when the panel draws no axis of time. The axis inside the
+    /// plot takes 0 rows too, because the last chart writes it over a row of
+    /// its own plot (ADR 0168 in `docs/contributor/adr`).
     fn time_rows(&self) -> u16 {
         match self.time_label_place {
             TimeLabelPlace::Below => 2,
             TimeLabelPlace::InTheLine => 1,
-            TimeLabelPlace::Hidden => 0,
+            TimeLabelPlace::Hidden | TimeLabelPlace::Inside => 0,
         }
     }
 }
@@ -694,9 +696,12 @@ impl Widget for &StripPanel<'_> {
             let chart = Rect::new(inner.x, y, inner.width, height);
             // The panel builds the chart again, because the builder takes the
             // value. The chart borrows its frames, and it copies nothing.
+            // The axis inside the plot takes no row, so the last chart draws
+            // it whenever that chart shows.
+            let inside = self.time_label_place == TimeLabelPlace::Inside;
             self.chart(&self.charts[k], &frames[k])
                 .label_width(width)
-                .time_axis(last && rows.time > 0)
+                .time_axis(last && (rows.time > 0 || inside))
                 .render(chart, buf);
             y += height;
         }
