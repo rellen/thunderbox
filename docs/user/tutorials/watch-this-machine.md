@@ -86,10 +86,15 @@ The top row holds two panels:
   code lies at the bottom, and the share of system code lies on top of it. The
   upper edge of the top band is the whole share. A program that you run adds to
   the user band. The work of the operating system on behalf of programs adds to
-  the system band. The panel is too small for a legend, so the title names the
-  bands in the order of the stack. Press `z` to show the legend on the whole
-  screen. The panel shows `no data` for the first second, because the data
-  source needs two samples to measure a share.
+  the system band. The panel is too small for the box of a legend, so it writes
+  its legend at the right end of its top border: `■system ■user`. The legend
+  names the top band first, and each mark has the colour of its band. The
+  legend needs a terminal of 97 columns or more. A narrower terminal shows the
+  title alone. Press `Tab` until the border of the panel `user+system` changes
+  colour, and press `z`. The panel then fills the screen, and the legend also
+  shows the newest share of each band. Press `Esc` to return. The panel shows
+  `no data` for the first second, because the data source needs two samples to
+  measure a share.
 
 ## Step 4: Read the middle row
 
@@ -134,7 +139,9 @@ The middle row holds three panels:
   over the first row and over the last row of the plot. The panel states
   `max_percentile = 90`, so the end of each side is the round number above the
   90th percentile of the values of that side. A spike above the end draws at
-  the end, and the cell of its column at the end takes the colour white.
+  the end, and the cell of its column at the end takes the colour white. Its
+  top border ends with the legend `■in ■out`, which names the side above the
+  zero line first. A border with room also shows the newest value of each side.
 
 ## Step 5: Read the row of the table
 

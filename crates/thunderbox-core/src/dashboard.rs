@@ -581,6 +581,17 @@ impl Dashboard {
                     )));
                 }
             }
+            // A strip panel writes a header row above each chart, and each
+            // other kind draws no chart with a legend. A person who writes the
+            // field on such a panel expects a legend that the panel never
+            // draws (ADR 0159 in docs/contributor/adr).
+            if panel.legend.is_some() && panel.kind != PanelKind::TimeSeries {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the field legend. Only a panel of the kind \
+                     timeseries reads that field",
+                    panel.title
+                )));
+            }
             // A gradient colours a chart or a number. A row panel shows
             // neither. The list names each kind, so the compiler asks for a
             // decision when a new kind arrives.
@@ -1515,6 +1526,20 @@ pub struct Panel {
     /// and a stack with a gradient.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack_series: Option<bool>,
+    /// States the place of the legend of a chart.
+    ///
+    /// The value `box` draws the legend of today, in a box in a corner of the
+    /// plot. The value `border` writes the legend in the top border of the
+    /// panel, at the right end. The value `none` draws no legend. A panel that
+    /// states no value uses [`ChartLegend::Box`]. ADR 0159 in
+    /// `docs/contributor/adr` records the rules.
+    ///
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// A strip panel writes a header row above each chart in place of a
+    /// legend.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legend: Option<ChartLegend>,
     /// The gradient that colours a chart by the height of each cell, or a
     /// number by its value.
     ///
@@ -2614,6 +2639,30 @@ pub enum ChartAxis {
     /// whole width of the inner area.
     #[serde(rename = "inside with time")]
     InsideWithTime,
+}
+
+/// The place of the legend of a chart.
+///
+/// The legend names each series of a chart in the colour of that series. ADR
+/// 0159 in `docs/contributor/adr` records the rules of each place.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChartLegend {
+    /// The legend stands in a box in a corner of the plot. This value is the
+    /// default value. The chart hides the box in each of these conditions:
+    ///
+    /// - the chart holds one series;
+    /// - the panel is under 30 cells wide;
+    /// - the box needs more than a quarter of the width or of the height of
+    ///   the plot.
+    #[default]
+    Box,
+    /// The legend stands in the top border of the panel, at the right end. It
+    /// shows a mark, the name, and the newest value of each series. It never
+    /// cuts the title.
+    Border,
+    /// The chart shows no legend.
+    None,
 }
 
 impl ChartAxis {
@@ -6555,3 +6604,7 @@ expr = "temperature.cores"
 #[cfg(test)]
 #[path = "percentile_tests.rs"]
 mod percentile_tests;
+
+#[cfg(test)]
+#[path = "chart_legend_tests.rs"]
+mod chart_legend_tests;

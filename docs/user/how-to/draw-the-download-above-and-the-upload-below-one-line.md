@@ -73,6 +73,11 @@ that side. The guide
 [Give a chart the room of its axis](give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile)
 shows the steps.
 
+A panel that states `legend = "border"` writes the name and the newest value of
+each series in its top border. The legend names the side above the zero line
+first. The guide [Name each series](name-each-series.md#show-the-names-in-the-top-border)
+gives an example.
+
 ## Give both sides one scale
 
 1. Add the field `max` to the panel. The value is the largest value that each

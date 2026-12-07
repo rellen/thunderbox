@@ -136,7 +136,18 @@ of the series, and its newest value:
   top of the axis, and then the total. The section [Total in the header](#total-in-the-header)
   states the forms. A title that does not fit alone loses its end, and a full
   stop marks the cut.
-- The header is the legend of the chart, so no chart draws a legend box.
+- The header is the legend of the chart, so no chart draws a legend box. The
+  program rejects the field `legend` of a time series panel on a strip panel.
+- The legend in the top border of a time series panel writes each entry in
+  the same form. Two rules of that legend differ from the rules of the header
+  row:
+  - That legend lists the upper side of a diverging chart first. The header
+    row keeps the order of the file.
+  - That legend gives the mark of a chart of one series with a gradient the
+    colour of the gradient at the newest value. The header row gives the mark
+    the colour of the series.
+
+  The page [Time series panel](timeseries.md#field-legend) states that legend.
 
 ## Total in the header
 

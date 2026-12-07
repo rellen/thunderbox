@@ -4,6 +4,7 @@
 //! in the same column of the terminal, whatever the widths of the labels. ADR 0149 in `docs/contributor/adr` records each rule.
 
 use super::*;
+use crate::legend::MARK;
 use ratatui_core::layout::Position;
 use ratatui_core::style::Color;
 use thunderbox_core::{Dashboard, Field, FieldConfig, Frame, Gradient};

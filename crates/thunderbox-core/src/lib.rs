@@ -27,9 +27,10 @@ mod timegrid;
 pub mod variable;
 
 pub use dashboard::{
-    Align, BarHeight, ChartAxis, Clock, Dashboard, GRID_COLUMNS, GridBorder, GridOrder, GridPos,
-    LabelAlign, Limit, MAX_TITLE_PADDING_CHARS, Panel, PanelKind, Part, PartKind, SourceDecl,
-    StepWidth, Target, TimeLabelPlace, TitleBarLine, TitlePadding, UNITS, Variable,
+    Align, BarHeight, ChartAxis, ChartLegend, Clock, Dashboard, GRID_COLUMNS, GridBorder,
+    GridOrder, GridPos, LabelAlign, Limit, MAX_TITLE_PADDING_CHARS, Panel, PanelKind, Part,
+    PartKind, SourceDecl, StepWidth, Target, TimeLabelPlace, TitleBarLine, TitlePadding, UNITS,
+    Variable,
 };
 pub use error::{Error, Result};
 pub use frame::{Field, FieldConfig, Frame, Threshold, Values};

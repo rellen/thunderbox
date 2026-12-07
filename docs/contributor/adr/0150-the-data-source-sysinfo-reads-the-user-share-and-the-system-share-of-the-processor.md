@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0159](0159-a-chart-can-write-its-legend-in-the-top-border-of-its-panel.md) replaces the rule for the legend of the panel `user+system`. |
 | Recorded | 2026-12-03 |
 | Source | The owner of the project answered "/proc/stat now, macOS as memory" and "Replace `cpu now`" on 2026-12-03. |
 | Code | `parse_stat`, `from_mac_ticks`, `cpu_shares`, and `read` in `crates/thunderbox-source-sysinfo/src/cpu_times.rs`, `read_cpu` in `crates/thunderbox-source-sysinfo/src/macos_vm.rs`, `record_cpu` in `crates/thunderbox-source-sysinfo/src/sample.rs`, the panel `user+system` in `crates/thunderbox/src/default.toml` |

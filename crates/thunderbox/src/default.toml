@@ -31,11 +31,15 @@ expr = "cpu"
 
 # The two bands show where the time of the processor goes. The share of user
 # code lies at the bottom, and the share of system code lies on top of it. The
-# upper edge of the top band is the whole share of use. The title names the
-# bands in that order, because a panel of 7 rows is too small for a legend.
-# The key z shows the legend on the whole screen. ADR 0150 in
+# upper edge of the top band is the whole share of use. ADR 0150 in
 # docs/contributor/adr records why this panel stands in the place of the stat
 # panel cpu now.
+#
+# A panel of 7 rows is too small for the box of a legend. The panel therefore
+# writes its legend at the right end of its top border:
+# ╭─╮user+system╭──╮■system ■user╭─╮. The legend names the top band first. A
+# wide panel also shows the newest value of each band. ADR 0159 in
+# docs/contributor/adr records the rules.
 [[panel]]
 title = "user+system"
 kind = "timeseries"
@@ -43,6 +47,7 @@ unit = "percent"
 min = 0
 max = 100
 stack_series = true
+legend = "border"
 # The labels of the axis of time stand in the line of that axis, as in the panel
 # cpu, so both plots have the same height.
 time_labels = "in the line"
@@ -194,6 +199,11 @@ gradient = true
 # value. One spike of the network can then push the rest of the window into
 # the row next to the zero line. A value above the end draws at the end, and
 # the cell of its column at the end of the side takes another colour.
+#
+# The panel writes its legend in its top border, as the panel user+system does.
+# The legend names the side above the zero line first: ■in ■out. The names in
+# and out are plain words. The names rx and tx are abbreviations that a reader
+# must know.
 [[panel]]
 title = "network"
 kind = "timeseries"
@@ -201,13 +211,16 @@ unit = "bytes/s"
 short = true
 axis = "inside"
 max_percentile = 90
+legend = "border"
 grid = { x = 16, y = 7, w = 8, h = 6 }
 [[panel.target]]
 source = "machine"
 expr = "network.rx"
+legend = "in"
 [[panel.target]]
 source = "machine"
 expr = "network.tx"
+legend = "out"
 below = true
 
 # The gradient colours each number of the table by its value. The fields min

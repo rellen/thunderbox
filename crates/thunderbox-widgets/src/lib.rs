@@ -69,6 +69,7 @@ mod clock;
 mod diverging;
 mod gauge;
 mod grid;
+mod legend;
 mod linemarker;
 mod marker;
 mod panel;

@@ -407,6 +407,9 @@ impl DashboardView {
         // the values in the window. ADR 0157 in docs/contributor/adr records
         // the rules.
         .max_percentile(panel.max_percentile)
+        // A panel that states no legend draws the box of today. ADR 0159 in
+        // docs/contributor/adr records the other places.
+        .legend(panel.legend.unwrap_or_default())
         .focused(selected);
         // The panel draws the window that a person asked for, and not the
         // window that the data happens to cover. A snapshot that holds no

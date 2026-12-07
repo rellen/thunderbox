@@ -412,6 +412,7 @@ kind.
 | `step` | `"exact"` or `"round"` | `"exact"` | `timeseries`, `strip` | The width of one step of the grid of time of the chart. The value `"exact"` divides the window by the columns of dots of the plot, so the plot shows the window. The value `"round"` takes a round time, such as 1 second, so the chart moves by the same count of columns on each refresh. The plot shows a little more than the window, and the program asks the data source for that time. The page [Time series panel](panels/timeseries.md#grid-of-time) states the rule. |
 | `marker` | text | the marker of the dashboard | `timeseries`, `strip` | The marker that this chart draws with. The texts are the six texts of the field `marker` of the top level. A chart that states a marker always draws with it, and the key `m` does not change it. The page [Time series panel](panels/timeseries.md#field-marker) states the rule. |
 | `stack_series` | true or false | `false` | `timeseries`, `strip` | The value `true` draws each series on top of the sum of the series before it. The first target lies at the bottom, and the upper edge of the last band is the sum of all the series. Each series shows as a band of its own colour, and the axis of values starts at 0. The page [Time series panel](panels/timeseries.md#stacked-chart) states the rules, and the guide [Stack the series of a chart](../how-to/stack-the-series-of-a-chart.md) shows an example. |
+| `legend` | `"box"`, `"border"`, or `"none"` | `"box"` | `timeseries` | The place of the legend of the chart. The value `"box"` draws a box in a corner of the plot. The value `"border"` writes the legend in the top border of the panel, at the right end, with the name and the newest value of each series. The value `"none"` draws no legend. The page [Time series panel](panels/timeseries.md#field-legend) states the rules. |
 | `gradient` | true or false, or a table | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The gradient that colours a chart of one series by the height of each cell, or a number by its value. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
 | `unit_color` | true or false | `false` | `stat`, `gauge`, `bargauge`, `table`, `top` | The value `true` gives the unit of each number the colour of the number. The value `false` draws the unit in the colour of plain text, and only the digits take the colour. A gauge ignores the value where its number stands on the filled part of the bar, because that number takes a dark or a light colour. The page [Numbers and units](numbers-and-units.md#colour-of-the-unit) states the rule. |
 | `by` | text | required for `grid` | `grid` | The name of the label that makes the cells of a grid panel. The panel makes one cell for each value of that label. The name must not be empty. |
@@ -449,7 +450,8 @@ These rules apply to the fields of a panel:
   `left` and `widths` on a panel that is not a table panel or a top panel. It rejects
   `value_labels`, `axis`, `time_labels`, `step`, `marker`, `stack_series`, and
   `max_percentile` on a panel that is not a time series panel or a strip
-  panel. It rejects `value_labels` on a panel that
+  panel. It rejects `legend` on a panel that is not a time series panel. It
+  rejects `value_labels` on a panel that
   states an `axis` other than `"full"`. It rejects `time_labels` on a panel that
   states the `axis` `"inside"` or `"inside right"`. It
   rejects `bar` on a panel that is not a bar gauge panel. It rejects
@@ -742,6 +744,8 @@ The program rejects each of these faults:
   `right`;
 - the field `title_bar_line` holds a name that is not in its list;
 - the field `marker` of the top level or of a panel holds a text that is not one of the six texts;
+- the field `legend` of a panel holds a text that is not `"box"`, `"border"`,
+  or `"none"`;
 - the field `title_bar_line` holds a table with a key other than `left` and
   `right`, or a table that omits one of them;
 - a moment of the table `[time]` has a form that the program cannot read;
@@ -821,6 +825,8 @@ table `[time]`. Both texts name the same moment.
 | A panel that is not a bar gauge panel states the field `bar`. | `panel "NAME" states the field bar. Only a panel of the kind bargauge reads that field` |
 | A panel that is not a time series panel or a strip panel states the field `step`. | `panel "NAME" states the field step. Only a panel of the kind timeseries or strip reads that field` |
 | A panel that is not a time series panel or a strip panel states the field `marker`. | `panel "NAME" states the field marker. Only a panel of the kind timeseries or strip reads that field` |
+| A panel that is not a time series panel or a strip panel states the field `stack_series`. | `panel "NAME" states the field stack_series. Only a panel of the kind timeseries or strip reads that field` |
+| A panel that is not a time series panel states the field `legend`. A strip panel is such a panel. | `panel "NAME" states the field legend. Only a panel of the kind timeseries reads that field` |
 | A row panel states a gradient. | `row "NAME" states the field gradient. A row panel shows no data` |
 | A gradient holds fewer than 2 colours. | `panel "NAME" states a gradient with fewer than 2 colours. A gradient needs 2 colours or more` |
 | A colour of a gradient is not a known name, and it does not have the form `#rrggbb`. | `panel "NAME" states the gradient colour "TEXT". The known colours are black, red, green, yellow, blue, magenta, cyan, gray, darkgray, lightred, lightgreen, lightyellow, lightblue, lightmagenta, lightcyan, white, and a text of the form #rrggbb` |
@@ -865,7 +871,6 @@ table `[time]`. Both texts name the same moment.
 | A target of a panel that is not a time series panel or a strip panel states `below = true`. | `panel "NAME" states the field below for a target. Only a panel of the kind timeseries or strip draws a series below a zero line` |
 | A panel states the field `min`, and one of its targets states `below = true`. | `panel "NAME" states the field min, and a target of it draws below the zero line. Each side of that chart starts at the zero line` |
 | A panel states a gradient, and one of its targets states `below = true`. | `panel "NAME" states a gradient, and a target of it draws below the zero line. That chart keeps the colour of each series` |
-| A panel that is not a time series panel or a strip panel states the field `stack_series`. | `panel "NAME" states the field stack_series. Only a panel of the kind timeseries or strip reads that field` |
 | A panel states `stack_series = true`, and one of its targets states `below = true`. | `panel "NAME" states the field stack_series, and a target of it draws below the zero line. A stack starts at the bottom of the axis` |
 | A panel states `stack_series = true` and a gradient. | `panel "NAME" states the field stack_series and a gradient. Each band of a stack keeps the colour of its series` |
 | A panel that is not a time series panel or a strip panel states the field `max_percentile`. | `panel "NAME" states the field max_percentile. Only a panel of the kind timeseries or strip reads that field` |

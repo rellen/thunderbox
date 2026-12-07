@@ -14,7 +14,6 @@
 
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::{Alignment, Rect};
-use ratatui_core::style::Style;
 use ratatui_core::symbols::line;
 use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
@@ -22,15 +21,13 @@ use thunderbox_core::{ChartAxis, Frame, LabelAlign, Panel, StepWidth, TimeLabelP
 
 pub use thunderbox_core::EmptyChart;
 
+use crate::legend::entry_spans;
 use crate::panel::{NO_DATA, clip, frames_or_message, panel_block, render_message};
 use crate::table::{Counted, dropped_text};
 use crate::timeseries::{LegendEntry, LegendTotal};
 use crate::{
     ClockZone, Marker, PanelData, PanelOptions, Theme, TimeLabels, TimeSeriesPanel, draws_a_panel,
 };
-
-/// The mark that stands before the name of each series in a header row.
-const MARK: &str = "■";
 
 /// One chart of a strip panel.
 ///
@@ -527,7 +524,6 @@ pub(crate) fn header(
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    let mark = |entry: &LegendEntry| Span::styled(MARK, Style::default().fg(entry.color));
     let text = |content: String| Span::styled(content, theme.text);
     let lead = |spans: &mut Vec<Span<'static>>| {
         if !title.is_empty() {
@@ -539,26 +535,19 @@ pub(crate) fn header(
             spans.push(text(" ".into()));
         }
     };
-    let full = {
+    // The legend in the top border of a time series panel writes the same
+    // entries (ADR 0159 in docs/contributor/adr).
+    let with_entries = |values: bool| {
         let mut spans = Vec::new();
         lead(&mut spans);
-        for entry in entries {
+        if !entries.is_empty() {
             gap(&mut spans);
-            spans.push(mark(entry));
-            spans.push(text(format!("{} {}", entry.name, entry.value)));
+            spans.extend(entry_spans(entries, values, theme));
         }
         spans
     };
-    let names = {
-        let mut spans = Vec::new();
-        lead(&mut spans);
-        for entry in entries {
-            gap(&mut spans);
-            spans.push(mark(entry));
-            spans.push(text(entry.name.clone()));
-        }
-        spans
-    };
+    let full = with_entries(true);
+    let names = with_entries(false);
     let with_total = |top: bool| {
         let total = total?;
         let mut spans = Vec::new();

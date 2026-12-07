@@ -13,8 +13,8 @@ use ratatui_widgets::block::Block;
 use ratatui_widgets::borders::Borders;
 use ratatui_widgets::chart::{Axis, Chart, Dataset, GraphType, LegendPosition};
 use thunderbox_core::{
-    AxisGradient, ChartAxis, FieldConfig, Frame, Gradient, GradientColor, LabelAlign, StepWidth,
-    TimeLabelPlace, TimeWindow, Timestamp,
+    AxisGradient, ChartAxis, ChartLegend, FieldConfig, Frame, Gradient, GradientColor, LabelAlign,
+    StepWidth, TimeLabelPlace, TimeWindow, Timestamp,
 };
 
 use crate::axis::{axis_ends, percentile, percentile_ends, round_up};
@@ -23,6 +23,7 @@ use crate::bands::{
 };
 use crate::cellvalue::{carry_values, values_of_cells};
 use crate::diverging::{self, DotAxis, LOWER_BASE, UPPER_BASE};
+use crate::legend::border_legend;
 use crate::linemarker::{Level, draw_line, levels, line_set};
 use crate::marker::MarkerDraw;
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
@@ -64,7 +65,7 @@ pub struct TimeSeriesPanel<'a> {
     options: PanelOptions<'a>,
     focused: bool,
     filled: bool,
-    show_legend: bool,
+    legend: ChartLegend,
     window: Option<TimeWindow>,
     label_width: Option<u16>,
     value_labels: LabelAlign,
@@ -120,7 +121,7 @@ impl<'a> TimeSeriesPanel<'a> {
             options: PanelOptions::default(),
             focused: false,
             filled: true,
-            show_legend: true,
+            legend: ChartLegend::Box,
             window: None,
             label_width: None,
             value_labels: LabelAlign::default(),
@@ -174,23 +175,59 @@ impl<'a> TimeSeriesPanel<'a> {
             return Vec::new();
         };
         let format = self.options.format_for(&plot.config);
-        let entries = plot.series.iter().enumerate().map(|(i, series)| {
-            let newest = series
-                .points
-                .iter()
-                .max_by(|a, b| a.0.total_cmp(&b.0))
-                .map(|point| point.1);
-            LegendEntry {
+        let entries = plot
+            .series
+            .iter()
+            .enumerate()
+            .map(|(i, series)| LegendEntry {
                 name: series.name.clone(),
                 color: self.theme.series_color(i),
-                value: newest.map(|value| format.text(value)).unwrap_or_default(),
-            }
-        });
+                value: newest(series)
+                    .map(|value| format.text(value))
+                    .unwrap_or_default(),
+            });
         if self.stack_series && !self.diverges(&plot) {
             entries.rev().collect()
         } else {
             entries.collect()
         }
+    }
+
+    /// Returns the entries of the legend in the top border of the panel.
+    ///
+    /// The entries are the entries of [`TimeSeriesPanel::legend_entries`],
+    /// with two rules more (ADR 0159 in `docs/contributor/adr`):
+    ///
+    /// - A diverging chart lists each series above the zero line first, and
+    ///   then each series below it. Each side keeps the order of its series.
+    ///   The legend then reads in the order of the plot, from the top down.
+    /// - A chart that colours its one series with a gradient draws no cell in
+    ///   the colour of the series. Its mark takes the colour of the gradient
+    ///   at the newest value.
+    fn border_entries(&self) -> Vec<LegendEntry> {
+        let Some((plot, _)) = self.plot() else {
+            return Vec::new();
+        };
+        let mut entries = self.legend_entries();
+        if self.diverges(&plot) {
+            let (above, below): (Vec<_>, Vec<_>) = entries
+                .into_iter()
+                .zip(&plot.series)
+                .partition(|(_, series)| !series.below);
+            return above
+                .into_iter()
+                .chain(below)
+                .map(|(entry, _)| entry)
+                .collect();
+        }
+        if let (Some(gradient), [series]) = (self.gradient_of(&plot), plot.series.as_slice())
+            && let Some(value) = newest(series)
+        {
+            for entry in &mut entries {
+                entry.color = terminal_color(gradient.color_at(value));
+            }
+        }
+        entries
     }
 
     /// Returns the total of the chart and the top of its axis of values, or
@@ -219,13 +256,6 @@ impl<'a> TimeSeriesPanel<'a> {
         let plot = collect(frames)?;
         let format = self.options.format_for(&plot.config);
         let diverges = self.diverges(&plot);
-        let newest = |series: &Series| {
-            series
-                .points
-                .iter()
-                .max_by(|a, b| a.0.total_cmp(&b.0))
-                .map(|point| point.1)
-        };
         let sum = if self.stack_series && !diverges {
             plot.series
                 .iter()
@@ -605,10 +635,58 @@ impl<'a> TimeSeriesPanel<'a> {
 
     /// States whether the chart shows a legend.
     ///
-    /// The chart hides the legend when the chart holds one series only, or when
-    /// the panel is too narrow to hold a legend.
+    /// This method is a short form of [`TimeSeriesPanel::legend`]. The value
+    /// `true` states [`ChartLegend::Box`], and the value `false` states
+    /// [`ChartLegend::None`]. The chart hides the box when the chart holds one
+    /// series only, or when the panel is too narrow to hold it.
     pub fn show_legend(mut self, show: bool) -> Self {
-        self.show_legend = show;
+        self.legend = if show {
+            ChartLegend::Box
+        } else {
+            ChartLegend::None
+        };
+        self
+    }
+
+    /// States the place of the legend of the chart.
+    ///
+    /// The default is [`ChartLegend::Box`], the legend of ratatui in a corner
+    /// of the plot. The chart hides that box in each of these conditions:
+    ///
+    /// - the chart holds one series only;
+    /// - the panel is under 30 cells wide;
+    /// - the box needs more than a quarter of the width or of the height of
+    ///   the plot.
+    ///
+    /// [`ChartLegend::Border`] writes the legend in the top border of the
+    /// panel, at the right end. The legend holds a mark `■` in the colour of
+    /// each series, its name, and its newest value, as in
+    /// `■user 12% ■system 5%`. ADR 0159 in `docs/contributor/adr` states the
+    /// rules:
+    ///
+    /// - The legend takes the padding of the title, and it never cuts the
+    ///   title. At least one cell of the line stands between the two.
+    /// - A border that is too narrow drops the values first. The whole legend
+    ///   then leaves. The legend never draws a mark with no name.
+    /// - A stacked chart names the top band first. A diverging chart names
+    ///   the series above the zero line first.
+    /// - Each value takes the number format of the panel.
+    /// - A chart with no border ([`TimeSeriesPanel::border`]) shows no such
+    ///   legend.
+    ///
+    /// [`ChartLegend::None`] shows no legend.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use thunderbox_core::ChartLegend;
+    /// # use thunderbox_widgets::{PanelData, Theme, TimeSeriesPanel};
+    /// # let (frames, theme) = (vec![], Theme::default());
+    /// let panel = TimeSeriesPanel::new("cpu", PanelData::Frames(&frames), &theme)
+    ///     .legend(ChartLegend::Border);
+    /// ```
+    pub fn legend(mut self, legend: ChartLegend) -> Self {
+        self.legend = legend;
         self
     }
 
@@ -1340,7 +1418,7 @@ impl<'a> TimeSeriesPanel<'a> {
     fn hides_the_legend(&self, plot: &Plot, area: Rect) -> bool {
         // The width inside the border decides, so a chart with no border
         // shows the legend of the chart of today in the same cells.
-        !self.show_legend || plot.series.len() < 2 || self.inner_width(area) < 28
+        self.legend != ChartLegend::Box || plot.series.len() < 2 || self.inner_width(area) < 28
     }
 
     /// Returns the parts of a chart with an axis inside the plot.
@@ -2030,6 +2108,19 @@ struct Series {
     declared_max: Option<f64>,
 }
 
+/// Returns the newest value of a series: the value of its latest moment.
+///
+/// A series with a hole in its newest column gives its newest value that
+/// exists. The header of a strip chart, its total, and the legend in the top
+/// border of a panel all read this value.
+fn newest(series: &Series) -> Option<f64> {
+    series
+        .points
+        .iter()
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|point| point.1)
+}
+
 /// Reads the frames and returns the points to draw.
 ///
 /// A hole is a value of `None`, or a value that is not finite. The function
@@ -2541,6 +2632,7 @@ impl Widget for &TimeSeriesPanel<'_> {
             return self.render_with_a_row_below(area, buf);
         }
         self.render_in(area, buf);
+        self.draw_border_legend(area, buf);
     }
 }
 
@@ -2575,6 +2667,40 @@ impl<'a> TimeSeriesPanel<'a> {
                 buf[(x, y)] = scratch[(x, y)].clone();
             }
         }
+    }
+
+    /// Writes the legend into the top border of the panel, for a panel that
+    /// states [`ChartLegend::Border`].
+    ///
+    /// The panel takes this step after each other step. [`border_legend`]
+    /// puts the legend in the cells of the line that the title leaves. The
+    /// legend therefore writes over no other part. A chart with no
+    /// border, a panel that draws nothing in its area, and a panel with no
+    /// series write no legend. ADR 0159 in `docs/contributor/adr` states the
+    /// rules.
+    ///
+    /// ratatui writes the title over the cells of the border. Each cell of
+    /// the title therefore keeps each part of the style of the border that
+    /// the title does not state, such as a background. The legend follows
+    /// the same rule, so a border with a background draws the title and the
+    /// legend on that background.
+    fn draw_border_legend(&self, area: Rect, buf: &mut Buffer) {
+        if self.legend != ChartLegend::Border || !self.border || !self.fits(area) {
+            return;
+        }
+        let border = if self.focused {
+            self.theme.border_focused
+        } else {
+            self.theme.border
+        };
+        let entries = self.border_entries();
+        let Some((column, line)) =
+            border_legend(self.title, &entries, area.width, self.theme, border)
+        else {
+            return;
+        };
+        let width = line.width() as u16;
+        buf.set_line(area.x + column, area.y, &line, width);
     }
 
     /// Draws the axes of a chart with no series, and writes `no data` in the
@@ -7454,3 +7580,7 @@ mod bare_tests;
 #[cfg(test)]
 #[path = "timeseries_percentile_tests.rs"]
 mod percentile_tests;
+
+#[cfg(test)]
+#[path = "timeseries_legend_tests.rs"]
+mod legend_tests;

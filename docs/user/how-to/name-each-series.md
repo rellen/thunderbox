@@ -56,9 +56,60 @@ label for such a query.
 The data source `testdata` gives every column the text of the query as its name.
 Write `{{series}}` for that data source.
 
+## Show the names in the top border
+
+A short panel has no room for the box of a legend. It can write its legend in
+its top border.
+
+1. Find the panel of the kind `timeseries` in your dashboard file.
+2. Add the line `legend = "border"` to the table `[[panel]]`.
+3. In each table `[[panel.target]]`, write a name in the field `legend`. That
+   field is the pattern of the section [Write a pattern](#write-a-pattern).
+4. Run the program with your dashboard file.
+
+This dashboard file reads the network cards of the machine:
+
+```toml
+title = "network"
+refresh = "1s"
+
+[source.machine]
+kind = "sysinfo"
+
+[[panel]]
+title = "network"
+kind = "timeseries"
+unit = "bytes/s"
+short = true
+legend = "border"
+grid = { x = 0, y = 0, w = 12, h = 6 }
+
+[[panel.target]]
+source = "machine"
+expr = "network.rx"
+legend = "in"
+
+[[panel.target]]
+source = "machine"
+expr = "network.tx"
+legend = "out"
+below = true
+```
+
+The top border of the panel then ends with a text such as
+`■in 1.2Mi/s ■out 40Ki/s╮`. Each mark `■` has the colour of its series, and
+each number is the newest value of that series.
+
+- The legend never cuts the title of the panel.
+- A border that is too narrow for the values shows the names alone, as in
+  `■in ■out`. A border that is too narrow for the names shows no legend.
+- The line `legend = "none"` in the table `[[panel]]` removes the legend.
+
 ## Pages for the facts and the reasons
 
 - [Legend patterns](../reference/legend-patterns.md) states the whole form of a
   pattern.
+- [Time series panel](../reference/panels/timeseries.md#field-legend) states
+  each rule of the legend in the top border.
 - [The data sources](../reference/data-sources/README.md) states the labels of
   each data source.

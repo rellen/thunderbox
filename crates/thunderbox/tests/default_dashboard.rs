@@ -86,8 +86,8 @@ async fn the_default_dashboard_names_each_core_by_its_position() {
     );
     assert_eq!(
         names(&snapshot, 4),
-        vec!["network.rx", "network.tx"],
-        "The panel of the network draws one series for each direction."
+        vec!["in", "out"],
+        "The panel of the network draws one series for each direction, and each target names its series."
     );
 
     for (panel, prefix) in [(3, ""), (5, "C")] {
@@ -1322,6 +1322,18 @@ async fn no_target_of_the_chart_ram_counts_a_byte_two_times() {
 /// `full` names the panel of the full screen. The function returns the text of
 /// each row.
 async fn draw_the_built_in_dashboard(full: Option<&str>) -> Vec<String> {
+    draw_the_built_in_dashboard_with(full, thunderbox_widgets::Theme::default(), 4, 110).await
+}
+
+/// Draws the built-in dashboard as [`draw_the_built_in_dashboard`] does,
+/// through a view of the theme `theme`, in an area of `width` by 30 cells.
+/// The data source testdata answers each query with `series` series.
+async fn draw_the_built_in_dashboard_with(
+    full: Option<&str>,
+    theme: thunderbox_widgets::Theme,
+    series: usize,
+    width: u16,
+) -> Vec<String> {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use thunderbox_dashboard::DashboardView;
@@ -1336,14 +1348,14 @@ async fn draw_the_built_in_dashboard(full: Option<&str>) -> Vec<String> {
         .replace("expr = \"network.rx\"", "expr = \"ramp\"")
         .replace("expr = \"network.tx\"", "expr = \"sine\"");
     let dashboard = Dashboard::from_toml(&text).expect("The dashboard must be correct.");
-    let sources = Registry::new().with("machine", Arc::new(TestData::new().with_series(4)));
+    let sources = Registry::new().with("machine", Arc::new(TestData::new().with_series(series)));
     let mut runtime = DashboardRuntime::new(
         dashboard.clone(),
         sources,
         tokio::runtime::Handle::current(),
     )
     .expect("The runtime must start.");
-    let (width, height) = (110, 30);
+    let height = 30;
     runtime.set_panel_area(ratatui::layout::Size::new(width, height));
     settle(&runtime).await;
     if let Some(title) = full {
@@ -1358,7 +1370,9 @@ async fn draw_the_built_in_dashboard(full: Option<&str>) -> Vec<String> {
     let snapshot = runtime.snapshot();
     let area = Rect::new(0, 0, width, height);
     let mut buf = Buffer::empty(area);
-    DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
+    DashboardView::new()
+        .with_theme(theme)
+        .render(&dashboard, &snapshot, area, &mut buf);
     (0..area.height)
         .map(|y| {
             (0..area.width)
@@ -1545,4 +1559,139 @@ async fn the_table_of_the_cores_shows_a_whole_time_when_the_machine_has_16_cores
         whole_time,
         "The first row of the table must hold a time of the form HH:MM:SS. {first:?}"
     );
+}
+
+/// The panels `user+system` and `network` state `legend = "border"`, and no
+/// other panel states the field. The two targets of the panel `network` name
+/// their series `in` and `out`. ADR 0159 in `docs/contributor/adr` records the
+/// decision.
+#[test]
+fn only_the_panels_user_and_system_and_network_write_their_legend_in_the_border() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    for panel in &dashboard.panels {
+        let expected = ["user+system", "network"]
+            .contains(&panel.title.as_str())
+            .then_some(thunderbox_core::ChartLegend::Border);
+        assert_eq!(panel.legend, expected, "The panel {:?}.", panel.title);
+    }
+    let network = dashboard
+        .panels
+        .iter()
+        .find(|panel| panel.title == "network")
+        .expect("The default dashboard must hold the panel of the network.");
+    let names: Vec<(&str, Option<&str>)> = network
+        .targets
+        .iter()
+        .map(|target| (target.expr.as_str(), target.legend.as_deref()))
+        .collect();
+    assert_eq!(
+        names,
+        vec![("network.rx", Some("in")), ("network.tx", Some("out"))]
+    );
+}
+
+/// Returns the names of the legend in the top border of a panel, in their
+/// order, and checks the form of that border.
+///
+/// The border must hold these parts, from the left:
+///
+/// - the corner `╭` and the title part `title`;
+/// - one cell of the line or more;
+/// - the corner `╮`, the entries, the text `╭─`, and the right corner.
+///
+/// Each value of an entry must end with `unit`. The function returns the
+/// names.
+fn legend_names(border: &str, title: &str, unit: &str) -> Vec<String> {
+    let rest = border
+        .strip_prefix(&format!("╭{title}─"))
+        .unwrap_or_else(|| panic!("The border starts with the title part. {border}"))
+        .trim_start_matches('─');
+    let entries = rest
+        .strip_prefix('╮')
+        .and_then(|rest| rest.strip_suffix("╭─╮"))
+        .unwrap_or_else(|| panic!("The legend stands at the right end. {border}"));
+    let mut names = Vec::new();
+    for word in entries.split(' ') {
+        match word.strip_prefix('■') {
+            Some(name) => names.push(name.to_string()),
+            None => assert!(word.ends_with(unit), "The value {word:?}. {border}"),
+        }
+    }
+    names
+}
+
+/// The `app` scene draws the built-in dashboard on 110 by 32 cells, over a
+/// source testdata that answers each of these queries with one series. The
+/// panels `user+system` and `network` then write their legend at the right end
+/// of their top border, after the title and its round corners. The stacked
+/// chart names the top band first, and the diverging chart names the series
+/// above the zero line first.
+#[tokio::test]
+async fn the_panels_user_and_system_and_network_write_their_legend_in_the_top_border() {
+    let theme = thunderbox_widgets::Theme {
+        title_padding: thunderbox_core::TitlePadding::Corners,
+        ..thunderbox_widgets::Theme::default()
+    };
+    let screen = draw_the_built_in_dashboard_with(None, theme, 1, 110).await;
+    let dump = screen.join("\n");
+    for (title, unit, expected) in [
+        ("user+system", "%", ["system", "user"]),
+        ("network", "/s", ["in", "out"]),
+    ] {
+        let part = format!("─╮{title}╭");
+        let row = screen
+            .iter()
+            .find(|row| row.contains(&part))
+            .unwrap_or_else(|| panic!("The screen shows the panel {title}. {dump}"));
+        // Each of the two panels is the last panel of its row of the grid, so
+        // its top border ends the row.
+        let start = row.find(&part).expect("The row holds the title part.");
+        let border: String =
+            row[..start].chars().last().into_iter().collect::<String>() + &row[start..];
+        assert_eq!(
+            legend_names(&border, &part, unit),
+            expected,
+            "The panel {title}. {dump}"
+        );
+    }
+}
+
+/// The tutorial `watch-this-machine.md` names a terminal of 80 columns. The
+/// panel `user+system` takes 8 of the 24 columns of the grid, which is a third
+/// of the width. Its top border holds the title part `─╮user+system╭` of 14
+/// cells. The form with the names takes 16 cells with its padding, and one
+/// cell of the line stands between the two parts. With the two corners, the
+/// panel needs 33 cells. The legend of that panel therefore needs a terminal
+/// of 97 columns or more, and a narrower terminal shows the title alone. The
+/// panel `network` shows its names on a terminal of 80 columns. The tutorial
+/// and ADR 0159 in `docs/contributor/adr` state both facts.
+#[tokio::test]
+async fn the_legend_of_the_panel_user_and_system_needs_a_terminal_of_97_columns() {
+    for (width, legend) in [(80, false), (96, false), (97, true), (110, true)] {
+        let theme = thunderbox_widgets::Theme {
+            title_padding: thunderbox_core::TitlePadding::Corners,
+            ..thunderbox_widgets::Theme::default()
+        };
+        let screen = draw_the_built_in_dashboard_with(None, theme, 1, width).await;
+        let dump = screen.join("\n");
+        let row = |title: &str| {
+            screen
+                .iter()
+                .find(|row| row.contains(&format!("─╮{title}╭")))
+                .unwrap_or_else(|| panic!("The screen shows the panel {title}. {dump}"))
+        };
+        assert_eq!(
+            row("user+system").ends_with("╮■system ■user╭─╮"),
+            legend,
+            "The panel user+system shows its legend only on a terminal of 97 columns or more. \
+             This terminal holds {width} columns.\n{dump}"
+        );
+        if width == 80 {
+            assert!(
+                row("network").ends_with("╮■in ■out╭─╮"),
+                "The panel network shows its names on a terminal of 80 columns.\n{dump}"
+            );
+        }
+    }
 }

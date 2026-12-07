@@ -542,6 +542,45 @@ pub(crate) fn title_padding_texts(
     (left, right)
 }
 
+/// Returns the text that stands on each side of a legend in the top border.
+///
+/// The function returns the text before the legend and the text after it.
+/// The legend stands at the right end of the border, so its padding mirrors
+/// the padding of the title of [`title_padding_texts`]:
+///
+/// - The forms `none` and `space` take the same texts as the title.
+/// - The forms `corners` and `square` put the corner of the right side of the
+///   title before the legend. They put the corner of the left side and one
+///   cell of the border line after it, so the border reads
+///   `╭─╮cpu╭───╮■a 1╭─╮`.
+/// - A dashboard that states two texts puts the left text before the legend
+///   and the right text after it. One cell of the border line follows the
+///   right text, unless that text ends with a space.
+///
+/// ADR 0159 in `docs/contributor/adr` records the rule.
+pub(crate) fn legend_padding_texts(padding: &TitlePadding) -> (String, String) {
+    match padding {
+        TitlePadding::None => (String::new(), String::new()),
+        TitlePadding::Space => (" ".to_string(), " ".to_string()),
+        TitlePadding::Corners => (
+            BORDER.top_right.to_string(),
+            format!("{}{}", BORDER.top_left, BORDER.horizontal_top),
+        ),
+        TitlePadding::Square => (
+            SQUARE.top_right.to_string(),
+            format!("{}{}", SQUARE.top_left, BORDER.horizontal_top),
+        ),
+        TitlePadding::Text { left, right } => {
+            let right = if right.ends_with(' ') {
+                right.clone()
+            } else {
+                format!("{right}{}", BORDER.horizontal_top)
+            };
+            (left.clone(), right)
+        }
+    }
+}
+
 /// The characters of a plain border. The form `square` of the title padding
 /// takes its two corners from this set.
 const SQUARE: ratatui_core::symbols::border::Set<'static> = ratatui_core::symbols::border::PLAIN;
@@ -579,11 +618,12 @@ fn top_border_text(title: &str, padding: &TitlePadding, width: usize) -> String 
     line
 }
 
-/// Returns the spans of one side of the padding of a title.
+/// Returns the spans of one side of the padding of a title or of a legend in
+/// the top border.
 ///
 /// A space takes the style of the title. Each other character takes the style of
 /// the border, so a corner stays part of the border.
-fn padding_spans(text: String, border: Style, title: Style) -> Vec<Span<'static>> {
+pub(crate) fn padding_spans(text: String, border: Style, title: Style) -> Vec<Span<'static>> {
     text.chars()
         .map(|c| Span::styled(c.to_string(), if c == ' ' { title } else { border }))
         .collect()

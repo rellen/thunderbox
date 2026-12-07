@@ -95,12 +95,16 @@ each column holds one value for each row.
 - Each series takes the next colour of a fixed list of colours. The page
   [The panels](README.md#colour-of-a-series) gives that list. A chart of one
   series that states a gradient takes the colours of the gradient.
-- The panel shows a legend in its top right corner only when each of these
-  conditions holds:
+- A panel with the legend `"box"` shows the legend in its top right corner
+  only when each of these conditions holds:
   - the panel holds two series or more;
   - the panel is 30 cells wide or more;
   - the legend needs a quarter of the width of the chart or less, and a quarter
     of the height of the chart or less.
+
+  The field `legend` takes `"box"` when the panel states no value. The field
+  can also put the legend in the top border of the panel. The section
+  [Field `legend`](#field-legend) states the rules.
 - The glyph of the chart follows the key `m`. The guide
   [Change the glyph of a chart](../../how-to/change-the-glyph-of-a-chart.md)
   describes each glyph. The section [Line glyphs](#line-glyphs) states the
@@ -841,6 +845,62 @@ grid = { x = 12, y = 0, w = 12, h = 8 }
 - Only a time series panel reads this field. The program rejects the field on
   each other kind of panel.
 
+## Field `legend`
+
+The field `legend` states the place of the legend. A legend names each series
+in the colour of that series. The field takes one of three texts:
+
+| text | the legend |
+|---|---|
+| `"box"` | A box in the top right corner of the plot. This text is the default. The section [What the panel draws](#what-the-panel-draws) states when the panel hides the box. |
+| `"border"` | One line of text at the right end of the top border of the panel. |
+| `"none"` | No legend. |
+
+```toml
+[[panel]]
+title = "user+system"
+kind = "timeseries"
+unit = "percent"
+stack_series = true
+legend = "border"
+grid = { x = 16, y = 0, w = 8, h = 7 }
+```
+
+The legend in the border holds an entry for each series. An entry is a mark
+`■` in the colour of the series, the name of the series, and its newest value.
+A panel of 46 cells in a dashboard that states `title_padding = "corners"`
+draws this top border:
+
+```
+╭─╮user+system╭───────╮■system 5% ■user 12%╭─╮
+```
+
+These rules apply to the legend in the border:
+
+- The value is the newest value of the series. It takes the number format of
+  the panel, as the labels of the axis of values do. That format holds the
+  unit, the decimal places, the scale, the short form, and the form in bits.
+- A stacked chart names the top band first. A diverging chart names each series
+  above the zero line first, and then each series below it.
+- Each mark has the colour of its series. A chart of one series with a gradient
+  gives its mark the colour of the gradient at the newest value.
+- The legend never cuts the title. At least one cell of the border line stands
+  between the title and the legend.
+- The legend takes the padding of the title. The field `title_padding` of the
+  dashboard states that padding. On a panel of 46 cells, the form `"none"`
+  gives `╭user+system─────────────■system 5% ■user 12%╮`, and the form
+  `"corners"` gives the border above.
+- A border that is too narrow for the values shows the names alone, as in
+  `■system ■user`. A border that is too narrow for the names shows no legend.
+  The legend never shows a part of its entries, and it never shows a mark with
+  no name.
+- A panel that waits for an answer, that shows an error, or that has no data
+  shows no legend.
+- The legend covers no cell of the plot, so a chart of one series shows it too.
+- Only a time series panel reads this field. The program rejects the field on
+  each other kind of panel. A strip panel writes a header row above each chart
+  in place of a legend.
+
 ## The point limit
 
 The point limit of the panel is its width in cells, times the sub-cells across
@@ -871,6 +931,7 @@ explains the rule.
 | `step` | The panel takes this width for one step of its grid of time. The value `"exact"` divides the window by the columns of dots of the plot. The value `"round"` takes a round time, such as 1 second. A panel that states no value uses `"exact"`. The section [Grid of time](#grid-of-time) states the rule. |
 | `marker` | The panel draws its chart with this marker. A panel that states no value uses the marker of the dashboard. The section [Field `marker`](#field-marker) states the rule. |
 | `stack_series` | The value `true` draws each series on top of the sum of the series before it. A panel that states no value draws each series from the bottom of the axis. The section [Stacked chart](#stacked-chart) states the rules. |
+| `legend` | The panel shows its legend in this place. The value `"box"` draws a box in the plot. The value `"border"` writes the legend in the top border of the panel. The value `"none"` draws no legend. A panel that states no value uses `"box"`. The section [Field `legend`](#field-legend) states the rules. |
 | `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. A diverging chart cannot state this field. |
 | `[[panel.target]]` | The panel draws the answer of each target. A target that states `below = true` draws its series below the zero line of a diverging chart. The section [Diverging chart](#diverging-chart) states the rule. |
 
@@ -894,9 +955,12 @@ The legend names each series. The page
 
 - A panel under 3 cells wide or under 3 cells high draws nothing. The renderer,
   which is the part of thunderbox that draws the panels, drops it.
-- A panel under 30 cells wide shows no legend. A short panel also shows no
-  legend, because the legend needs a quarter of the height of the chart or
+- A panel under 30 cells wide shows no legend box. A short panel also shows no
+  legend box, because the box needs a quarter of the height of the chart or
   less.
+- A short panel can state `legend = "border"`. The legend then stands in the
+  top border, and it takes no row of the plot. A narrow border shows the names
+  alone, or no legend.
 - Under the rule `align = "column"`, the column of the labels takes a third of
   the width inside the border, or less.
 
@@ -918,6 +982,9 @@ The legend names each series. The page
 - [Architecture decision record 0157](../../../contributor/adr/0157-the-top-of-a-value-axis-can-follow-a-percentile-of-the-data.md)
   states why the top of the axis can follow a percentile, and the designs that
   the project rejected.
+- [Architecture decision record 0159](../../../contributor/adr/0159-a-chart-can-write-its-legend-in-the-top-border-of-its-panel.md)
+  states the rules of the legend in the top border, and the designs that the
+  project rejected.
 - [Architecture decision record 0089](../../../contributor/adr/0089-the-labels-of-the-axis-of-values-stand-at-the-right.md)
   states why the labels of the axis of values stand at the right, and why a
   panel can choose the side.

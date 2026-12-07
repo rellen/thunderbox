@@ -74,7 +74,11 @@ thunderbox dashboards/stacked.toml
   upper edge, for the value of its series.
 - The upper edge of the last band is the sum of all the series.
 - The legend names the top band first, in the order of the bands on the
-  screen. Each name has the colour of its band. A short panel hides the legend.
+  screen. Each name has the colour of its band. A short panel hides the legend
+  box. Add the line `legend = "border"` to the panel. The panel then writes the
+  legend in its top border, where it takes no row of the plot. The page
+  [Time series panel](../reference/panels/timeseries.md#field-legend) states
+  the rules.
 - A cell of braille shows one colour. In each column, a band of one row of
   dots or more keeps a cell of its own colour where the column has room. A
   thin band can therefore look a little thicker than it is.
