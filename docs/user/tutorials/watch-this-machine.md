@@ -62,9 +62,12 @@ average of the machine. The last line of the screen is the status row. On a
 wide terminal, the right end of that row shows the footprint of thunderbox. The
 footprint is the share of the processor and the memory that thunderbox itself
 takes. The text `thunderbox footprint: cpu 0.8%  mem 24Mi` is an example. The
-row needs 117 columns for the list of the keys and the footprint of that
-example. A terminal of 95 columns or more shows the short form, which holds no
-label. The picture shows test data, so it holds none of these three values.
+row needs 136 columns for the list of the keys, the hint `z full screen`, and
+the footprint of that example. A terminal of 114 columns or more shows the
+short form, which holds no label. The picture shows test data, so it holds none
+of these three values.
+[The command line](../reference/command-line.md#footprint-of-the-program)
+states the width of each form.
 
 ## Step 3: Read the top row
 
@@ -224,9 +227,13 @@ the panel `cpu` holds the selection.
 
 ## Step 10: Stop thunderbox
 
-1. Press `q`.
+1. Press `q`. A dialog in the middle of the panels asks
+   `Do you want to quit thunderbox?`
+2. Press `y`.
 
-The program stops, and the terminal shows the command line again.
+The program stops, and the terminal shows the command line again. The key `n`
+closes the dialog and keeps the program open. The key `Ctrl+C` stops the
+program at once, with no dialog.
 
 ## What you did
 

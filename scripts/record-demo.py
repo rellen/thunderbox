@@ -368,13 +368,15 @@ ROWS_DASHBOARD = (
     pathlib.Path(__file__).resolve().parent.parent / "dashboards" / "rows.toml"
 ).read_text(encoding="utf-8")
 
-# The steps that both scenes of the stack follow. The scenes send no key, so a
-# reader compares two pictures that differ in one thing only.
+# The steps that both scenes of the stack follow. The scenes send only the keys
+# that stop the program, so a reader compares two pictures that differ in one
+# thing only.
 STACK_STEPS = [
     # The window holds 30 seconds. The scene waits a little longer than that,
     # so the store of samples fills the window, and then both charts move.
     (34.0, ""),
-    (0.4, "q"),  # Stop the program.
+    (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+    (0.4, "y"),  # Press y in the dialog. The program stops.
 ]
 
 # The dashboard of the bits scene.
@@ -874,14 +876,17 @@ SCENES = {
             # window, and the pause of the next step shows the window that moves.
             (1.5, "f"),
             (1.5, "0"),  # Return to the range that the dashboard states.
-            # Stop the program. The pause shows the range that the key returned.
+            # Open the dialog that asks whether to stop the program. The pause
+            # shows the range that the key returned.
             (1.0, "q"),
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene draws the grid panel alone. The dashboard is the dashboard of
-    # the how-to guide, over the data source testdata. The scene sends no key,
-    # so a reader looks at one frame: the name of each core, two small charts,
-    # and two numbers, each with a colour from its gradient.
+    # the how-to guide, over the data source testdata. The scene sends only
+    # the keys that stop the program, so a reader looks at one frame: the name
+    # of each core, two small charts, and two numbers, each with a colour from
+    # its gradient.
     "grid": {
         "program": "target/debug/thunderbox",
         "dashboard": GRID_DASHBOARD,
@@ -891,7 +896,8 @@ SCENES = {
             # The testdata data source builds the points of the whole window at
             # once, so each chart is full from the first frame.
             (2.0, ""),
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene draws four grid panels with the field `border`. The panels
@@ -905,7 +911,8 @@ SCENES = {
         "rows": 15,
         "steps": [
             (2.0, ""),
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     "panel_embed": {
@@ -914,7 +921,7 @@ SCENES = {
         "rows": 18,
         "steps": [
             (7.0, ""),  # The program draws its own data, and thunderbox draws it.
-            (0.4, "q"),
+            (0.4, "q"),  # The example holds no dialog, so the key q stops it at once.
         ],
     },
     "full_embed": {
@@ -927,7 +934,7 @@ SCENES = {
             (1.6, "x"),  # thunderbox does not use this key. The program keeps it.
             (1.6, "\t"),
             (3.0, ""),  # Let the chart move.
-            (0.4, "q"),
+            (0.4, "q"),  # The example holds no dialog, so the key q stops it at once.
         ],
     },
     # The two scenes below differ in one line of one dashboard. Record both, and
@@ -952,7 +959,8 @@ SCENES = {
             (6.0, "]"),
             (6.0, "]"),  # Take the choice that follows again.
             (6.0, ""),  # Let the last choice stand, and let the charts move.
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene gives thunderbox a dashboard of four bar gauge panels. The first
@@ -964,7 +972,8 @@ SCENES = {
         "rows": 18,
         "steps": [
             (3.0, ""),  # The bars hold their values after the first answer.
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene gives thunderbox a dashboard of two panels that draw one rate.
@@ -976,7 +985,8 @@ SCENES = {
         "rows": 12,
         "steps": [
             (3.0, ""),  # The window holds the points after the first answer.
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene records the field `title_padding`. Each title stands between two
@@ -988,7 +998,8 @@ SCENES = {
         "rows": 12,
         "steps": [
             (3.0, ""),  # The window holds the points after the first answer.
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     "stack_none": {
@@ -1028,7 +1039,8 @@ SCENES = {
             (0.5, "\x1b[Z"),  # Select the row panel `network` again.
             (1.2, "\r"),  # Expand it. Its chart returns.
             (2.5, ""),
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene records a terminal that is too small for one panel of its
@@ -1043,11 +1055,13 @@ SCENES = {
             # The testdata data source builds the points of the whole window at
             # once, so both charts are full from the first frame.
             (6.0, ""),
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
-    # This scene records one diverging chart. The scene sends no key. The
-    # download fills up from the zero line, and the upload fills down from it.
+    # This scene records one diverging chart. The scene sends only the keys that
+    # stop the program. The download fills up from the zero line, and the
+    # upload fills down from it.
     "stacked_chart": {
         "program": "target/debug/thunderbox",
         "dashboard": STACKED_DASHBOARD,
@@ -1059,7 +1073,8 @@ SCENES = {
             # The testdata data source builds the points of the whole window at
             # once, so each chart is full from the first frame.
             (4.0, ""),
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene records two strip panels. The panel at the left holds three
@@ -1078,7 +1093,8 @@ SCENES = {
             (0.6, "\t"),  # Select the panel `small`.
             (0.6, "z"),  # Show the panel on the whole area.
             (3.0, "\x1b"),  # Show every panel again.
-            (1.0, "q"),  # Stop the program.
+            (1.0, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     "diverging_chart": {
@@ -1092,14 +1108,16 @@ SCENES = {
             # The testdata data source builds the points of the whole window at
             # once, so the chart is full from the first frame.
             (4.0, ""),
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene records four charts that colour each cell by its height. The
-    # scene sends no key, so a reader compares the bands of the first chart
-    # with the blend of the second chart. The third chart holds 2 rows of
-    # cells, and it shows the two colours that such a chart keeps. The fourth
-    # chart holds one row of cells, and it shows the colour of each value.
+    # scene sends only the keys that stop the program, so a reader compares
+    # the bands of the first chart with the blend of the second chart. The
+    # third chart holds 2 rows of cells, and it shows the two colours that such
+    # a chart keeps. The fourth chart holds one row of cells, and it shows the
+    # colour of each value.
     "gradient": {
         "program": "target/debug/thunderbox",
         "dashboard": GRADIENT_DASHBOARD,
@@ -1111,7 +1129,8 @@ SCENES = {
             # The testdata data source builds the points of the whole window at
             # once, so each chart is full from the first frame.
             (4.0, ""),
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene records the field `time_labels`. A reader compares the plot of
@@ -1126,7 +1145,8 @@ SCENES = {
             # The testdata data source builds the points of the whole window at
             # once, so each chart is full from the first frame.
             (3.0, ""),
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene records the three forms of the field `axis` that draw the ends
@@ -1141,7 +1161,8 @@ SCENES = {
             # The testdata data source builds the points of the whole window at
             # once, so each chart is full from the first frame.
             (3.0, ""),
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene records the two markers that draw a line of box drawing
@@ -1161,7 +1182,8 @@ SCENES = {
             (3.0, ""),
             (0.4, "m"),  # The heavy line.
             (3.0, ""),
-            (0.4, "q"),  # Stop the program.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene records the full screen. The key Tab selects the chart `load`,
@@ -1183,7 +1205,8 @@ SCENES = {
             (1.5, "z"),  # Show the chart on the whole area.
             (2.5, "\t"),  # Show the gauge `memory` on the whole area.
             (2.5, "\x1b"),  # Show every panel again.
-            (2.0, "q"),  # Stop the program.
+            (2.0, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene sends the standard output of thunderbox to a file. The program
@@ -1216,15 +1239,15 @@ SCENES = {
         ],
     },
     # This scene gives thunderbox the option `--help`. The program writes the
-    # help text and stops. The help text holds 42 lines, and the row of the key
+    # help text and stops. The help text holds 48 lines, and the row of the key
     # `f` takes two rows of a terminal of 82 columns. The cursor then stands on
-    # one more row, so the terminal holds 44 rows.
+    # one more row, so the terminal holds 50 rows.
     "help": {
         "program": "target/debug/thunderbox",
         "args": ["--help"],
         "dashboard": stack_dashboard(None),
         "cols": 82,
-        "rows": 44,
+        "rows": 50,
         "steps": [
             (2.0, ""),  # The program stops by itself.
         ],

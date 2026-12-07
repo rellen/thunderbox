@@ -13,16 +13,18 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
+mod dialog;
 mod sources;
 mod stop;
 
 use anyhow::{Context, Result, bail};
+use dialog::Dialog;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::crossterm::queue;
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use ratatui::layout::{Constraint, Layout, Rect, Size};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Clear, Paragraph};
 use thunderbox_core::{
     Dashboard, PanelKind, RelativeTime, TimeRange, TimeWindow, Timestamp, TitleBarLine, now_ms,
 };
@@ -61,9 +63,10 @@ Options:
     -V, --version    Write the version and stop.
 
 Keys:
-    q         Stop the program.
-    Esc       Stop the program. While z shows one panel, show every panel again.
-    Ctrl+C    Stop the program.
+    q         Show the dialog that asks whether to stop the program.
+    Esc       Show the dialog that asks whether to stop the program. While z
+              shows one panel, show every panel again.
+    Ctrl+C    Stop the program at once, with no dialog.
     Tab       Select the next panel.
     Shift+Tab Select the panel before.
     m         Change the glyph that a chart draws a point with.
@@ -82,6 +85,11 @@ Keys:
     z         Show the selected panel alone, in the whole area of the panels.
               Tab and Shift+Tab then show another panel. Press z or Esc to
               show every panel again.
+
+Dialog:
+    The keys y, Enter, and q stop the program. The keys n and Esc close the
+    dialog, and the dashboard stays as it was. Every other key does nothing.
+    The queries still run while the dialog shows.
 ";
 
 /// The part of the sentence of a window that follows the clock behind, which
@@ -101,9 +109,12 @@ const FOLLOWING_HINT_SHORT: &str = "f holds, 0 returns.";
 ///
 /// The row writes a short hint for each key, and it writes two spaces between
 /// two hints. A reader then reads the list as one part, and the whole list
-/// fits a terminal of 80 columns. The `--help` text and
+/// fits a terminal of 80 columns. It takes 79 cells. The `--help` text and
 /// `docs/user/reference/command-line.md` hold the complete sentence for each
 /// key.
+///
+/// The list starts with [`QUIT_KEY`]. ADR 0156 in `docs/contributor/adr`
+/// records that hint.
 ///
 /// `crates/thunderbox-dashboard/examples/full_embed.rs` holds a copy of this
 /// text, character for character. That crate cannot depend on this one, so no
@@ -111,7 +122,8 @@ const FOLLOWING_HINT_SHORT: &str = "f holds, 0 returns.";
 /// either one against the keys that `DashboardView::handle_key` binds. Change
 /// all of these together, and record each scene again that draws this row.
 /// `CLAUDE.md` section 6 names those scenes.
-const KEYS: &str = "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range";
+const KEYS: &str =
+    "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range";
 
 /// The key hint that the status row adds for a dashboard that holds a row
 /// panel.
@@ -134,11 +146,36 @@ const FULL_SCREEN_KEY: &str = "z full screen";
 
 /// The key that the list of the keys names first on the full screen.
 ///
-/// The key `Esc` shows every panel again on the full screen, and it stops the
-/// program at every other time. On the full screen, the list of the keys is
-/// this text, two spaces, and [`KEYS`]. The list then takes 85 cells. ADR 0139
-/// in `docs/contributor/adr` records the rule.
+/// The key `Esc` shows every panel again on the full screen, and it opens the
+/// dialog of [`dialog`] at every other time. [`full_screen_keys`] returns the
+/// list of the full screen. ADR 0139 in `docs/contributor/adr` records the
+/// rule.
 const BACK_KEY: &str = "esc back";
+
+/// The first hint of [`KEYS`].
+///
+/// In the dashboard, the key `q` and the key `Esc` each open the dialog that
+/// asks the person to confirm before the program stops. The hint names both
+/// keys. `CLAUDE.md` lists it in section 1.5, and ADR 0156 in
+/// `docs/contributor/adr` records it.
+const QUIT_KEY: &str = "q/esc quit";
+
+/// The hint that names the key `q` in the list of the full screen.
+///
+/// On the full screen, the key `Esc` shows every panel again, so the key `q`
+/// alone opens the dialog. The hint therefore names `q` alone.
+const FULL_SCREEN_QUIT_KEY: &str = "q quit";
+
+/// Returns the list of the keys on the full screen.
+///
+/// The list is [`BACK_KEY`], then [`FULL_SCREEN_QUIT_KEY`], and then the
+/// hints of [`KEYS`] after [`QUIT_KEY`]. Two spaces stand between two hints.
+/// The list takes 85 cells. ADR 0139 and ADR 0156 in `docs/contributor/adr`
+/// record the rule.
+fn full_screen_keys() -> String {
+    let rest = KEYS.strip_prefix(QUIT_KEY).unwrap_or(KEYS);
+    format!("{BACK_KEY}  {FULL_SCREEN_QUIT_KEY}{rest}")
+}
 
 /// The keys that the row of the variables lists.
 ///
@@ -321,8 +358,9 @@ fn load_dashboard(path: Option<PathBuf>) -> Result<Dashboard> {
 /// `docs/contributor/adr` states why the check reads the output, and not the
 /// input.
 ///
-/// The function returns the code that the program returns: 0 after the key
-/// `q`, and 128 plus the number of the signal after a stop signal.
+/// The function returns the code that the program returns: 0 after a key that
+/// stops the program, and 128 plus the number of the signal after a stop
+/// signal.
 async fn run(path: Option<PathBuf>) -> Result<i32> {
     let dashboard = load_dashboard(path)?;
     // The dashboard names each data source that it needs, and the `sources`
@@ -456,11 +494,11 @@ fn behind<'a>(
 /// therefore names that panel only when the area is too small for it.
 ///
 /// The field `full_screen` states that one panel fills the whole area of the
-/// panels. The list of the keys then starts with [`BACK_KEY`], and [`KEYS`]
-/// follows it. That list keeps each rule of the list of the dashboard. It
-/// gives way as a whole beside a sentence, and the terminal cuts its end when
-/// it is the only text of a narrow row. ADR 0139 in `docs/contributor/adr`
-/// records the rule.
+/// panels. The row then writes the list of [`full_screen_keys`], which starts
+/// with [`BACK_KEY`]. That list keeps each rule of the list of the dashboard.
+/// It gives way as a whole beside a sentence, and the terminal cuts its end
+/// when it is the only text of a narrow row. ADR 0139 in
+/// `docs/contributor/adr` records the rule.
 ///
 /// The function reads no other field of the facts. [`status_row`] calls it,
 /// and it then adds the hints of the keys and the footprint of the program to
@@ -513,7 +551,7 @@ fn status_text_of(facts: &StatusFacts<'_>, width: u16) -> String {
     // On the full screen, the list names the key that returns first. The list
     // keeps the rule of the list of the dashboard: it gives way as a whole.
     if facts.full_screen {
-        parts.push(format!("{BACK_KEY}  {KEYS}"));
+        parts.push(full_screen_keys());
     } else {
         parts.push(KEYS.to_string());
     }
@@ -747,8 +785,8 @@ struct StatusFacts<'a> {
 fn status_row(facts: &StatusFacts<'_>, width: u16) -> String {
     let text = status_text_of(facts, width);
     // The full screen shows no row panel, so the key `Enter` does nothing
-    // there. The list of the full screen also ends with the list of the keys,
-    // so this step must name the state.
+    // there. The step names the state, so the rule does not depend on the
+    // text of the list of the full screen.
     let text = with_row_key(text, facts.row_panel && !facts.full_screen, width);
     let text = with_full_screen_key(text, facts.full_screen, width);
     with_footprint(text, facts.footprint, width)
@@ -1647,7 +1685,8 @@ impl<'a> RowFacts<'a> {
 ///   read the window of the snapshot. They read no clock. The window holds the
 ///   moment that the refresh which made it read.
 /// - The selection, the marker, and the focus of the view change only when the
-///   loop applies an event.
+///   loop applies an event. The dialog of [`dialog`] opens and closes only
+///   with a key, so it changes only when the loop applies an event as well.
 /// - The row panels that a person collapsed belong to the snapshot. The panel
 ///   of the full screen belongs to the snapshot as well.
 /// - The window that the status row names comes from the time range and from
@@ -1766,17 +1805,22 @@ fn read_wake(
 ///
 /// A key that is not a press changes nothing. Any other event counts as
 /// applied, because the loop cannot tell that the event changes nothing.
+///
+/// The argument `dialog` holds the state of the dialog of [`dialog`]. That
+/// state lasts across the events and across the wakes. The key `q` and the key
+/// `y` of one burst therefore stop the program.
 fn apply_events(
     events: impl IntoIterator<Item = Event>,
     dash: &mut DashboardRuntime,
     view: &mut DashboardView,
+    dialog: &mut Dialog,
 ) -> Outcome {
     let mut applied = 0;
     for event in events {
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Press => {}
             Event::Key(key) => {
-                if apply_key(key, dash, view) {
+                if apply_key(key, dash, view, dialog) {
                     return Outcome::Stop;
                 }
                 applied += 1;
@@ -1795,15 +1839,31 @@ fn apply_events(
 /// panel hides now. The key `z` changes the snapshot as well, and the next
 /// `Tab` must then show the next panel on the whole area.
 ///
-/// The keys `q` and `Ctrl+C` stop the program in every state. The key `Esc`
-/// stops it only while the screen shows every panel. On the full screen, the
-/// rule of the full screen takes `Esc` first, and the screen then shows every
-/// panel again.
-fn apply_key(key: KeyEvent, dash: &mut DashboardRuntime, view: &mut DashboardView) -> bool {
+/// The key `Ctrl+C` stops the program in every state, and it opens no
+/// dialog. The key `q` opens the dialog in every state. The key `Esc` opens
+/// it only while the screen shows every panel. On the full screen, the rule of
+/// the full screen takes `Esc` first, and the screen then shows every panel
+/// again. While the dialog shows, [`dialog::answer`] takes each key, and no
+/// key reaches the dashboard. ADR 0156 in `docs/contributor/adr` records the
+/// rules.
+fn apply_key(
+    key: KeyEvent,
+    dash: &mut DashboardRuntime,
+    view: &mut DashboardView,
+    dialog: &mut Dialog,
+) -> bool {
+    // A person expects the key `Ctrl+C` to stop a program in every state, so
+    // the program reads it before the dialog.
+    if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        return true;
+    }
+    if *dialog == Dialog::Open {
+        return dialog::answer(key.code, dialog);
+    }
     match key.code {
-        KeyCode::Char('q') => return true,
-        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            return true;
+        KeyCode::Char('q') => {
+            *dialog = Dialog::Open;
+            return false;
         }
         KeyCode::Char('r') => {
             dash.refresh();
@@ -1826,7 +1886,8 @@ fn apply_key(key: KeyEvent, dash: &mut DashboardRuntime, view: &mut DashboardVie
         return false;
     }
     if key.code == KeyCode::Esc {
-        return true;
+        *dialog = Dialog::Open;
+        return false;
     }
     // The program owns each key of the time range. thunderbox consumes none of
     // them, and `thunderbox_dashboard::time_key` holds the rule alone. ADR 0035
@@ -1912,6 +1973,12 @@ impl<W: Write> Drop for SynchronizedUpdate<W> {
 /// The frame shows the facts that the caller compared. It reads no fact of its
 /// own for the two rows and the title bar.
 ///
+/// The open dialog of [`dialog`] stands over the panels. When the area of the
+/// panels cannot hold it, the status row shows the question in place of its
+/// own text. [`dialog::render`] holds that rule. A short screen gives the
+/// status row no row, and the question then takes the last row of the screen.
+/// [`dialog::question_row`] holds that rule.
+///
 /// # Errors
 ///
 /// Returns an error when the terminal cannot take the frame.
@@ -1920,10 +1987,11 @@ fn draw_frame(
     view: &DashboardView,
     dash: &DashboardRuntime,
     snapshot: &Snapshot,
-    rows: &RowFacts<'_>,
-    bar: &BarFacts,
+    facts: &Facts<'_>,
     age: Option<Duration>,
+    dialog: Dialog,
 ) -> io::Result<Size> {
+    let Facts { rows, bar, .. } = facts;
     // The guard exists only on the path that draws a frame. A wake that draws no
     // frame writes no byte.
     let _update = SynchronizedUpdate::begin(io::stdout())?;
@@ -1979,6 +2047,21 @@ fn draw_frame(
             frame.render_widget(Paragraph::new(row), top);
         }
 
+        // The dialog stands over the panels, so the program draws it after
+        // them. The title bar and the status row keep their rows.
+        let question = match dialog {
+            Dialog::Open => dialog::render(body, status.width, frame.buffer_mut()),
+            Dialog::Closed => None,
+        };
+        if let Some(text) = question {
+            // A short screen gives the status row no row. The question then
+            // takes the last row of the screen, over the panels, and it first
+            // clears the cells of the panels in that row.
+            let row = dialog::question_row(status, frame.area());
+            frame.render_widget(Clear, row);
+            frame.render_widget(status_widget(text), row);
+            return;
+        }
         let text = status_row(
             &StatusFacts {
                 errors: snapshot.error_count(),
@@ -2065,6 +2148,7 @@ async fn draw_loop(
     let mut panel_area = Size::new(0, 0);
     let mut snapshot_count = 0_u64;
     let mut event_count = 0_u64;
+    let mut dialog = Dialog::Closed;
 
     loop {
         let held;
@@ -2109,15 +2193,7 @@ async fn draw_loop(
             let changed = must_draw(last.as_ref(), &facts);
             held = changed && holds_frame(last.as_ref(), &facts, answer);
             if changed && !held {
-                panel_area = draw_frame(
-                    terminal,
-                    &view,
-                    dash,
-                    &snapshot,
-                    &facts.rows,
-                    &facts.bar,
-                    age,
-                )?;
+                panel_area = draw_frame(terminal, &view, dash, &snapshot, &facts, age, dialog)?;
                 last = Some(facts.into_owned());
             }
         }
@@ -2138,15 +2214,16 @@ async fn draw_loop(
         let wait = hold_wait(dash.refresh_age(), held)
             .unwrap_or_else(|| wait_of(dash.time_until_refresh()));
         let events = read_wake(wait, event::poll, event::read)?;
-        let key_stops = match apply_events(events, dash, &mut view) {
+        let key_stops = match apply_events(events, dash, &mut view, &mut dialog) {
             Outcome::Stop => true,
             Outcome::Applied(count) => {
                 event_count += count;
                 false
             }
         };
-        // A stop signal ends the loop as the key `q` does, so the caller
-        // restores the terminal.
+        // A stop signal ends the loop as a key that stops the program does, so
+        // the caller restores the terminal. The signal asks nothing, also while
+        // the dialog shows.
         if let Some(code) = stop::end_of_wake(key_stops, signals) {
             return Ok(code);
         }
@@ -2376,7 +2453,7 @@ mod tests {
         assert_eq!(
             with_row_key(keys, true, 80),
             KEYS,
-            "The list of 75 columns and the hint do not fit 80 columns."
+            "The list of 79 columns and the hint do not fit 80 columns."
         );
         let error = status_text(1, 0, None, None, false, None, 40);
         assert_eq!(
@@ -2821,6 +2898,35 @@ mod tests {
         );
     }
 
+    /// The list of the keys of the dashboard starts with the hint of the two
+    /// keys that open the dialog. ADR 0156 in `docs/contributor/adr` records
+    /// the rule.
+    #[test]
+    fn the_list_of_the_keys_of_the_dashboard_starts_with_q_esc_quit() {
+        assert_eq!(
+            status_text(0, 0, None, None, false, None, 80),
+            "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range"
+        );
+        assert!(KEYS.starts_with(QUIT_KEY), "{KEYS}");
+    }
+
+    /// On the full screen, the key `Esc` shows every panel again. The list
+    /// therefore names `esc back` first and `q quit` second, and the rest of
+    /// the list of the dashboard follows.
+    #[test]
+    fn the_list_of_the_full_screen_starts_with_esc_back_and_q_quit() {
+        let list = full_screen_keys();
+        assert_eq!(
+            list,
+            "esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range"
+        );
+        assert_eq!(
+            list.strip_prefix("esc back  q quit"),
+            KEYS.strip_prefix(QUIT_KEY),
+            "The two lists must end with the same keys."
+        );
+    }
+
     /// The whole list of the keys must fit a terminal of 80 columns. The row
     /// would otherwise hold no key at all on such a terminal.
     #[test]
@@ -3035,13 +3141,14 @@ mod tests {
         }
     }
 
-    /// The key `Esc` stops the program only while the screen shows every
+    /// The key `Esc` opens the dialog only while the screen shows every
     /// panel, so the help text must not name it beside `q` alone.
     #[test]
     fn the_help_text_names_the_keys_of_the_full_screen() {
         for row in [
-            "    q         Stop the program.",
-            "    Esc       Stop the program. While z shows one panel, show every panel again.",
+            "    q         Show the dialog that asks whether to stop the program.",
+            "    Esc       Show the dialog that asks whether to stop the program. While z\n              \
+             shows one panel, show every panel again.",
             "    z         Show the selected panel alone, in the whole area of the panels.",
         ] {
             assert!(
@@ -3049,6 +3156,29 @@ mod tests {
                 "The help text must hold this row. {row}"
             );
         }
+    }
+
+    /// The help text states the keys of the dialog, and it states that the key
+    /// `Ctrl+C` opens no dialog. ADR 0156 in `docs/contributor/adr` records
+    /// the rules.
+    #[test]
+    fn the_help_text_names_the_keys_of_the_dialog_and_the_key_control_c() {
+        for text in [
+            "    Ctrl+C    Stop the program at once, with no dialog.",
+            "\nDialog:\n    \
+             The keys y, Enter, and q stop the program. The keys n and Esc close the\n    \
+             dialog, and the dashboard stays as it was. Every other key does nothing.\n    \
+             The queries still run while the dialog shows.\n",
+        ] {
+            assert!(
+                HELP.contains(text),
+                "The help text must hold this text. {text}"
+            );
+        }
+        assert!(
+            !HELP.contains("Stop the program.\n    Esc"),
+            "The key q must not stop the program at once."
+        );
     }
 
     /// Returns the arguments of one command line, as the program receives them.
@@ -3474,7 +3604,7 @@ mod tests {
             3,
             "One wake must read the whole burst, and not one key."
         );
-        let outcome = apply_events(events, &mut dash, &mut view);
+        let outcome = apply_events(events, &mut dash, &mut view, &mut Dialog::Closed);
         assert_eq!(outcome, Outcome::Applied(3));
         assert_eq!(
             view.selected(),
@@ -3789,30 +3919,334 @@ mod tests {
         );
     }
 
+    /// The key `q` opens the dialog, and the key `y` confirms it. One burst
+    /// can hold both keys, and the loop then stops before the next key.
     #[test]
-    fn a_burst_that_holds_q_stops_the_loop_at_once() {
+    fn a_burst_that_holds_q_and_y_stops_the_loop_at_once() {
         let (_async_runtime, mut dash) = runtime_of(&four_panels());
         let mut view = DashboardView::new();
+        let mut dialog = Dialog::Closed;
         let events = vec![
             press(KeyCode::Tab),
             press(KeyCode::Char('q')),
+            press(KeyCode::Char('y')),
             press(KeyCode::Tab),
         ];
-        assert_eq!(apply_events(events, &mut dash, &mut view), Outcome::Stop);
-        assert_eq!(view.selected(), 1, "The key after q must reach no panel.");
+        assert_eq!(
+            apply_events(events, &mut dash, &mut view, &mut dialog),
+            Outcome::Stop
+        );
+        assert_eq!(view.selected(), 1, "The key after y must reach no panel.");
     }
 
     #[test]
-    fn the_keys_esc_and_control_c_stop_the_loop_inside_a_burst() {
-        for stop in [
+    fn the_key_control_c_stops_the_loop_inside_a_burst() {
+        let (_async_runtime, mut dash) = runtime_of(&four_panels());
+        let mut view = DashboardView::new();
+        let mut dialog = Dialog::Closed;
+        let events = vec![press(KeyCode::Tab), control_c(), press(KeyCode::Tab)];
+        assert_eq!(
+            apply_events(events, &mut dash, &mut view, &mut dialog),
+            Outcome::Stop
+        );
+        assert_eq!(view.selected(), 1);
+    }
+
+    /// The key `Esc` in the dashboard opens the dialog, and the dialog takes
+    /// each key after it. The key `Tab` after `Esc` therefore moves nothing.
+    #[test]
+    fn the_key_esc_opens_the_dialog_inside_a_burst_and_the_key_after_it_moves_nothing() {
+        let (_async_runtime, mut dash) = runtime_of(&four_panels());
+        let mut view = DashboardView::new();
+        let mut dialog = Dialog::Closed;
+        let events = vec![
+            press(KeyCode::Tab),
             press(KeyCode::Esc),
-            Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            press(KeyCode::Tab),
+        ];
+        assert_eq!(
+            apply_events(events, &mut dash, &mut view, &mut dialog),
+            Outcome::Applied(3),
+            "The key Esc in the dashboard must not stop the program."
+        );
+        assert_eq!(dialog, Dialog::Open, "The key Esc must open the dialog.");
+        assert_eq!(view.selected(), 1, "The dialog must take the key Tab.");
+    }
+
+    /// Returns the key `Ctrl+C`, as a terminal in raw mode reports it.
+    fn control_c() -> Event {
+        Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL))
+    }
+
+    /// Waits until the runtime holds no set of queries that runs, so a later
+    /// change of the snapshot comes from a key alone. The wait ends after 10
+    /// seconds at most, because another program can load the machine.
+    fn settle(async_runtime: &tokio::runtime::Runtime, dash: &DashboardRuntime) {
+        let start = std::time::Instant::now();
+        while dash.snapshot().is_refreshing() && start.elapsed() < Duration::from_secs(10) {
+            async_runtime.block_on(async { tokio::time::sleep(Duration::from_millis(50)).await });
+        }
+    }
+
+    /// The key `q` opens the dialog of ADR 0156 in `docs/contributor/adr`, and
+    /// the program still runs.
+    #[test]
+    fn the_key_q_opens_the_dialog_and_the_program_still_runs() {
+        let (_async_runtime, mut dash) = runtime_of(&four_panels());
+        let mut view = DashboardView::new();
+        let mut dialog = Dialog::Closed;
+        assert_eq!(
+            apply_events(
+                vec![press(KeyCode::Char('q'))],
+                &mut dash,
+                &mut view,
+                &mut dialog
+            ),
+            Outcome::Applied(1),
+            "The key q must not stop the program."
+        );
+        assert_eq!(dialog, Dialog::Open, "The key q must open the dialog.");
+    }
+
+    #[test]
+    fn the_key_esc_in_the_dashboard_opens_the_dialog_and_the_program_still_runs() {
+        let (_async_runtime, mut dash) = runtime_of(&four_panels());
+        let mut view = DashboardView::new();
+        let mut dialog = Dialog::Closed;
+        assert_eq!(
+            apply_events(vec![press(KeyCode::Esc)], &mut dash, &mut view, &mut dialog),
+            Outcome::Applied(1),
+            "The key Esc must not stop the program."
+        );
+        assert_eq!(dialog, Dialog::Open, "The key Esc must open the dialog.");
+    }
+
+    /// Each key that opens the dialog, and each key that confirms it. The
+    /// program stops with the code 0 after such a key, because the loop
+    /// returns 0 for a key.
+    #[test]
+    fn the_keys_y_enter_and_q_in_the_dialog_stop_the_program() {
+        for opener in [KeyCode::Char('q'), KeyCode::Esc] {
+            for confirm in [KeyCode::Char('y'), KeyCode::Enter, KeyCode::Char('q')] {
+                let (_async_runtime, mut dash) = runtime_of(&four_panels());
+                let mut view = DashboardView::new();
+                let mut dialog = Dialog::Closed;
+                assert_eq!(
+                    apply_events(vec![press(opener)], &mut dash, &mut view, &mut dialog),
+                    Outcome::Applied(1)
+                );
+                assert_eq!(
+                    apply_events(vec![press(confirm)], &mut dash, &mut view, &mut dialog),
+                    Outcome::Stop,
+                    "The key {confirm:?} after the key {opener:?} must stop the program."
+                );
+            }
+        }
+    }
+
+    /// The keys `n` and `Esc` close the dialog. The selection, the full
+    /// screen, the time range, the marker, and the value of the variable then
+    /// stay as they were before the dialog. The test reads the dashboard and
+    /// the full screen.
+    #[test]
+    fn the_keys_n_and_esc_close_the_dialog_and_the_state_before_returns() {
+        for close in [KeyCode::Char('n'), KeyCode::Esc] {
+            for full_screen in [false, true] {
+                let (_async_runtime, mut dash) = runtime_of(&four_panels_and_a_variable());
+                let mut view = DashboardView::new();
+                let mut dialog = Dialog::Closed;
+                let mut keys = vec![
+                    press(KeyCode::Tab),
+                    press(KeyCode::Char('-')),
+                    press(KeyCode::Char('m')),
+                    press(KeyCode::Char(']')),
+                ];
+                if full_screen {
+                    keys.push(press(KeyCode::Char('z')));
+                }
+                apply_events(keys, &mut dash, &mut view, &mut dialog);
+                let before = (
+                    view.selected(),
+                    dash.full_screen(),
+                    dash.time_range().clone(),
+                    view.marker(),
+                    dash.variables().values(),
+                );
+                assert_eq!(
+                    apply_events(
+                        vec![press(KeyCode::Char('q')), press(close)],
+                        &mut dash,
+                        &mut view,
+                        &mut dialog
+                    ),
+                    Outcome::Applied(2),
+                    "The key {close:?} must not stop the program."
+                );
+                assert_eq!(
+                    dialog,
+                    Dialog::Closed,
+                    "The key {close:?} must close the dialog."
+                );
+                let after = (
+                    view.selected(),
+                    dash.full_screen(),
+                    dash.time_range().clone(),
+                    view.marker(),
+                    dash.variables().values(),
+                );
+                assert_eq!(
+                    after, before,
+                    "The state before the dialog must return. The full screen is {full_screen}."
+                );
+            }
+        }
+    }
+
+    /// Every key that does work in the dashboard does nothing while the
+    /// dialog shows. The test reads each part of the state. It also reads the
+    /// receiver of the snapshots, because the key `r` and the key `Enter`
+    /// each change the snapshot.
+    #[test]
+    fn every_other_key_does_nothing_while_the_dialog_shows() {
+        let mut text = one_row_of_three();
+        text.push_str("[[variable]]\nname = \"job\"\noptions = [\"web\", \"db\"]\n");
+        let (async_runtime, mut dash) = runtime_of(&text);
+        let mut view = DashboardView::new();
+        let mut dialog = Dialog::Closed;
+        settle(&async_runtime, &dash);
+        let mut snapshots = dash.subscribe();
+        let _ = snapshots.borrow_and_update();
+        apply_events(
+            vec![press(KeyCode::Char('q'))],
+            &mut dash,
+            &mut view,
+            &mut dialog,
+        );
+        assert_eq!(dialog, Dialog::Open);
+        let before = (
+            view.selected(),
+            dash.full_screen(),
+            dash.time_range().clone(),
+            view.marker(),
+            dash.variables().values(),
+            dash.collapsed_rows().contains(0),
+        );
+        let mut keys: Vec<Event> = "zmr-+=0fv[] xYNc"
+            .chars()
+            .map(|c| press(KeyCode::Char(c)))
+            .collect();
+        keys.extend(
+            [
+                KeyCode::Tab,
+                KeyCode::BackTab,
+                KeyCode::Left,
+                KeyCode::Right,
+                KeyCode::Enter,
+            ]
+            .map(press),
+        );
+        let count = u64::try_from(keys.len()).expect("The count fits.");
+        // The key Enter confirms the dialog, so the test sends it last and
+        // reads it alone.
+        let enter = keys.pop().expect("The list holds the key Enter.");
+        assert_eq!(
+            apply_events(keys, &mut dash, &mut view, &mut dialog),
+            Outcome::Applied(count - 1),
+            "No other key may stop the program."
+        );
+        assert_eq!(dialog, Dialog::Open, "No other key may close the dialog.");
+        let after = (
+            view.selected(),
+            dash.full_screen(),
+            dash.time_range().clone(),
+            view.marker(),
+            dash.variables().values(),
+            dash.collapsed_rows().contains(0),
+        );
+        assert_eq!(after, before, "No other key may change the state.");
+        assert!(
+            !snapshots.has_changed().unwrap_or(true),
+            "No other key may start a set of queries or collapse a row panel."
+        );
+        assert_eq!(
+            apply_events(vec![enter], &mut dash, &mut view, &mut dialog),
+            Outcome::Stop,
+            "The key Enter confirms the dialog. It must not collapse the row panel."
+        );
+        assert!(!dash.collapsed_rows().contains(0));
+    }
+
+    /// The key `Esc` on the full screen shows every panel again, as ADR 0139
+    /// states. It opens no dialog.
+    #[test]
+    fn the_key_esc_on_the_full_screen_shows_every_panel_and_opens_no_dialog() {
+        let (_async_runtime, mut dash) = runtime_of(&four_panels());
+        let mut view = DashboardView::new();
+        let mut dialog = Dialog::Closed;
+        apply_events(
+            vec![press(KeyCode::Char('z')), press(KeyCode::Esc)],
+            &mut dash,
+            &mut view,
+            &mut dialog,
+        );
+        assert_eq!(
+            dash.full_screen(),
+            None,
+            "The key Esc must show every panel."
+        );
+        assert_eq!(dialog, Dialog::Closed, "The key Esc must open no dialog.");
+    }
+
+    #[test]
+    fn the_key_q_on_the_full_screen_opens_the_dialog_and_the_panel_stays() {
+        let (_async_runtime, mut dash) = runtime_of(&four_panels());
+        let mut view = DashboardView::new();
+        let mut dialog = Dialog::Closed;
+        assert_eq!(
+            apply_events(
+                vec![press(KeyCode::Char('z')), press(KeyCode::Char('q'))],
+                &mut dash,
+                &mut view,
+                &mut dialog
+            ),
+            Outcome::Applied(2),
+            "The key q on the full screen must not stop the program."
+        );
+        assert_eq!(dialog, Dialog::Open, "The key q must open the dialog.");
+        assert_eq!(dash.full_screen(), Some(0), "The full screen must stay.");
+    }
+
+    /// The key `Ctrl+C` stops the program at once in the dashboard, on the
+    /// full screen, and in the dialog of each of the two states.
+    #[test]
+    fn the_key_control_c_stops_the_program_at_once_in_each_state() {
+        for (name, before) in [
+            ("the dashboard", vec![]),
+            ("the full screen", vec![KeyCode::Char('z')]),
+            ("the dialog of the dashboard", vec![KeyCode::Char('q')]),
+            (
+                "the dialog of the full screen",
+                vec![KeyCode::Char('z'), KeyCode::Char('q')],
+            ),
         ] {
             let (_async_runtime, mut dash) = runtime_of(&four_panels());
             let mut view = DashboardView::new();
-            let events = vec![press(KeyCode::Tab), stop, press(KeyCode::Tab)];
-            assert_eq!(apply_events(events, &mut dash, &mut view), Outcome::Stop);
-            assert_eq!(view.selected(), 1);
+            let mut dialog = Dialog::Closed;
+            let count = before.len();
+            assert_eq!(
+                apply_events(
+                    before.into_iter().map(press),
+                    &mut dash,
+                    &mut view,
+                    &mut dialog
+                ),
+                Outcome::Applied(u64::try_from(count).expect("The count fits."))
+            );
+            assert_eq!(
+                apply_events(vec![control_c()], &mut dash, &mut view, &mut dialog),
+                Outcome::Stop,
+                "The key Ctrl+C must stop the program in {name}."
+            );
         }
     }
 
@@ -3822,7 +4256,12 @@ mod tests {
         let mut view = DashboardView::new();
         let mut release = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
         release.kind = KeyEventKind::Release;
-        let outcome = apply_events(vec![Event::Key(release)], &mut dash, &mut view);
+        let outcome = apply_events(
+            vec![Event::Key(release)],
+            &mut dash,
+            &mut view,
+            &mut Dialog::Closed,
+        );
         assert_eq!(outcome, Outcome::Applied(0));
         assert_eq!(view.selected(), 0);
     }
@@ -3836,7 +4275,7 @@ mod tests {
         let mut view = DashboardView::new();
         let events = vec![press(KeyCode::Enter), press(KeyCode::Tab)];
         assert_eq!(
-            apply_events(events, &mut dash, &mut view),
+            apply_events(events, &mut dash, &mut view, &mut Dialog::Closed),
             Outcome::Applied(2)
         );
         assert!(
@@ -3896,14 +4335,16 @@ mod tests {
 
     /// The key `z` shows the selected panel on the whole area. The key `Esc`
     /// then shows every panel again, and the program still runs. The key `Esc`
-    /// in the dashboard stops the program, as before.
+    /// in the dashboard then opens the dialog of ADR 0156 in
+    /// `docs/contributor/adr`, and the program still runs.
     #[test]
-    fn the_key_z_shows_the_selected_panel_and_esc_returns_and_a_second_esc_stops() {
+    fn the_key_z_shows_the_selected_panel_and_esc_returns_and_a_second_esc_opens_the_dialog() {
         let (_async_runtime, mut dash) = runtime_of(&four_panels());
         let mut view = DashboardView::new();
+        let mut dialog = Dialog::Closed;
         let events = vec![press(KeyCode::Tab), press(KeyCode::Char('z'))];
         assert_eq!(
-            apply_events(events, &mut dash, &mut view),
+            apply_events(events, &mut dash, &mut view, &mut dialog),
             Outcome::Applied(2)
         );
         assert_eq!(
@@ -3912,7 +4353,7 @@ mod tests {
             "The key z must show the panel 1."
         );
         assert_eq!(
-            apply_events(vec![press(KeyCode::Esc)], &mut dash, &mut view),
+            apply_events(vec![press(KeyCode::Esc)], &mut dash, &mut view, &mut dialog),
             Outcome::Applied(1),
             "The key Esc on the full screen must not stop the program."
         );
@@ -3921,10 +4362,16 @@ mod tests {
             None,
             "The key Esc must show every panel."
         );
+        assert_eq!(dialog, Dialog::Closed, "The first Esc must open no dialog.");
         assert_eq!(
-            apply_events(vec![press(KeyCode::Esc)], &mut dash, &mut view),
-            Outcome::Stop,
-            "The key Esc in the dashboard must stop the program."
+            apply_events(vec![press(KeyCode::Esc)], &mut dash, &mut view, &mut dialog),
+            Outcome::Applied(1),
+            "The key Esc in the dashboard must not stop the program."
+        );
+        assert_eq!(
+            dialog,
+            Dialog::Open,
+            "The key Esc in the dashboard must open the dialog."
         );
     }
 
@@ -3934,31 +4381,39 @@ mod tests {
         let mut view = DashboardView::new();
         let events = vec![press(KeyCode::Char('z')), press(KeyCode::Char('z'))];
         assert_eq!(
-            apply_events(events, &mut dash, &mut view),
+            apply_events(events, &mut dash, &mut view, &mut Dialog::Closed),
             Outcome::Applied(2)
         );
         assert_eq!(dash.full_screen(), None);
     }
 
+    /// On the full screen, the key `q` opens the dialog and the key `Ctrl+C`
+    /// stops the program. The key `Tab` after each of them moves nothing: the
+    /// dialog takes it, or the loop stopped before it.
     #[test]
-    fn the_keys_q_and_control_c_stop_the_program_on_the_full_screen() {
-        for stop in [
-            press(KeyCode::Char('q')),
-            Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+    fn the_key_q_opens_the_dialog_and_control_c_stops_the_program_on_the_full_screen() {
+        for (key, outcome, open) in [
+            (press(KeyCode::Char('q')), Outcome::Applied(3), Dialog::Open),
+            (control_c(), Outcome::Stop, Dialog::Closed),
         ] {
             let (_async_runtime, mut dash) = runtime_of(&four_panels());
             let mut view = DashboardView::new();
-            let events = vec![press(KeyCode::Char('z')), stop, press(KeyCode::Tab)];
-            assert_eq!(apply_events(events, &mut dash, &mut view), Outcome::Stop);
+            let mut dialog = Dialog::Closed;
+            let events = vec![press(KeyCode::Char('z')), key, press(KeyCode::Tab)];
+            assert_eq!(
+                apply_events(events, &mut dash, &mut view, &mut dialog),
+                outcome
+            );
+            assert_eq!(dialog, open);
             assert_eq!(
                 dash.full_screen(),
                 Some(0),
-                "The key z came before the stop."
+                "The key z came before the other key."
             );
             assert_eq!(
                 view.selected(),
                 0,
-                "The key after the stop must reach nothing."
+                "The key Tab after the other key must reach nothing."
             );
         }
     }
@@ -3972,7 +4427,12 @@ mod tests {
         let (_async_runtime, mut dash) = runtime_of(&one_row_of_three());
         let mut view = DashboardView::new();
         assert_eq!(
-            apply_events(vec![press(KeyCode::Char('z'))], &mut dash, &mut view),
+            apply_events(
+                vec![press(KeyCode::Char('z'))],
+                &mut dash,
+                &mut view,
+                &mut Dialog::Closed
+            ),
             Outcome::Applied(1)
         );
         assert_eq!(
@@ -3987,23 +4447,38 @@ mod tests {
             press(KeyCode::Tab),
             press(KeyCode::Tab),
         ];
-        apply_events(events, &mut dash, &mut view);
+        apply_events(events, &mut dash, &mut view, &mut Dialog::Closed);
         assert_eq!(dash.full_screen(), Some(3));
         assert_eq!(view.selected(), 3);
-        apply_events(vec![press(KeyCode::Tab)], &mut dash, &mut view);
+        apply_events(
+            vec![press(KeyCode::Tab)],
+            &mut dash,
+            &mut view,
+            &mut Dialog::Closed,
+        );
         assert_eq!(
             dash.full_screen(),
             Some(1),
             "The key Tab must skip the row panel."
         );
         assert_eq!(view.selected(), 1);
-        apply_events(vec![press(KeyCode::BackTab)], &mut dash, &mut view);
+        apply_events(
+            vec![press(KeyCode::BackTab)],
+            &mut dash,
+            &mut view,
+            &mut Dialog::Closed,
+        );
         assert_eq!(
             dash.full_screen(),
             Some(3),
             "The key BackTab must skip it too."
         );
-        apply_events(vec![press(KeyCode::Esc)], &mut dash, &mut view);
+        apply_events(
+            vec![press(KeyCode::Esc)],
+            &mut dash,
+            &mut view,
+            &mut Dialog::Closed,
+        );
         assert_eq!(dash.full_screen(), None);
         assert_eq!(
             view.selected(),
@@ -4029,7 +4504,7 @@ mod tests {
         .expect("The queue must not fail.");
         assert_eq!(events.len(), 3, "One wake must read the whole burst.");
         assert_eq!(
-            apply_events(events, &mut dash, &mut view),
+            apply_events(events, &mut dash, &mut view, &mut Dialog::Closed),
             Outcome::Applied(3)
         );
         assert_eq!(dash.full_screen(), Some(2));
@@ -4058,20 +4533,35 @@ mod tests {
         let settle = || {
             async_runtime.block_on(async { tokio::time::sleep(Duration::from_millis(300)).await });
         };
-        apply_events(vec![press(KeyCode::Char('z'))], &mut dash, &mut view);
+        apply_events(
+            vec![press(KeyCode::Char('z'))],
+            &mut dash,
+            &mut view,
+            &mut Dialog::Closed,
+        );
         assert_eq!(dash.full_screen(), Some(0));
         settle();
 
         let mut snapshots = dash.subscribe();
         let _ = snapshots.borrow_and_update();
-        apply_events(vec![press(KeyCode::Char('r'))], &mut dash, &mut view);
+        apply_events(
+            vec![press(KeyCode::Char('r'))],
+            &mut dash,
+            &mut view,
+            &mut Dialog::Closed,
+        );
         assert!(
             snapshots.has_changed().unwrap_or(false),
             "The key r must start a set of queries."
         );
 
         let declared = dash.time_range().clone();
-        apply_events(vec![press(KeyCode::Char('-'))], &mut dash, &mut view);
+        apply_events(
+            vec![press(KeyCode::Char('-'))],
+            &mut dash,
+            &mut view,
+            &mut Dialog::Closed,
+        );
         assert_ne!(
             *dash.time_range(),
             declared,
@@ -4079,11 +4569,21 @@ mod tests {
         );
 
         let marker = view.marker();
-        apply_events(vec![press(KeyCode::Char('m'))], &mut dash, &mut view);
+        apply_events(
+            vec![press(KeyCode::Char('m'))],
+            &mut dash,
+            &mut view,
+            &mut Dialog::Closed,
+        );
         assert_ne!(view.marker(), marker, "The key m must change the marker.");
 
         let values = dash.variables().values();
-        apply_events(vec![press(KeyCode::Char(']'))], &mut dash, &mut view);
+        apply_events(
+            vec![press(KeyCode::Char(']'))],
+            &mut dash,
+            &mut view,
+            &mut Dialog::Closed,
+        );
         assert_ne!(
             dash.variables().values(),
             values,
@@ -4740,6 +5240,38 @@ mod tests {
         }
     }
 
+    /// The layout gives the panels three rows before it gives the status row
+    /// one. A short screen therefore holds no status row. The question of the
+    /// dialog must still take a row of each screen that holds a row. It takes
+    /// the status row while that row exists, and the last row of the screen at
+    /// every other height. ADR 0156 in `docs/contributor/adr` records the rule.
+    #[test]
+    fn the_question_of_the_dialog_takes_a_row_at_every_height_of_the_screen() {
+        let mut without_status = 0;
+        for variable_height in [0_u16, 1] {
+            for height in 1..=30_u16 {
+                let area = Rect::new(0, 0, 80, height);
+                let rows = split_screen(area, variable_height, |_| 0);
+                let row = dialog::question_row(rows.status, area);
+                assert_eq!(
+                    row,
+                    Rect::new(0, height - 1, 80, 1),
+                    "The question must take the last row at {height} rows with \
+                     {variable_height} rows of variables."
+                );
+                if rows.status.height == 0 {
+                    without_status += 1;
+                } else {
+                    assert_eq!(row, rows.status, "Height {height}.");
+                }
+            }
+        }
+        assert!(
+            without_status > 0,
+            "Some heights must hold no status row, or the test holds nothing."
+        );
+    }
+
     /// A panel that the renderer drops costs the person a panel. The bar costs
     /// only a row of text. The bar therefore leaves before the renderer drops
     /// a panel.
@@ -4852,7 +5384,7 @@ mod tests {
         let last = BarFacts::new(dash.time_range(), BAR_NOW, UTC);
         let events = vec![press(KeyCode::Left); 3];
         assert_eq!(
-            apply_events(events, &mut dash, &mut view),
+            apply_events(events, &mut dash, &mut view, &mut Dialog::Closed),
             Outcome::Applied(3)
         );
         let after = Facts {
@@ -5977,7 +6509,7 @@ mod footprint_tests {
     #[test]
     fn the_footprint_ends_at_the_last_cell_of_the_row() {
         let row = with_footprint(KEYS.to_string(), FOOTPRINT, 140);
-        assert_eq!(row, format!("{KEYS}{}{FOOTPRINT}", " ".repeat(25)));
+        assert_eq!(row, format!("{KEYS}{}{FOOTPRINT}", " ".repeat(21)));
         assert_eq!(cells(&row), 140);
         let buffer = drawn(&row, 140);
         assert_eq!(buffer[(139, 0)].symbol(), "i", "The last cell holds `i`.");
@@ -5987,38 +6519,38 @@ mod footprint_tests {
     #[test]
     fn the_short_form_ends_at_the_last_cell_of_the_row() {
         let row = with_footprint(KEYS.to_string(), FOOTPRINT, 100);
-        assert_eq!(row, format!("{KEYS}{}{SHORT}", " ".repeat(7)));
+        assert_eq!(row, format!("{KEYS}{}{SHORT}", " ".repeat(3)));
         assert_eq!(cells(&row), 100);
         let buffer = drawn(&row, 100);
         assert_eq!(buffer[(99, 0)].symbol(), "i", "The last cell holds `i`.");
         assert_eq!(buffer[(82, 0)].symbol(), "c", "The short form starts here.");
     }
 
-    /// The list of the keys takes 75 cells and the footprint takes 40 cells, so
-    /// the two and two spaces need 117 cells.
+    /// The list of the keys takes 79 cells and the footprint takes 40 cells, so
+    /// the two and two spaces need 121 cells.
     #[test]
     fn two_spaces_or_more_stand_between_the_status_text_and_the_whole_footprint() {
         assert_eq!(
-            with_footprint(KEYS.to_string(), FOOTPRINT, 117),
+            with_footprint(KEYS.to_string(), FOOTPRINT, 121),
             format!("{KEYS}  {FOOTPRINT}")
         );
         assert_eq!(
-            with_footprint(KEYS.to_string(), FOOTPRINT, 116),
+            with_footprint(KEYS.to_string(), FOOTPRINT, 120),
             format!("{KEYS}{}{SHORT}", " ".repeat(23)),
             "One space is not enough for the whole footprint, so the short form draws."
         );
     }
 
     /// The short form takes 18 cells, so the list of the keys, two spaces, and
-    /// the short form need 95 cells.
+    /// the short form need 99 cells.
     #[test]
     fn two_spaces_or_more_stand_between_the_status_text_and_the_short_form() {
         assert_eq!(
-            with_footprint(KEYS.to_string(), FOOTPRINT, 95),
+            with_footprint(KEYS.to_string(), FOOTPRINT, 99),
             format!("{KEYS}  {SHORT}")
         );
         assert_eq!(
-            with_footprint(KEYS.to_string(), FOOTPRINT, 94),
+            with_footprint(KEYS.to_string(), FOOTPRINT, 98),
             KEYS,
             "One space is not enough for the short form, so the footprint leaves."
         );
@@ -6026,16 +6558,16 @@ mod footprint_tests {
 
     #[test]
     fn the_whole_footprint_wins_when_it_fits_and_the_short_form_wins_when_only_it_fits() {
-        for width in 0..95 {
+        for width in 0..99 {
             let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
             assert_eq!(row, KEYS, "Width {width}.");
         }
-        for width in 95..117 {
+        for width in 99..121 {
             let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
             assert!(row.ends_with(SHORT), "Width {width}: {row}");
             assert!(!row.contains("thunderbox"), "Width {width}: {row}");
         }
-        for width in 117..=WIDEST {
+        for width in 121..=WIDEST {
             let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
             assert!(row.ends_with(FOOTPRINT), "Width {width}: {row}");
         }
@@ -6084,9 +6616,10 @@ mod footprint_tests {
     }
 
     /// The list of the keys, the hint of a row panel, and the hint of the full
-    /// screen take 102 cells. The row with the whole footprint then needs 144
-    /// cells, and the row with the short form needs 122 cells. ADR 0139 in
-    /// `docs/contributor/adr` added the hint of the full screen.
+    /// screen take 106 cells. The row with the whole footprint then needs 148
+    /// cells, and the row with the short form needs 126 cells. ADR 0139 in
+    /// `docs/contributor/adr` added the hint of the full screen, and ADR 0156
+    /// made the list of the keys 4 cells longer.
     #[test]
     fn the_hint_of_a_row_panel_takes_its_room_before_the_footprint() {
         let facts = StatusFacts {
@@ -6094,11 +6627,11 @@ mod footprint_tests {
             ..quiet()
         };
         assert_eq!(
-            status_row(&facts, 144),
+            status_row(&facts, 148),
             format!("{KEYS}  {ROW_KEY}  {FULL_SCREEN_KEY}  {FOOTPRINT}")
         );
         assert_eq!(
-            status_row(&facts, 143),
+            status_row(&facts, 147),
             format!(
                 "{KEYS}  {ROW_KEY}  {FULL_SCREEN_KEY}{}{SHORT}",
                 " ".repeat(23)
@@ -6106,11 +6639,11 @@ mod footprint_tests {
             "The hints stay, and the short form draws."
         );
         assert_eq!(
-            status_row(&facts, 122),
+            status_row(&facts, 126),
             format!("{KEYS}  {ROW_KEY}  {FULL_SCREEN_KEY}  {SHORT}")
         );
         assert_eq!(
-            status_row(&facts, 121),
+            status_row(&facts, 125),
             format!("{KEYS}  {ROW_KEY}  {FULL_SCREEN_KEY}"),
             "The hints stay, and the footprint leaves."
         );
@@ -6121,7 +6654,7 @@ mod footprint_tests {
     /// screen, the list with both hints, and a held window. A held window
     /// takes no hint, because its sentence ends the row.
     #[test]
-    fn the_form_of_the_footprint_changes_at_110_and_132_cells_and_at_122_and_144_with_a_row_panel()
+    fn the_form_of_the_footprint_changes_at_114_and_136_cells_and_at_126_and_148_with_a_row_panel()
     {
         let form = |facts: &StatusFacts<'_>, width| {
             let row = status_row(facts, width);
@@ -6143,7 +6676,7 @@ mod footprint_tests {
             ..quiet()
         };
         for (facts, short_at, whole_at) in
-            [(plain, 110, 132), (row_panel, 122, 144), (held, 113, 135)]
+            [(plain, 114, 136), (row_panel, 126, 148), (held, 113, 135)]
         {
             assert_eq!(form(&facts, short_at - 1), "none");
             assert_eq!(form(&facts, short_at), "short");
@@ -6260,16 +6793,16 @@ mod footprint_tests {
         let last = |width| status_row(&quiet(), width);
         assert_eq!(
             last(140),
-            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen          thunderbox footprint: cpu 0.8%  mem 24Mi"
+            "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen      thunderbox footprint: cpu 0.8%  mem 24Mi"
         );
         assert_eq!(
             last(100),
-            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen",
-            "The hint takes its room first, and the short form needs 110 cells."
+            "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen",
+            "The hint takes its room first, and the short form needs 114 cells."
         );
         assert_eq!(
             last(70),
-            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range",
+            "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range",
             "The list of the keys never leaves, and the terminal cuts it."
         );
     }
@@ -6288,6 +6821,9 @@ mod full_screen_row_tests {
     const SHORT: &str = "cpu 0.8%  mem 24Mi";
     /// The widest terminal that these tests measure.
     const WIDEST: u16 = 180;
+    /// The list of the keys of the full screen. It takes 85 cells.
+    const FULL_SCREEN_LIST: &str =
+        "esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range";
 
     /// Returns the facts of a row that holds no sentence.
     fn facts(row_panel: bool, full_screen: bool, footprint: &'static str) -> StatusFacts<'static> {
@@ -6330,12 +6866,12 @@ mod full_screen_row_tests {
     {
         assert_eq!(
             status_row(&facts(true, false, FOOTPRINT), 150),
-            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  \
-             enter fold  z full screen        thunderbox footprint: cpu 0.8%  mem 24Mi"
+            "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  \
+             enter fold  z full screen    thunderbox footprint: cpu 0.8%  mem 24Mi"
         );
         assert_eq!(
             status_row(&facts(false, false, ""), 150),
-            "q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  \
+            "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  \
              z full screen"
         );
     }
@@ -6358,7 +6894,7 @@ mod full_screen_row_tests {
 
     /// The hint of the full screen shows only while the row holds it. It
     /// follows the hint of a row panel when that hint shows. The list of the
-    /// keys takes 75 cells, so the hint shows from 90 cells, and from 102 cells
+    /// keys takes 79 cells, so the hint shows from 94 cells, and from 106 cells
     /// beside the hint of a row panel.
     #[test]
     fn the_hint_of_the_full_screen_shows_only_while_it_fits_at_every_width_from_0_to_180() {
@@ -6378,7 +6914,7 @@ mod full_screen_row_tests {
         }
         assert_eq!(
             shown,
-            [90, 102],
+            [94, 106],
             "The hint must first show at these widths."
         );
     }
@@ -6392,7 +6928,7 @@ mod full_screen_row_tests {
             for width in 0..=WIDEST {
                 assert_eq!(
                     status_row(&facts(row_panel, true, ""), width),
-                    format!("esc back  {KEYS}"),
+                    FULL_SCREEN_LIST,
                     "The row panel is {row_panel}, and the width is {width}."
                 );
             }
@@ -6403,14 +6939,14 @@ mod full_screen_row_tests {
     /// The test measures the smallest width of the short form and of the whole
     /// footprint for three status texts:
     ///
-    /// - the list of the keys and the hint of the full screen, 90 cells;
-    /// - the list and both hints, 102 cells;
+    /// - the list of the keys and the hint of the full screen, 94 cells;
+    /// - the list and both hints, 106 cells;
     /// - the list of the full screen, 85 cells.
     #[test]
     fn the_footprint_takes_its_three_results_after_the_hints_at_every_width_from_0_to_180() {
         for (row_panel, full_screen, short_at, whole_at) in [
-            (false, false, 110, 132),
-            (true, false, 122, 144),
+            (false, false, 114, 136),
+            (true, false, 126, 148),
             (true, true, 105, 127),
         ] {
             let facts = facts(row_panel, full_screen, FOOTPRINT);
@@ -6447,7 +6983,7 @@ mod full_screen_row_tests {
     }
 
     /// Each sentence keeps its rule on the full screen. The list of the keys
-    /// still gives way first, as a whole. The list of the full screen takes 10
+    /// still gives way first, as a whole. The list of the full screen takes 6
     /// cells more, so it gives way on a wider row than the list of the
     /// dashboard.
     #[test]
@@ -6458,7 +6994,7 @@ mod full_screen_row_tests {
         };
         assert_eq!(
             status_row(&error, 180),
-            format!("1 panel holds an error.    esc back  {KEYS}")
+            format!("1 panel holds an error.    {FULL_SCREEN_LIST}")
         );
         assert_eq!(
             status_row(&error, 111),
@@ -6482,7 +7018,7 @@ mod full_screen_row_tests {
         };
         assert_eq!(
             status_row(&small, 180),
-            format!("The terminal is too small for 1 panel.    esc back  {KEYS}")
+            format!("The terminal is too small for 1 panel.    {FULL_SCREEN_LIST}")
         );
     }
 }

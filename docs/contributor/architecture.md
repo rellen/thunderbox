@@ -292,11 +292,12 @@ The program registers a handler for `SIGHUP`, `SIGINT`, `SIGQUIT`, and
 `SIGTERM` before it changes the terminal. A handler is a function that the
 system calls when a signal comes. Each handler only sets a flag. The type
 `Signals` in `crates/thunderbox/src/stop.rs` holds the flags. `draw_loop` calls
-`stop::end_of_wake` at the end of each wake. The loop then ends as the key `q`
-ends it, and `run` restores the terminal. The exit code is 128 plus the number
-of the signal, and the key `q` returns 0. A second signal of the same kind ends
-the process at once. The example `full_embed` holds no such handler, because a
-signal belongs to the process of the program that embeds the crate.
+`stop::end_of_wake` at the end of each wake. The loop then ends as a key that
+stops the program ends it, and `run` restores the terminal. The exit code is
+128 plus the number of the signal, and a stop by a key returns 0. A signal asks
+nothing, also while the dialog of section 10 shows. A second signal of the same
+kind ends the process at once. The example `full_embed` holds no such handler,
+because a signal belongs to the process of the program that embeds the crate.
 [ADR 0151](adr/0151-the-program-restores-the-terminal-when-a-signal-stops-it.md)
 states the decision.
 
@@ -802,7 +803,8 @@ records the rule.
 The function `status_row` builds the status row from plain values, and it draws
 nothing. It writes the text of `status_text_of` first, then the hint of
 `with_row_key`, then the hint of `with_full_screen_key`, and then the footprint
-of the program. On the full screen, the list of the keys starts with `esc back`,
+of the program. In the dashboard, the list of the keys starts with
+`q/esc quit`. On the full screen, the list of the keys starts with `esc back`,
 and the row shows neither hint. `with_footprint` adds the
 footprint at the right end. It draws the whole footprint when the row holds the
 other texts, two spaces, and the whole footprint. Otherwise it draws the short
@@ -868,6 +870,19 @@ of the whole width. A change of the state starts a set of queries at once when
 a panel that the new screen draws holds a new point limit. The program keeps
 the rows of the dashboard on the full screen, so it reports the same area of
 the panels in both states. `screen_areas` of `main.rs` holds that rule.
+
+The program asks the person to confirm before it stops. In the dashboard, the
+keys `q` and `Esc` open a dialog. On the full screen, the key `q` opens it. The
+module `dialog` in `crates/thunderbox/src/dialog.rs` holds the state of the
+dialog, the rule of its keys, and the function that draws it. `apply_key`
+reads `Ctrl+C` first, so that key stops the program in every state. While the
+dialog shows, it takes each other key. `draw_frame` draws the dialog over the
+panels. When the area of the panels cannot hold the dialog, the status row
+shows the question in place of its other texts. A short terminal holds no
+status row, and the question then takes the last row of the terminal. The
+loop drives the runtime as before, so the queries still run while the dialog
+shows. The example
+`full_embed` holds no dialog. [ADR 0156](adr/0156-a-dialog-asks-the-person-to-confirm-before-the-program-stops.md) records the rules.
 
 ## 11. The libraries, the build, and the licence
 
@@ -975,6 +990,7 @@ documents of each feature that exists.
 | the time range | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/time-ranges.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0035, 0036, 0037, 0038, 0073, 0074, 0075, 0076, 0077, 0091, 0092 |
 | the field `clock`, which shows each time of day in the local time of the machine | [reference of the dashboard file](../user/reference/dashboard-file.md#field-clock), [how-to](../user/how-to/show-the-local-time.md), [time ranges](../user/reference/time-ranges.md#clock-of-a-dashboard), [command line](../user/reference/command-line.md#title-bar), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0137 |
 | the stop signals `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGTERM`, which restore the terminal and return 128 plus the number of the signal | [reference](../user/reference/command-line.md#stop-signals) | 0151 |
+| the dialog that asks the person to confirm before the program stops, and the hint `q/esc quit` | [reference](../user/reference/command-line.md#dialog-that-confirms-the-stop), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md#answer-the-dialog-on-a-small-terminal), [tutorial](../user/tutorials/watch-this-machine.md) | 0156 |
 | the key `f`, which makes a held window follow the clock behind the present moment | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/command-line.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0093 |
 | the variables | [how-to](../user/how-to/let-a-person-select-a-value.md), [reference](../user/reference/variables.md) | 0040, 0041, 0042, 0043, 0044 |
 | the legend pattern | [how-to](../user/how-to/name-each-series.md), [reference](../user/reference/legend-patterns.md) | 0017 |

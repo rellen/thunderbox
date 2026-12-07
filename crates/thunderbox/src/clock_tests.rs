@@ -513,7 +513,7 @@ fn the_status_row_of_a_local_held_window_keeps_its_text_beside_the_footprint_at_
 #[test]
 fn the_full_screen_row_names_the_local_held_window_before_the_key_esc() {
     let full = local_held(true, "");
-    let whole = format!("{LOCAL_SENTENCE}{GAP}{BACK_KEY}  {KEYS}");
+    let whole = format!("{LOCAL_SENTENCE}{GAP}{}", full_screen_keys());
     assert_eq!(cells(&whole), 185);
     assert_eq!(status_row(&full, 185), whole);
     assert_eq!(
@@ -538,11 +538,11 @@ fn the_full_screen_row_names_the_local_held_window_before_the_key_esc() {
     );
     let dashboard = local_held(false, "");
     assert_eq!(
-        status_row(&dashboard, 190),
+        status_row(&dashboard, 194),
         format!("{LOCAL_SENTENCE}{GAP}{KEYS}  {FULL_SCREEN_KEY}")
     );
     assert_eq!(
-        status_row(&dashboard, 189),
+        status_row(&dashboard, 193),
         format!("{LOCAL_SENTENCE}{GAP}{KEYS}"),
         "The hint of the key z leaves first."
     );

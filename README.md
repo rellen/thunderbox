@@ -41,9 +41,10 @@ Nix runs the program with no copy of this repository:
 nix run github:rellen/thunderbox
 ```
 
-Press `Tab` to select the next panel, and press `q` to stop the program. Press
-`z` to show the selected panel on the whole screen, and press `Esc` to show
-every panel again.
+Press `Tab` to select the next panel. Press `q` and then `y` to stop the
+program. The key `q` opens a dialog that asks you to confirm. Press `z` to show
+the selected panel on the whole screen, and press `Esc` to show every panel
+again.
 [The command line](docs/user/reference/command-line.md) lists every key.
 
 ## The documentation

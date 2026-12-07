@@ -3,9 +3,10 @@
 //! A signal that ends the process at once leaves the terminal in raw mode and
 //! on the alternate screen. The program therefore registers a handler for each
 //! signal of [`STOP_SIGNALS`] before it changes the terminal. The handler sets a
-//! flag and does nothing else. The draw loop reads the flags on each wake, and
-//! it ends as the key `q` ends it, so the program restores the terminal. ADR
-//! 0151 in `docs/contributor/adr` records the decision.
+//! flag and does nothing else. The draw loop reads the flags on each wake. A
+//! flag ends the loop on the same path as a key that stops the program, so the
+//! program restores the terminal. ADR 0151 in `docs/contributor/adr` records
+//! the decision.
 //!
 //! A system that is not Unix has no such signals. The program registers no
 //! handler there, and it behaves as it did before.
@@ -34,8 +35,8 @@ const STOP_SIGNALS: [i32; 4] = [
 /// Returns the code that the program returns after it stops for a signal.
 ///
 /// The code is 128 plus the number of the signal, as a shell reports a process
-/// that a signal ended. A script can then tell a signal from the key `q`, which
-/// returns 0.
+/// that a signal ended. A script can then tell a signal from a stop by a key,
+/// which returns 0.
 pub fn exit_code_of(signal: i32) -> i32 {
     128 + signal
 }

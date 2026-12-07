@@ -41,8 +41,9 @@ Every panel returns, and each one shows the data that it held. The cyan border
 stays on the last panel that the full screen showed. The program does not
 stop.
 
-The key `Esc` stops the program only while the screen shows every panel. The
-keys `q` and `Ctrl+C` stop the program on the full screen as well.
+In the dashboard, the key `Esc` opens the dialog that asks whether to stop the
+program. On the full screen, the key `q` opens that dialog, and the key
+`Ctrl+C` stops the program at once.
 
 ## Use the other keys
 

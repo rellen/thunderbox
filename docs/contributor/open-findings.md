@@ -137,9 +137,6 @@ The program holds the terminal in raw mode, so the terminal raises no signal.
 modifier at all. `README.md:494-497` names that example as the way to hold a
 whole dashboard.
 
-One more fact reaches no file. `Ctrl+Q` also stops the program, because
-`main.rs:389` reads `Char('q')` and tests no modifier.
-
 ## 6.6 One back quote can turn the lint script off for a whole file
 
 **defect**

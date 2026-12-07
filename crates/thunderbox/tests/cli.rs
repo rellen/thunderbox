@@ -19,6 +19,19 @@ use rustix::termios::{Winsize, tcsetwinsize};
 /// The longest time that a test lets the program run.
 const LIMIT: Duration = Duration::from_secs(30);
 
+/// The keys that stop the program. The key `q` opens the dialog that asks the
+/// person to confirm, and the key `y` confirms. ADR 0156 in
+/// `docs/contributor/adr` records the rule.
+const QUIT_KEYS: &[u8] = b"qy";
+
+/// The question of the dialog, as `crates/thunderbox/src/dialog.rs` writes it.
+const QUESTION: &str = "Do you want to quit thunderbox?";
+
+/// The longest time that a test waits for the frame of one key. The program
+/// draws the frame of a key in about 100 milliseconds. Another program can
+/// load the machine, so the limit is wide.
+const KEY_WAIT: Duration = Duration::from_secs(10);
+
 /// Returns the program that cargo built for this test.
 ///
 /// The command reads no input. The program starts in a new session, and that
@@ -221,9 +234,14 @@ fn the_program_returns_1_when_the_output_is_a_file_and_the_input_is_a_terminal()
     grantpt(&master).expect("The test must be able to grant the slave.");
     unlockpt(&master).expect("The test must be able to unlock the slave.");
     let name = ptsname(&master, Vec::new()).expect("The test must be able to name the slave.");
+    // The flag `CLOEXEC` closes this copy of the slave in each other program
+    // that starts. Another test can start a program at the same moment, and
+    // that program would otherwise hold the slave open. The master would then
+    // reach no end within the limit below. The program of this test still gets
+    // the slave, because its standard streams are new copies.
     let slave = rustix::fs::open(
         name.as_c_str(),
-        OFlags::RDWR | OFlags::NOCTTY,
+        OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
         Mode::empty(),
     )
     .expect("The test must be able to open the slave.");
@@ -756,14 +774,18 @@ impl Screen {
             .clone()
     }
 
-    /// Sends the key `q`, waits until the program ends, and returns every byte
-    /// that it wrote.
+    /// Sends the keys of [`QUIT_KEYS`], waits until the program ends, and
+    /// returns every byte that it wrote.
+    ///
+    /// One write sends the key `q` and the key `y` together. The program then
+    /// reads both keys in one wake, and it stops before it draws the dialog. A
+    /// test that counts the frames therefore counts no frame of the dialog.
     ///
     /// # Panics
     ///
     /// Panics when the program does not end, or when it ends with an error.
     fn stop(&mut self) -> Vec<u8> {
-        self.type_bytes(b"q");
+        self.type_bytes(QUIT_KEYS);
         let start = Instant::now();
         loop {
             if let Some(status) = self
@@ -774,7 +796,10 @@ impl Screen {
                 assert!(status.success(), "The program must end without an error.");
                 break;
             }
-            assert!(start.elapsed() < LIMIT, "The program must stop after q.");
+            assert!(
+                start.elapsed() < LIMIT,
+                "The program must stop after q and y."
+            );
             thread::sleep(Duration::from_millis(20));
         }
         // The reader thread may still hold the last bytes of the pipe.
@@ -978,7 +1003,7 @@ fn an_idle_dashboard_that_refreshes_each_second_draws_no_more_than_three_frames_
         screen.draws_more_than(settled, Duration::from_millis(400)),
         "The key Tab moves the selection, so the program must draw a frame at once."
     );
-    screen.type_bytes(b"q");
+    screen.stop();
 }
 
 /// Returns the rows that each cursor move of `frame` names. A row counts from
@@ -1252,7 +1277,7 @@ fn the_title_bar_is_the_first_row_and_the_first_panel_starts_one_row_lower() {
         rows[1]
     );
     assert!(
-        rows[23].starts_with("q quit"),
+        rows[23].starts_with("q/esc quit"),
         "The status row must stay in the last row. Row: {:?}",
         rows[23]
     );
@@ -1310,8 +1335,16 @@ fn the_title_padding_corners_draw_a_line_through_the_title_bar_and_the_field_non
 
 /// A dashboard that reads this machine. Its title bar shows the load average,
 /// and its status row shows the footprint of the program.
+///
+/// The dashboard refreshes each second, so its numbers never become 5 seconds
+/// old. For a dashboard with no refresh, the program adds the sentence
+/// `The numbers are 5 seconds old.` to the status row 5 seconds after the
+/// first answer. That sentence takes the room of the footprint at 160 columns
+/// and at 119 columns. A slow machine can take 5 seconds before a test reads
+/// the screen, and the test then fails.
 const MACHINE_DASHBOARD: &str = r#"
 title = "machine"
+refresh = "1s"
 
 [source.machine]
 kind = "sysinfo"
@@ -1362,7 +1395,7 @@ fn a_dashboard_that_reads_this_machine_shows_the_load_average_in_the_first_row_a
 
     let last = &rows[23];
     assert!(
-        last.contains("q quit"),
+        last.contains("q/esc quit"),
         "The status text must stay in the last row. Row: {last:?}"
     );
     let (before, footprint) = last
@@ -1394,22 +1427,28 @@ fn a_dashboard_that_reads_this_machine_shows_the_load_average_in_the_first_row_a
     );
 }
 
-/// A terminal of 115 columns holds the list of the keys, the hint of the full
+/// A terminal of 119 columns holds the list of the keys, the hint of the full
 /// screen, and two spaces. It holds the short form of the footprint, and it
 /// does not hold the label. The short form ends at the last cell of the row.
 /// The test checks the form of each part and not its value. ADR 0133 in
 /// `docs/contributor/adr` records the rule. ADR 0139 added the hint, which
 /// takes 15 cells before the footprint.
+///
+/// ADR 0156 made the list of the keys 4 cells longer, so the terminal of the
+/// test grew from 115 to 119 columns. The short form of the invented values
+/// `cpu 0.8%  mem 24Mi` then needs 114 columns. The values of this machine can
+/// take more cells than the invented values. The test therefore keeps 5 spare
+/// cells, as the terminal of 115 columns did before.
 #[test]
-fn a_terminal_of_115_columns_shows_the_short_form_of_the_footprint_with_no_label() {
+fn a_terminal_of_119_columns_shows_the_short_form_of_the_footprint_with_no_label() {
     let path = write_dashboard("machine-short.toml", MACHINE_DASHBOARD);
-    let screen = Screen::start(&path, 115, 24);
+    let screen = Screen::start(&path, 119, 24);
     screen.after_a_tick();
     let _ = std::fs::remove_file(&path);
-    let rows = screen.rows(115, 24);
+    let rows = screen.rows(119, 24);
     let last = &rows[23];
     assert!(
-        last.starts_with("q quit"),
+        last.starts_with("q/esc quit"),
         "The list of the keys must stay. Row: {last:?}"
     );
     for word in ["thunderbox", "footprint"] {
@@ -1459,7 +1498,7 @@ fn a_dashboard_that_reads_test_data_alone_shows_no_load_average_and_no_footprint
         );
     }
     assert!(
-        rows[23].contains("q quit"),
+        rows[23].contains("q/esc quit"),
         "The status text must stay in the last row. Row: {:?}",
         rows[23]
     );
@@ -1512,7 +1551,7 @@ fn the_key_z_shows_one_panel_title_and_esc_shows_every_title_again() {
         "{rows:?}"
     );
     assert!(
-        rows[23].starts_with("q quit") && rows[23].trim_end().ends_with("z full screen"),
+        rows[23].starts_with("q/esc quit") && rows[23].trim_end().ends_with("z full screen"),
         "The status row of the dashboard must name the key z. {rows:?}"
     );
 
@@ -1554,7 +1593,7 @@ fn the_key_z_shows_one_panel_title_and_esc_shows_every_title_again() {
         "The key Esc must show every panel again. {rows:?}"
     );
     assert!(
-        rows[23].starts_with("q quit") && rows[23].trim_end().ends_with("z full screen"),
+        rows[23].starts_with("q/esc quit") && rows[23].trim_end().ends_with("z full screen"),
         "The status row of the dashboard must return. {rows:?}"
     );
     assert!(
@@ -1877,8 +1916,8 @@ fn assert_restored(bytes: &[u8]) {
     );
 }
 
-/// The key `q` is the way that the program ends today. The test fixes the
-/// bytes that the signals must also write.
+/// The key `q` and the key `y` of the dialog are the way that a person ends
+/// the program. The test fixes the bytes that the signals must also write.
 #[test]
 fn the_key_q_ends_the_output_with_the_restore_of_the_terminal() {
     let path = write_dashboard("quit-restore.toml", QUIET_DASHBOARD);
@@ -1935,4 +1974,281 @@ fn the_signal_quit_restores_the_terminal_and_returns_131() {
         "The program must return 128 plus 3 and not end by the signal itself."
     );
     assert_restored(&bytes);
+}
+
+/// Returns `true` while the program runs.
+fn runs(screen: &mut Screen) -> bool {
+    screen
+        .child
+        .try_wait()
+        .expect("The test must be able to ask about the program.")
+        .is_none()
+}
+
+/// Returns the cells of the dialog on a screen of 80 by 24 cells.
+///
+/// The title bar takes the first row, and the status row takes the last row.
+/// The area of the panels therefore holds 22 rows from the row 1. The dialog of 35
+/// by 4 cells then starts at the column 22 of the row 10.
+fn dialog_cells(rows: &[String]) -> Vec<String> {
+    rows[10..14]
+        .iter()
+        .map(|row| row.chars().skip(22).take(35).collect())
+        .collect()
+}
+
+/// The key `q` opens the dialog in the middle of the area of the panels, and
+/// the program still runs. The key `n` closes the dialog. The key `q` opens it
+/// again, and the key `y` stops the program with the code 0. ADR 0156 in
+/// `docs/contributor/adr` records the rules.
+#[test]
+fn the_key_q_opens_the_dialog_n_closes_it_and_q_then_y_stops_the_program_with_the_code_0() {
+    let path = write_dashboard("quiet-dialog.toml", QUIET_DASHBOARD);
+    let mut screen = Screen::start(&path, 80, 24);
+    let started = screen.after_a_tick();
+    screen.type_bytes(b"q");
+    assert!(
+        screen.draws_more_than(started, KEY_WAIT),
+        "The key q must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(300));
+    let rows = screen.rows(80, 24);
+    let border = "─".repeat(33);
+    assert_eq!(
+        dialog_cells(&rows),
+        vec![
+            format!("╭{border}╮"),
+            "│ Do you want to quit thunderbox? │".to_string(),
+            "│ Press y to quit, or n to stay.  │".to_string(),
+            format!("╰{border}╯"),
+        ],
+        "The dialog must stand in the middle of the area of the panels. {rows:?}"
+    );
+    assert!(
+        rows[23].starts_with("q/esc quit"),
+        "The status row must stay. {rows:?}"
+    );
+    assert!(runs(&mut screen), "The key q must not stop the program.");
+
+    let shown = screen.frames();
+    screen.type_bytes(b"n");
+    assert!(
+        screen.draws_more_than(shown, KEY_WAIT),
+        "The key n must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(300));
+    let rows = screen.rows(80, 24);
+    assert!(
+        !rows.iter().any(|row| row.contains(QUESTION)),
+        "The key n must close the dialog. {rows:?}"
+    );
+    assert!(runs(&mut screen), "The key n must not stop the program.");
+
+    let closed = screen.frames();
+    screen.type_bytes(b"q");
+    assert!(
+        screen.draws_more_than(closed, KEY_WAIT),
+        "The key q must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(300));
+    let rows = screen.rows(80, 24);
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        rows.iter().any(|row| row.contains(QUESTION)),
+        "The key q must open the dialog again. {rows:?}"
+    );
+    screen.type_bytes(b"y");
+    let (status, bytes) = screen.ends();
+    assert_eq!(status.code(), Some(0), "The key y must return the code 0.");
+    assert_restored(&bytes);
+}
+
+/// A terminal of 34 columns is too narrow for the dialog, which takes 35
+/// cells. The status row then shows the short form of the question in place
+/// of its own text. A terminal of 4 rows leaves 3 rows to the panels, which is
+/// too low for the dialog. Its status row of 80 cells holds the complete
+/// sentences.
+#[test]
+fn a_terminal_too_small_for_the_dialog_shows_the_question_in_the_status_row() {
+    let path = write_dashboard("quiet-dialog-small.toml", QUIET_DASHBOARD);
+    let mut screen = Screen::start(&path, 34, 24);
+    let started = screen.after_a_tick();
+    screen.type_bytes(b"q");
+    assert!(
+        screen.draws_more_than(started, KEY_WAIT),
+        "The key q must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(300));
+    let rows = screen.rows(34, 24);
+    assert_eq!(
+        rows[23].trim_end(),
+        "Quit thunderbox? y quit  n stay",
+        "The status row must hold the short form. {rows:?}"
+    );
+    assert!(
+        !rows.iter().any(|row| row.contains("Do you want")),
+        "The terminal must hold no dialog. {rows:?}"
+    );
+
+    let narrow = screen.frames();
+    set_size(&screen.master, 80, 4);
+    assert!(
+        screen.draws_more_than(narrow, KEY_WAIT),
+        "A new size must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(300));
+    let rows = screen.rows(80, 4);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        rows[3].trim_end(),
+        "Do you want to quit thunderbox? Press y to quit, or n to stay.",
+        "The status row must hold the complete sentences. {rows:?}"
+    );
+    screen.type_bytes(b"y");
+    let (status, _) = screen.ends();
+    assert_eq!(status.code(), Some(0), "The key y must return the code 0.");
+}
+
+/// Opens the dialog on a short screen, and checks the last row of the screen.
+/// That row must hold the complete sentences of the question. The key `y` must
+/// then stop the program with the code 0.
+fn the_last_row_holds_the_question(dashboard: &std::path::Path, columns: u16, rows: u16) {
+    let mut screen = Screen::start(dashboard, columns, rows);
+    let started = screen.after_a_tick();
+    screen.type_bytes(b"q");
+    assert!(
+        screen.draws_more_than(started, KEY_WAIT),
+        "The key q must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(300));
+    let shown = screen.rows(usize::from(columns), usize::from(rows));
+    assert_eq!(
+        shown[usize::from(rows) - 1].trim_end(),
+        "Do you want to quit thunderbox? Press y to quit, or n to stay.",
+        "The last row of a screen of {columns} by {rows} cells must hold the question. \
+         {shown:?}"
+    );
+    screen.type_bytes(b"y");
+    let (status, _) = screen.ends();
+    assert_eq!(status.code(), Some(0), "The key y must return the code 0.");
+}
+
+/// The layout gives the panels three rows before it gives the status row one.
+/// A screen of 3 rows therefore holds no status row. The question then takes
+/// the last row of the screen, over the panels. A program that draws the
+/// question into a status row of no height shows no question. The person then
+/// cannot see why the keys do nothing. ADR 0156 in `docs/contributor/adr`
+/// records the rule.
+#[test]
+fn a_screen_of_three_rows_shows_the_question_in_its_last_row() {
+    let path = write_dashboard("quiet-dialog-three-rows.toml", QUIET_DASHBOARD);
+    the_last_row_holds_the_question(&path, 80, 3);
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A dashboard that declares a variable takes one more row for the row of the
+/// variables. A screen of 4 rows then holds no status row, and the question
+/// takes the last row of the screen. ADR 0156 in `docs/contributor/adr`
+/// records the rule.
+#[test]
+fn a_screen_of_four_rows_and_a_row_of_the_variables_shows_the_question_in_its_last_row() {
+    the_last_row_holds_the_question(std::path::Path::new(dashboard_variables()), 100, 4);
+}
+
+/// A stop signal asks nothing. It stops the program while the dialog shows,
+/// and the program returns 128 plus the number of the signal. ADR 0151 and
+/// ADR 0156 in `docs/contributor/adr` record the rules.
+#[test]
+fn the_signal_term_stops_the_program_while_the_dialog_shows_and_returns_143() {
+    let path = write_dashboard("dialog-term.toml", QUIET_DASHBOARD);
+    let mut screen = Screen::start(&path, 80, 24);
+    let started = screen.after_a_tick();
+    screen.type_bytes(b"q");
+    assert!(
+        screen.draws_more_than(started, KEY_WAIT),
+        "The key q must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(300));
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        screen.rows(80, 24).iter().any(|row| row.contains(QUESTION)),
+        "The key q must open the dialog."
+    );
+    screen.send(rustix::process::Signal::TERM);
+    let (status, bytes) = screen.ends();
+    assert_eq!(
+        status.code(),
+        Some(143),
+        "The program must return 128 plus 15."
+    );
+    assert_restored(&bytes);
+}
+
+/// Raw mode turns `Ctrl+C` into a key, so no signal comes from it. The key
+/// stops the program at once, with no dialog, and the program returns 0. ADR
+/// 0156 in `docs/contributor/adr` records the rule.
+#[test]
+fn the_key_control_c_stops_the_program_at_once_and_returns_0() {
+    let path = write_dashboard("dialog-control-c.toml", QUIET_DASHBOARD);
+    let mut screen = Screen::start(&path, 80, 24);
+    assert!(
+        screen.draws_more_than(0, LIMIT),
+        "The program must draw a first frame."
+    );
+    screen.type_bytes(b"\x03");
+    let (status, bytes) = screen.ends();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        status.code(),
+        Some(0),
+        "The key Ctrl+C must return the code 0."
+    );
+    assert!(
+        !String::from_utf8_lossy(&bytes).contains(QUESTION),
+        "The key Ctrl+C must open no dialog."
+    );
+    assert_restored(&bytes);
+}
+
+/// The queries still run while the dialog shows, so the panels behind it
+/// still change. The dashboard refreshes each second. Row 1 holds the title
+/// bar, row 2 holds the row of the variables, and row 32 holds the status
+/// row. The rows between them hold the panels, and the dialog stands still in
+/// the middle of them. A loop that stops its refresh while the dialog shows
+/// changes no row of the panels. ADR 0156 in `docs/contributor/adr` records
+/// the rule.
+#[test]
+fn the_queries_still_run_and_the_panels_still_change_while_the_dialog_shows() {
+    let rows = 32;
+    let mut screen = Screen::start(std::path::Path::new(dashboard_variables()), 110, rows);
+    let started = screen.after_a_tick();
+    screen.type_bytes(b"q");
+    assert!(
+        screen.draws_more_than(started, KEY_WAIT),
+        "The key q must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(300));
+    let from = screen.bytes().len();
+    thread::sleep(Duration::from_secs(4));
+    let frames = rows_of_each_frame(&screen.bytes()[from..]);
+    let panels = 3..usize::from(rows);
+    let changed = frames
+        .iter()
+        .filter(|written| written.iter().any(|row| panels.contains(row)))
+        .count();
+    assert!(
+        changed >= 2,
+        "{changed} frames changed a panel in 4 seconds while the dialog showed. The limit \
+         is 2."
+    );
+    assert!(
+        screen
+            .rows(110, usize::from(rows))
+            .iter()
+            .any(|row| row.contains(QUESTION)),
+        "The dialog must still show."
+    );
+    screen.type_bytes(b"y");
+    let (status, _) = screen.ends();
+    assert_eq!(status.code(), Some(0), "The key y must return the code 0.");
 }

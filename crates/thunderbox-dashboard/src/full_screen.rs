@@ -49,8 +49,10 @@ use crate::view::Key;
 /// does not show.
 ///
 /// The function answers no other key. `Esc` therefore reaches the program
-/// while the screen shows every panel, and the program then stops. A program
-/// that wants another map ignores this function.
+/// while the screen shows every panel, and the program decides what the
+/// key does. The program `thunderbox` then opens the dialog of ADR 0156 in
+/// `docs/contributor/adr`, and the example `full_embed` stops. A program that
+/// wants another map ignores this function.
 ///
 /// The caller also passes the panel of a state `Some(panel)` to
 /// [`crate::DashboardView::select`]. The selection then follows the panel on
@@ -225,7 +227,7 @@ grid = { x = 0, y = 14, w = 24, h = 6 }
     }
 
     /// Outside the full screen the key `Esc` belongs to the program, and the
-    /// program stops.
+    /// program decides what the key does.
     #[test]
     fn esc_in_the_dashboard_leaves_the_key_to_the_program() {
         let dash = dashboard();

@@ -90,7 +90,7 @@ dashboard, with the error
 [Give the Prometheus source a CA file](../how-to/give-the-prometheus-source-a-ca-file.md)
 when you see that error.
 
-5. Press `q` to stop the program.
+5. Press `q` and then `y` to stop the program.
 
 ## Step 3: Count the addresses that answer
 
@@ -125,7 +125,7 @@ chart shows the values that the server keeps for that hour.
 
 The time range returns to the 30 minutes that the file states.
 
-3. Press `q` to stop the program.
+3. Press `q` and then `y` to stop the program.
 
 ## What you did
 

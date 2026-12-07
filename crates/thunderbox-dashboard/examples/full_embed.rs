@@ -27,6 +27,12 @@
 //! `[[variable]]` table to the text below reads that row, and the three keys
 //! then work.
 //!
+//! The example holds no dialog that asks a person to confirm before it stops.
+//! The key `q` stops it at once in each state. The key `Esc` stops it at once
+//! while the screen shows every panel. The program `thunderbox` opens such a
+//! dialog, and ADR 0156 in `docs/contributor/adr` states why the example does
+//! not.
+//!
 //! The example holds no handler for a signal. A stop signal belongs to the
 //! process, and a program that embeds the crate decides what it does with a
 //! signal. The program `thunderbox` registers a handler for `SIGTERM`, `SIGHUP`,
@@ -133,6 +139,33 @@ legend = "disk {{series}}"
 /// once. A wake that finds no change draws no frame. The loop waits for a
 /// shorter time when a refresh is due sooner.
 const WAKE: Duration = Duration::from_millis(100);
+
+/// The row of the keys while the screen shows every panel.
+///
+/// This text is a copy of `KEYS` of `crates/thunderbox/src/main.rs`, character
+/// for character. In this state the keys `q` and `Esc` stop the example at
+/// once, so the hint `q/esc quit` is true here as well.
+const KEYS: &str =
+    "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range";
+
+/// The row of the keys while one panel fills the whole area of thunderbox.
+///
+/// This text is a copy of the list that `full_screen_keys` of
+/// `crates/thunderbox/src/main.rs` builds, character for character. In this
+/// state the key `Esc` shows every panel again, and only the key `q` stops the
+/// example. The row therefore starts with `esc back`, as the row of the
+/// program `thunderbox` does.
+const FULL_SCREEN_KEYS: &str =
+    "esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range";
+
+/// Returns the row of the keys for the state of the screen.
+///
+/// This crate cannot depend on the crate that holds the two lists of the
+/// program `thunderbox`, so no test compares the copies with them. Change the
+/// copies and the lists together.
+fn keys_text(full_screen: bool) -> &'static str {
+    if full_screen { FULL_SCREEN_KEYS } else { KEYS }
+}
 
 /// Returns the time that the loop waits for its first event.
 ///
@@ -350,16 +383,10 @@ async fn run() -> io::Result<()> {
                     view.render(dashboard, &snapshot, middle, buf);
                     panel_area = middle.as_size();
 
-                    // This text is a copy of `KEYS` of
-                    // `crates/thunderbox/src/main.rs`, character for character.
-                    // This crate cannot depend on the crate that holds that
-                    // constant, so no test compares the two. Change both texts
-                    // together.
+                    // The row of the keys follows the state of the screen,
+                    // because the key `Esc` does other work on the full screen.
                     frame.render_widget(
-                        Paragraph::new(
-                            "q quit  tab next panel  m marker  r refresh  \
-                             arrows move  -+ width  0 range",
-                        ),
+                        Paragraph::new(keys_text(snapshot.full_screen.is_some())),
                         bottom,
                     );
                 })?;
@@ -700,6 +727,29 @@ mod tests {
             waits,
             vec![WAKE, Duration::ZERO, Duration::ZERO, Duration::ZERO],
             "Only the first call waits."
+        );
+    }
+
+    /// On the full screen, the key `Esc` shows every panel again, and only the
+    /// key `q` stops the example. The row of that screen must therefore start
+    /// with `esc back  q quit`, as the row of the program `thunderbox` does.
+    /// The row of the dashboard names both keys that stop the example. ADR
+    /// 0156 in `docs/contributor/adr` records the rule.
+    #[test]
+    fn the_row_of_the_keys_names_esc_back_on_the_full_screen_and_q_esc_quit_in_the_dashboard() {
+        let (dashboard, full) = (keys_text(false), keys_text(true));
+        assert!(
+            dashboard.starts_with("q/esc quit  "),
+            "The row of the dashboard must start with q/esc quit. Row: {dashboard:?}"
+        );
+        assert!(
+            full.starts_with("esc back  q quit  "),
+            "The row of the full screen must start with esc back and q quit. Row: {full:?}"
+        );
+        assert_eq!(
+            full.strip_prefix("esc back  q quit"),
+            dashboard.strip_prefix("q/esc quit"),
+            "The two rows must name the same keys after the first hints."
         );
     }
 

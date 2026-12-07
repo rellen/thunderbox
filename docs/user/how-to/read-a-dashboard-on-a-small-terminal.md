@@ -40,6 +40,27 @@ Do one of these steps:
   [Show one panel on the whole screen](show-one-panel-on-the-whole-screen.md)
   gives the steps.
 
+## Answer the dialog on a small terminal
+
+The key `q` opens a dialog that asks whether to stop the program. The dialog
+needs an area of the panels of 35 by 4 cells. A smaller area cannot hold it,
+and the status row then shows the question in place of its other texts. A
+terminal of 34 columns shows this row:
+
+```
+Quit thunderbox? y quit  n stay
+```
+
+1. Press `y` to stop the program, or press `n` to keep it open.
+
+The status row writes the complete sentences
+`Do you want to quit thunderbox? Press y to quit, or n to stay.` when they fit.
+A terminal of fewer than 4 rows holds no status row. For a dashboard that
+declares a variable, the limit is 5 rows. The question then takes the last row
+of the terminal, over the panels.
+[The command line](../reference/command-line.md#dialog-that-confirms-the-stop)
+lists every key of the dialog.
+
 ## Calculate the height that a panel needs
 
 This calculation is correct for a dashboard file that holds no row panel.

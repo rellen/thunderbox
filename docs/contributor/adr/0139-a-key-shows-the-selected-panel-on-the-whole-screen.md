@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0156](0156-a-dialog-asks-the-person-to-confirm-before-the-program-stops.md) replaces the rule for the keys that stop the program and the rule for the list of the keys of the full screen. |
 | Recorded | 2026-12-03 |
 | Source | new |
 | Code | `crates/thunderbox-dashboard/src/full_screen.rs`, `fill_panel` and `places_of_screen` in `crates/thunderbox-dashboard/src/grid.rs`, `DashboardRuntime::set_full_screen` and `limits_for` in `crates/thunderbox-dashboard/src/runtime.rs`, `Snapshot::full_screen` in `crates/thunderbox-dashboard/src/snapshot.rs`, `DashboardView::render`, `DashboardView::dropped_panels`, `DashboardView::select`, and `Key::Esc` in `crates/thunderbox-dashboard/src/view.rs`, `crates/thunderbox-dashboard/examples/full_embed.rs`, `apply_key`, `translate`, `screen_areas`, `status_text_of`, `with_full_screen_key`, `status_row`, `FULL_SCREEN_KEY`, `BACK_KEY`, and `HELP` in `crates/thunderbox/src/main.rs` |

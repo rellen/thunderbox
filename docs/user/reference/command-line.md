@@ -53,8 +53,9 @@ The program reads its arguments with these rules:
 | `-h`, `--help` | The program writes the help text to the standard output, and it stops. It opens no terminal screen. |
 | `-V`, `--version` | The program writes `thunderbox` and its version to the standard output, and it stops. This workspace holds the version `0.0.0`. |
 
-The help text lists the usage, the argument `FILE`, the options, and the keys.
-The block `Usage:` also states that the argument `--` ends the options:
+The help text lists the usage, the argument `FILE`, the options, the keys, and
+the keys of the dialog that confirms the stop. The block `Usage:` also states
+that the argument `--` ends the options:
 
 ![The program writes its help text. The block Usage states that the argument -- ends the options.](../../media/help.gif)
 
@@ -62,7 +63,7 @@ The block `Usage:` also states that the argument `--` ends the options:
 
 | code | condition |
 |---|---|
-| `0` | A person stopped the program with a key. The options `--help` and `--version` also return this code. They return it when the standard output is a closed pipe, as in `thunderbox --help \| head -1`. |
+| `0` | A person stopped the program with a key. The keys `y`, `Enter`, and `q` of the dialog return this code, and so does the key `Ctrl+C`. The options `--help` and `--version` also return this code. They return it when the standard output is a closed pipe, as in `thunderbox --help \| head -1`. |
 | `1` | The program stopped with an error. The program also returns 1 when its standard output is not a terminal. Each error of the command line returns 1 as well. The next two sections list the errors that a person meets most often. |
 | `129` | The signal `SIGHUP` stopped the program. The terminal sends this signal when it closes. |
 | `130` | The signal `SIGINT` stopped the program. The command `kill -INT` sends it. |
@@ -74,12 +75,14 @@ The block `Usage:` also states that the argument `--` ends the options:
 
 A signal is a message that the system sends to a program. The program stops
 for each of the signals `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGTERM`. It
-restores the terminal first, in the same way as after the key `q`. The terminal
-then leaves raw mode and the alternate screen, and it shows the cursor again.
-The program needs at most one tenth of a second to read the signal.
+restores the terminal first, in the same way as after a key that stops the
+program. The terminal then leaves raw mode and the alternate screen, and it
+shows the cursor again. The program needs at most one tenth of a second to read
+the signal. A signal asks nothing, also while the dialog that confirms the stop
+shows.
 
 The exit code of such a stop is 128 plus the number of the signal. A script can
-therefore tell a signal from the key `q`, which returns 0.
+therefore tell a signal from a stop by a key, which returns 0.
 
 A second signal of the same kind ends the program at once, with the same code.
 The program then leaves the terminal as it is. Use the second signal only when
@@ -141,9 +144,9 @@ three keys, and it uses them inside the dashboard.
 
 | key | what the key does |
 |---|---|
-| `q` | Stop the program. |
-| `Esc` | Stop the program. On the full screen, show every panel again, and keep the program open. |
-| `Ctrl+C` | Stop the program. |
+| `q` | Show the dialog that asks whether to stop the program. The section [Dialog that confirms the stop](#dialog-that-confirms-the-stop) states its keys. |
+| `Esc` | Show the dialog that asks whether to stop the program. On the full screen, show every panel again, and keep the program open. |
+| `Ctrl+C` | Stop the program at once. No dialog opens. |
 | `r` | Run the queries again. The key stops a set of queries that still runs, and it starts a new set at once. |
 | `Left` | Move the time range back by half of its width. |
 | `Right` | Move the time range forward by half of its width. |
@@ -165,9 +168,10 @@ states its rules.
 The crate `thunderbox-dashboard` holds the rule of each key of this table from
 `Left` to `Shift+Tab`. It also holds the rule of `Esc` on the full screen. The
 functions `full_screen_key`, `time_key`, `variable_key`, and `row_key` hold
-those rules. The program keeps `q`, `Ctrl+C`, and `r` first. It passes each
-other key to `full_screen_key`. A key that this function does not take stops
-the program when the key is `Esc`. The program passes each other key to
+those rules. The program reads `Ctrl+C` first. While the dialog shows, the
+dialog takes each other key. The program then keeps `q` and `r`. It passes each
+other key to `full_screen_key`. A key that this function does not take opens
+the dialog when the key is `Esc`. The program passes each other key to
 `time_key`, `variable_key`, and `row_key`, in that order. A key that no
 function takes then reaches the type `DashboardView`. The page
 [The crates](crates.md) lists these items.
@@ -265,6 +269,49 @@ The page [The row panel](panels/row.md) states the rules of a row panel.
 [ADR 0139](../../contributor/adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md)
 records the rules.
 
+### Dialog that confirms the stop
+
+The key `q` opens a dialog in the middle of the area of the panels. In the
+dashboard, the key `Esc` opens it as well. The dialog asks whether to stop the
+program:
+
+```
+╭─────────────────────────────────╮
+│ Do you want to quit thunderbox? │
+│ Press y to quit, or n to stay.  │
+╰─────────────────────────────────╯
+```
+
+| key | what the key does in the dialog |
+|---|---|
+| `y`, `Enter`, `q` | Stop the program. The program returns the code 0. |
+| `n`, `Esc` | Close the dialog. The dashboard stays as it was. |
+| `Ctrl+C` | Stop the program. |
+| each other key | The key does nothing. |
+
+The dialog follows these rules:
+
+- The dialog stands over the panels. Its border is cyan, as the border of the
+  selected panel is. The title bar and the status row keep their rows.
+- The queries still run while the dialog shows. Each panel behind the dialog
+  draws each new answer.
+- The keys `n` and `Esc` keep the selection, the full screen, the time range,
+  the marker, and the value of each variable.
+- The key `Ctrl+C` stops the program at once in every state, and it opens no
+  dialog. A stop signal also asks nothing.
+- The dialog takes 35 by 4 cells. An area of the panels that is narrower than
+  35 cells or lower than 4 rows cannot hold it. The status row then shows the
+  question in place of its other texts, as in
+  `Do you want to quit thunderbox? Press y to quit, or n to stay.`
+- The row writes the short form `Quit thunderbox? y quit  n stay` when the
+  complete text does not fit. The keys stay the same. A terminal of less than 31
+  columns cuts the end of the short form.
+- A terminal of fewer than 4 lines holds no status row, because the panels take
+  their 3 lines first. For a dashboard that declares a variable, the limit is 5
+  lines. The question then takes the last line of the terminal, over the panels.
+
+[ADR 0156](../../contributor/adr/0156-a-dialog-asks-the-person-to-confirm-before-the-program-stops.md) records the rules.
+
 ## Parts of the screen
 
 The program divides the terminal into four parts, from the top to the bottom:
@@ -276,7 +323,9 @@ The program divides the terminal into four parts, from the top to the bottom:
    for a dashboard that declares a variable.
 3. The panels take every other line. The program asks for 3 lines or more for
    this part. On the full screen, one panel takes this whole part.
-4. The status row takes the last line.
+4. The status row takes the last line. A terminal of fewer than 4 lines holds
+   no status row, because the panels take their 3 lines first. For a
+   dashboard that declares a variable, the limit is 5 lines.
 
 ## Title bar
 
@@ -433,7 +482,7 @@ stands at the right end of the row. The section
 | 4 | `The dashboard waits for an answer.` | A set of queries has waited for 1 second or more. |
 | 5 | `The panels hold START to END UTC. Press f to follow the clock behind, or 0 to return.` or `The panels show WIDTH that ended DISTANCE ago. Press f to hold, or 0 to return.` | The window ends before the present moment. A held range gets the first text, and a following range gets the second text. The text `The panels hold 14:00:00 to 14:02:00 UTC. Press f to follow the clock behind, or 0 to return.` is an example of the first, and `The panels show 5 minutes that ended 1 hour ago. Press f to hold, or 0 to return.` is an example of the second. The row writes the short form `Held 14:00:00 to 14:02:00. f follows, 0 returns.` of the first text, and the short form `f holds, 0 returns.` of the last sentence of the second text, when the complete text does not fit. A dashboard that states `clock = "local"` writes the first text in local time, with the offset from UTC in place of the letters `UTC`. The section [Held window on a local clock](#held-window-on-a-local-clock) states both forms. |
 | 6 | `The numbers are N seconds old.` | The answers on the screen come from a set of queries that started 5 seconds ago or more. |
-| 7 | `q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range` or `esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range` | The row always writes a list of the keys. The full screen gets the second list, and the dashboard gets the first. |
+| 7 | `q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range` or `esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range` | The row always writes a list of the keys. The full screen gets the second list, and the dashboard gets the first. |
 
 The renderer is the part of thunderbox that draws the panels. It drops a panel
 that is under 3 cells wide or under 3 cells high. It also drops a row panel that
@@ -449,11 +498,17 @@ The form of a following range writes each length of time in one unit. The unit
 is seconds, minutes, hours, or days. The row selects the unit from the length,
 and it rounds the count to a whole number.
 
+While the dialog that confirms the stop shows, the row keeps these texts. On a
+terminal that is too small for the dialog, the row shows the question of the
+dialog in place of every text. The section
+[Dialog that confirms the stop](#dialog-that-confirms-the-stop) states the
+rule.
+
 ### Rules of the width of the status row
 
 - The row drops the last text while the row is wider than the terminal. It
   never drops the first text.
-- The list of the keys holds 75 characters, so it fits a terminal of 80
+- The list of the keys holds 79 characters, so it fits a terminal of 80
   columns.
 - The sentence of a window in the past names the keys `f` and `0` already. The
   row therefore keeps no list of the keys beside that sentence when the row is
@@ -466,12 +521,12 @@ and it rounds the count to a whole number.
 - For a dashboard that holds a row panel, the row adds the hint `enter fold`
   after the list of the keys. Two spaces stand before the hint.
 - The row adds the hint `enter fold` only while the row ends with the list of
-  the keys. The longer row must also fit. The list and the hint need 87
+  the keys. The longer row must also fit. The list and the hint need 91
   columns.
 - The row adds the hint `z full screen` after the list of the keys, and after
   the hint `enter fold` when that hint shows. Two spaces stand before the hint.
-  The longer row must also fit. The list and the hint need 90 columns. The list
-  and both hints need 102 columns.
+  The longer row must also fit. The list and the hint need 94 columns. The list
+  and both hints need 106 columns.
 - On the full screen, the row adds neither hint. The list of the keys starts
   with `esc back`, and it holds 85 characters. A terminal of 80 columns
   therefore cuts the end of that list when the list is the only text of the
@@ -517,14 +572,14 @@ for a dashboard that declares a data source of the kind `sysinfo`. This row is
 an example at a width of 140 cells. The numbers are invented:
 
 ```
-q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen          thunderbox footprint: cpu 0.8%  mem 24Mi
+q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen      thunderbox footprint: cpu 0.8%  mem 24Mi
 ```
 
 This row is the same example at a width of 115 cells. The row holds the short
 form, because the whole footprint does not fit:
 
 ```
-q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen       cpu 0.8%  mem 24Mi
+q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen   cpu 0.8%  mem 24Mi
 ```
 
 This row is the same example on the full screen, at a width of 140 cells:
@@ -562,9 +617,9 @@ The footprint follows these rules:
   It ends at the last cell of the row, and it takes the style of the row.
 - The footprint of the example takes 40 columns. The hints of the keys take
   their room before the footprint. The list of the keys, the hint
-  `z full screen`, and the short form need 110 columns. With the whole
-  footprint, they need 132 columns. With the hint `enter fold` as well, they
-  need 122 columns and 144 columns. On the full screen, they need 105 columns
+  `z full screen`, and the short form need 114 columns. With the whole
+  footprint, they need 136 columns. With the hint `enter fold` as well, they
+  need 126 columns and 148 columns. On the full screen, they need 105 columns
   and 127 columns.
 - The program measures the width in cells. A wide character takes two cells.
 - A dashboard that reads test data alone or Prometheus alone shows no
@@ -580,6 +635,7 @@ The footprint follows these rules:
 records the rule. [ADR 0133](../../contributor/adr/0133-the-footprint-of-the-program-takes-a-short-form-on-a-narrow-terminal.md)
 records the short form. [ADR 0139](../../contributor/adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md)
 records the hint `z full screen` and the list of the full screen.
+[ADR 0156](../../contributor/adr/0156-a-dialog-asks-the-person-to-confirm-before-the-program-stops.md) records the hint `q/esc quit` and the widths of this section.
 
 ## Pages that give the reason
 
@@ -595,3 +651,5 @@ records the hint `z full screen` and the list of the full screen.
   states why the program binds `Enter` and `Space`.
 - [Architecture decision record 0139](../../contributor/adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md)
   states why the program binds `z` and `Esc` for the full screen.
+- [Architecture decision record 0156](../../contributor/adr/0156-a-dialog-asks-the-person-to-confirm-before-the-program-stops.md)
+  states why the program asks the person to confirm before it stops.

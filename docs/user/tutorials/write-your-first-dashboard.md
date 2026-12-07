@@ -60,7 +60,7 @@ The file tells thunderbox these things:
 - The table `[[panel.target]]` asks the data source `test` for the signal
   `sine`.
 
-5. Press `q` to stop the program.
+5. Press `q` and then `y` to stop the program.
 
 ## Step 2: Put a number beside the chart
 
@@ -84,7 +84,7 @@ The file tells thunderbox these things:
 The chart now uses two thirds of the width. A stat panel uses the last third,
 and it shows the most recent value of the wave as one large number.
 
-4. Press `q` to stop the program.
+4. Press `q` and then `y` to stop the program.
 
 ## Step 3: Colour the number
 
@@ -109,7 +109,7 @@ number keeps the colour of its series.
 A `[[panel.threshold]]` table belongs to the `[[panel]]` table above it. These
 two thresholds therefore belong to the stat panel.
 
-4. Press `q` to stop the program.
+4. Press `q` and then `y` to stop the program.
 
 ## Step 4: Add a second row
 
@@ -135,7 +135,7 @@ A meter now stands below the two panels, across the whole width. The two panels
 above start at row 0 of the grid and hold 8 rows, so the meter starts at row 8.
 The signal `random_walk` rises and falls slowly.
 
-3. Press `q` to stop the program.
+3. Press `q` and then `y` to stop the program.
 
 ## Step 5: Show three series, and name each one
 
@@ -153,7 +153,7 @@ The field `legend` holds a pattern, which builds the name of each series. The
 data source `testdata` gives each series the label `series`, with the values
 `0`, `1`, and `2`. The text `{{series}}` writes the value of that label.
 
-5. Press `q` to stop the program.
+5. Press `q` and then `y` to stop the program.
 
 Your file now holds this text:
 
