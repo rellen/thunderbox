@@ -792,12 +792,26 @@ fn the_grid_of_the_cores_lets_the_temperature_chart_shrink_for_the_load_chart() 
     );
 }
 
-/// Returns the widths of the runs of braille characters in a line. A chart is
-/// one run, and a space or a letter ends it.
-fn chart_runs(line: &str) -> Vec<usize> {
-    line.split(|c: char| !('\u{2800}'..='\u{28ff}').contains(&c))
-        .filter(|run| !run.is_empty())
-        .map(|run| run.chars().count())
+/// Returns the width of each chart of a row of the grid `core charts`.
+///
+/// A chart starts at the first character of a run of braille characters. The
+/// newest cell of a chart can stay blank, because the chart moves by whole
+/// cells (ADR 0158 in `docs/contributor/adr`). The function therefore reads
+/// the end of the value after the chart, and not the end of the run. A gap of
+/// one cell stands before each value. The value of the load takes 4 cells and
+/// ends with `%`. The value of the temperature takes 5 cells and ends with
+/// `°C`.
+fn chart_widths(line: &str) -> Vec<usize> {
+    let cells: Vec<char> = line.chars().collect();
+    let is_dot = |i: usize| ('\u{2800}'..='\u{28ff}').contains(&cells[i]);
+    (0..cells.len())
+        .filter(|&i| is_dot(i) && (i == 0 || !is_dot(i - 1)))
+        .filter_map(|start| {
+            let end = (start..cells.len())
+                .find(|&i| cells[i] == '%' || (cells[i] == 'C' && i > 0 && cells[i - 1] == '°'))?;
+            let value = if cells[end] == '%' { 4 } else { 5 };
+            Some(end - start - value)
+        })
         .collect()
 }
 
@@ -815,7 +829,7 @@ async fn the_load_chart_takes_three_quarters_of_the_charts_and_the_temperature_c
         lines[top + 1].clone()
     };
     let row = first_row(draw_with_cores_and_width(8, 110).await);
-    let runs = chart_runs(&row);
+    let runs = chart_widths(&row);
     assert_eq!(runs.len(), 4, "{row}");
     // The line between the two columns makes the gap 3 cells wide, so a cell is
     // 52 cells wide. The label takes 2 cells, the two values take 9, and four
@@ -826,7 +840,7 @@ async fn the_load_chart_takes_three_quarters_of_the_charts_and_the_temperature_c
     // A terminal of 20 cells holds one column of 18 cells. The five parts
     // need 4 cells for each chart, and the temperature chart has no room.
     let row = first_row(draw_with_cores_and_width(4, 20).await);
-    assert_eq!(chart_runs(&row), vec![4], "{row}");
+    assert_eq!(chart_widths(&row), vec![4], "{row}");
     assert!(row.contains("C0") && row.contains("°C"), "{row}");
 }
 

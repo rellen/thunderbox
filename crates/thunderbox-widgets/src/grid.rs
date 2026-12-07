@@ -98,9 +98,11 @@ pub enum GridPart<'a> {
         /// field.
         min_width: Option<u16>,
     },
-    /// A chart of one row. The chart takes the colour of the gradient at the
-    /// last number of the series. A chart with no gradient takes the colour of
-    /// the threshold that the last number reaches.
+    /// A chart of one row. Each character of the chart takes the colour of the
+    /// gradient at its own value. A chart with no gradient gives each
+    /// character the colour of the threshold that its value reaches. The chart
+    /// moves by whole cells, so a character keeps its colour while the window
+    /// moves (ADR 0117 and ADR 0158 in `docs/contributor/adr`).
     Chart {
         /// The name of the target that gives the series.
         target: &'a str,
@@ -113,9 +115,10 @@ pub enum GridPart<'a> {
         /// The thresholds that change the colour of the chart. The chart
         /// reads no threshold when it states a gradient.
         thresholds: &'a [Threshold],
-        /// The gradient that colours the whole chart by its last number. The
-        /// range is `min` and `max`, and then the smallest and the largest last
-        /// number of all the cells. The field `None` gives no gradient.
+        /// The gradient that colours each character of the chart by its own
+        /// value. The range is `min` and `max`, and then the smallest and the
+        /// largest last number of all the cells. The field `None` gives no
+        /// gradient.
         gradient: Option<&'a Gradient>,
         /// The fixed width of the chart, in cells. The field `None` leaves the
         /// width to `flex`.
@@ -2362,13 +2365,15 @@ mod tests {
         // The panel is 15 cells wide. The label takes 2 cells and the gap 1,
         // so the chart takes 10 cells: 20 columns of dots. The window of 20
         // seconds then holds one second in each column. The data source holds
-        // one point each 4 seconds, from the first column to the last.
+        // one point each 4 seconds, from the first column to the last. The
+        // end of the window lies in the last column of a cell, because the
+        // chart moves by whole cells (ADR 0158 in docs/contributor/adr).
         let window = TimeWindow {
-            from: 1_000_337,
-            to: 1_020_337,
-            now: 1_020_337,
+            from: 999_337,
+            to: 1_019_337,
+            now: 1_019_337,
         };
-        let frames = [one_core((0..5).map(|k| 1_001_000 + 4_750 * k).collect())];
+        let frames = [one_core((0..5).map(|k| 1_000_000 + 4_750 * k).collect())];
         let targets = [Some("load")];
         let parts = label_and_chart();
         let theme = Theme::default();
@@ -2387,14 +2392,14 @@ mod tests {
     #[test]
     fn a_chart_with_a_window_leaves_the_time_before_its_first_point_empty() {
         let window = TimeWindow {
-            from: 1_000_337,
-            to: 1_020_337,
-            now: 1_020_337,
+            from: 999_337,
+            to: 1_019_337,
+            now: 1_019_337,
         };
         // Two points cover the last 6 seconds of the window, so the chart
         // draws in its last 3 cells alone. A panel with no window would draw
         // them in the last cell.
-        let frames = [one_core(vec![1_015_000, 1_020_000])];
+        let frames = [one_core(vec![1_014_000, 1_019_000])];
         let targets = [Some("load")];
         let parts = label_and_chart();
         let theme = Theme::default();

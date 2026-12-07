@@ -61,6 +61,8 @@ mod axis;
 mod bands;
 mod bar;
 mod bargauge;
+#[cfg(test)]
+mod cell_colour_tests;
 mod cells;
 mod cellvalue;
 mod clock;

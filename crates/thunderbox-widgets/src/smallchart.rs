@@ -180,20 +180,26 @@ impl<'a> Series<'a> {
 
     /// Returns the column of dots and the value of each point that a row draws.
     ///
-    /// The row holds `room` columns of dots, and the list keeps the order of
-    /// the points. Column 0 is the left edge of the row. A series that knows
-    /// its moments takes the column of each moment from a grid of time. That
-    /// grid does not move with the window (ADR 0113 in `docs/contributor/adr`).
-    /// The list then also holds the nearest point on each side of the row, so
-    /// that a line can enter the row and leave it. Each other series takes the
-    /// most recent points that fit, one in each column. The most recent point
-    /// then stands in the last column.
-    fn placed(&self, room: usize) -> Vec<(i64, Option<f64>)> {
+    /// The row holds `width` cells, and a cell holds `sub` columns of dots.
+    /// The list keeps the order of the points. Column 0 is the left edge of
+    /// the row. A series that knows its moments takes the column of each
+    /// moment from a grid of time. That grid does not move with the window
+    /// (ADR 0113 in `docs/contributor/adr`). The list then also holds the
+    /// nearest point on each side of the row, so that a line can enter the
+    /// row and leave it. Each other series takes the most recent points that
+    /// fit, one in each column. The most recent point then stands in the last
+    /// column.
+    ///
+    /// The chart of a series that knows its moments moves by whole cells. A
+    /// cell then holds the same moments in each frame, so it keeps the value
+    /// that colours it (ADR 0158 in `docs/contributor/adr`).
+    fn placed(&self, width: usize, sub: u16) -> Vec<(i64, Option<f64>)> {
+        let room = width * usize::from(sub.max(1));
         if let Some((times, window)) = self.time
             && times.len() == self.points.len()
             && let Some(columns) = u32::try_from(room)
                 .ok()
-                .and_then(|dots| TimeColumns::of(window, dots, 1, StepWidth::Exact))
+                .and_then(|dots| TimeColumns::of(window, dots, u32::from(sub), StepWidth::Exact))
         {
             let all: Vec<(i64, Option<f64>)> = times
                 .iter()
@@ -238,8 +244,8 @@ impl<'a> Series<'a> {
     ///   blank lies beside a hole, because no line crosses a hole.
     pub(crate) fn cells(&self, width: u16, sub: u16) -> Vec<Shown> {
         let width = usize::from(width);
+        let placed = self.placed(width, sub);
         let sub = i64::from(sub.max(1));
-        let placed = self.placed(width * sub as usize);
         let mut cells = vec![Shown::Blank; width];
         let index = |column: i64| usize::try_from(column.div_euclid(sub)).ok();
         for &(column, value) in &placed {
@@ -375,11 +381,13 @@ impl<'a> SmallChart<'a> {
         self
     }
 
-    /// Returns the values of the points that a row of `room` columns of dots
-    /// shows. The list leaves out each point outside the row.
-    fn shown(&self, room: usize) -> Vec<Option<f64>> {
+    /// Returns the values of the points that a row of `width` cells shows.
+    /// The list leaves out each point outside the row.
+    fn shown(&self, width: u16) -> Vec<Option<f64>> {
+        let sub = self.marker.horizontal_subcells();
+        let room = usize::from(width) * usize::from(sub);
         self.series
-            .placed(room)
+            .placed(usize::from(width), sub)
             .into_iter()
             .filter(|(column, _)| usize::try_from(*column).is_ok_and(|c| c < room))
             .map(|(_, value)| value)
@@ -422,12 +430,12 @@ impl<'a> SmallChart<'a> {
     /// of the chart holds the row, so ratatui cuts a line that enters the row
     /// or leaves it.
     fn draw_filled(&self, area: Rect, buf: &mut Buffer) {
-        let sub = usize::from(self.marker.horizontal_subcells());
-        let room = usize::from(area.width) * sub;
-        let (min, max) = self.limits(&self.shown(room));
+        let sub = self.marker.horizontal_subcells();
+        let room = usize::from(area.width) * usize::from(sub);
+        let (min, max) = self.limits(&self.shown(area.width));
         let mut runs: Vec<Vec<(f64, f64)>> = Vec::new();
         let mut open = false;
-        for (column, v) in self.series.placed(room) {
+        for (column, v) in self.series.placed(usize::from(area.width), sub) {
             match v.filter(|v| v.is_finite()) {
                 Some(v) => {
                     if !open {
@@ -472,7 +480,7 @@ impl Widget for SmallChart<'_> {
             return;
         }
         if self.marker == Marker::Block && area.height == 1 {
-            let shown = self.shown(usize::from(area.width));
+            let shown = self.shown(area.width);
             draw_bars(
                 area,
                 &self.series.cells(area.width, 1),
@@ -801,19 +809,22 @@ mod tests {
     ///
     /// A chart of 10 columns of dots then holds one second in each column.
     /// The grid of time counts whole seconds from the Unix epoch, so the moment
-    /// `1_001_000 + 1_000 * k` stands in column `k`.
+    /// `1_000_000 + 1_000 * k` stands in column `k`. The end of the window
+    /// lies in step 1,009, which is the last column of a braille cell. A
+    /// chart that moves by whole cells therefore ends its plot at that step
+    /// (ADR 0158 in `docs/contributor/adr`).
     fn ten_seconds() -> TimeWindow {
         TimeWindow {
-            from: 1_000_337,
-            to: 1_010_337,
-            now: 1_010_337,
+            from: 999_337,
+            to: 1_009_337,
+            now: 1_009_337,
         }
     }
 
     /// Returns the moment of column `k` of a chart of 10 columns over
     /// [`ten_seconds`].
     fn second(k: i64) -> Timestamp {
-        1_001_000 + 1_000 * k
+        1_000_000 + 1_000 * k
     }
 
     #[test]
@@ -835,7 +846,7 @@ mod tests {
         let points: Vec<Option<f64>> = (0..40)
             .map(|i| Some(if i < 22 { 100.0 } else { 0.0 }))
             .collect();
-        let times: Vec<Timestamp> = (0..40).map(|i| 1_000_500 + 250 * i).collect();
+        let times: Vec<Timestamp> = (0..40).map(|i| 999_500 + 250 * i).collect();
         let chart = limited(&points).window(&times, ten_seconds());
         assert_eq!(
             chart.cell_values(5),

@@ -84,6 +84,9 @@ reads no threshold.
 - A cell that holds several points draws the bar of the largest. A cell with no
   point between two points draws the bar of the cell on its left, so each bar
   stays until the next point.
+- The chart moves by whole cells while the window moves. The whole chart takes
+  the colour of the number, so a bar changes its colour only when the number
+  reaches another band.
 - The chart draws a light shade, `░`, in the place of a hole in the data. The
   shade covers the time from the last number before the hole to the first
   number after it.

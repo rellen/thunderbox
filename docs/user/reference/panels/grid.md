@@ -125,9 +125,12 @@ The program rejects a key that the kind of the part does not read.
   put their points on such a grid. A part needs `min` and `max` for this still
   shape. A part with no fixed range scales the chart against the points that
   the window holds. The whole chart then changes when the smallest or the
-  largest point enters or leaves the window. A braille chart holds 2 points in one
-  cell, so a move of one point puts the dots into other cells. The dots of each
-  column stay the same.
+  largest point enters or leaves the window.
+- The chart moves by whole cells while the window moves. A cell then holds the
+  same moments in each frame, so each character keeps its colour. Only the
+  oldest character and the newest character change. The newest character can
+  hold the end of the window in its left column of dots. It then stays empty
+  until a point of its time arrives.
 - A chart that states no `width` and no `flex` takes `flex = 1`. The section
   [The width of a part](#the-width-of-a-part) states the rule.
 - Each character of a chart takes the colour of the threshold that its own
@@ -673,6 +676,8 @@ part reads `reduce`, because a value part always shows the last number.
   adds the panel to a dashboard, and it adds the lines between the cells.
 - [Architecture decision record 0106](../../../contributor/adr/0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md)
   states the rules of the panel.
+- [Architecture decision record 0158](../../../contributor/adr/0158-a-chart-that-colours-each-cell-by-its-value-moves-by-whole-cells.md)
+  states why a chart moves by whole cells.
 - [Architecture decision record 0125](../../../contributor/adr/0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md)
   states the rules of the field `border`.
 - [Architecture decision record 0107](../../../contributor/adr/0107-a-cell-of-a-grid-does-not-hold-a-whole-panel.md)

@@ -900,8 +900,9 @@ impl<'a> TimeSeriesPanel<'a> {
     /// ([`on_columns`]). ADR 0113 in docs/contributor/adr states the rules.
     ///
     /// The `shares_cells` argument states whether two series of the chart can
-    /// draw in one cell. Such a chart moves by whole cells, and each other
-    /// chart moves by one column of dots.
+    /// draw in one cell. Such a chart moves by whole cells. A plot of one row
+    /// with a gradient also moves by whole cells ([`TimeSeriesPanel::place`]).
+    /// Each other chart moves by one column of dots.
     ///
     /// The `labels` argument returns the labels of the axis of values of a
     /// plot.
@@ -975,10 +976,18 @@ impl<'a> TimeSeriesPanel<'a> {
         build: &dyn Fn(&Plot) -> ChartParts<'a>,
     ) -> Option<Settled<'a>> {
         let per_cell = u32::from(self.marker.horizontal_subcells());
-        let group = if shares_cells { per_cell } else { 1 };
         let mut probed = plot_cells(&build(plot), plot, area);
         for _ in 0..3 {
-            let (cells, _) = probed.as_ref()?;
+            let (cells, rows) = probed.as_ref()?;
+            // A plot of one row with a gradient colours each cell by the
+            // value of its points (ADR 0117). It moves by whole cells, so a
+            // cell holds the same moments in each frame (ADR 0158).
+            let by_value = rows.len() == 1 && self.gradient_of(plot).is_some();
+            let group = if shares_cells || by_value {
+                per_cell
+            } else {
+                1
+            };
             let count = u32::from(cells.end - cells.start);
             let columns = TimeColumns::of(window, count * per_cell, group, step)?;
             let placed = on_columns(plot, &columns, window);
@@ -1523,7 +1532,9 @@ impl<'a> TimeSeriesPanel<'a> {
     /// columns of the plot with a probe. It places each point of the series in a
     /// column of dots, as ratatui does. [`values_of_cells`] then gives the value
     /// of each cell. A cell that holds a line and no point has the value
-    /// of the nearest cell on its left ([`carry_values`]).
+    /// of the nearest cell on its left ([`carry_values`]). A cell before the
+    /// first point of the plot has the value of the nearest point before the
+    /// plot.
     fn values_of_one_row(
         &self,
         parts: &ChartParts<'a>,
@@ -1559,17 +1570,32 @@ impl<'a> TimeSeriesPanel<'a> {
         let sub = usize::from(self.marker.horizontal_subcells());
         let dots = count * sub;
         let span = x1 - x0;
-        let place = |x: f64| ((x - x0) * (dots.saturating_sub(1)) as f64 / span).round() as usize;
-        let cells = values_of_cells(
+        let place = |x: f64| ((x - x0) * (dots.saturating_sub(1)) as f64 / span).round();
+        let mut drawn = values_of_cells(
             count,
             sub,
-            series.points.iter().map(|&(x, value)| (place(x), value)),
+            series.points.iter().filter_map(|&(x, value)| {
+                let at = place(x);
+                (at >= 0.0).then_some((at as usize, value))
+            }),
         );
-        let drawn: Vec<Option<f64>> = {
-            let mut cells = cells;
-            carry_values(&mut cells);
-            cells
-        };
+        // A point before the plot gives no cell its value. Each cell before
+        // the first point of the plot takes the value of the nearest such
+        // point. The line from that point crosses those cells, as in a small
+        // chart (ADR 0158).
+        let entering = series
+            .points
+            .iter()
+            .rev()
+            .find(|&&(x, _)| place(x) < 0.0)
+            .map(|&(_, value)| value)
+            .filter(|value| value.is_finite());
+        if let Some(value) = entering {
+            for cell in drawn.iter_mut().take_while(|cell| cell.is_none()) {
+                *cell = Some(value);
+            }
+        }
+        carry_values(&mut drawn);
         let from = usize::from(left - area.left());
         for (i, value) in drawn.into_iter().enumerate() {
             values[from + i] = value;
@@ -2337,7 +2363,7 @@ impl<'a> TimeSeriesPanel<'a> {
 
         // Two series can draw in one cell, so a chart of two series or more
         // moves by whole cells. A chart of one series moves by one column of
-        // dots.
+        // dots, except a plot of one row with a gradient (`place`).
         let several = plot.series.len() >= 2;
         let mut settled = self.settle(plot, several, now, area, &block, &|plot| {
             self.value_axis_labels(plot)

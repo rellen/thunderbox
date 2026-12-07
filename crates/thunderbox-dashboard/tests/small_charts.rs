@@ -285,11 +285,17 @@ async fn a_wide_grid_chart_on_the_full_screen_draws_the_whole_window_across_its_
     let dots = load_dots(&buf);
     // The data source holds one point each second for 120 seconds. The chart
     // holds 374 columns of dots, so one point stands each 3 columns. The line
-    // joins two points, so each cell of the chart holds a dot.
+    // joins two points, so each cell of the chart holds a dot. The chart moves
+    // by whole cells, so its newest cell can hold only time after the newest
+    // point (ADR 0158 in `docs/contributor/adr`).
+    let older = dots
+        .iter()
+        .filter(|&&x| x < LOAD_LEFT + LOAD_WIDTH - 1)
+        .count();
     assert_eq!(
-        dots.len(),
-        usize::from(LOAD_WIDTH),
-        "Each cell of the load chart must hold a dot. {first}"
+        older,
+        usize::from(LOAD_WIDTH - 1),
+        "Each cell of the load chart before the newest cell must hold a dot. {first}"
     );
     assert_eq!(
         dots.first(),
@@ -317,10 +323,16 @@ async fn a_wide_grid_chart_leaves_the_time_before_its_first_point_empty() {
         "{empty} cells before the first point. {}",
         row(&buf, 1)
     );
+    // The newest cell can hold only time after the newest point, as the test
+    // of the whole window states.
+    let older = dots
+        .iter()
+        .filter(|&&x| x < LOAD_LEFT + LOAD_WIDTH - 1)
+        .count();
     assert_eq!(
-        dots.len(),
-        usize::from(LOAD_LEFT + LOAD_WIDTH - first),
-        "Each cell from the first point to the right edge must hold a dot. {}",
+        older,
+        usize::from(LOAD_LEFT + LOAD_WIDTH - 1 - first),
+        "Each cell from the first point to the newest cell must hold a dot. {}",
         row(&buf, 1)
     );
 }

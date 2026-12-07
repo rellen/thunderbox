@@ -129,7 +129,12 @@ Half block, block, line, and heavy line hold 1.
   a plot can draw in one cell. A chart that holds two such series or more
   therefore moves by whole cells. A diverging chart with one series on each
   side moves by one column of dots.
-- The step that holds the end of the window is the last column of the plot.
+- A plot of one row with a gradient colours each cell by the value of its
+  points. It therefore also moves by whole cells, so each cell keeps its colour
+  while the window moves.
+- The step that holds the end of the window is the last column of the plot. A
+  chart that moves by whole cells can end its plot one column of dots after
+  that step.
   The chart draws that step at once. The last column can therefore grow one
   time while its step fills.
 - A point outside the window is outside the plot. The line to such a point
@@ -290,8 +295,12 @@ The chart follows these rules:
 - A chart of one row of cells colours each character by the value of that
   character. The value of a character is the largest value of the points in
   that character. A character that holds a part of the line and no point takes
-  the colour of the character on its left. A hole shows no colour. The chart
-  takes the levels of the gradient from the axis, as a chart of more rows does.
+  the colour of the character on its left. A character before the first point
+  of the plot takes the value of the point before the plot. The line from that
+  point crosses the character. A hole shows no colour. The chart takes the
+  levels of the gradient from the axis, as a chart of more rows does.
+- A chart of one row of cells with a gradient moves by whole cells. Each
+  character therefore keeps its colour while the window moves.
 - The gradient colours each cell that holds a point, a line, or a fill. It
   changes no symbol of a cell. The border, the axes, and the labels keep their
   colours.
@@ -830,6 +839,8 @@ The legend names each series. The page
   states why a chart with few rows keeps the hot colours.
 - [Architecture decision record 0117](../../../contributor/adr/0117-a-chart-of-one-row-colours-each-character-by-its-own-value.md)
   states why a chart of one row colours each character by its own value.
+- [Architecture decision record 0158](../../../contributor/adr/0158-a-chart-that-colours-each-cell-by-its-value-moves-by-whole-cells.md)
+  states why a chart of one row with a gradient moves by whole cells.
 - [Architecture decision record 0111](../../../contributor/adr/0111-a-chart-can-draw-some-series-below-a-zero-line.md)
   states why a diverging chart mirrors a series, and why each side has a scale
   of its own.

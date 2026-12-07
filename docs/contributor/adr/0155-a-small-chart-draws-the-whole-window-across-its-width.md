@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0158](0158-a-chart-that-colours-each-cell-by-its-value-moves-by-whole-cells.md) replaces the rule for the move of the small chart. |
 | Recorded | 2026-12-04 |
 | Source | new |
 | Code | `Series`, `Shown`, `draw_bars`, and `SmallChart::window` in `crates/thunderbox-widgets/src/smallchart.rs`; `GridPanel::window` and `Joined` in `crates/thunderbox-widgets/src/grid.rs`; `StatPanel::window` and `series_points` in `crates/thunderbox-widgets/src/stat.rs`; `DashboardView::render_panel` in `crates/thunderbox-dashboard/src/view.rs` |
