@@ -1025,6 +1025,10 @@ reads `╭─╮network╭─╮■in ■out╭─╮`. On a panel of 21 cells, 
 A value can change its width from one refresh to the next, as from `5%` to
 `12%`. The legend then can change its form at that refresh.
 
+The picture below shows the two panels at five widths. Each legend takes the
+first form that fits its border.
+
+![Five panels on a terminal of 79 columns. The top row holds the panel user+system with the legend ■sys 15% ■usr 14% and the panel network with the legend ■in 0/s ■out 50/s. The bottom row holds the panel user+system with the legend ■s ■u, and a narrow panel network with the legend ■▼ ■▲. A wider panel network at its right shows the legend ■▼ 0/s ■▲ 50/s.](../../../media/short_names.gif)
 
 ## The point limit
 

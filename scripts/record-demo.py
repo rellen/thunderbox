@@ -878,6 +878,86 @@ source = "test"
 expr = "swap.in"
 """
 
+# The panel user+system of the short_names scene, as a template of its place
+# on the grid.
+CPU_PANEL = """
+[[panel]]
+title = "user+system"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+stack_series = true
+legend = "border"
+time_labels = "in the line"
+grid = {{ x = {x}, y = {y}, w = {w}, h = 7 }}
+[[panel.target]]
+source = "test"
+expr = "cpu.user"
+legend = ["user", "usr", "u"]
+[[panel.target]]
+source = "test"
+expr = "cpu.system"
+legend = ["system", "sys", "s"]
+"""
+
+# The panel network of the short_names scene, as a template of its place on the
+# grid.
+NET_PANEL = """
+[[panel]]
+title = "network"
+kind = "timeseries"
+unit = "bytes/s"
+short = true
+axis = "inside"
+legend = "border"
+time_labels = "none"
+grid = {{ x = {x}, y = {y}, w = {w}, h = 7 }}
+[[panel.target]]
+source = "test"
+expr = "ramp"
+legend = ["in", "▼"]
+[[panel.target]]
+source = "test"
+expr = "sine"
+legend = ["out", "▲"]
+below = true
+"""
+
+# The dashboard of the short_names scene. It holds the panels user+system and
+# network of the built-in dashboard at five widths, over the data source
+# testdata. Each target states the shorter names of the built-in dashboard
+# (ADR 0165). The legend of each panel takes the first form that fits its
+# border. On 79 columns the top row reads ■sys 15% ■usr 14% and
+# ■in 0/s ■out 50/s. The bottom row reads ■s ■u, ■▼ ■▲, and ■▼ 0/s ■▲ 50/s.
+# The window stands still, so each run draws the same numbers.
+SHORT_NAMES_DASHBOARD = (
+    """
+title = "short names"
+refresh = "1s"
+title_padding = "corners"
+
+[time]
+from = "1767930240000"
+to = "1767930360000"
+
+[source.test]
+kind = "testdata"
+
+"""
+    + """{cpu_wide}
+{net_wide}
+{cpu_narrow}
+{net_narrowest}
+{net_narrow}""".format(
+        cpu_wide=CPU_PANEL.format(x=0, y=0, w=12),
+        net_wide=NET_PANEL.format(x=12, y=0, w=12),
+        cpu_narrow=CPU_PANEL.format(x=0, y=7, w=8),
+        net_narrowest=NET_PANEL.format(x=8, y=7, w=7),
+        net_narrow=NET_PANEL.format(x=15, y=7, w=9),
+    )
+)
+
 # Each scene names a program, a size of terminal, and a list of steps. Each step
 # holds a pause in seconds, and then the keys to send. An empty text means that
 # the script only waits, and lets the program draw by itself.
@@ -1374,6 +1454,21 @@ SCENES = {
         "steps": [
             # The testdata data source builds the points of the whole window at
             # once, so each chart is full from the first frame.
+            (3.0, ""),
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
+        ],
+    },
+    "short_names": {
+        "program": "target/debug/thunderbox",
+        "dashboard": SHORT_NAMES_DASHBOARD,
+        "cols": 79,
+        # Two rows of panels of 7 lines each, below the title bar and above the
+        # status row.
+        "rows": 16,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so each legend shows its values from the first frame.
             (3.0, ""),
             (0.4, "q"),  # Open the dialog that asks whether to stop the program.
             (0.4, "y"),  # Press y in the dialog. The program stops.

@@ -64,6 +64,7 @@ picture of that scene in place of `docs/media/demo.gif`.
 | `axis_inside` | Three time series panels over the data source testdata. The first two panels state the field `axis` with the value `inside` and `inside right`, and each states `time_labels = "none"`. The third panel states `axis = "inside"` and no `time_labels`, so it draws the time axis below its plot. The title of the third panel keeps the old name `inside with time`. | [Give a chart the room of its axis](../user/how-to/give-a-chart-the-room-of-its-axis.md) |
 | `time_labels` | Three time series panels over the data source testdata. The first panel draws its time labels below the line of the axis of time. The second panel and the third panel state `time_labels = "in the line"`, with the axis `full` and the axis `inside`. The title of a panel names its axis and the row of its labels. | [Give a chart the room of its axis](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) |
 | `max_percentile` | Two time series panels over the data source testdata. They draw the query `swap.in` in a fixed window of two minutes. The first panel states no field `max_percentile`, and its axis ends at `16Mi/s`. The second panel states `max_percentile = 90`, and its axis ends at `8Mi/s`. Its usual values fill the plot, and its spike draws at the top. The top cells of the spike are white. The status row states that the panels hold the window. | [Give a chart the room of its axis](../user/how-to/give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile) |
+| `short_names` | The panels `user+system` and `network` of the built-in dashboard at five widths, over the data source testdata, in a fixed window of two minutes. Each target states the shorter names of the built-in dashboard. The top row reads `■sys 15% ■usr 14%` and `■in 0/s ■out 50/s`. The bottom row reads `■s ■u`, `■▼ ■▲`, and `■▼ 0/s ■▲ 50/s`. | [Time series panel](../user/reference/panels/timeseries.md#shorter-names-in-the-border) |
 | `wrong_unit` | A dashboard with a panel that states the unit "byte". The program writes one message to the error output, and it stops with the code 1. | [Numbers and units](../user/reference/numbers-and-units.md) |
 | `zero_refresh` | A dashboard that states `refresh = "0s"`. The program writes one message to the error output, and it stops with the code 1. | [The dashboard file](../user/reference/dashboard-file.md) |
 
@@ -96,6 +97,14 @@ the percentile in some windows only. The dashboard therefore names a fixed windo
 that holds one spike. The scene then draws the same spike each time.
 [Architecture decision record 0157](adr/0157-the-top-of-a-value-axis-can-follow-a-percentile-of-the-data.md)
 states the rules of the field.
+
+The scene `short_names` holds a dashboard of its own. It repeats the panels
+`user+system` and `network` at five widths of the grid, on a terminal of 79
+columns. Each legend in a border takes the first form that fits its panel, so
+one frame shows five forms. The window stands still, so each run draws the same
+numbers.
+[Architecture decision record 0165](adr/0165-a-series-can-state-shorter-forms-of-its-legend-name.md)
+states the rules of the shorter names.
 
 The scene `not_a_terminal` holds the key `output` with the value `file`. The
 script then sends the standard output of the program to a temporary file, and
