@@ -435,10 +435,23 @@ async fn a_panel_that_states_no_marker_draws_the_marker_of_the_view() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dashboard_that_states_no_marker_draws_the_screen_of_before() {
+    // Both screens read one snapshot. A chart puts each point on a grid of
+    // time, and the grid moves with the clock. Two runtimes that start at two
+    // moments could draw two grids, so the test asks one runtime for the
+    // answer. The two dashboards hold the same panels in the same places.
     let plain = text("", "", "");
     let braille = text("marker = \"braille\"", "", "");
-    let one = screen(&plain, &DashboardView::new()).await;
-    let two = screen(&braille, &view_of_text(&braille)).await;
+    let (dash, _source) = ready(&plain).await;
+    let snapshot = dash.snapshot();
+    let area = Rect::new(0, 0, 100, 24);
+    let draw = |text: &str, view: &DashboardView| {
+        let dashboard = Dashboard::from_toml(text).expect("The dashboard must be correct.");
+        let mut buf = Buffer::empty(area);
+        view.render(&dashboard, &snapshot, area, &mut buf);
+        buf
+    };
+    let one = draw(&plain, &DashboardView::new());
+    let two = draw(&braille, &view_of_text(&braille));
     assert_eq!(one, two, "A stated braille marker is the default marker.");
     assert!(has_braille(&text_of(&one, LEFT)));
     assert!(has_braille(&text_of(&one, RIGHT)));
