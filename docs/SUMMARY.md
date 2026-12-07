@@ -248,6 +248,7 @@
   - [ADR 0164: The field axis sets the value axis alone, and the field time_labels sets the time axis](contributor/adr/0164-the-field-axis-sets-the-value-axis-alone-and-the-field-time-labels-sets-the-time-axis.md)
   - [ADR 0165: A series can state shorter forms of its legend name](contributor/adr/0165-a-series-can-state-shorter-forms-of-its-legend-name.md)
   - [ADR 0166: The values of a legend and of a strip header take a width that is planned ahead](contributor/adr/0166-the-values-of-a-legend-and-of-a-strip-header-take-a-width-that-is-planned-ahead.md)
+  - [ADR 0167: The end of an axis that follows a percentile grows at once and shrinks late](contributor/adr/0167-the-end-of-an-axis-that-follows-a-percentile-grows-at-once-and-shrinks-late.md)
   - [ADR 0168: The time axis can stand inside the plot, on the zero line of a diverging chart](contributor/adr/0168-the-time-axis-can-stand-inside-the-plot-on-the-zero-line-of-a-diverging-chart.md)
   - [ADR 0170: The charts of a strip panel move on one grid of time](contributor/adr/0170-the-charts-of-a-strip-panel-move-on-one-grid-of-time.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)

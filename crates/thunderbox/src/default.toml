@@ -216,12 +216,16 @@ gradient = true
 # the rows of the time axis, and the chart writes the line and the time labels
 # over the row of its zero line. That row hides its data.
 #
-# The panel states `max_percentile = 90`. The end of each side is then the
-# round number above the 90th percentile of the values of that side in the
-# window. A panel with no field takes the round number above the largest
-# value. One spike of the network can then push the rest of the window into
-# the row next to the zero line. A value above the end draws at the end, and
-# the cell of its column at the end of the side takes another colour.
+# The panel states `max_percentile = 90`. The end of each side then follows
+# the 90th percentile of the values of that side in the window. The first end
+# is 1.2 times that percentile, with two significant digits, as `520Ki/s`.
+# The end grows at once when the percentile passes it, and it shrinks only
+# when the percentile falls below half of it. The chart therefore scales its
+# axis again rarely, and by small steps. A panel with no field takes the round
+# number above the largest value. One spike of the network can then push the
+# rest of the window into the row next to the zero line. A value above the end
+# draws at the end, and the cell of its column at the end of the side takes
+# another colour.
 #
 # The panel writes its legend in its top border, as the panel user+system does.
 # The legend names the side above the zero line first: ■in ■out. The names in

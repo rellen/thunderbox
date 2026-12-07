@@ -329,7 +329,8 @@ Each chart is a time series chart, so each rule of that chart applies:
 - the round step of the field `step`;
 - the field `gradient` for a chart of one series;
 - the stacked chart of the field `stack_series`;
-- the top at a percentile of the field `max_percentile`;
+- the top at a percentile of the field `max_percentile`. The program keeps
+  the top of each chart by itself;
 - the diverging chart of a target that states `below = true`;
 - each marker, and the key `m`;
 - the field `clock` of the dashboard, which writes the clock labels of a held

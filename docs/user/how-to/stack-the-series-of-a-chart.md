@@ -96,7 +96,7 @@ rules that applies:
    sum stays at or below it. A share of use has the largest value 100.
 3. The round number above the largest sum.
 
-The field `max_percentile` can lower that top to the round number above a
+The field `max_percentile` can lower that top to a top that follows a
 percentile of the sums. The section
 [Top at a percentile](../reference/panels/timeseries.md#top-at-a-percentile)
 states the rule.

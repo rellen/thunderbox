@@ -98,7 +98,7 @@ pub use stat::StatPanel;
 pub use strip::{EmptyChart, StripChart, StripPanel};
 pub use table::TablePanel;
 pub use theme::Theme;
-pub use timeseries::{TimeLabels, TimeSeriesPanel, last_value};
+pub use timeseries::{KeptEnds, TimeLabels, TimeSeriesPanel, last_value};
 pub use top::TopPanel;
 pub use value::{
     MISSING, NumberFormat, format_clock, format_from_now, format_held_window,

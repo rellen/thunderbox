@@ -244,6 +244,114 @@ pub(crate) fn percentile(mut values: Vec<f64>, percent: f64) -> Option<f64> {
     Some(low + (high - low) * (rank - below))
 }
 
+/// The factor from the percentile to a new end of a chart with state. The end
+/// is 1.2 times the percentile, so the plot holds 20 percent of the
+/// percentile above it. ADR 0167 in `docs/contributor/adr` records the value.
+const HEADROOM: f64 = 1.2;
+
+/// The share of the end of a chart with state below which the percentile
+/// makes the end shrink. ADR 0167 in `docs/contributor/adr` records the value.
+const SHRINK: f64 = 0.5;
+
+/// The rule that turns the value at a percentile into the end of an axis.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum PercentileRule {
+    /// The end is the round number above the percentile (ADR 0157). A chart
+    /// with no state takes this rule, so its end does not change at each
+    /// frame.
+    Round,
+    /// The end grows at once and shrinks late (ADR 0167). The value holds the
+    /// end of the frame before, or `None` when the chart starts from the
+    /// first rule.
+    Band(Option<f64>),
+}
+
+/// Returns the end of an axis for the value `at` at the percentile, by the
+/// rule `rule`.
+///
+/// The rule [`PercentileRule::Round`] gives the smallest round number that is
+/// not below `at`. A negative value takes the round number nearer to 0, as
+/// the top of [`axis_ends`] does.
+///
+/// The rule [`PercentileRule::Band`] follows these steps (ADR 0167 in
+/// `docs/contributor/adr`):
+///
+/// 1. A value `at` of 0 or less takes the end of [`PercentileRule::Round`].
+///    1.2 times such a value is not above it.
+/// 2. A kept end stays while `at` lies from half the end to the end.
+/// 3. Each other value gives a new end: 1.2 times `at`, rounded up by
+///    [`two_digits_up`]. This step holds the first frame, the growth when
+///    `at` passes the end, and the shrink when `at` falls below half of it.
+///
+/// The result is in the unit of the data.
+pub(crate) fn percentile_top(at: f64, rule: PercentileRule, format: &NumberFormat<'_>) -> f64 {
+    if let PercentileRule::Band(kept) = rule
+        && at > 0.0
+    {
+        return match kept.filter(|end| SHRINK * end <= at && at <= *end) {
+            Some(end) => end,
+            None => two_digits_up(HEADROOM * at, format),
+        };
+    }
+    let rule = Rule::of(format);
+    let value = at * rule.factor;
+    let top = if value >= 0.0 {
+        rule.up(value)
+    } else {
+        -rule.down(-value)
+    };
+    top / rule.factor
+}
+
+/// Returns the smallest number that is not below `value`, and that the label
+/// of `format` writes with two significant digits.
+///
+/// The function rounds the number that the label writes, and not the number
+/// of the data:
+///
+/// - A count of bytes that the screen shows in bits rounds the bits.
+/// - A number that the label writes with a letter of the scale rounds the
+///   number before the letter. The text `520Ki` is the number 520, and the
+///   letter `Ki` is 1024.
+/// - The result holds no decimal place that the label does not write. A
+///   share in percent writes a whole number, so 9.6 takes 10.
+///
+/// A result that the label writes with the next letter takes the rule again
+/// in that letter. 1010Ki is 0.99Mi, and the label writes one decimal place,
+/// so the result is 1Mi. A `value` of 0 or less, and a value that is not
+/// finite, give 0. ADR 0167 in `docs/contributor/adr` records the rule.
+pub(crate) fn two_digits_up(value: f64, format: &NumberFormat<'_>) -> f64 {
+    if !(value > 0.0 && value.is_finite()) {
+        return 0.0;
+    }
+    let mut value = value;
+    // Each pass can move the label to the next letter. The second pass then
+    // gives a number below 1000 in that letter, so a third pass changes
+    // nothing.
+    for _ in 0..3 {
+        let (size, places) = format.label_unit(value);
+        let number = value / size;
+        // The place of the second significant digit, as a power of 10. A
+        // label that writes fewer places takes its last place.
+        let exponent = ((power_of_ten(number).log10().round() as i32) - 1).max(-places);
+        let rounded = if exponent >= 0 {
+            let digit = 10_f64.powi(exponent);
+            (number / digit * (1.0 - TOLERANCE)).ceil() * digit
+        } else {
+            // A division by a whole power of 10 gives the nearest binary
+            // number to a decimal such as 4.1.
+            let digits = 10_f64.powi(-exponent);
+            (number * digits * (1.0 - TOLERANCE)).ceil() / digits
+        };
+        let end = rounded * size;
+        if format.label_unit(end).0 == size {
+            return end;
+        }
+        value = end;
+    }
+    value
+}
+
 /// Returns the two ends of the axis of values when a percentile sets the top.
 ///
 /// The argument `data` holds the smallest value and the largest value of the
@@ -252,32 +360,30 @@ pub(crate) fn percentile(mut values: Vec<f64>, percent: f64) -> Option<f64> {
 ///
 /// 1. The bottom is the bottom that [`axis_ends`] gives for `data`. The bottom
 ///    therefore keeps its rule, and it does not follow the percentile.
-/// 2. The top is the smallest round number that is not below `at`. A negative
-///    value takes the round number nearer to 0, as the top of [`axis_ends`]
-///    does.
+/// 2. The top is the end that [`percentile_top`] gives for `at` and `rule`.
 /// 3. A top that is not above the bottom takes the round number after the
 ///    bottom.
 /// 4. A value `at` that is not below the largest value gives the ends of
 ///    [`axis_ends`]. No value is then above the top.
 ///
-/// ADR 0157 in `docs/contributor/adr` records the rules.
-pub(crate) fn percentile_ends(data: [f64; 2], at: f64, format: &NumberFormat<'_>) -> [f64; 2] {
+/// ADR 0157 and ADR 0167 in `docs/contributor/adr` record the rules.
+pub(crate) fn percentile_ends(
+    data: [f64; 2],
+    at: f64,
+    rule: PercentileRule,
+    format: &NumberFormat<'_>,
+) -> [f64; 2] {
     let ends = axis_ends(data, format);
     if at >= data[1] {
         return ends;
     }
-    let rule = Rule::of(format);
-    let bottom = ends[0] * rule.factor;
-    let value = at * rule.factor;
-    let mut top = if value >= 0.0 {
-        rule.up(value)
-    } else {
-        -rule.down(-value)
-    };
+    let unit = Rule::of(format);
+    let bottom = ends[0] * unit.factor;
+    let mut top = percentile_top(at, rule, format) * unit.factor;
     if top <= bottom {
-        top = rule.above(top.max(bottom));
+        top = unit.above(top.max(bottom));
     }
-    [ends[0], top / rule.factor]
+    [ends[0], top / unit.factor]
 }
 
 #[cfg(test)]
@@ -476,7 +582,10 @@ mod tests {
         // The bottom of the data 3 to 80 is 0, as the axis of a chart with no
         // field states.
         assert_eq!(axis_ends([3.0, 80.0], &decimal()), [0.0, 100.0]);
-        assert_eq!(percentile_ends([3.0, 80.0], 12.0, &decimal()), [0.0, 20.0]);
+        assert_eq!(
+            percentile_ends([3.0, 80.0], 12.0, PercentileRule::Round, &decimal()),
+            [0.0, 20.0]
+        );
         // The pair of the smallest value and the percentile would give the
         // bottom 2, because 12 lies near 3.
         assert_eq!(axis_ends([3.0, 12.0], &decimal())[0], 2.0);
@@ -484,28 +593,38 @@ mod tests {
         // with no field.
         assert_eq!(axis_ends([53.0, 400.0], &decimal()), [50.0, 500.0]);
         assert_eq!(
-            percentile_ends([53.0, 400.0], 57.0, &decimal()),
+            percentile_ends([53.0, 400.0], 57.0, PercentileRule::Round, &decimal()),
             [50.0, 100.0]
         );
         assert_eq!(axis_ends([53.0, 57.0], &decimal()), [50.0, 100.0]);
         assert_eq!(
-            percentile_ends([53.0, 57.0], 56.0, &decimal()),
+            percentile_ends([53.0, 57.0], 56.0, PercentileRule::Round, &decimal()),
             [50.0, 100.0]
         );
         // A count of bytes on the IEC scale takes the powers of 2.
         let format = bytes(Scale::Iec, false);
         assert_eq!(
-            percentile_ends([0.0, 900.0 * MI], 15.3 * MI, &format),
+            percentile_ends([0.0, 900.0 * MI], 15.3 * MI, PercentileRule::Round, &format),
             [0.0, 16.0 * MI]
         );
         // A count of bytes in bits takes the round number of the bits: 3 bytes
         // are 24 bits, and the decimal scale takes 50 bits.
         assert_eq!(
-            percentile_ends([0.0, 900.0], 3.0, &bytes(Scale::Iec, true)),
+            percentile_ends(
+                [0.0, 900.0],
+                3.0,
+                PercentileRule::Round,
+                &bytes(Scale::Iec, true)
+            ),
             [0.0, 4.0]
         );
         assert_eq!(
-            percentile_ends([0.0, 900.0], 3.0, &bytes(Scale::Si, true)),
+            percentile_ends(
+                [0.0, 900.0],
+                3.0,
+                PercentileRule::Round,
+                &bytes(Scale::Si, true)
+            ),
             [0.0, 6.25]
         );
     }
@@ -514,7 +633,7 @@ mod tests {
     fn a_percentile_at_the_largest_value_gives_the_axis_of_a_chart_with_no_field() {
         for (data, at) in [([3.0, 80.0], 80.0), ([5.0, 5.0], 5.0), ([0.0, 63.0], 70.0)] {
             assert_eq!(
-                percentile_ends(data, at, &decimal()),
+                percentile_ends(data, at, PercentileRule::Round, &decimal()),
                 axis_ends(data, &decimal()),
                 "{data:?} {at}"
             );
@@ -524,6 +643,120 @@ mod tests {
     #[test]
     fn a_top_of_a_percentile_on_the_bottom_takes_the_round_number_after_the_bottom() {
         // Nine values of ten are 0, so the percentile 90 is 0.
-        assert_eq!(percentile_ends([0.0, 50.0], 0.0, &decimal()), [0.0, 1.0]);
+        assert_eq!(
+            percentile_ends([0.0, 50.0], 0.0, PercentileRule::Round, &decimal()),
+            [0.0, 1.0]
+        );
+    }
+
+    const KI: f64 = 1024.0;
+
+    /// Returns `true` when two numbers differ by less than one part in a
+    /// million million.
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() <= 1e-12 * a.abs().max(b.abs())
+    }
+
+    #[test]
+    fn two_significant_digits_round_the_number_that_the_label_writes() {
+        let iec = bytes(Scale::Iec, false);
+        // 519.6Ki takes the letter Ki, and two significant digits give 520Ki.
+        assert_eq!(two_digits_up(519.6 * KI, &iec), 520.0 * KI);
+        // 4156.8Ki bits are 4.06Mi bits. Two significant digits give 4.1Mi
+        // bits.
+        let end = two_digits_up(4156.8 * KI / 8.0, &bytes(Scale::Iec, true));
+        assert!(near(end * 8.0, 4.1 * MI), "{} bits", end * 8.0);
+        // The SI scale takes the letter K of 1000.
+        assert_eq!(
+            two_digits_up(532_000.0, &bytes(Scale::Si, false)),
+            540_000.0
+        );
+        // A number with no unit takes the letters of the SI scale.
+        assert_eq!(two_digits_up(105.3, &decimal()), 110.0);
+        assert_eq!(two_digits_up(73.2, &decimal()), 74.0);
+        assert_eq!(two_digits_up(60.0, &decimal()), 60.0);
+        assert_eq!(two_digits_up(4_321.0, &decimal()), 4_400.0);
+        // A number below 10 under a letter keeps one decimal place: 5.31Mi
+        // takes 5.4Mi.
+        assert!(near(two_digits_up(5.31 * MI, &iec), 5.4 * MI));
+    }
+
+    #[test]
+    fn two_significant_digits_write_no_place_that_the_label_does_not_write() {
+        let percent = NumberFormat {
+            unit: Some("percent"),
+            ..NumberFormat::default()
+        };
+        // A label of a share in percent writes a whole number, so 9.6 takes
+        // 10.
+        assert_eq!(two_digits_up(9.6, &percent), 10.0);
+        // A label that states one decimal place keeps 9.6.
+        let one_place = NumberFormat {
+            decimals: Some(1),
+            ..percent
+        };
+        assert!(near(two_digits_up(9.6, &one_place), 9.6));
+        // A count of bytes below 1000 has no letter, and its label writes a
+        // whole number: 7.2 takes 8.
+        assert_eq!(two_digits_up(7.2, &bytes(Scale::Iec, false)), 8.0);
+        // A count of seconds writes two places: 0.0123 takes 0.02.
+        let seconds = NumberFormat {
+            unit: Some("seconds"),
+            ..NumberFormat::default()
+        };
+        assert!(near(two_digits_up(0.0123, &seconds), 0.02));
+    }
+
+    #[test]
+    fn two_significant_digits_that_reach_the_next_letter_take_that_letter() {
+        let iec = bytes(Scale::Iec, false);
+        // 1010Ki is 0.99Mi, and the label writes one decimal place: 1Mi.
+        assert_eq!(two_digits_up(1010.0 * KI, &iec), MI);
+        // 994 bytes round up to 1000 bytes, which the label writes as 1Ki.
+        // The second pass rounds again in the letter Ki, so the end is 1Ki.
+        assert_eq!(two_digits_up(994.0, &iec), KI);
+        assert_eq!(two_digits_up(994.0 * KI, &iec), MI);
+        // On the SI scale, 995 rounds up to 1000, which the label writes as
+        // 1K.
+        assert_eq!(two_digits_up(995.0, &decimal()), 1000.0);
+        // A value of 0 has no digit.
+        assert_eq!(two_digits_up(0.0, &iec), 0.0);
+    }
+
+    #[test]
+    fn the_end_of_a_chart_with_state_follows_the_four_rules_of_the_band() {
+        let format = decimal();
+        let band =
+            |kept: Option<f64>, at: f64| percentile_top(at, PercentileRule::Band(kept), &format);
+        // Rule 1: the first frame takes 1.2 times the percentile.
+        assert_eq!(band(None, 50.0), 60.0);
+        // Rule 4: a percentile from half the end to the end keeps the end.
+        for at in [30.0, 45.0, 60.0] {
+            assert_eq!(band(Some(60.0), at), 60.0, "{at}");
+        }
+        // Rule 2: a percentile above the end grows it at once.
+        assert_eq!(band(Some(60.0), 61.0), 74.0);
+        // Rule 3: a percentile below half the end shrinks it.
+        assert_eq!(band(Some(60.0), 29.0), 35.0);
+        // A chart with no state takes the round number above the percentile.
+        assert_eq!(percentile_top(50.0, PercentileRule::Round, &format), 50.0);
+        assert_eq!(percentile_top(61.0, PercentileRule::Round, &format), 100.0);
+    }
+
+    #[test]
+    fn a_percentile_of_0_or_less_takes_the_round_end_under_the_band() {
+        let format = decimal();
+        for kept in [None, Some(60.0)] {
+            assert_eq!(
+                percentile_ends([0.0, 50.0], 0.0, PercentileRule::Band(kept), &format),
+                [0.0, 1.0],
+                "An idle side ends at 1, as ADR 0157 states."
+            );
+            assert_eq!(
+                percentile_top(-4.0, PercentileRule::Band(kept), &format),
+                percentile_top(-4.0, PercentileRule::Round, &format),
+                "A negative percentile takes the round number nearer to 0."
+            );
+        }
     }
 }

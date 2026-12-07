@@ -144,13 +144,16 @@ The middle row holds three panels:
   each side over the first row and over the last row of the plot. The panel
   also states `time_labels = "inside"`. The line of the time axis and its
   labels `-2m`, `-1m`, and `now` then stand on the zero line, inside the plot.
-  They hide the data of that row. The panel states `max_percentile = 90`, so the end of each side is the round number
-  above the 90th percentile of the values of that side. A spike above the end
-  draws at the end, and the cell of its column at the end takes the colour
-  white. Its top border ends with the legend `■in ■out`, which names the side
-  above the zero line first. A border with room also shows the newest value of
-  each side. A border with less room shows a triangle in place of each name:
-  `▼` for the download, which comes in, and `▲` for the upload, which goes out.
+  They hide the data of that row. The panel states `max_percentile = 90`, so the
+  end of each side follows the 90th percentile of the values of that side. The
+  first end is 1.2 times that percentile, and a label such as `520Ki/s` states
+  it. The end grows at once when the percentile passes it, and it shrinks only
+  when the percentile falls below half of it. A spike above the end draws at the
+  end, and the cell of its column at the end takes the colour white. Its top
+  border ends with the legend `■in ■out`, which names the side above the zero
+  line first. A border with room also shows the newest value of each side. A
+  border with less room shows a triangle in place of each name: `▼` for the
+  download, which comes in, and `▲` for the upload, which goes out.
 
 ## Step 5: Read the row of the table
 

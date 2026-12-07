@@ -180,6 +180,10 @@ The program works in this way:
 - The program makes the async runtime. It gives thunderbox a handle of that
   runtime, which is a value that lets thunderbox start tasks on it. thunderbox
   runs each query as such a task.
+- The program makes one `DashboardView` before the loop, and it draws each
+  frame with that view. The view keeps the top of each axis that follows a
+  percentile from one frame to the next. A new view for each frame would
+  start each such top again.
 - On each pass of the loop, the program draws, and it then reports the area of
   the panels. It also calls `tick` on each pass. That call starts the queries
   again when 1 second has passed, because the dashboard states

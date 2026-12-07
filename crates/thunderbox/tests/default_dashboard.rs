@@ -1050,7 +1050,8 @@ fn rows_of_the_panel_network(full_screen: bool) -> Vec<String> {
 /// with `time_labels = "none"`. ADR 0168 in `docs/contributor/adr` records the
 /// decision. The frames of this test declare no largest rate. Each value of the
 /// legend therefore plans the width of the format, and the border shows the
-/// names alone (ADR 0166).
+/// names alone (ADR 0166). The end of the lower side is 1.2 times its 90th
+/// percentile, rounded up to two digits (ADR 0167).
 #[test]
 fn the_panel_network_draws_its_time_axis_on_its_zero_line_at_the_size_of_the_scene_app() {
     let rows = rows_of_the_panel_network(false);
@@ -1059,8 +1060,8 @@ fn the_panel_network_draws_its_time_axis_on_its_zero_line_at_the_size_of_the_sce
         "│4Ki/s   ⣀⣤⣶⡇       ⢀⣠⣴⣾        ⣀⣠⣶⣾│",
         "│   ⢀⣠⣴⣾⣿⣿⣿⣿⣧   ⣀⣤⣶⣾⣿⣿⣿⣿⡄  ⢀⣀⣤⣶⣿⣿⣿⣿⣿│",
         "│-2m ─────────── -1m ─────────── now│",
-        "│⠿⣿⣿⣿⣿⡿⠉⠛⠛⠛⠿⠿⢿⣿⣿⣿⣿⡏⠙⠛⠛⠻⠿⠿⢿⣿⣿⣿⣿⠏⠛⠛⠛⠿⠿│",
-        "│2Ki/s          ⠈⠉⠁         ⠉⠉      │",
+        "│⣿⣿⣿⣿⣿⣿⠙⠛⠻⠿⣿⣿⣿⣿⣿⣿⣿⡏⠛⠛⠿⠿⣿⣿⣿⣿⣿⣿⣿⡟⠛⠻⠿⢿⣿│",
+        "│1.3Ki/s     ⠉⠉⠛⠻⠿⠇     ⠈⠉⠙⠛⠻⠿      │",
         "╰───────────────────────────────────╯",
     ];
     assert_eq!(rows, want, "\n{}", rows.join("\n"));
@@ -1083,7 +1084,7 @@ fn the_full_screen_keeps_the_time_axis_of_the_panel_network_on_its_zero_line() {
         .collect();
     assert_eq!(labels, ["-2m", "-1m", "now"], "{dump}");
     assert!(rows[1].starts_with("│4Ki/s "), "{dump}");
-    assert!(rows[inner].starts_with("│2Ki/s "), "{dump}");
+    assert!(rows[inner].starts_with("│1.3Ki/s "), "{dump}");
 }
 
 /// Returns the rows of the panel `cores` between its title row and its bottom

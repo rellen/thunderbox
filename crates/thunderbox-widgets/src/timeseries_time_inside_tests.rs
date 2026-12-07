@@ -350,6 +350,7 @@ fn panel_with<'a>(panel: &TimeSeriesPanel<'a>, place: TimeLabelPlace) -> TimeSer
         axes_with_no_series: panel.axes_with_no_series,
         max_percentile: panel.max_percentile,
         whole_cells: panel.whole_cells,
+        kept: panel.kept,
     }
 }
 

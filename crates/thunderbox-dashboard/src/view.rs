@@ -14,6 +14,7 @@ use thunderbox_widgets::{
 };
 
 use crate::grid::{hidden, owners, places_of_screen};
+use crate::kept::KeptAxes;
 use crate::snapshot::{PanelState, Snapshot};
 use crate::zone::LocalZone;
 
@@ -43,6 +44,9 @@ impl Consumed {
 ///
 /// This type holds no data. The data arrives in a [`Snapshot`]. A program can
 /// therefore hold one view and draw many snapshots.
+///
+/// The view also keeps the end of each axis that follows a percentile, from
+/// one frame to the next. [`DashboardView::render`] states that rule.
 #[derive(Debug, Clone)]
 pub struct DashboardView {
     theme: Theme,
@@ -51,6 +55,9 @@ pub struct DashboardView {
     focused: bool,
     /// The zone of a dashboard that states `clock = "local"`.
     zone: Arc<dyn Zone>,
+    /// The end of each axis of a chart that states `max_percentile`, which
+    /// the next frame reads (ADR 0167 in `docs/contributor/adr`).
+    kept: KeptAxes,
 }
 
 impl Default for DashboardView {
@@ -61,6 +68,7 @@ impl Default for DashboardView {
             selected: 0,
             focused: true,
             zone: Arc::new(LocalZone::new()),
+            kept: KeptAxes::default(),
         }
     }
 }
@@ -251,7 +259,19 @@ impl DashboardView {
     /// selected panel while the dashboard has the attention of the person.
     /// [`crate::DashboardRuntime`] asks no data source about each other panel
     /// in that state.
+    ///
+    /// The view keeps the end of the axis of each chart that states
+    /// `max_percentile`. It keeps the end of each side of a diverging chart,
+    /// and of each chart of a strip panel. The end grows at once when the percentile
+    /// passes it, and it shrinks only when the percentile falls below half
+    /// of it. [`thunderbox_widgets::TimeSeriesPanel::kept_ends`] states the
+    /// rules. A panel that the method does not draw keeps its end, so the
+    /// full screen and the dashboard show the same end. A snapshot of a new
+    /// time range, of a new value of a variable, or of another dashboard
+    /// starts each chart from the first rule. The ends change no query.
+    /// ADR 0167 in `docs/contributor/adr` records the decision.
     pub fn render(&self, dashboard: &Dashboard, snapshot: &Snapshot, area: Rect, buf: &mut Buffer) {
+        self.kept.start_frame(dashboard, snapshot);
         let placed = places_of_screen(dashboard, &snapshot.collapsed, snapshot.full_screen, area);
         let owners = owners(dashboard);
         let widths = self.label_widths(dashboard, snapshot, &placed);
@@ -355,7 +375,7 @@ impl DashboardView {
                 continue;
             }
             let need = if panel.kind == PanelKind::Strip {
-                let charts = strip_charts(panel);
+                let charts = self.strip_charts(panel, index);
                 let targets = frame_targets(self.data(index, snapshot));
                 self.strip(panel, index, snapshot, clock, &charts, &targets)
                     .measure_label_width_in(place)
@@ -409,6 +429,9 @@ impl DashboardView {
         // the values in the window. ADR 0157 in docs/contributor/adr records
         // the rules.
         .max_percentile(panel.max_percentile)
+        // The chart keeps the end of that axis from the frame before. ADR 0167
+        // in docs/contributor/adr records the rules.
+        .kept_ends(Some(self.kept.of(index, 0)))
         // A panel that states no legend draws the box of today. ADR 0159 in
         // docs/contributor/adr records the other places.
         .legend(panel.legend.unwrap_or_default())
@@ -486,6 +509,23 @@ impl DashboardView {
         strip
     }
 
+    /// Returns the charts of the strip panel at the position `index`.
+    ///
+    /// A chart takes each field that it leaves out from the panel
+    /// ([`thunderbox_core::StripChart::fields_in`]). Each chart also takes the
+    /// ends that it kept from the frame before (ADR 0167 in
+    /// `docs/contributor/adr`).
+    fn strip_charts<'p>(&self, panel: &'p Panel, index: usize) -> Vec<StripChart<'p>> {
+        panel
+            .charts
+            .iter()
+            .enumerate()
+            .map(|(chart, fields)| {
+                StripChart::from_chart(fields, panel).kept_ends(Some(self.kept.of(index, chart)))
+            })
+            .collect()
+    }
+
     /// Returns the data that one panel shows at this moment.
     fn data<'p>(&self, index: usize, snapshot: &'p Snapshot) -> PanelData<'p> {
         match snapshot.panel(index) {
@@ -520,9 +560,15 @@ impl DashboardView {
         let options = PanelOptions::from_panel(panel);
         let title = panel.title.as_str();
         match panel.kind {
-            PanelKind::TimeSeries => self
-                .time_series(panel, index, snapshot, clock, selected, label_width)
-                .render(area, buf),
+            PanelKind::TimeSeries => {
+                let chart = self.time_series(panel, index, snapshot, clock, selected, label_width);
+                // The next frame reads the ends of this frame (ADR 0167 in
+                // docs/contributor/adr).
+                if let Some(ends) = chart.ends_to_keep() {
+                    self.kept.keep(index, 0, ends);
+                }
+                chart.render(area, buf);
+            }
             PanelKind::Stat => {
                 let mut stat = StatPanel::new(title, data, &self.theme)
                     .marker(self.marker)
@@ -597,13 +643,20 @@ impl DashboardView {
             PanelKind::Row => {}
             PanelKind::Strip => {
                 // Each chart finds the frames of its targets by their names.
-                let charts = strip_charts(panel);
+                let charts = self.strip_charts(panel, index);
                 let targets = frame_targets(data);
                 let mut strip = self
                     .strip(panel, index, snapshot, clock, &charts, &targets)
                     .focused(selected);
                 if let Some(width) = label_width {
                     strip = strip.label_width(width);
+                }
+                // The next frame reads the ends of each chart of this frame
+                // (ADR 0167 in docs/contributor/adr).
+                for (chart, ends) in strip.ends_to_keep().into_iter().enumerate() {
+                    if let Some(ends) = ends {
+                        self.kept.keep(index, chart, ends);
+                    }
                 }
                 strip.render(area, buf);
             }
@@ -645,16 +698,6 @@ pub enum Key {
     Char(char),
     /// A key that thunderbox does not name.
     Other,
-}
-
-/// Returns the charts of a strip panel. A chart takes each field that it leaves
-/// out from the panel ([`thunderbox_core::StripChart::fields_in`]).
-fn strip_charts(panel: &Panel) -> Vec<StripChart<'_>> {
-    panel
-        .charts
-        .iter()
-        .map(|chart| StripChart::from_chart(chart, panel))
-        .collect()
 }
 
 /// Returns the name of the target of each frame of the data.

@@ -769,6 +769,33 @@ after it.
 [ADR 0157](adr/0157-the-top-of-a-value-axis-can-follow-a-percentile-of-the-data.md)
 states the rules.
 
+A chart can also keep that top from one frame to the next. The public type
+`KeptEnds` of `timeseries.rs` holds the end of the axis, or of each side of a
+diverging chart. `TimeSeriesPanel::kept_ends` takes the ends of the frame
+before, and `TimeSeriesPanel::ends_to_keep` returns the ends of this frame.
+`percentile_top` in `axis.rs` holds the rule with state. The first frame
+takes 1.2 times the percentile. The end grows at once when the percentile
+passes it, and it shrinks when the percentile falls below half of it.
+`two_digits_up` rounds a new end to two significant digits of the number
+that the label writes, and `NumberFormat::label_unit` of `value.rs` names
+that number. A chart with no state keeps the round number of ADR 0157.
+`StripChart::kept_ends` and `StripPanel::ends_to_keep` do the same for each
+chart of a strip panel.
+
+`DashboardView` holds the state, in the private type `KeptAxes` of
+`crates/thunderbox-dashboard/src/kept.rs`. The key of an end is the index of
+the panel and the index of the chart inside a strip panel. `render` takes
+`&self`, so a lock holds the ends. `KeptAxes::start_frame` forgets every end
+when the dashboard, `Snapshot::range`, or `Snapshot::variables` differs from
+the frame before. A field of the file can hold `nan`, which never equals
+itself, so `Owner::holds` then compares the texts of `Debug` of the two
+dashboards. `TimeSeriesPanel::ends_to_keep` returns at once for a chart that
+follows no percentile, so it builds no plot for such a chart. `render_panel` stores the ends of each chart that it draws,
+so the full screen and the dashboard share one end. The runtime never reads
+the view, so the ends change no query (ADR 0023).
+[ADR 0167](adr/0167-the-end-of-an-axis-that-follows-a-percentile-grows-at-once-and-shrinks-late.md)
+states the rules.
+
 The column of the labels of the axis of values also has a fixed width, which
 the chart plans before the data arrives. No width of a number comes from the
 value on the screen now. `plan_number_width` in
@@ -1118,6 +1145,7 @@ documents of each feature that exists.
 | the field `axis` of a time series panel, which draws the ends of the range inside the plot | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#axes-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md) | 0126, 0164 |
 | the field `max_percentile` of a time series panel and of a chart of a strip panel, which sets the top of the axis of values at a percentile of the values, and the built-in panel `network` | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#top-at-a-percentile), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile) | 0157 |
 | the field `label_width` of a time series panel and of a strip panel, and the width of the label column that a chart plans before the data arrives | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#the-label-column), [reference of the strip panel](../user/reference/panels/strip.md#label-column), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#give-the-label-column-a-fixed-width) | 0161 |
+| the end of an axis that follows a percentile, which grows at once and shrinks late, and the ends that `DashboardView` keeps for each chart | [reference](../user/reference/panels/timeseries.md#top-at-a-percentile), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile), [tutorial](../user/tutorials/put-a-dashboard-inside-your-program.md) | 0167 |
 | the field `time_labels` of a time series panel, which writes the time labels in the line of the axis of time | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-labels-in-the-line), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) | 0142, 0164 |
 | the value `inside` of the field `time_labels`, which writes the time axis over one row of the plot, and the built-in panel `network`, which draws its time axis on its zero line | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-axis-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#put-the-time-axis-inside-the-plot), [tutorial](../user/tutorials/watch-this-machine.md) | 0168 |
 | the field `border` of a grid panel, which draws lines between the cells, a frame, and a box round each cell | [reference of the dashboard file](../user/reference/dashboard-file.md#border-of-a-grid), [reference](../user/reference/panels/grid.md#lines-between-the-cells), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#draw-lines-between-the-cells) | 0125 |

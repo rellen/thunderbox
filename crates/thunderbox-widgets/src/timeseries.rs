@@ -17,7 +17,9 @@ use thunderbox_core::{
     StepWidth, TimeLabelPlace, TimeWindow, Timestamp,
 };
 
-use crate::axis::{axis_ends, percentile, percentile_ends, round_up};
+use crate::axis::{
+    PercentileRule, axis_ends, percentile, percentile_ends, percentile_top, round_up,
+};
 use crate::bands::{
     self, LOWER_HALF, Runs, UPPER_HALF, column_owners, dot_owners, dots_of, symbol_of,
 };
@@ -84,6 +86,70 @@ pub struct TimeSeriesPanel<'a> {
     time_axis: bool,
     axes_with_no_series: bool,
     max_percentile: Option<f64>,
+    kept: Option<KeptEnds>,
+}
+
+/// The ends of the axis of values that a chart keeps from one frame to the
+/// next.
+///
+/// A chart that states [`TimeSeriesPanel::max_percentile`] and that holds a
+/// value of this type follows a rule with state. The end of its axis grows at
+/// once when the percentile passes it, and it shrinks only when the
+/// percentile falls below half of it. The chart then scales its axis again
+/// rarely, and by small steps. [`TimeSeriesPanel::kept_ends`] states each
+/// rule. ADR 0167 in `docs/contributor/adr` records the decision.
+///
+/// A program keeps one value of this type for each chart. It passes the
+/// value to [`TimeSeriesPanel::kept_ends`] at each frame. It then keeps the
+/// value that [`TimeSeriesPanel::ends_to_keep`] returns, for the next frame.
+/// The default value holds no end, so the chart starts from the first rule.
+/// A program passes the default value again after it changes the time range
+/// or a variable.
+///
+/// # Examples
+///
+/// ```
+/// # use thunderbox_core::{Field, Frame};
+/// # use thunderbox_widgets::{KeptEnds, PanelData, Theme, TimeSeriesPanel};
+/// # let theme = Theme::default();
+/// let mut kept = KeptEnds::default();
+/// // The percentile 90 of each frame is `level`, and the spike is 900.
+/// for level in [50.0, 40.0] {
+///     let frames = vec![Frame::new(vec![
+///         Field::time("time", (0..20).map(|s| s * 1000).collect()),
+///         Field::f64("rx", (0..20).map(|s| Some(if s == 9 { 900.0 } else { level })).collect()),
+///     ])];
+///     let panel = TimeSeriesPanel::new("network", PanelData::Frames(&frames), &theme)
+///         .max_percentile(Some(90.0))
+///         .kept_ends(Some(kept));
+///     kept = panel.ends_to_keep().expect("A chart with state returns its ends.");
+/// }
+/// // The first frame put the end at 1.2 times 50. The percentile 40 lies
+/// // between half the end and the end, so the second frame kept it.
+/// assert_eq!(kept.upper(), Some(60.0));
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct KeptEnds {
+    /// The end of the axis, or of the side above the zero line of a diverging
+    /// chart. `None` states that the chart holds no end yet.
+    pub(crate) upper: Option<f64>,
+    /// The end of the side below the zero line of a diverging chart. `None`
+    /// states that the side holds no end yet.
+    pub(crate) lower: Option<f64>,
+}
+
+impl KeptEnds {
+    /// Returns the end of the axis, or of the side above the zero line of a
+    /// diverging chart. The value is `None` while the chart holds no end.
+    pub fn upper(&self) -> Option<f64> {
+        self.upper
+    }
+
+    /// Returns the end of the side below the zero line of a diverging chart.
+    /// The value is `None` while that side holds no end.
+    pub fn lower(&self) -> Option<f64> {
+        self.lower
+    }
 }
 
 /// The name, the shorter names, the colour, and the newest value of one
@@ -169,6 +235,7 @@ impl<'a> TimeSeriesPanel<'a> {
             time_axis: true,
             axes_with_no_series: false,
             max_percentile: None,
+            kept: None,
         }
     }
 
@@ -538,6 +605,9 @@ impl<'a> TimeSeriesPanel<'a> {
     ///   chart keeps the top of a chart with no percentile when that top is
     ///   lower, so the percentile never raises the top. A largest value that
     ///   a column declares can therefore hold. The bottom keeps its rule.
+    /// - A chart with state ([`TimeSeriesPanel::kept_ends`]) takes another
+    ///   top: 1.2 times the percentile, which grows at once and shrinks late
+    ///   (ADR 0167). The other rules of this list hold.
     /// - A value above the top draws at the top of the plot. The top cell of
     ///   its column takes the colour [`Theme::clipped`], so a reader does not
     ///   take it for a value at the top. The numbers of the frames do not
@@ -565,6 +635,75 @@ impl<'a> TimeSeriesPanel<'a> {
     pub fn max_percentile(mut self, percent: Option<f64>) -> Self {
         self.max_percentile = percent;
         self
+    }
+
+    /// States the ends of the axis that the chart kept from the frame before.
+    ///
+    /// A chart that states [`TimeSeriesPanel::max_percentile`] and a value
+    /// `Some` follows these rules for the end `E` of its axis, with `P` as the
+    /// percentile. A diverging chart applies them to each side by itself.
+    /// ADR 0167 in `docs/contributor/adr` records the rules.
+    ///
+    /// 1. A side with no kept end takes `E = 1.2 * P`, rounded up to two
+    ///    significant digits of the number that the label writes. A label
+    ///    then reads `520Ki/s`, and not a round number. A panel that shows
+    ///    bits rounds the bits. The result holds no decimal place that the
+    ///    label does not write.
+    /// 2. A percentile above `E` gives a new end at once, by the rule of
+    ///    step 1.
+    /// 3. A percentile below `0.5 * E` gives a new end by the rule of step 1.
+    /// 4. Each other percentile keeps `E`.
+    /// 5. The end is never above the end of a chart with no percentile. A
+    ///    limit that a column declares therefore holds, as it holds with no
+    ///    state.
+    ///
+    /// A percentile of 0 or less takes the round number of a chart with no
+    /// state. A side keeps its end in a frame in which the percentile has no
+    /// effect: too few values, a percentile at the largest value, a `max` of
+    /// the [`PanelOptions`], or no data. The bottom of the axis keeps its rule.
+    ///
+    /// The value `None` is the default. The chart then has no state, and it
+    /// takes the round number above the percentile at each frame (ADR 0157).
+    /// That end does not change at each frame, so a program that keeps no
+    /// state still draws a steady axis. [`KeptEnds`] states how a program
+    /// keeps the ends.
+    pub fn kept_ends(mut self, kept: Option<KeptEnds>) -> Self {
+        self.kept = kept;
+        self
+    }
+
+    /// Returns the ends that the chart draws in this frame, for the caller to
+    /// pass to [`TimeSeriesPanel::kept_ends`] in the next frame.
+    ///
+    /// The value is `None` for a chart with no state. A side in which the
+    /// percentile has no effect returns the end that the chart kept from the
+    /// frame before. [`TimeSeriesPanel::kept_ends`] states the rules.
+    ///
+    /// A chart that follows no percentile returns its kept ends with no
+    /// plot. A caller that asks each chart of a dashboard for its ends then
+    /// adds no work to such a chart.
+    pub fn ends_to_keep(&self) -> Option<KeptEnds> {
+        let mut kept = self.kept?;
+        // A chart with no percentile, or with a `max` that wins over it,
+        // changes no end. The plot below is the costly part of this method.
+        if self.top_percentile().is_none() {
+            return Some(kept);
+        }
+        let Some((plot, _)) = self.plot() else {
+            return Some(kept);
+        };
+        if self.diverges(&plot) {
+            let ends = self.ends_of(&plot);
+            if self.side_value(&plot, false).is_some() {
+                kept.upper = ends.upper;
+            }
+            if self.side_value(&plot, true).is_some() {
+                kept.lower = ends.lower;
+            }
+        } else if self.top_value(&plot).is_some() {
+            kept.upper = Some(plot.y_bounds[1]);
+        }
+        Some(kept)
     }
 
     /// States the gradient that colours the chart by the height of each cell.
@@ -1266,21 +1405,70 @@ impl<'a> TimeSeriesPanel<'a> {
     /// A chart whose top follows a percentile takes the percentile of the
     /// values of each side by itself ([`TimeSeriesPanel::max_percentile`]). A
     /// value below 0 has no size, so it counts as 0.
+    ///
+    /// A chart with state takes the end of each side by the rule of
+    /// [`TimeSeriesPanel::kept_ends`].
     fn ends_of(&self, plot: &Plot) -> Ends {
         let (_, max) = self.options.limits_of_panel(&plot.config);
-        let at = |below: bool| {
-            let percent = self.top_percentile()?;
-            let values = plot
-                .series
-                .iter()
-                .filter(|series| series.below == below)
-                .flat_map(|series| series.points.iter())
-                .filter(|point| self.inside_window(point.0))
-                .map(|point| point.1.max(0.0))
-                .collect();
-            percentile(values, percent)
-        };
-        Ends::of(plot, max, &at, &self.options.format_for(&plot.config))
+        let at = |below: bool| self.side_value(plot, below);
+        let rule = |below: bool| self.rule_of(below);
+        Ends::of(
+            plot,
+            max,
+            &at,
+            &rule,
+            &self.options.format_for(&plot.config),
+        )
+    }
+
+    /// Returns the value at the percentile of one side of a diverging chart,
+    /// or `None` when the percentile has no effect on that side.
+    ///
+    /// The values are the values of the series of the side inside the
+    /// window, and a value below 0 counts as 0. The percentile has no effect
+    /// in each of these conditions:
+    ///
+    /// - the chart states no percentile;
+    /// - the side holds too few values;
+    /// - the percentile is not below the largest value of the side.
+    ///
+    /// The argument `below` is `true` for the lower side.
+    fn side_value(&self, plot: &Plot, below: bool) -> Option<f64> {
+        let percent = self.top_percentile()?;
+        let values = plot
+            .series
+            .iter()
+            .filter(|series| series.below == below)
+            .flat_map(|series| series.points.iter())
+            .filter(|point| self.inside_window(point.0))
+            .map(|point| point.1.max(0.0))
+            .collect();
+        let largest = side_largest(plot, below)?;
+        percentile(values, percent).filter(|at| *at < largest)
+    }
+
+    /// Returns the value at the percentile of the values of a chart that does
+    /// not diverge, or `None` when the percentile has no effect.
+    ///
+    /// [`TimeSeriesPanel::axis_values`] gives the values. The percentile has
+    /// no effect in each of these conditions:
+    ///
+    /// - the chart states no percentile;
+    /// - the values are too few;
+    /// - the percentile is not below the largest value.
+    fn top_value(&self, plot: &Plot) -> Option<f64> {
+        let percent = self.top_percentile().filter(|_| !self.diverges(plot))?;
+        percentile(self.axis_values(plot), percent).filter(|at| *at < plot.data_y[1])
+    }
+
+    /// Returns the rule that turns the percentile into the end of one side.
+    /// A chart that does not diverge reads the upper side. The argument
+    /// `below` is `true` for the lower side.
+    fn rule_of(&self, below: bool) -> PercentileRule {
+        match self.kept {
+            None => PercentileRule::Round,
+            Some(kept) => PercentileRule::Band(if below { kept.lower } else { kept.upper }),
+        }
     }
 
     /// Returns the percentile that sets the top of the axis of values, or
@@ -2385,6 +2573,8 @@ impl<'a> TimeSeriesPanel<'a> {
     /// caller that states no window says that its newest point is the present
     /// moment. A program that draws live data holds that promise.
     fn plot(&self) -> Option<(Plot, f64)> {
+        #[cfg(test)]
+        PLOTS_BUILT.with(|count| count.set(count.get() + 1));
         let PanelData::Frames(frames) = self.data else {
             return None;
         };
@@ -2397,14 +2587,12 @@ impl<'a> TimeSeriesPanel<'a> {
         }
         // The axis of values has round ends, so that it scales again only when
         // the data passes a round number. A percentile of the values can lower
-        // the top (ADR 0157 in docs/contributor/adr). A diverging chart takes
+        // the top (ADR 0157 in docs/contributor/adr). A chart with state keeps
+        // that top from frame to frame (ADR 0167). A diverging chart takes
         // the percentile of each side in `Ends::of`.
         let format = self.options.format_for(&plot.config);
-        let at = self
-            .top_percentile()
-            .filter(|_| !self.diverges(&plot))
-            .and_then(|percent| percentile(self.axis_values(&plot), percent));
-        plot.y_bounds = round_ends(&plot, at, &format);
+        let at = self.top_value(&plot);
+        plot.y_bounds = round_ends(&plot, at, self.rule_of(false), &format);
         // A limit that the panel states wins over the data source, and over the
         // data. The meter panels follow the same order.
         let (min, max) = self.options.limits_of_panel(&plot.config);
@@ -2418,6 +2606,21 @@ impl<'a> TimeSeriesPanel<'a> {
         };
         Some((plot, now))
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The count of the calls of [`TimeSeriesPanel::plot`] on this thread. A
+    /// test reads it to count the plots that one call builds. Each test runs
+    /// on a thread of its own, so no other test changes the count.
+    static PLOTS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Returns the count of the calls of [`TimeSeriesPanel::plot`] on this
+/// thread.
+#[cfg(test)]
+fn plots_built() -> usize {
+    PLOTS_BUILT.with(std::cell::Cell::get)
 }
 
 /// The points to draw, and the limits that the chart scales them against.
@@ -2709,28 +2912,30 @@ impl Ends {
     /// The argument `at` returns the value at the percentile of the values
     /// of a side, or `None` when no percentile sets the end. The argument of
     /// `at` is `true` for the lower side. A percentile below the largest value
-    /// of its side gives a second end: the round number above the percentile.
-    /// The side then takes the smaller of the two ends. The percentile can
-    /// therefore lower the end of a side, and it never raises it
-    /// (ADR 0157 in `docs/contributor/adr`).
+    /// of its side gives a second end. The argument `rule` gives the rule of
+    /// that end for each side: the round number above the percentile
+    /// (ADR 0157), or the rule of a chart with state (ADR 0167). The side then
+    /// takes the smaller of the two ends. The percentile can therefore lower
+    /// the end of a side, and it never raises it. Both records are in
+    /// `docs/contributor/adr`.
     fn of(
         plot: &Plot,
         max: Option<f64>,
         at: &dyn Fn(bool) -> Option<f64>,
+        rule: &dyn Fn(bool) -> PercentileRule,
         format: &NumberFormat<'_>,
     ) -> Self {
         let end = |below: bool| {
             let side = || plot.series.iter().filter(move |s| s.below == below);
-            let largest = side()
-                .flat_map(|s| s.points.iter().map(|(_, v)| v.max(0.0)))
-                .reduce(f64::max);
+            let largest = side_largest(plot, below);
             let round = |value| round_up(value, format);
             let declared = side().filter_map(|s| s.declared_max).reduce(f64::max);
             let end = diverging::side_end(largest, declared, max, &round);
             if let (Some(largest), Some(at)) = (largest, at(below))
                 && at < largest
             {
-                let by_percentile = diverging::side_end(Some(at), None, None, &round);
+                let by_rule = |value| percentile_top(value, rule(below), format);
+                let by_percentile = diverging::side_end(Some(at), None, None, &by_rule);
                 return end.zip(by_percentile).map(|(end, by)| end.min(by));
             }
             end
@@ -2740,6 +2945,17 @@ impl Ends {
             lower: end(true),
         }
     }
+}
+
+/// Returns the largest value of one side of the plot of a diverging chart, or
+/// `None` for a side that holds no value. A value below 0 has no size, so it counts as 0.
+/// The argument `below` is `true` for the lower side.
+fn side_largest(plot: &Plot, below: bool) -> Option<f64> {
+    plot.series
+        .iter()
+        .filter(|series| series.below == below)
+        .flat_map(|series| series.points.iter().map(|(_, v)| v.max(0.0)))
+        .reduce(f64::max)
 }
 
 /// Returns the ends of the axis of values of a chart that does not diverge.
@@ -2753,18 +2969,23 @@ impl Ends {
 /// The argument `at` holds the value at the percentile of the values, when a
 /// percentile sets the top ([`TimeSeriesPanel::max_percentile`]). A
 /// percentile below the largest value gives a second top with
-/// [`percentile_ends`], and the axis takes the smaller of the two tops. The
-/// percentile can therefore lower the top below a limit that a data source
-/// declares, and it never raises the top. A percentile that is not below the
-/// largest value changes nothing. ADR 0157 in `docs/contributor/adr` states
-/// the rules.
-fn round_ends(plot: &Plot, at: Option<f64>, format: &NumberFormat<'_>) -> [f64; 2] {
+/// [`percentile_ends`], by the rule `rule`. The axis takes the smaller of the
+/// two tops. The percentile can therefore lower the top below a limit
+/// that a data source declares, and it never raises the top. A percentile
+/// that is not below the largest value changes nothing. ADR 0157 and ADR 0167
+/// in `docs/contributor/adr` state the rules.
+fn round_ends(
+    plot: &Plot,
+    at: Option<f64>,
+    rule: PercentileRule,
+    format: &NumberFormat<'_>,
+) -> [f64; 2] {
     let [mut bottom, mut top] = axis_ends(plot.data_y, format);
     if let Some(limit) = plot.declared_y[1].filter(|limit| *limit >= plot.data_y[1]) {
         top = limit;
     }
     if let Some(at) = at.filter(|at| *at < plot.data_y[1]) {
-        top = top.min(percentile_ends(plot.data_y, at, format)[1]);
+        top = top.min(percentile_ends(plot.data_y, at, rule, format)[1]);
     }
     if let Some(limit) = plot.declared_y[0] {
         bottom = bottom.min(limit);
@@ -8135,3 +8356,7 @@ mod plan_tests;
 #[cfg(test)]
 #[path = "timeseries_time_inside_tests.rs"]
 mod time_inside_tests;
+
+#[cfg(test)]
+#[path = "timeseries_kept_tests.rs"]
+mod kept_tests;

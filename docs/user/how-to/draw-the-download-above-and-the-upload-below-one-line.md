@@ -68,8 +68,8 @@ beside a large download, and the two labels state the two scales. Read the
 labels before you compare the height of the two sides.
 
 One spike can make the end of a side tall. The field `max_percentile` puts
-the end of each side at the round number above a percentile of the values of
-that side. The guide
+the end of each side at 1.2 times a percentile of the values of that side, and
+the end then changes rarely. The guide
 [Give a chart the room of its axis](give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile)
 shows the steps.
 

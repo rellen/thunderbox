@@ -848,10 +848,10 @@ legend = "walk"
 #
 # The two panels draw the same rate. The first panel states no percentile, so
 # its axis ends at the round number above the largest value. The second panel
-# states `max_percentile = 90`, so its axis ends at the round number above the
-# 90th percentile. The spike then draws at the top of the second chart, and the
-# top cell of each column of the spike takes the colour white. ADR 0157 in
-# docs/contributor/adr states the rules.
+# states `max_percentile = 90`, so its axis ends at 1.2 times the 90th
+# percentile, with two significant digits. The spike then draws at the top of
+# the second chart, and the top cell of each column of the spike takes the
+# colour white. ADR 0157 and ADR 0167 in docs/contributor/adr state the rules.
 #
 # No query of the data source testdata holds a spike in every window. The
 # query `swap.in` has the unit `bytes/s` and no declared limit, as the rate of

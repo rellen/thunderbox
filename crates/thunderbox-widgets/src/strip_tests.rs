@@ -1648,6 +1648,58 @@ fn a_chart_of_a_strip_takes_the_top_of_its_percentile_and_marks_a_spike() {
     assert_eq!(marks(&buf), 0, "{rows:#?}");
 }
 
+/// A chart of a strip that has state keeps the end of its axis from one frame
+/// to the next. Each chart keeps an end of its own. A chart with no state
+/// keeps the round end. ADR 0167 in `docs/contributor/adr` states the rules.
+#[test]
+fn a_chart_of_a_strip_keeps_its_own_end_from_one_frame_to_the_next() {
+    let theme = Theme::default();
+    // The percentile 90 of the 121 values is `level`: the value at second 0
+    // is 0, the value at second 60 is 100, and each other value is `level`.
+    let draw = |level: f64, kept: &[Option<KeptEnds>]| {
+        let values = move |s: i64| match s {
+            0 => 0.0,
+            60 => 100.0,
+            _ => level,
+        };
+        let frames = vec![
+            series("load", unit("percent"), values),
+            series("heat", unit("percent"), values),
+        ];
+        let targets = [Some("load"), Some("heat")];
+        let charts = [
+            StripChart::new("load", &["load"])
+                .max_percentile(Some(90.0))
+                .kept_ends(kept[0]),
+            StripChart::new("heat", &["heat"]).kept_ends(kept[1]),
+        ];
+        let area = Rect::new(0, 0, 60, 16);
+        let mut buf = Buffer::empty(area);
+        let panel = StripPanel::new("strip", PanelData::Frames(&frames), &theme)
+            .charts(&charts)
+            .targets(&targets)
+            .window(window_at(T));
+        (&panel).render(area, &mut buf);
+        (panel.ends_to_keep(), rows_of(&buf))
+    };
+    let sixty = Some(KeptEnds {
+        upper: Some(60.0),
+        lower: None,
+    });
+    let (kept, rows) = draw(50.0, &[Some(KeptEnds::default()); 2]);
+    assert_eq!(kept, [sixty, Some(KeptEnds::default())], "{rows:#?}");
+    assert!(rows.iter().any(|row| row.contains("60%│")), "{rows:#?}");
+    // 40 lies inside the band of the end 60, so the chart keeps 60. The first
+    // rule gives 48, and the round end gives 50.
+    let (kept, rows) = draw(40.0, &kept);
+    assert_eq!(kept, [sixty, Some(KeptEnds::default())], "{rows:#?}");
+    assert!(rows.iter().any(|row| row.contains("60%│")), "{rows:#?}");
+    // A chart with no state keeps the round end of ADR 0157.
+    let (kept, rows) = draw(40.0, &[None, None]);
+    assert_eq!(kept, [None, None]);
+    assert!(rows.iter().any(|row| row.contains("50%│")), "{rows:#?}");
+}
+
 #[test]
 fn a_weight_of_0_counts_as_1() {
     assert_eq!(

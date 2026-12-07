@@ -253,6 +253,33 @@ impl NumberFormat<'_> {
         }
     }
 
+    /// Returns the size of one unit of the number that the text of `v`
+    /// writes, and the count of the decimal places of that text.
+    ///
+    /// The size is in the unit of the data. A count of bytes that the text
+    /// writes as `520Ki` gives the size 1024. A count of bytes in bits gives
+    /// one eighth of that size, because the text writes the bits. The count
+    /// of the places is the count that [`NumberFormat::text`] writes for `v`.
+    /// The function `two_digits_up` of `axis.rs` rounds the end of an axis
+    /// with this method, by the rule of ADR 0167 in `docs/contributor/adr`.
+    pub(crate) fn label_unit(&self, v: f64) -> (f64, i32) {
+        let places = |automatic: usize| self.decimals.map_or(automatic as i32, i32::from);
+        let lettered = |v: f64, scale: Scale| {
+            let (n, i) = scaled_down(v, self.decimals, scale);
+            (scale.step().powi(i as i32), places(automatic_places(n, i)))
+        };
+        match self.unit {
+            Some("percent" | "celsius") => (1.0, places(0)),
+            Some("seconds") => (1.0, places(2)),
+            Some("bytes" | "bytes/s") => {
+                let factor = if self.bits { BITS_IN_A_BYTE } else { 1.0 };
+                let (size, places) = lettered(v * factor, self.scale);
+                (size / factor, places)
+            }
+            _ => lettered(v, Scale::Si),
+        }
+    }
+
     /// Returns the number and the unit of a count of bytes, in bytes or in
     /// bits.
     ///
@@ -572,23 +599,38 @@ fn with_letter(v: f64, decimals: Option<u8>, scale: Scale) -> (String, &'static 
         Scale::Si => SI_LETTERS,
         Scale::Iec => IEC_LETTERS,
     };
-    let step = scale.step();
     let sign = if v < 0.0 { "-" } else { "" };
+    let (n, i) = scaled_down(v, decimals, scale);
+    (format!("{sign}{}", scaled(n, i, decimals)), letters[i])
+}
+
+/// The position of the last letter of each scale in the lists of
+/// `with_letter`. The letter `P` and the letter `Pi` hold that position.
+const LAST_LETTER: usize = 5;
+
+/// Returns the number that the text of `v` writes before the letter of the
+/// scale, and the position of that letter.
+///
+/// The position is the index of the letter in the lists of `with_letter`.
+///
+/// The number holds no sign. The function takes the next letter when the
+/// number reaches 1000. It also takes the next letter when the rounded text
+/// of the number reaches 1000.
+fn scaled_down(v: f64, decimals: Option<u8>, scale: Scale) -> (f64, usize) {
+    let step = scale.step();
     let mut n = v.abs();
     let mut i = 0;
-    while n >= 1000.0 && i < letters.len() - 1 {
+    while n >= 1000.0 && i < LAST_LETTER {
         n /= step;
         i += 1;
     }
-    let mut text = scaled(n, i, decimals);
     // The rounded number can reach 1000. The function then takes the next
     // letter, and the number needs fewer digits.
-    if whole_digits(&text) > 3 && i < letters.len() - 1 {
+    if whole_digits(&scaled(n, i, decimals)) > 3 && i < LAST_LETTER {
         n /= step;
         i += 1;
-        text = scaled(n, i, decimals);
     }
-    (format!("{sign}{text}"), letters[i])
+    (n, i)
 }
 
 /// Returns the text of a number that the caller divided by its scale.
@@ -597,8 +639,14 @@ fn with_letter(v: f64, decimals: Option<u8>, scale: Scale) -> (String, &'static 
 /// `with_letter`. The function selects no decimal place by itself for a number
 /// with no letter, or for a number of 100 or more.
 fn scaled(n: f64, step: usize, decimals: Option<u8>) -> String {
-    let automatic = if step == 0 || n >= 100.0 { 0 } else { 1 };
-    places(n, decimals, automatic)
+    places(n, decimals, automatic_places(n, step))
+}
+
+/// Returns the count of the decimal places that `scaled` selects by itself:
+/// 0 for a number with no letter or for a number of 100 or more, and 1 for
+/// each other number.
+fn automatic_places(n: f64, step: usize) -> usize {
+    if step == 0 || n >= 100.0 { 0 } else { 1 }
 }
 
 /// Returns the number of digits before the decimal point of a text.

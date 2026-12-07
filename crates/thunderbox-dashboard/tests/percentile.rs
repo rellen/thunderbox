@@ -3,7 +3,8 @@
 //! The field sets the top of the axis of values of a chart to a percentile of
 //! the values in the window. These tests drive a whole [`DashboardRuntime`],
 //! and they draw the dashboard through `DashboardView`. ADR 0157 in
-//! `docs/contributor/adr` states the rules.
+//! `docs/contributor/adr` states the rules. The view keeps the top of each
+//! chart, so the first frame takes 1.2 times the percentile (ADR 0167).
 
 use std::sync::Arc;
 
@@ -146,7 +147,7 @@ async fn a_time_series_panel_of_the_file_takes_the_top_of_its_percentile() {
     let text = rows(&buf);
     assert!(
         text.iter().any(|row| row.contains("10%│")),
-        "The top of the axis is the round number above 8.\n{}",
+        "The top of the axis is 1.2 times 8, rounded up to the whole percent 10.\n{}",
         text.join("\n")
     );
     assert_eq!(

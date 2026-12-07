@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0167](0167-the-end-of-an-axis-that-follows-a-percentile-grows-at-once-and-shrinks-late.md) replaces the rule for the top of a chart with state. |
 | Recorded | 2026-12-07 |
 | Source | new |
 | Code | `Panel::max_percentile`, `percentile_is_correct`, and `Dashboard::validate` in `crates/thunderbox-core/src/dashboard.rs`. `StripChart::max_percentile`, `ChartFields::max_percentile`, `StripChart::fields_in`, and `check_chart` in `crates/thunderbox-core/src/strip.rs`. `percentile` and `percentile_ends` in `crates/thunderbox-widgets/src/axis.rs`. `TimeSeriesPanel::max_percentile`, `top_percentile`, `inside_window`, `axis_values`, `clip`, `mark_clipped`, `ends_of`, `Ends::of`, `round_ends`, `plot`, `render_in`, and `render_diverging` in `crates/thunderbox-widgets/src/timeseries.rs`. `Theme::clipped` in `crates/thunderbox-widgets/src/theme.rs`. `StripChart::max_percentile` and `StripChart::from_chart` in `crates/thunderbox-widgets/src/strip.rs`. One line of `crates/thunderbox-dashboard/src/view.rs`. The panel `network` of `crates/thunderbox/src/default.toml`. |

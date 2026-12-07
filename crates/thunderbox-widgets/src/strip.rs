@@ -26,7 +26,8 @@ use crate::panel::{NO_DATA, clip, frames_or_message, panel_block, render_message
 use crate::table::{Counted, dropped_text};
 use crate::timeseries::{LegendEntry, LegendTotal};
 use crate::{
-    ClockZone, Marker, PanelData, PanelOptions, Theme, TimeLabels, TimeSeriesPanel, draws_a_panel,
+    ClockZone, KeptEnds, Marker, PanelData, PanelOptions, Theme, TimeLabels, TimeSeriesPanel,
+    draws_a_panel,
 };
 
 /// One chart of a strip panel.
@@ -45,6 +46,7 @@ pub struct StripChart<'a> {
     stack_series: bool,
     diverging: bool,
     max_percentile: Option<f64>,
+    kept: Option<KeptEnds>,
 }
 
 impl<'a> StripChart<'a> {
@@ -62,6 +64,7 @@ impl<'a> StripChart<'a> {
             stack_series: false,
             diverging: false,
             max_percentile: None,
+            kept: None,
         }
     }
 
@@ -125,6 +128,15 @@ impl<'a> StripChart<'a> {
     /// rules.
     pub fn max_percentile(mut self, percent: Option<f64>) -> Self {
         self.max_percentile = percent;
+        self
+    }
+
+    /// States the ends of the axis that the chart kept from the frame before.
+    /// [`TimeSeriesPanel::kept_ends`] states the rules, and
+    /// [`StripPanel::ends_to_keep`] returns the ends for the next frame. The
+    /// value `None` is the default, and the chart then has no state.
+    pub fn kept_ends(mut self, kept: Option<KeptEnds>) -> Self {
+        self.kept = kept;
         self
     }
 }
@@ -411,6 +423,27 @@ impl<'a> StripPanel<'a> {
         Some(Layout { present, rows })
     }
 
+    /// Returns the ends that each chart draws in this frame, in the order of
+    /// the charts.
+    ///
+    /// The caller passes each item to [`StripChart::kept_ends`] in the next
+    /// frame.
+    ///
+    /// [`TimeSeriesPanel::ends_to_keep`] gives the ends of each chart. A chart
+    /// with no state gives `None`. ADR 0167 in `docs/contributor/adr` records
+    /// the rules.
+    pub fn ends_to_keep(&self) -> Vec<Option<KeptEnds>> {
+        let frames = self.frames_of_charts();
+        // The ends read the values of the plot alone. The grid of time of ADR
+        // 0170 places the points, and it changes no value, so the charts need
+        // no area here.
+        self.charts
+            .iter()
+            .zip(&frames)
+            .map(|(chart, frames)| self.chart(chart, frames, false).ends_to_keep())
+            .collect()
+    }
+
     /// Returns the frames of each chart, in the order of the targets of the
     /// chart.
     fn frames_of_charts(&self) -> Vec<Vec<Frame>> {
@@ -453,6 +486,7 @@ impl<'a> StripPanel<'a> {
             .stack_series(chart.stack_series)
             .diverging(chart.diverging)
             .max_percentile(chart.max_percentile)
+            .kept_ends(chart.kept)
             .axis(self.axis)
             .value_labels(self.value_labels)
             .time_labels(self.time_labels)

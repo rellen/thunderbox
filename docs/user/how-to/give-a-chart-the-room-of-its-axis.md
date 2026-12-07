@@ -313,9 +313,11 @@ The built-in dashboard states `time_labels = "inside"` for its panel `network`.
 The top of the axis of values is the round number above the largest value in
 the window. One spike of a network can be a hundred times the usual rate. The
 usual rate then lies in the bottom row of the plot, and a reader sees a flat
-line. The field `max_percentile` puts the top at the round number above a
-percentile of the values. A percentile is the value below which that percent
-of the values lie.
+line. The field `max_percentile` puts the top at 1.2 times a percentile of
+the values. A percentile is the value below which that percent of the values
+lie. The top then grows at once when the percentile passes it, and it shrinks
+only when the percentile falls below half of it. The axis therefore changes
+rarely, and by small steps.
 
 1. Find the panel of the kind `timeseries` or `strip` in your dashboard file.
 2. Remove the field `max` of the panel, if the panel states one. The field
@@ -357,18 +359,25 @@ source = "machine"
 expr = "network.rx"
 ```
 
-![Two charts of one rate in a fixed window of two minutes. The chart the largest value ends its axis at 16Mi/s, and its spike reaches the top row. The chart the 90th percentile ends its axis at 8Mi/s. Its usual values fill the plot, its spike stops at the top, and the top cells of the spike are white.](../../media/max_percentile.gif)
+![Two charts of one rate in a fixed window of two minutes. The chart the largest value ends its axis at 16Mi/s, and its spike reaches the top row. The chart the 90th percentile ends its axis at 8.3Mi/s. Its usual values fill the plot, its spike stops at the top, and the top cells of the spike are white.](../../media/max_percentile.gif)
 
 The picture draws two such panels over the data source testdata, in a window
 that stands still. The axis of the left chart ends at `16Mi/s`, the round number
-above the spike. The axis of the right chart ends at `8Mi/s`. Look at the top of
-the right chart. The spike stops there, and the top cells of the spike are
-white.
+above the spike. The axis of the right chart ends at `8.3Mi/s`, which is 1.2
+times the 90th percentile with two significant digits. Look at the top of the
+right chart. The spike stops there, and the top cells of the spike are white.
 
 What to expect:
 
-- The top of the right chart is the round number above the 90th percentile of
-  the values in the window. The labels state that top.
+- The first top of the right chart is 1.2 times the 90th percentile of the
+  values in the window. The program rounds it up to two significant digits of
+  the label, so a label reads `520Ki/s`, and not a round number. The labels
+  state that top.
+- The top grows at once when the percentile passes it. The top shrinks only
+  when the percentile falls below half of it. In each other frame, the top
+  stays.
+- A new time range, a new value of a variable, and a new dashboard file
+  start the top again at 1.2 times the percentile.
 - A value above the top draws at the top of the plot. The top cell of its
   column takes the colour white, so a reader sees that the value passes the
   top. Read the left chart for the size of such a value.
@@ -467,3 +476,5 @@ The reference page of the panel lists the order of the rules in its section
   states why the label column takes a width that the chart plans ahead.
 - [Architecture decision record 0157](../../contributor/adr/0157-the-top-of-a-value-axis-can-follow-a-percentile-of-the-data.md)
   states why the project added the field `max_percentile`.
+- [Architecture decision record 0167](../../contributor/adr/0167-the-end-of-an-axis-that-follows-a-percentile-grows-at-once-and-shrinks-late.md)
+  states why the top grows at once and shrinks late.

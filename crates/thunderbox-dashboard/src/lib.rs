@@ -37,6 +37,7 @@
 
 mod full_screen;
 mod grid;
+mod kept;
 mod query;
 mod row;
 mod runtime;
