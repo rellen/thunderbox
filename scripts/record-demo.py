@@ -37,6 +37,8 @@ own list of keys. The scenes are these:
     stacked_chart   The file dashboards/stacked.toml: a stacked chart of the
                     share of user code and of system code, the same two series
                     with no stack, and a stacked chart of three series.
+    confirm_quit    The dialog that asks the person to confirm before the
+                    program stops.
     not_a_terminal  The program with its standard output sent to a file.
     unknown_option  The program with an option that it does not know.
     help            The program with the option `--help`.
@@ -1207,6 +1209,26 @@ SCENES = {
             (2.5, "\x1b"),  # Show every panel again.
             (2.0, "q"),  # Open the dialog that asks whether to stop the program.
             (0.4, "y"),  # Press y in the dialog. The program stops.
+        ],
+    },
+    # This scene records the dialog that asks the person to confirm before the
+    # program stops. The dashboard is the dashboard of the scene `full_screen`.
+    # The terminal holds 80 columns, and the list of the keys takes 79 of them.
+    # The status row therefore starts with `q/esc quit`, and it holds no hint
+    # `z full screen`. The dialog stays open for more than 2 seconds each time,
+    # so a reader sees that the charts behind it still move.
+    "confirm_quit": {
+        "program": "target/debug/thunderbox",
+        "dashboard": FULL_SCREEN_DASHBOARD,
+        "cols": 80,
+        "rows": 24,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so each chart is full from the first frame.
+            (2.0, "q"),  # Open the dialog that asks whether to stop the program.
+            (2.5, "n"),  # Close the dialog. The dashboard stays as it was.
+            (2.0, "q"),  # Open the dialog again.
+            (2.5, "y"),  # Press y in the dialog. The program stops.
         ],
     },
     # This scene sends the standard output of thunderbox to a file. The program

@@ -282,6 +282,11 @@ program:
 ╰─────────────────────────────────╯
 ```
 
+![A terminal of 80 columns holds a dashboard of four panels, and the status row starts with `q/esc quit`. The key q opens the dialog in the middle of the panels, and the key n closes it. The key q then opens the dialog again, and the key y stops the program.](../../media/confirm_quit.gif)
+
+In the picture, the charts behind the dialog still move, because the queries
+still run. After the key `n`, the panel `load now` keeps the selection.
+
 | key | what the key does in the dialog |
 |---|---|
 | `y`, `Enter`, `q` | Stop the program. The program returns the code 0. |
