@@ -44,6 +44,8 @@ own list of keys. The scenes are these:
     help            The program with the option `--help`.
     wrong_unit      A dashboard with a panel that states the unit "byte".
     zero_refresh    A dashboard that states `refresh = "0s"`.
+    max_percentile  Two charts of one rate in a fixed window. The second chart
+                    states `max_percentile = 90`, so its spike draws at the top.
 
 A scene can also hold a dashboard of its own. The script writes that dashboard
 to a file, and it gives the path of that file to the program.
@@ -823,6 +825,55 @@ expr = "random_walk"
 legend = "walk"
 """
 
+# The dashboard of the scene `max_percentile`.
+#
+# The two panels draw the same rate. The first panel states no percentile, so
+# its axis ends at the round number above the largest value. The second panel
+# states `max_percentile = 90`, so its axis ends at the round number above the
+# 90th percentile. The spike then draws at the top of the second chart, and the
+# top cell of each column of the spike takes the colour white. ADR 0157 in
+# docs/contributor/adr states the rules.
+#
+# No query of the data source testdata holds a spike in every window. The
+# query `swap.in` has the unit `bytes/s` and no declared limit, as the rate of
+# a network has. Its values pass the top of the percentile in some windows
+# only. The dashboard therefore names a fixed window of two minutes, from
+# 03:44:00 to 03:46:00 UTC on 9 January 2026. That window holds one spike above
+# the top. The value of each moment of testdata depends on that moment alone,
+# so the scene draws the same spike each time.
+MAX_PERCENTILE_DASHBOARD = """
+title = "max percentile"
+refresh = "1s"
+
+[time]
+from = "1767930240000"
+to = "1767930360000"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "the largest value"
+kind = "timeseries"
+unit = "bytes/s"
+short = true
+grid = { x = 0, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "swap.in"
+
+[[panel]]
+title = "the 90th percentile"
+kind = "timeseries"
+unit = "bytes/s"
+short = true
+max_percentile = 90
+grid = { x = 12, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "swap.in"
+"""
+
 # Each scene names a program, a size of terminal, and a list of steps. Each step
 # holds a pause in seconds, and then the keys to send. An empty text means that
 # the script only waits, and lets the program draw by itself.
@@ -1303,6 +1354,25 @@ SCENES = {
         "rows": 6,
         "steps": [
             (2.0, ""),  # The program stops by itself.
+        ],
+    },
+    # This scene records the field `max_percentile`. A reader compares the
+    # axes of the two charts, and looks at the white mark at the top of the
+    # spike in the second chart. The window stands still, so the scene sends
+    # no key until the end.
+    "max_percentile": {
+        "program": "target/debug/thunderbox",
+        "dashboard": MAX_PERCENTILE_DASHBOARD,
+        "cols": 80,
+        # The terminal holds 16 lines, so each plot holds 10 rows of cells. A
+        # reader then sees the usual values of the second chart fill its plot.
+        "rows": 16,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so each chart is full from the first frame.
+            (3.0, ""),
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
 }

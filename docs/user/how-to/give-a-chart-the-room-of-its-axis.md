@@ -226,6 +226,14 @@ source = "machine"
 expr = "network.rx"
 ```
 
+![Two charts of one rate in a fixed window of two minutes. The chart the largest value ends its axis at 16Mi/s, and its spike reaches the top row. The chart the 90th percentile ends its axis at 8Mi/s. Its usual values fill the plot, its spike stops at the top, and the top cells of the spike are white.](../../media/max_percentile.gif)
+
+The picture draws two such panels over the data source testdata, in a window
+that stands still. The axis of the left chart ends at `16Mi/s`, the round number
+above the spike. The axis of the right chart ends at `8Mi/s`. Look at the top of
+the right chart. The spike stops there, and the top cells of the spike are
+white.
+
 What to expect:
 
 - The top of the right chart is the round number above the 90th percentile of
