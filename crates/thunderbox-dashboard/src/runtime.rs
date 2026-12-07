@@ -2644,9 +2644,10 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
 
     /// Returns the jobs of a dashboard of six charts.
     ///
-    /// Five charts state a round step. The first has no form of the axes, and
-    /// each other chart has one of the four forms. The sixth chart states the
-    /// exact step and the form `inside`.
+    /// Five charts state a round step. The first has no form of the axes.
+    /// Each other chart states one value of `axis`. The last of the five
+    /// states the value `inside` and the place `none` of the time labels. The
+    /// sixth chart states the exact step and the form `inside`.
     fn one_chart_for_each_form_of_the_axes() -> Vec<PanelJob> {
         let mut text = String::from("title = \"t\"\n[source.one]\nkind = \"testdata\"\n");
         for (i, line) in [
@@ -2654,7 +2655,7 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
             "step = \"round\"\naxis = \"full\"",
             "step = \"round\"\naxis = \"inside\"",
             "step = \"round\"\naxis = \"inside right\"",
-            "step = \"round\"\naxis = \"inside with time\"",
+            "step = \"round\"\naxis = \"inside\"\ntime_labels = \"none\"",
             "axis = \"inside\"",
         ]
         .into_iter()
@@ -2691,7 +2692,7 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         assert_eq!(plot_dots(&jobs[1]), Some((170, 186)), "full");
         for (job, form) in jobs[2..5]
             .iter()
-            .zip(["inside", "inside right", "with time"])
+            .zip(["inside", "inside right", "inside, no time axis"])
         {
             assert_eq!(plot_dots(job), Some((196, 196)), "{form}");
         }
@@ -2727,8 +2728,8 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         let jobs = jobs_of_charts(&[
             "step = \"round\"",
             "step = \"round\"\ntime_labels = \"in the line\"",
-            "step = \"round\"\naxis = \"inside with time\"",
-            "step = \"round\"\naxis = \"inside with time\"\ntime_labels = \"in the line\"",
+            "step = \"round\"\naxis = \"inside\"",
+            "step = \"round\"\naxis = \"inside\"\ntime_labels = \"in the line\"",
         ]);
         let plot_dots = |job: &PanelJob| match job {
             PanelJob::Ask(queries) => queries.plot_dots,
@@ -2736,12 +2737,8 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         };
         assert_eq!(plot_dots(&jobs[0]), Some((170, 186)), "full, below");
         assert_eq!(plot_dots(&jobs[1]), Some((170, 186)), "full, in the line");
-        assert_eq!(plot_dots(&jobs[2]), Some((196, 196)), "with time, below");
-        assert_eq!(
-            plot_dots(&jobs[3]),
-            Some((196, 196)),
-            "with time, in the line"
-        );
+        assert_eq!(plot_dots(&jobs[2]), Some((196, 196)), "inside, below");
+        assert_eq!(plot_dots(&jobs[3]), Some((196, 196)), "inside, in the line");
     }
 
     #[test]

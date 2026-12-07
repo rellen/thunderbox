@@ -162,15 +162,28 @@ fn corner(buf: &Buffer) -> (u16, u16) {
 /// axis inside the plot writes a label over the first row of the plot and a
 /// label over the last row. Those labels do not move with the chart, so the
 /// comparison leaves out the cells of those two rows.
-fn compared_cells(buf: &Buffer, axis: ChartAxis) -> (Range<u16>, Range<u16>) {
+///
+/// The time axis takes rows from the plot:
+///
+/// - The labels below the line take two rows.
+/// - The labels in the line take one row.
+/// - The place `none` takes no row.
+///
+/// ADR 0142 and ADR 0164 in `docs/contributor/adr` state the rules.
+fn compared_cells(
+    buf: &Buffer,
+    axis: ChartAxis,
+    place: TimeLabelPlace,
+) -> (Range<u16>, Range<u16>) {
     let (w, h) = (buf.area.width, buf.area.height);
-    match axis {
-        ChartAxis::Full => {
+    match (axis, place) {
+        (ChartAxis::Full, _) => {
             let (axis_x, axis_y) = corner(buf);
             (axis_x + 1..w - 1, 1..axis_y)
         }
-        ChartAxis::Inside | ChartAxis::InsideRight => (1..w - 1, 2..h - 2),
-        ChartAxis::InsideWithTime => (1..w - 1, 2..h - 4),
+        (_, TimeLabelPlace::Hidden) => (1..w - 1, 2..h - 2),
+        (_, TimeLabelPlace::InTheLine) => (1..w - 1, 2..h - 3),
+        (_, TimeLabelPlace::Below) => (1..w - 1, 2..h - 4),
     }
 }
 
@@ -217,7 +230,12 @@ fn halves(symbol: &str, marker: Marker) -> Option<[u8; 2]> {
 /// true, and for a marker that holds one column of dots in each cell. Two
 /// units with the same text show the same picture.
 fn units(buf: &Buffer, marker: Marker, by_cells: bool) -> Vec<String> {
-    units_in(buf, marker, by_cells, compared_cells(buf, ChartAxis::Full))
+    units_in(
+        buf,
+        marker,
+        by_cells,
+        compared_cells(buf, ChartAxis::Full, TimeLabelPlace::Below),
+    )
 }
 
 /// Returns the units of the cells that `cells` names. [`units`] describes the
@@ -256,7 +274,10 @@ fn units_in(
 
 /// Returns the count of the cells inside the axes that hold a mark.
 fn marks(buf: &Buffer) -> usize {
-    marks_in(buf, compared_cells(buf, ChartAxis::Full))
+    marks_in(
+        buf,
+        compared_cells(buf, ChartAxis::Full, TimeLabelPlace::Below),
+    )
 }
 
 /// Returns the count of the cells of `cells` that hold a mark.
@@ -1053,11 +1074,13 @@ fn a_line_marker_changes_no_column_but_the_oldest_and_the_newest() {
     }
 }
 
-/// The three forms that draw the ends of the range inside the plot.
-const INSIDE_FORMS: [ChartAxis; 3] = [
-    ChartAxis::Inside,
-    ChartAxis::InsideRight,
-    ChartAxis::InsideWithTime,
+/// The three pairs of the value axis and the time axis that draw the ends of
+/// the range inside the plot. The first two pairs draw no time axis. The
+/// third pair draws the time axis below the plot.
+const INSIDE_FORMS: [(ChartAxis, TimeLabelPlace); 3] = [
+    (ChartAxis::Inside, TimeLabelPlace::Hidden),
+    (ChartAxis::InsideRight, TimeLabelPlace::Hidden),
+    (ChartAxis::Inside, TimeLabelPlace::Below),
 ];
 
 /// Rule 3.3 of ADR 0126 in `docs/contributor/adr`: a chart with an axis inside
@@ -1065,9 +1088,10 @@ const INSIDE_FORMS: [ChartAxis; 3] = [
 /// plot of the form `full`, and the time grid takes that count.
 #[test]
 fn an_axis_inside_the_plot_keeps_each_column_of_dots_while_the_window_moves() {
-    for axis in INSIDE_FORMS {
+    for (axis, time_labels) in INSIDE_FORMS {
         let case = Case {
             axis,
+            time_labels,
             ..Case::of(Marker::Braille)
         };
         let shifts = assert_steady(case, &format!("braille, {axis:?}"));
@@ -1082,10 +1106,11 @@ fn an_axis_inside_the_plot_keeps_each_column_of_dots_while_the_window_moves() {
 
 #[test]
 fn an_axis_inside_the_plot_changes_no_column_of_a_line_but_the_oldest_and_the_newest() {
-    for axis in INSIDE_FORMS {
+    for (axis, time_labels) in INSIDE_FORMS {
         for marker in [Marker::Line, Marker::HeavyLine] {
             let case = Case {
                 axis,
+                time_labels,
                 ..Case::of(marker)
             };
             let (changed, compared) = share_of_a_line_chart_that_changes(case);
@@ -1098,9 +1123,10 @@ fn an_axis_inside_the_plot_changes_no_column_of_a_line_but_the_oldest_and_the_ne
 #[test]
 fn the_two_labels_of_an_axis_inside_the_plot_do_not_move_while_the_window_moves() {
     let theme = Theme::default();
-    for axis in INSIDE_FORMS {
+    for (axis, time_labels) in INSIDE_FORMS {
         let case = Case {
             axis,
+            time_labels,
             ..Case::of(Marker::Braille)
         };
         let mut seen: Vec<Vec<String>> = Vec::new();
@@ -1116,7 +1142,7 @@ fn the_two_labels_of_an_axis_inside_the_plot_do_not_move_while_the_window_moves(
             let text = |y: u16, columns: Range<u16>| -> Vec<String> {
                 columns.map(|x| buf[(x, y)].symbol().to_string()).collect()
             };
-            let last = if axis == ChartAxis::InsideWithTime {
+            let last = if time_labels == TimeLabelPlace::Below {
                 10
             } else {
                 12
@@ -1136,21 +1162,12 @@ fn the_two_labels_of_an_axis_inside_the_plot_do_not_move_while_the_window_moves(
 }
 
 /// Returns the columns and the rows of the cells that a case compares.
-///
-/// The function adds one rule to [`compared_cells`]. The form `inside with
-/// time` with the labels in the line has one row more in its plot, and the
-/// bottom label stands in that row. ADR 0142 in `docs/contributor/adr` states
-/// the rule.
 fn compared_cells_of(buf: &Buffer, case: Case) -> (Range<u16>, Range<u16>) {
-    let (w, h) = (buf.area.width, buf.area.height);
-    match (case.axis, case.time_labels) {
-        (ChartAxis::InsideWithTime, TimeLabelPlace::InTheLine) => (1..w - 1, 2..h - 3),
-        _ => compared_cells(buf, case.axis),
-    }
+    compared_cells(buf, case.axis, case.time_labels)
 }
 
-/// The two forms that draw an axis of time.
-const FORMS_WITH_TIME: [ChartAxis; 2] = [ChartAxis::Full, ChartAxis::InsideWithTime];
+/// The two forms of the value axis that these tests draw with a time axis.
+const FORMS_WITH_TIME: [ChartAxis; 2] = [ChartAxis::Full, ChartAxis::Inside];
 
 /// ADR 0142 in `docs/contributor/adr`: a chart with the time labels in the
 /// line keeps the shape of ADR 0113. The plot has one more row, and the grid

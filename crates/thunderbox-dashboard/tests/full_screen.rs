@@ -65,6 +65,7 @@ title = "bravo"
 kind = "timeseries"
 step = "round"
 axis = "inside"
+time_labels = "none"
 grid = { x = 12, y = 0, w = 12, h = 8 }
 [[panel.target]]
 source = "s"

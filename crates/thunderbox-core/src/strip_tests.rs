@@ -617,7 +617,7 @@ fn validate_accepts_each_field_of_the_whole_panel_on_a_strip() {
 }
 
 #[test]
-fn validate_returns_an_error_for_value_labels_or_time_labels_with_an_axis_inside_a_strip() {
+fn validate_returns_an_error_for_value_labels_with_an_axis_inside_a_strip() {
     let err = error_of(&board("axis = \"inside\"\nvalue_labels = \"left\"", "", ""));
     assert_eq!(
         err,
@@ -626,14 +626,20 @@ fn validate_returns_an_error_for_value_labels_or_time_labels_with_an_axis_inside
              inside the chart. Such a chart has no label column"
         )
     );
-    let err = error_of(&board("axis = \"inside\"\ntime_labels = \"below\"", "", ""));
-    assert_eq!(
-        err,
-        format!(
-            "{NOT_CORRECT}panel \"memory\" states the field time_labels, and its axis is \
-             \"inside\". Such a chart draws no axis of time"
-        )
-    );
+}
+
+#[test]
+fn validate_accepts_each_text_of_time_labels_with_an_axis_inside_a_strip() {
+    for axis in ["inside", "inside right"] {
+        for place in ["below", "in the line", "none"] {
+            let panel = strip_panel(&board(
+                &format!("axis = \"{axis}\"\ntime_labels = \"{place}\""),
+                "",
+                "",
+            ));
+            assert!(panel.time_labels.is_some(), "{axis} {place}");
+        }
+    }
 }
 
 #[test]

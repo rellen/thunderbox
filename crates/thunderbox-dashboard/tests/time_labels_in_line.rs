@@ -182,3 +182,86 @@ fn the_labels_in_the_line_keep_the_column_of_the_axis_of_values() {
         assert_eq!(corner(&new), corner(&old), "{what}");
     }
 }
+
+/// The old name `inside with time` loads as the value `inside`. It draws the
+/// same screen as the value `inside` with the default place of the labels.
+/// ADR 0164 in `docs/contributor/adr` records the rule.
+#[test]
+fn the_old_name_inside_with_time_draws_the_same_screen_as_the_axis_inside() {
+    for place in [
+        "",
+        "time_labels = \"in the line\"",
+        "time_labels = \"none\"",
+    ] {
+        let old = dashboard(&format!("axis = \"inside with time\"\n{place}"));
+        let new = dashboard(&format!("axis = \"inside\"\n{place}"));
+        assert_eq!(old.panels[0].axis, new.panels[0].axis, "{place}");
+        for (what, range, updated_at) in ranges() {
+            assert_eq!(
+                rows(&old, range.clone(), updated_at),
+                rows(&new, range, updated_at),
+                "{place} {what}"
+            );
+        }
+    }
+}
+
+/// A file draws the axis of time below the plot when it states the axis
+/// `inside` or `inside right` and no `time_labels`. The default place is
+/// `below`.
+#[test]
+fn a_file_with_the_axis_inside_and_no_time_labels_draws_the_time_axis() {
+    for axis in ["inside", "inside right"] {
+        let stated = dashboard(&format!("axis = \"{axis}\""));
+        let below = dashboard(&format!("axis = \"{axis}\"\ntime_labels = \"below\""));
+        for (what, range, updated_at) in ranges() {
+            let got = rows(&stated, range.clone(), updated_at);
+            assert_eq!(got, rows(&below, range, updated_at), "{axis} {what}");
+            let last = usize::from(HEIGHT) - 1;
+            assert_eq!(
+                labels_of(&got[last - 1]).len(),
+                3,
+                "{axis} {what}: the row above the border holds the time labels. {:?}",
+                got[last - 1]
+            );
+            assert!(
+                got[last - 2].contains('─'),
+                "{axis} {what}: {:?}",
+                got[last - 2]
+            );
+        }
+    }
+}
+
+/// The place `none` draws no line and no label of the axis of time, for each
+/// value of `axis`. The plot takes the rows.
+#[test]
+fn the_place_none_draws_no_time_axis_with_each_value_of_the_axis() {
+    for axis in [
+        "",
+        "axis = \"full\"",
+        "axis = \"inside\"",
+        "axis = \"inside right\"",
+    ] {
+        let none = dashboard(&format!("{axis}\ntime_labels = \"none\""));
+        let below = dashboard(&format!("{axis}\ntime_labels = \"below\""));
+        for (what, range, updated_at) in ranges() {
+            let got = rows(&none, range.clone(), updated_at);
+            let last = usize::from(HEIGHT) - 1;
+            assert!(got[last].starts_with('╰'), "{axis} {what}: {:?}", got[last]);
+            for row in &got[1..last] {
+                assert!(
+                    !row.contains(['─', '└']),
+                    "{axis} {what}: no row holds the line of the axis of time. {row:?}"
+                );
+            }
+            let with = rows(&below, range, updated_at);
+            assert!(
+                labels_of(&with[last - 1]).len() == 3 && labels_of(&got[last - 1]).len() != 3,
+                "{axis} {what}: {:?} {:?}",
+                with[last - 1],
+                got[last - 1]
+            );
+        }
+    }
+}

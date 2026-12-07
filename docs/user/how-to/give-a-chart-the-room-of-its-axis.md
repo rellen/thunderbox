@@ -1,15 +1,29 @@
 # Give a chart the room of its axis
 
 This guide gives the room of the axes of a time series panel to its plot. A
-chart of the default form keeps three parts. It keeps a column of cells for the
-value labels, a line for each axis, and a row for the time labels. A small panel can lose much of
-its room to those parts. The field `axis` removes them. The chart then writes
-the two ends of its range over the plot. The field `time_labels` gives the row of
-the time labels to the plot, and the section
-[Write the time labels in the line](#write-the-time-labels-in-the-line) shows
-it. One spike can also take the room of the plot, because the axis then
-reaches the spike. The field `max_percentile` gives that room to the other
-values again, and the section
+chart of the default form keeps four parts:
+
+- a column of cells for the value labels;
+- a line for the value axis;
+- a line for the time axis;
+- a row for the time labels.
+
+A small panel can lose much of its room to those parts.
+Two fields remove them, and each field sets one axis:
+
+- The field `axis` sets the value axis. It removes the column of value labels
+  and the line of the value axis. The chart then writes the two ends of its
+  range over the plot.
+- The field `time_labels` sets the time axis. It moves the time labels into the
+  line, or it removes the line and the labels.
+
+The section [Write the time labels in the line](#write-the-time-labels-in-the-line)
+shows the first choice of the field `time_labels`. The section
+[Remove the time axis](#remove-the-time-axis) shows the second choice.
+
+One spike can also take the room of the plot, because the axis then reaches
+the spike. The field `max_percentile` gives that room to the other values
+again, and the section
 [Let the top of the axis follow a percentile](#let-the-top-of-the-axis-follow-a-percentile)
 shows it.
 
@@ -18,16 +32,27 @@ shows it.
 1. Find the panel of the kind `timeseries` in your dashboard file.
 2. Remove the field `value_labels` of the panel, if the panel states one. A
    chart with its axis inside the plot has no label column.
-3. Add the field `axis` to the panel. Select one of the three values:
-   - `"inside"` writes the two ends of the range at the left of the plot, and
-     it draws no time label.
-   - `"inside right"` writes the two ends at the right of the plot, and it
-     draws no time label.
-   - `"inside with time"` writes the two ends at the left of the plot, and it
-     keeps the line and the labels of the axis of time.
-4. Run the program with your dashboard file.
+3. Add the field `axis` to the panel. Select one of the two values:
+   - `"inside"` writes the two ends of the range at the left of the plot.
+   - `"inside right"` writes the two ends at the right of the plot.
+4. Decide about the time axis. The field `axis` does not set it. A panel that
+   states no `time_labels` draws the line and the labels of the time axis
+   below the plot, for every value of `axis`. Add the line
+   `time_labels = "none"` to remove them.
+5. Run the program with your dashboard file.
 
-This dashboard file draws three charts, one for each value:
+An older file can state `axis = "inside"` or `axis = "inside right"` and no
+`time_labels`. Earlier releases drew no time axis for such a file. The program
+now draws the time axis below the plot. Add `time_labels = "none"` to keep the
+old screen.
+
+The text `"inside with time"` still loads, as an old name for `"inside"`. The
+program writes `"inside"` when it writes a file back.
+
+This dashboard file draws three charts. The first two charts state
+`time_labels = "none"`, so they draw no time axis. The third chart states no
+`time_labels`, so it draws the time axis below its plot. Its title keeps the
+old name of the value:
 
 ```toml
 title = "axes"
@@ -43,6 +68,7 @@ unit = "percent"
 min = 0
 max = 100
 axis = "inside"
+time_labels = "none"
 grid = { x = 0, y = 0, w = 8, h = 6 }
 [[panel.target]]
 source = "test"
@@ -55,6 +81,7 @@ unit = "percent"
 min = 0
 max = 100
 axis = "inside right"
+time_labels = "none"
 grid = { x = 8, y = 0, w = 8, h = 6 }
 [[panel.target]]
 source = "test"
@@ -66,7 +93,7 @@ kind = "timeseries"
 unit = "percent"
 min = 0
 max = 100
-axis = "inside with time"
+axis = "inside"
 grid = { x = 16, y = 0, w = 8, h = 6 }
 [[panel.target]]
 source = "test"
@@ -87,26 +114,24 @@ expr = "sine"
 - A diverging chart writes the end of each side, and it writes no label on the
   zero line. A diverging chart with no series above the zero line draws no top
   label.
-- The form `"inside with time"` writes its own time labels. The first label
-  starts at the first column of the plot.
+- A chart with the axis `"inside"` and its time axis starts the first time
+  label at the first column of the plot.
 - A chart with its axis inside the plot takes no part in the rule
   `align = "column"`. It gives no width to the stack, and it takes none.
 
-The built-in dashboard states `axis = "inside"` for its panel `network`.
+The built-in dashboard states `axis = "inside"` for its panel `network`. That
+panel also states `time_labels = "none"`.
 
 ## Write the time labels in the line
 
-The forms `"full"` and `"inside with time"` draw a line for the axis of time.
-They draw a row of time labels below that line. The field
-`time_labels` writes the labels into the line. The plot then takes the row
-below the line, so it gains one row.
+A chart draws a line for the time axis, and a row of time labels below that
+line. This holds for every value of `axis`. The field `time_labels` writes the
+labels into the line. The plot then takes the row below the line, so it gains
+one row.
 
 1. Find the panel of the kind `timeseries` in your dashboard file.
-2. Check the field `axis` of the panel. The panel must state no `axis`, or the
-   value `"full"` or `"inside with time"`. The other two forms draw no axis of
-   time, and the program rejects the field on them.
-3. Add the line `time_labels = "in the line"` to the panel.
-4. Run the program with your dashboard file.
+2. Add the line `time_labels = "in the line"` to the panel.
+3. Run the program with your dashboard file.
 
 This dashboard file draws three charts. The first chart keeps the labels below
 the line. The second chart and the third chart write them in the line:
@@ -151,7 +176,7 @@ kind = "timeseries"
 unit = "percent"
 min = 0
 max = 100
-axis = "inside with time"
+axis = "inside"
 time_labels = "in the line"
 grid = { x = 16, y = 0, w = 8, h = 8 }
 [[panel.target]]
@@ -159,14 +184,14 @@ source = "test"
 expr = "sine"
 ```
 
-![Three charts of one sine. The first chart draws the line of the axis of time and a row of labels below it. The second chart writes the labels into the line, and its plot holds one row more. The third chart writes the labels into the line of the form inside with time.](../../media/time_labels.gif)
+![Three charts of one sine. The first chart draws the line of the axis of time and a row of labels below it. The second chart writes the labels into the line, and its plot holds one row more. The third chart writes the labels into the line, and it has the axis inside.](../../media/time_labels.gif)
 
 What to expect:
 
 - The line of the axis of time stands in the last row inside the border. The
   plot keeps its columns, and it gains the row of the labels.
-- The form `"full"` keeps the corner of the two axes. One space follows the
-  corner, and then the first label. The form `"inside with time"` starts the
+- The value `"full"` of `axis` keeps the corner of the two axes. One space
+  follows the corner, and then the first label. The value `"inside"` starts the
   first label at the first column of the plot.
 - A space stands on each side of a label, so a minus sign never touches the
   line.
@@ -249,6 +274,26 @@ What to expect:
   dashboard states `max_percentile = 90` for its panel `network`.
 - A stacked chart takes the percentile of the sum of the stack.
 - The value `100` gives the axis of a panel that states no field.
+
+## Remove the time axis
+
+A chart can draw no time axis. The plot then takes the line and the row of
+labels.
+
+1. Find the panel of the kind `timeseries` in your dashboard file.
+2. Add the line `time_labels = "none"` to the panel.
+3. Run the program with your dashboard file.
+
+What to expect:
+
+- The chart draws no line and no label of the time axis. This holds for every
+  value of `axis`.
+- The value `"full"` of `axis` with `time_labels = "none"` draws a value axis
+  and no time axis.
+- The plot keeps its columns. Only its rows change.
+
+The built-in dashboard states `axis = "inside"` and `time_labels = "none"` for
+its panel `network`.
 
 ## Pages for the facts and the reasons
 

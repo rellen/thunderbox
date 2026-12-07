@@ -176,16 +176,15 @@ fn charts() -> Vec<(&'static str, Build)> {
     ]
 }
 
-/// The forms of the axes of a chart.
-const FORMS: [ChartAxis; 4] = [
-    ChartAxis::Full,
-    ChartAxis::Inside,
-    ChartAxis::InsideRight,
-    ChartAxis::InsideWithTime,
-];
+/// The forms of the value axis of a chart.
+const FORMS: [ChartAxis; 3] = [ChartAxis::Full, ChartAxis::Inside, ChartAxis::InsideRight];
 
-/// The two places of the time labels.
-const PLACES: [TimeLabelPlace; 2] = [TimeLabelPlace::Below, TimeLabelPlace::InTheLine];
+/// The three places of the time labels.
+const PLACES: [TimeLabelPlace; 3] = [
+    TimeLabelPlace::Below,
+    TimeLabelPlace::InTheLine,
+    TimeLabelPlace::Hidden,
+];
 
 /// Returns the cells of an area of a buffer, one row at a time.
 fn cells(buf: &Buffer, area: Rect) -> Vec<Vec<Cell>> {
@@ -373,16 +372,17 @@ fn a_chart_with_no_time_axis_draws_the_plot_and_the_label_column_of_the_chart_of
     for (name, build) in charts() {
         for form in FORMS {
             for (w, h) in [(24, 1), (24, 2), (41, 3), (41, 5), (60, 9)] {
-                // The form inside with time draws the form inside when it
-                // draws no axis of time. The two forms with no axis of time
-                // keep every row.
-                let (today_form, extra) = match form {
-                    ChartAxis::Full => (ChartAxis::Full, 2),
-                    ChartAxis::InsideWithTime => (ChartAxis::Inside, 0),
-                    other => (other, 0),
+                // A chart of the form full draws two rows for the axis of time
+                // below its plot. A chart with the place none draws no such
+                // row, so it keeps every row.
+                let (place, extra) = match form {
+                    ChartAxis::Full => (TimeLabelPlace::Below, 2),
+                    _ => (TimeLabelPlace::Hidden, 0),
                 };
                 let today = inside_the_border(
-                    &build(&data, &theme, &gradient).axis(today_form),
+                    &build(&data, &theme, &gradient)
+                        .axis(form)
+                        .time_label_place(place),
                     w,
                     h + extra,
                 );

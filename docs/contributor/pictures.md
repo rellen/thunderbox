@@ -61,8 +61,8 @@ picture of that scene in place of `docs/media/demo.gif`.
 | `help` | The program with the option `--help`. The program writes the help text, and it stops. | [The command line](../user/reference/command-line.md) |
 | `full_screen` | A dashboard of four panels over the data source testdata. The key `Tab` selects the chart `load`, and the key `z` shows it on the whole area of the panels. The key `Tab` then shows the gauge `memory`, and the key `Esc` shows every panel again. The status row ends with the hint `z full screen` in the dashboard, and it starts with `esc back` on the full screen. | [Show one panel on the whole screen](../user/how-to/show-one-panel-on-the-whole-screen.md) |
 | `confirm_quit` | The scene draws the dashboard of the scene `full_screen` on a terminal of 80 columns. The status row starts with `q/esc quit`. The key `q` opens the dialog that asks the person to confirm the stop, and the charts behind the dialog still move. The key `n` closes the dialog, and the selection stays on its panel. The key `q` opens the dialog again, and the key `y` stops the program. | [The command line](../user/reference/command-line.md#dialog-that-confirms-the-stop) |
-| `axis_inside` | Three time series panels over the data source testdata, one for each form of the field `axis` that draws the ends of the range inside the plot. The title of a panel names its form. | [Give a chart the room of its axis](../user/how-to/give-a-chart-the-room-of-its-axis.md) |
-| `time_labels` | Three time series panels over the data source testdata. The first panel draws its time labels below the line of the axis of time. The second panel and the third panel state `time_labels = "in the line"`, with the axis `full` and the axis `inside with time`. The title of a panel names its axis and the row of its labels. | [Give a chart the room of its axis](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) |
+| `axis_inside` | Three time series panels over the data source testdata. The first two panels state the field `axis` with the value `inside` and `inside right`, and each states `time_labels = "none"`. The third panel states `axis = "inside"` and no `time_labels`, so it draws the time axis below its plot. The title of the third panel keeps the old name `inside with time`. | [Give a chart the room of its axis](../user/how-to/give-a-chart-the-room-of-its-axis.md) |
+| `time_labels` | Three time series panels over the data source testdata. The first panel draws its time labels below the line of the axis of time. The second panel and the third panel state `time_labels = "in the line"`, with the axis `full` and the axis `inside`. The title of a panel names its axis and the row of its labels. | [Give a chart the room of its axis](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) |
 | `max_percentile` | Two time series panels over the data source testdata. They draw the query `swap.in` in a fixed window of two minutes. The first panel states no field `max_percentile`, and its axis ends at `16Mi/s`. The second panel states `max_percentile = 90`, and its axis ends at `8Mi/s`. Its usual values fill the plot, and its spike draws at the top. The top cells of the spike are white. The status row states that the panels hold the window. | [Give a chart the room of its axis](../user/how-to/give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile) |
 | `wrong_unit` | A dashboard with a panel that states the unit "byte". The program writes one message to the error output, and it stops with the code 1. | [Numbers and units](../user/reference/numbers-and-units.md) |
 | `zero_refresh` | A dashboard that states `refresh = "0s"`. The program writes one message to the error output, and it stops with the code 1. | [The dashboard file](../user/reference/dashboard-file.md) |
@@ -79,8 +79,9 @@ fourth panel holds one row of cells, and a reader sees there that each character
 takes the colour of its own value.
 
 The scene `axis_inside` also holds a dashboard of its own. Its three panels
-draw the same sine on the fixed axis from 0 to 100, so a reader compares the
-three forms of the field `axis`.
+draw the same sine on the fixed axis from 0 to 100. A reader compares two forms
+of the field `axis` with no time axis. A reader also sees the form `inside` with
+the time axis below.
 
 The scene `time_labels` holds the dashboard of the how-to guide that shows the
 field `time_labels`. Its three panels draw the same sine on the fixed axis from

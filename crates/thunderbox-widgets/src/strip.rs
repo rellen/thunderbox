@@ -391,12 +391,12 @@ impl<'a> StripPanel<'a> {
 
     /// Returns the count of the rows of the axis of time under the last
     /// chart: 2 rows for labels below the line, 1 row for labels in the line,
-    /// and 0 rows for a form that draws no axis of time.
+    /// and 0 rows when the panel draws no axis of time.
     fn time_rows(&self) -> u16 {
-        match (self.axis.draws_the_axis_of_time(), self.time_label_place) {
-            (false, _) => 0,
-            (true, TimeLabelPlace::Below) => 2,
-            (true, TimeLabelPlace::InTheLine) => 1,
+        match self.time_label_place {
+            TimeLabelPlace::Below => 2,
+            TimeLabelPlace::InTheLine => 1,
+            TimeLabelPlace::Hidden => 0,
         }
     }
 }

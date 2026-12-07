@@ -883,17 +883,20 @@ fn only_the_panel_of_the_network_states_the_percentile_90_as_the_top_of_its_axis
 }
 
 /// The panels `cpu`, `user+system`, and `memory` state `time_labels = "in the
-/// line"`, so their plots take the row of their time labels. No other panel
-/// states the field. ADR 0142 and ADR 0162 in `docs/contributor/adr` record the
-/// decision.
+/// line"`, so their plots take the row of their time labels. The panel
+/// `network` states `time_labels = "none"`, so its plot takes both rows of the
+/// time axis. No other panel states the field. ADR 0142, ADR 0162, and ADR 0164
+/// in `docs/contributor/adr` record the decision.
 #[test]
 fn only_the_panels_cpu_and_user_and_system_and_memory_state_the_time_labels_in_the_line() {
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
     for panel in &dashboard.panels {
-        let expected = ["cpu", "user+system", "memory"]
-            .contains(&panel.title.as_str())
-            .then_some(thunderbox_core::TimeLabelPlace::InTheLine);
+        let expected = match panel.title.as_str() {
+            "cpu" | "user+system" | "memory" => Some(thunderbox_core::TimeLabelPlace::InTheLine),
+            "network" => Some(thunderbox_core::TimeLabelPlace::Hidden),
+            _ => None,
+        };
         assert_eq!(panel.time_labels, expected, "The panel {:?}.", panel.title);
     }
 }
@@ -930,6 +933,39 @@ async fn the_panel_cpu_writes_its_time_labels_in_the_line_of_its_axis_of_time() 
         "The bottom border follows the line. {:?}",
         rows[line + 1]
     );
+}
+
+/// The panel `network` draws no line and no label of the axis of time, as it
+/// did before ADR 0164 in `docs/contributor/adr` split the field `axis`.
+#[tokio::test]
+async fn the_panel_network_draws_no_axis_of_time() {
+    let screen = draw_with_cores(4).await;
+    let top = screen
+        .iter()
+        .position(|l| l.contains("╭network"))
+        .expect("The screen must show the panel network.");
+    let chars: Vec<char> = screen[top].chars().collect();
+    let left = (0..chars.len())
+        .find(|&x| chars[x..].iter().take(8).collect::<String>() == "╭network")
+        .expect("The title row must start the panel.");
+    let right = (left..chars.len())
+        .find(|&x| chars[x] == '╮')
+        .expect("The title row must end the panel.");
+    let rows: Vec<String> = screen[top + 1..]
+        .iter()
+        .map(|row| row.chars().skip(left).take(right - left + 1).collect())
+        .take_while(|row: &String| !row.starts_with('╰'))
+        .collect();
+    assert_eq!(rows.len(), 6, "{rows:#?}");
+    // The plot takes the last row inside the border, so the label of the lower
+    // end of the range stands there.
+    assert!(rows[5].contains("/s"), "{rows:#?}");
+    for row in &rows {
+        assert!(
+            !row.contains("now") && !row.contains("-2m") && !row.contains('─'),
+            "The panel network holds no part of the axis of time. {row:?}"
+        );
+    }
 }
 
 /// Returns the rows of the panel `cores` between its title row and its bottom

@@ -540,16 +540,17 @@ impl<'a> TimeSeriesPanel<'a> {
         self
     }
 
-    /// States the place of the labels of the axis of time.
+    /// States the time axis of the chart.
     ///
     /// The default is [`TimeLabelPlace::Below`]. The labels then stand in a
     /// row below the line of the axis of time. [`TimeLabelPlace::InTheLine`]
     /// writes the labels into that line, and the plot takes the row below it.
-    /// The width of the plot does not change.
+    /// [`TimeLabelPlace::Hidden`] draws no line and no label of the axis of
+    /// time, and the plot takes both rows. The width of the plot does not
+    /// change.
     ///
-    /// The forms [`ChartAxis::Full`] and [`ChartAxis::InsideWithTime`] read
-    /// this value. The other forms draw no axis of time, so they ignore it.
-    /// ADR 0142 in `docs/contributor/adr` states each rule.
+    /// Every value of [`ChartAxis`] reads this value. ADR 0142 and ADR 0164
+    /// in `docs/contributor/adr` state each rule.
     pub fn time_label_place(mut self, place: TimeLabelPlace) -> Self {
         self.time_label_place = place;
         self
@@ -591,8 +592,8 @@ impl<'a> TimeSeriesPanel<'a> {
     /// States whether the chart draws its axis of time.
     ///
     /// The default is `true`. A chart with no axis of time draws no line of
-    /// that axis and no time label, and its plot takes those rows. The form
-    /// [`ChartAxis::InsideWithTime`] then draws the form [`ChartAxis::Inside`].
+    /// that axis and no time label, and its plot takes those rows. The value
+    /// [`TimeLabelPlace::Hidden`] has the same effect.
     ///
     /// The label column still counts the first time label, as the chart of
     /// today counts it. The plot therefore keeps its columns, and its moments
@@ -899,10 +900,11 @@ impl<'a> TimeSeriesPanel<'a> {
     }
 
     /// Returns `true` when the chart draws its axis of time. A chart that
-    /// states no axis of time ([`TimeSeriesPanel::time_axis`]) and the forms
-    /// with no such axis return `false`.
+    /// states no axis of time ([`TimeSeriesPanel::time_axis`]) and a chart
+    /// that states [`TimeLabelPlace::Hidden`] return `false`. The value of
+    /// [`ChartAxis`] does not change the answer.
     fn draws_the_axis_of_time(&self) -> bool {
-        self.time_axis && self.axis.draws_the_axis_of_time()
+        self.time_axis && self.time_label_place != TimeLabelPlace::Hidden
     }
 
     /// Returns `true` when the chart of this plot is a diverging chart.
@@ -1359,7 +1361,7 @@ impl<'a> TimeSeriesPanel<'a> {
         // ratatui counts the first time label, less one cell, in the width of
         // the label column. A chart with no axis of time gives ratatui no time
         // label, so the padding counts it. The plot then keeps its columns.
-        let width = if self.time_axis {
+        let width = if self.draws_the_axis_of_time() {
             width
         } else {
             let first = time.first().map_or(0, Line::width) as u16;
@@ -1384,7 +1386,11 @@ impl<'a> TimeSeriesPanel<'a> {
         };
         // A chart with no axis of time gives ratatui no time label, so
         // ratatui reserves no row for that axis.
-        let time = if self.time_axis { time } else { Vec::new() };
+        let time = if self.draws_the_axis_of_time() {
+            time
+        } else {
+            Vec::new()
+        };
         ChartParts {
             block,
             border: self.border,
@@ -1406,8 +1412,8 @@ impl<'a> TimeSeriesPanel<'a> {
     }
 
     /// Returns `true` when the chart writes its time labels in the line of the
-    /// axis of time. Only a form that draws an axis of time reads the place
-    /// of [`TimeSeriesPanel::time_label_place`].
+    /// axis of time. A chart that draws no axis of time ignores the place of
+    /// [`TimeSeriesPanel::time_label_place`].
     fn labels_in_the_line(&self) -> bool {
         self.time_label_place == TimeLabelPlace::InTheLine && self.draws_the_axis_of_time()
     }
@@ -1427,9 +1433,9 @@ impl<'a> TimeSeriesPanel<'a> {
     /// an axis that holds a label. The value axis holds none, so the plot
     /// starts at the first column inside the border.
     ///
-    /// The form `inside with time` keeps the axis of time. Its labels are empty
-    /// lines, so ratatui reserves the line and the row of labels, and it
-    /// writes no text. The chart writes the time labels itself. ratatui puts
+    /// A chart of this form keeps the axis of time when it draws one. Its
+    /// labels are empty lines, so ratatui reserves the line and the row of
+    /// labels, and it writes no text. The chart writes the time labels itself. ratatui puts
     /// the first label to the left of the plot, but the plot starts at the
     /// border.
     ///
@@ -1446,7 +1452,7 @@ impl<'a> TimeSeriesPanel<'a> {
         (time, in_line): (Vec<Line<'static>>, Option<Vec<Line<'static>>>),
         area: Rect,
     ) -> ChartParts<'a> {
-        let with_time = self.axis == ChartAxis::InsideWithTime && self.time_axis;
+        let with_time = self.draws_the_axis_of_time();
         let blank = vec![Line::default(); 3];
         ChartParts {
             block,
@@ -3066,8 +3072,9 @@ struct Inside {
     /// The label at the smallest value of the axis. It stands in the last row
     /// of the plot.
     bottom: Option<Line<'static>>,
-    /// The three labels of the axis of time, for the form that keeps that
-    /// axis. The other forms hold an empty list.
+    /// The three labels of the axis of time below the plot, for a chart that
+    /// draws that axis. A chart with another place of the labels holds an
+    /// empty list.
     time: Vec<Line<'static>>,
 }
 
@@ -3120,10 +3127,9 @@ impl<'a> ChartParts<'a> {
     ///   label stands in the last row. A plot of one row holds the top label
     ///   alone.
     /// - A label and one space replace the cells of the chart. The space takes
-    ///   no style. The forms `inside` and `inside with time` start the label at
-    ///   the first column of the plot, and the space follows it. The form
-    ///   `inside right` ends the label at the last column, and the space
-    ///   stands before it.
+    ///   no style. The form `inside` starts the label at the first column of
+    ///   the plot, and the space follows it. The form `inside right` ends the
+    ///   label at the last column, and the space stands before it.
     /// - A plot that is narrower than its widest label and 5 more cells holds
     ///   no label.
     fn draw_ends(&self, cells: &PlotCells, area: Rect, buf: &mut Buffer) {
@@ -3135,9 +3141,9 @@ impl<'a> ChartParts<'a> {
         let Some((columns, rows)) = cells else {
             return;
         };
-        if inside.form == ChartAxis::InsideWithTime {
-            self.draw_time_labels(self.block.inner(area), buf);
-        }
+        // The list of the time labels is empty unless the chart keeps its axis
+        // of time below the plot, so this call writes nothing otherwise.
+        self.draw_time_labels(self.block.inner(area), buf);
         let blank = |line: &Option<Line<'static>>| {
             line.clone()
                 .filter(|line| !line.spans.iter().all(|span| span.content.trim().is_empty()))
@@ -7568,6 +7574,10 @@ mod short_tests;
 #[cfg(test)]
 #[path = "timeseries_in_line_tests.rs"]
 mod in_line_tests;
+
+#[cfg(test)]
+#[path = "timeseries_time_axis_tests.rs"]
+mod time_axis_tests;
 
 #[cfg(test)]
 #[path = "timeseries_stack_tests.rs"]

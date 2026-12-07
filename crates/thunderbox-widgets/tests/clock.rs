@@ -129,7 +129,7 @@ fn a_chart_on_a_local_clock_writes_each_label_in_local_time() {
         (BEHIND, ["10:30:00", "10:31:00", "10:32:00"]),
         (ZERO, ["14:00:00", "14:01:00", "14:02:00"]),
     ] {
-        for axis in [ChartAxis::Full, ChartAxis::InsideWithTime] {
+        for axis in [ChartAxis::Full, ChartAxis::Inside] {
             let row = axis_row(ClockZone::Local(&zone), axis);
             for label in labels {
                 assert!(
@@ -346,7 +346,7 @@ fn chart_rows(clock: ClockZone<'_>, axis: ChartAxis, place: TimeLabelPlace) -> V
 /// `docs/contributor/adr` records the place of the labels.
 #[test]
 fn a_chart_on_a_local_clock_writes_its_time_labels_in_the_line_in_local_time() {
-    for axis in [ChartAxis::Full, ChartAxis::InsideWithTime] {
+    for axis in [ChartAxis::Full, ChartAxis::Inside] {
         let utc = chart_rows(ClockZone::Utc, axis, TimeLabelPlace::InTheLine);
         for (zone, labels) in [
             (AHEAD, ["01:00:00", "01:01:00", "01:02:00"]),

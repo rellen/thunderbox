@@ -2,14 +2,14 @@
 //!
 //! ADR 0142 in `docs/contributor/adr` records the rules. A chart that states
 //! [`TimeLabelPlace::InTheLine`] writes its time labels into the line of the
-//! axis of time. The row below the line then belongs to the plot. The forms
-//! [`ChartAxis::Full`] and [`ChartAxis::InsideWithTime`] read the place.
+//! axis of time. The row below the line then belongs to the plot. Each value of
+//! [`ChartAxis`] reads the place (ADR 0164 in `docs/contributor/adr`).
 
 use super::*;
 use thunderbox_core::{ChartAxis, Field, Frame, Gradient, StepWidth, TimeLabelPlace};
 
-/// The two forms that draw an axis of time.
-const FORMS: [ChartAxis; 2] = [ChartAxis::Full, ChartAxis::InsideWithTime];
+/// The two values of the value axis that these tests draw with a time axis.
+const FORMS: [ChartAxis; 2] = [ChartAxis::Full, ChartAxis::Inside];
 
 /// Each marker of the project.
 const ALL_MARKERS: [Marker; 6] = [
@@ -144,11 +144,11 @@ fn the_form_full_writes_the_time_labels_in_the_line_and_the_plot_takes_the_row_b
 }
 
 #[test]
-fn the_form_inside_with_time_writes_the_time_labels_in_the_line() {
+fn the_axis_inside_writes_the_time_labels_in_the_line() {
     let theme = Theme::default();
     let f = two_minutes_of(100.0);
-    let panel = flat_panel(&f, &theme, ChartAxis::InsideWithTime)
-        .time_label_place(TimeLabelPlace::InTheLine);
+    let panel =
+        flat_panel(&f, &theme, ChartAxis::Inside).time_label_place(TimeLabelPlace::InTheLine);
     let want = [
         format!("100% {}", "⣿".repeat(23)),
         "⣿".repeat(28),
@@ -536,7 +536,7 @@ fn the_places_of_the_labels_follow_the_widths_that_the_rule_states() {
     assert_eq!(full(5), [Some(11), None, None]);
     assert_eq!(full(4), [None, None, None]);
     assert_eq!(full(0), [None, None, None]);
-    // The form inside with time: the first label starts at the first column.
+    // The axis inside: the first label starts at the first column.
     let inside = |width: u16| places_in_the_line([3, 3, 3], 1..1 + width, 0);
     assert_eq!(inside(28), [Some(1), Some(13), Some(26)]);
     assert_eq!(inside(13), [Some(1), Some(6), Some(11)]);
@@ -579,9 +579,9 @@ fn a_panel_too_narrow_for_one_label_draws_the_line_alone() {
             }
         }
         // The plot of the form full in a panel of 8 cells holds 3 columns. The
-        // plot of the form inside with time in a panel of 5 cells holds 3
-        // columns too. The first label of the form full needs 5 cells, and
-        // the first label of the form inside with time needs 4 cells.
+        // plot of the axis inside in a panel of 5 cells holds 3 columns
+        // too. The first label of the form full needs 5 cells, and the first
+        // label of the axis inside needs 4 cells.
         let narrow = match form {
             ChartAxis::Full => 8,
             _ => 5,
@@ -616,10 +616,7 @@ fn a_panel_that_states_the_labels_below_the_line_draws_the_chart_of_today() {
         "─".repeat(28),
         "-2m         -1m          now".to_string(),
     ];
-    for (form, want) in [
-        (ChartAxis::Full, full),
-        (ChartAxis::InsideWithTime, with_time),
-    ] {
+    for (form, want) in [(ChartAxis::Full, full), (ChartAxis::Inside, with_time)] {
         let panel = flat_panel(&f, &theme, form).time_label_place(TimeLabelPlace::Below);
         assert_eq!(inner_rows(&draw(&panel, 30, 8)), want, "{form:?}");
     }
@@ -627,12 +624,7 @@ fn a_panel_that_states_the_labels_below_the_line_draws_the_chart_of_today() {
     let two = two_series();
     let down = download_and_upload();
     let gradient = Gradient::default();
-    for form in [
-        ChartAxis::Full,
-        ChartAxis::Inside,
-        ChartAxis::InsideRight,
-        ChartAxis::InsideWithTime,
-    ] {
+    for form in [ChartAxis::Full, ChartAxis::Inside, ChartAxis::InsideRight] {
         for (w, h) in [(60, 12), (24, 6), (10, 3)] {
             let make = |k: usize| {
                 let panel = match k {
@@ -652,27 +644,6 @@ fn a_panel_that_states_the_labels_below_the_line_draws_the_chart_of_today() {
                 assert_eq!(below, none, "{form:?}, panel {k}, at {w} by {h}");
             }
         }
-    }
-}
-
-#[test]
-fn a_form_that_draws_no_axis_of_time_ignores_the_place() {
-    let theme = Theme::default();
-    let one = wave(0, 120_000);
-    for form in [ChartAxis::Inside, ChartAxis::InsideRight] {
-        let none = draw(
-            &TimeSeriesPanel::new("p", PanelData::Frames(&one), &theme).axis(form),
-            40,
-            10,
-        );
-        let in_line = draw(
-            &TimeSeriesPanel::new("p", PanelData::Frames(&one), &theme)
-                .axis(form)
-                .time_label_place(TimeLabelPlace::InTheLine),
-            40,
-            10,
-        );
-        assert_eq!(in_line, none, "{form:?}");
     }
 }
 

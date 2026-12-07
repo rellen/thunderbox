@@ -244,6 +244,7 @@
   - [ADR 0160: The data source sysinfo can state how long it keeps its history](contributor/adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md)
   - [ADR 0162: The panel memory of the built-in dashboard writes its time labels in the line](contributor/adr/0162-the-panel-memory-of-the-built-in-dashboard-writes-its-time-labels-in-the-line.md)
   - [ADR 0163: The time column of the table of the built-in dashboard keeps 8 cells](contributor/adr/0163-the-time-column-of-the-table-of-the-built-in-dashboard-keeps-8-cells.md)
+  - [ADR 0164: The field axis sets the value axis alone, and the field time_labels sets the time axis](contributor/adr/0164-the-field-axis-sets-the-value-axis-alone-and-the-field-time-labels-sets-the-time-axis.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

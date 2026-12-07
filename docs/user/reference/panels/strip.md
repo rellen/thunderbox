@@ -81,9 +81,9 @@ A strip panel reads these fields of the table `[[panel]]`:
 | `title`, `kind`, `grid` | The fields of every panel. |
 | `[[panel.target]]` | The queries of the panel. Each target needs a `name`, and a chart names it. |
 | `[[panel.chart]]` | The charts, from the top of the panel to the bottom. The panel needs one chart or more. |
-| `axis` | The form of the axes of every chart. The page [Time series panel](timeseries.md#axes-inside-the-plot) states the forms. |
+| `axis` | The form of the value axis of every chart. It does not set the time axis. The page [Time series panel](timeseries.md#axes-inside-the-plot) states the forms. |
 | `value_labels` | The side of the label column where the value labels of every chart stand. |
-| `time_labels` | The place of the time labels under the last chart: `"below"` or `"in the line"`. |
+| `time_labels` | The time axis under the last chart: `"below"`, `"in the line"`, or `"none"`. The default is `"below"` for every value of `axis`. |
 | `step` | The width of one step of the grid of time of every chart. |
 | `marker` | The marker of every chart. The key `m` does not change a marker that the panel states. |
 | `empty_chart` | What a chart with no series does: `"stays"` or `"leaves"`. The section [Chart with no series](#chart-with-no-series) states the rule. |
@@ -213,8 +213,10 @@ states the rule.
 
 - Each chart needs 2 rows: its header row and 1 row of plot.
 - The axis of time under the last chart needs 2 rows, or 1 row with
-  `time_labels = "in the line"`. The forms `"inside"` and `"inside right"` of
-  the field `axis` draw no axis of time.
+  `time_labels = "in the line"`. It needs no row with `time_labels = "none"`.
+  The field `axis` does not change this count. The default of `time_labels` is
+  `"below"` for every value of `axis`, so a panel that states
+  `axis = "inside"` and no `time_labels` draws the axis of time.
 - The panel shows the first charts in the order of the file, as many as fit.
 - The rows that remain go to the charts in the ratio of their weights. Each
   chart takes the whole part of its share, and each row that is left goes to

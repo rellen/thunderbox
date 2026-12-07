@@ -194,7 +194,7 @@ kind = "timeseries"
 unit = "percent"
 min = 0
 max = 100
-axis = "inside with time"
+axis = "inside"
 time_labels = "in the line"
 grid = { x = 16, y = 0, w = 8, h = 8 }
 [[panel.target]]
@@ -203,9 +203,11 @@ expr = "sine"
 """
 
 
-# The dashboard of the axis_inside scene. It holds three time series panels, one
-# for each form of the field `axis` that draws the ends of the range inside the
-# plot. The title of a panel names its form. Each chart holds a sine over the
+# The dashboard of the axis_inside scene. It holds three time series panels. The
+# first two panels state the field `axis` and the place `none` of the field
+# `time_labels`, so they draw no time axis. The third panel states `axis =
+# "inside"` and no `time_labels`, so it draws the time axis below its plot. The
+# title of the third panel keeps its old name. Each chart holds a sine over the
 # fixed range from 0 to 100, so the two labels read `100%` and `0%`.
 AXIS_INSIDE_DASHBOARD = """
 title = "axis"
@@ -225,6 +227,7 @@ unit = "percent"
 min = 0
 max = 100
 axis = "inside"
+time_labels = "none"
 grid = { x = 0, y = 0, w = 8, h = 8 }
 [[panel.target]]
 source = "test"
@@ -237,6 +240,7 @@ unit = "percent"
 min = 0
 max = 100
 axis = "inside right"
+time_labels = "none"
 grid = { x = 8, y = 0, w = 8, h = 8 }
 [[panel.target]]
 source = "test"
@@ -248,7 +252,7 @@ kind = "timeseries"
 unit = "percent"
 min = 0
 max = 100
-axis = "inside with time"
+axis = "inside"
 grid = { x = 16, y = 0, w = 8, h = 8 }
 [[panel.target]]
 source = "test"
@@ -1202,8 +1206,8 @@ SCENES = {
             (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
-    # This scene records the three forms of the field `axis` that draw the ends
-    # of the range inside the plot. A reader looks at the charts while they
+    # This scene records three pairs of the fields `axis` and `time_labels`
+    # that draw the ends of the range inside the plot. A reader looks at the charts while they
     # move: the labels stay at their cells, and the data moves under them.
     "axis_inside": {
         "program": "target/debug/thunderbox",

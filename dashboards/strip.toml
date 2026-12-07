@@ -130,7 +130,7 @@ short = true
 [[panel]]
 title = "inside"
 kind = "strip"
-axis = "inside with time"
+axis = "inside"
 grid = { x = 14, y = 4, w = 10, h = 14 }
 
 [[panel.target]]

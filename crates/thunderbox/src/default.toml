@@ -190,8 +190,10 @@ gradient = true
 # sign.
 #
 # The panel states `axis = "inside"`. The chart then draws no column of labels
-# and no axis line. Its plot takes the whole inner width, and it writes the end
-# of each side over the first row and over the last row of the plot.
+# and no line of the value axis. Its plot takes the whole inner width, and it
+# writes the end of each side over the first row and over the last row of the
+# plot. The panel also states `time_labels = "none"`, so the chart draws no
+# time axis, and its plot takes those rows.
 #
 # The panel states `max_percentile = 90`. The end of each side is then the
 # round number above the 90th percentile of the values of that side in the
@@ -212,6 +214,7 @@ short = true
 axis = "inside"
 max_percentile = 90
 legend = "border"
+time_labels = "none"
 grid = { x = 16, y = 7, w = 8, h = 6 }
 [[panel.target]]
 source = "machine"

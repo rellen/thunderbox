@@ -754,21 +754,29 @@ alone. It pads those labels to the width of the three labels.
 [ADR 0143](adr/0143-a-short-plot-writes-the-ends-of-its-value-axis.md)
 states the rules.
 
-A chart can give that column, and the lines of its axes, to its plot. The field
-`axis` of a panel selects the form. `parts_with_labels` decides the form in one
+A chart can give that column, and the line of its value axis, to its plot. The
+field `axis` of a panel selects the form of the value axis alone.
+`parts_with_labels` decides the form in one
 place: a form other than `full` gives ratatui no label of the axis of values,
 so ratatui draws no column and no line of that axis. `ChartParts::draw_ends`
 then writes the largest value of the range over the first row of the plot.
 It writes the smallest value over the last row. It uses the cells that
-`plot_cells` reports. The form `inside with time` writes its own labels of the axis of time.
+`plot_cells` reports. Such a chart writes its own labels of the axis of time
+when it draws that axis.
 Such a chart measures a label width of 0, so it takes no part in the width of a
 stack. `DashboardRuntime::plot_dots_of` gives it the exact count of the columns
 of its plot.
 [ADR 0126](adr/0126-a-chart-can-draw-the-ends-of-its-range-inside-the-plot-with-no-axis.md)
 records the rules.
+[ADR 0164](adr/0164-the-field-axis-sets-the-value-axis-alone-and-the-field-time-labels-sets-the-time-axis.md)
+splits the two axes: the field `axis` sets the value axis, and the field
+`time_labels` sets the time axis. The enum `TimeLabelPlace` of
+`thunderbox-core` holds the three choices of the time axis, and the widgets read
+the time axis from that enum alone.
 
 A chart can also give the row of its time labels to its plot. The field
-`time_labels` of a panel selects the row. `parts_with_labels` decides the place
+`time_labels` of a panel selects the time axis. Its value `none` draws no line
+and no label, and the plot takes both rows. `parts_with_labels` decides the place
 in one step, `labels_in_the_line`, and `ChartParts` then holds the labels in its
 field `in_line`. `ChartParts::chart` gives ratatui a block with no bottom
 border, so ratatui puts its row of time labels on the row of the border. The
@@ -1031,9 +1039,9 @@ documents of each feature that exists.
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |
 | the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107, 0155, 0158 |
 | the part `bar` of a grid panel, and the built-in panel `cores` | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md#bar), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0121 |
-| the field `axis` of a time series panel, which draws the ends of the range inside the plot | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#axes-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md) | 0126 |
+| the field `axis` of a time series panel, which draws the ends of the range inside the plot | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#axes-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md) | 0126, 0164 |
 | the field `max_percentile` of a time series panel and of a chart of a strip panel, which sets the top of the axis of values at a percentile of the values, and the built-in panel `network` | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#top-at-a-percentile), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile) | 0157 |
-| the field `time_labels` of a time series panel, which writes the time labels in the line of the axis of time | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-labels-in-the-line), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) | 0142 |
+| the field `time_labels` of a time series panel, which writes the time labels in the line of the axis of time | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-labels-in-the-line), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) | 0142, 0164 |
 | the field `border` of a grid panel, which draws lines between the cells, a frame, and a box round each cell | [reference of the dashboard file](../user/reference/dashboard-file.md#border-of-a-grid), [reference](../user/reference/panels/grid.md#lines-between-the-cells), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#draw-lines-between-the-cells) | 0125 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |
 | the full screen, on which the key `z` shows the selected panel alone | [how-to](../user/how-to/show-one-panel-on-the-whole-screen.md), [reference](../user/reference/command-line.md#rules-of-the-keys-of-the-full-screen), [explanation](../user/explanation/two-ways-into-another-program.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0139 |

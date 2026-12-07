@@ -468,7 +468,7 @@ async fn the_small_chart_of_a_grid_part_keeps_its_shape_while_the_window_moves()
 
 /// Returns the text of the row of the buffer that holds the label `0%`, and the
 /// number of that row. The label stands in the last row of the plot of a chart
-/// with the axis `inside`.
+/// with the axis `inside` and no time axis.
 fn row_of_the_bottom_label(buf: &Buffer) -> u16 {
     (0..buf.area.height)
         .find(|&y| {
@@ -491,7 +491,7 @@ async fn a_chart_with_an_axis_inside_the_plot_holds_a_point_in_each_column_of_it
     // character. The value of a column can lie near 0, and then the fill of
     // that column holds the bottom rows alone. A fixed window keeps the values
     // the same at each run.
-    let lines = "step = \"round\"\naxis = \"inside\"";
+    let lines = "step = \"round\"\naxis = \"inside\"\ntime_labels = \"none\"";
     let dashboard = dashboard(lines);
     let registry =
         Registry::new().with("one", Arc::new(thunderbox_source_testdata::TestData::new()));

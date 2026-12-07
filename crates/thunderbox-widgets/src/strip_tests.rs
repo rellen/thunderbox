@@ -356,11 +356,7 @@ fn the_panel_measures_the_widest_label_of_its_charts() {
 /// starts at the first column inside the border, and so does each header.
 #[test]
 fn each_plot_starts_at_the_first_column_with_the_axis_inside_the_plot() {
-    for form in [
-        ChartAxis::Inside,
-        ChartAxis::InsideRight,
-        ChartAxis::InsideWithTime,
-    ] {
+    for form in [ChartAxis::Inside, ChartAxis::InsideRight] {
         let buf = draw_with(&Memory::new(), &three_widths(), 60, 16, |panel| {
             panel.axis(form)
         });
@@ -382,6 +378,69 @@ fn each_plot_starts_at_the_first_column_with_the_axis_inside_the_plot() {
                 "{form:?}: the top label stands at the first column. {rows:#?}"
             );
         }
+    }
+}
+
+/// The place `none` draws no line and no label of the axis of time under the
+/// last chart. The charts take the rows of that axis.
+#[test]
+fn a_strip_with_the_time_labels_none_draws_no_time_axis_with_each_value_axis() {
+    for form in [ChartAxis::Full, ChartAxis::Inside, ChartAxis::InsideRight] {
+        let below = rows_of(&draw_with(&Memory::new(), &three_widths(), 60, 16, |p| {
+            p.axis(form)
+        }));
+        let none = rows_of(&draw_with(&Memory::new(), &three_widths(), 60, 16, |p| {
+            p.axis(form).time_label_place(TimeLabelPlace::Hidden)
+        }));
+        assert!(
+            below.iter().any(|row| row.contains("now")),
+            "{form:?}: the labels below the line name now. {below:#?}"
+        );
+        assert!(
+            !none
+                .iter()
+                .any(|row| row.contains("now") || row.contains("-2m")),
+            "{form:?}: the place none writes no time label. {none:#?}"
+        );
+        assert!(
+            !none[1..15].iter().any(|row| row.contains(['└', '─'])),
+            "{form:?}: the place none draws no line of the axis of time. {none:#?}"
+        );
+        // The plot of the last chart takes the rows of the time axis, so the
+        // last row inside the border holds cells of that plot. With the labels
+        // below the line, that row holds the time labels.
+        let braille = |row: &str| row.chars().any(|c| ('\u{2800}'..='\u{28ff}').contains(&c));
+        assert!(
+            braille(&none[14]),
+            "{form:?}: the plot takes the row. {none:#?}"
+        );
+        assert!(!braille(&below[14]), "{form:?}: {below:#?}");
+        // The three charts share the rows in the ratio of their weights. The
+        // 11 rows of plot become 4, 4, and 3 with no time axis. With the time
+        // axis below the line, 9 rows of plot become 3, 3, and 3.
+        let headers = |rows: &[String]| -> Vec<usize> {
+            ["pressure ■", "swap ■swap", "swap in and out"]
+                .iter()
+                .map(|title| rows.iter().position(|row| row.contains(title)).unwrap())
+                .collect()
+        };
+        assert_eq!(headers(&none), [1, 6, 11], "{form:?}: {none:#?}");
+        assert_eq!(headers(&below), [1, 5, 9], "{form:?}: {below:#?}");
+    }
+}
+
+/// A strip that states the axis `inside` and no place draws the axis of time,
+/// because the default place is `below`. ADR 0164 in `docs/contributor/adr`
+/// records the rule.
+#[test]
+fn a_strip_with_the_axis_inside_and_no_place_draws_the_time_axis_below() {
+    for form in [ChartAxis::Inside, ChartAxis::InsideRight] {
+        let stated = draw_with(&Memory::new(), &three_widths(), 60, 16, |p| p.axis(form));
+        let below = draw_with(&Memory::new(), &three_widths(), 60, 16, |p| {
+            p.axis(form).time_label_place(TimeLabelPlace::Below)
+        });
+        assert_eq!(stated, below, "{form:?}");
+        assert!(rows_of(&stated).iter().any(|row| row.contains("now")));
     }
 }
 
@@ -1239,16 +1298,16 @@ fn the_panel_draws_inside_its_area_at_every_size() {
     let memory = Memory::new();
     let charts = memory_charts();
     let theme = Theme::default();
-    let forms = [
-        ChartAxis::Full,
-        ChartAxis::InsideWithTime,
-        ChartAxis::Inside,
+    let forms = [ChartAxis::Full, ChartAxis::InsideRight, ChartAxis::Inside];
+    let places = [
+        TimeLabelPlace::Below,
+        TimeLabelPlace::InTheLine,
+        TimeLabelPlace::Hidden,
     ];
-    let places = [TimeLabelPlace::Below, TimeLabelPlace::InTheLine];
     for w in 0..=120_u16 {
         for h in 0..=20_u16 {
             let form = forms[usize::from(w % 3)];
-            let place = places[usize::from(h % 2)];
+            let place = places[usize::from(h % 3)];
             let mut buf = Buffer::empty(Rect::new(0, 0, w + 4, h + 4));
             for y in 0..h + 4 {
                 for x in 0..w + 4 {

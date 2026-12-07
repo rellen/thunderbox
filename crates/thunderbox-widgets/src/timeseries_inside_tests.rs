@@ -1,21 +1,67 @@
 //! Tests of the forms of the axes that draw the ends of the range inside the
 //! plot.
 //!
-//! ADR 0126 in `docs/contributor/adr` records the rules. A chart of the form
-//! `inside`, `inside right`, or `inside with time` draws no column of value
-//! labels. It writes the largest value and the smallest value of its range
-//! over the first row and over the last row of the plot. The form `full` draws
-//! the chart that no form stated.
+//! ADR 0126 and ADR 0164 in `docs/contributor/adr` record the rules. A chart
+//! of the form `inside` or `inside right` draws no column of value labels. It
+//! writes the largest value and the smallest value of its range over the first
+//! row and over the last row of the plot. The form `full` draws the chart that
+//! no form stated. The field `time_labels` sets the time axis, so each test
+//! states the pair of the two fields. The pair `Form::InsideAndTime` keeps the
+//! line and the labels of the time axis below the plot.
 
 use super::*;
-use thunderbox_core::{ChartAxis, Field, Frame, Gradient, StepWidth};
+use thunderbox_core::{ChartAxis, Field, Frame, Gradient, StepWidth, TimeLabelPlace};
+
+/// A pair of the field `axis` and the field `time_labels` that a test draws.
+///
+/// The field `axis` sets the value axis, and the field `time_labels` sets the
+/// time axis. A test names the two fields as one pair. The test then draws a
+/// chart with the value axis inside the plot and a stated time axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Form {
+    /// The axis `full`, with the labels of the time axis below the line.
+    Full,
+    /// The axis `inside`, with no time axis.
+    Inside,
+    /// The axis `inside right`, with no time axis.
+    InsideRight,
+    /// The axis `inside`, with the labels of the time axis below the line.
+    InsideAndTime,
+}
+
+impl Form {
+    /// Returns the value of the field `axis` of this pair.
+    fn axis(self) -> ChartAxis {
+        match self {
+            Form::Full => ChartAxis::Full,
+            Form::Inside | Form::InsideAndTime => ChartAxis::Inside,
+            Form::InsideRight => ChartAxis::InsideRight,
+        }
+    }
+
+    /// Returns the value of the field `time_labels` of this pair.
+    fn place(self) -> TimeLabelPlace {
+        match self {
+            Form::Full | Form::InsideAndTime => TimeLabelPlace::Below,
+            Form::Inside | Form::InsideRight => TimeLabelPlace::Hidden,
+        }
+    }
+}
+
+/// A panel that takes a pair of the two fields.
+trait Shaped {
+    /// Sets the field `axis` and the field `time_labels` of the pair.
+    fn form(self, form: Form) -> Self;
+}
+
+impl Shaped for TimeSeriesPanel<'_> {
+    fn form(self, form: Form) -> Self {
+        self.axis(form.axis()).time_label_place(form.place())
+    }
+}
 
 /// The three forms that draw the ends inside the plot.
-const INSIDE_FORMS: [ChartAxis; 3] = [
-    ChartAxis::Inside,
-    ChartAxis::InsideRight,
-    ChartAxis::InsideWithTime,
-];
+const INSIDE_FORMS: [Form; 3] = [Form::Inside, Form::InsideRight, Form::InsideAndTime];
 
 /// Each marker of the project.
 const ALL_MARKERS: [Marker; 6] = [
@@ -140,19 +186,19 @@ fn holds_a_label(text: &str) -> bool {
 
 /// Returns the top label and the bottom label that a chart of one of the three
 /// forms draws. The chart must hold no label in a row between those two rows.
-fn ends_of(buf: &Buffer, form: ChartAxis) -> (String, String) {
+fn ends_of(buf: &Buffer, form: Form) -> (String, String) {
     let rows = inner_rows(buf);
     let last_plot_row = match form {
-        ChartAxis::InsideWithTime => rows.len() - 3,
+        Form::InsideAndTime => rows.len() - 3,
         _ => rows.len() - 1,
     };
     for (y, row) in rows.iter().enumerate() {
-        if y != 0 && y != last_plot_row && form != ChartAxis::InsideWithTime {
+        if y != 0 && y != last_plot_row && form != Form::InsideAndTime {
             assert!(!holds_a_label(row), "Row {y} holds a label. {row:?}");
         }
     }
     let read = |row: &str| match form {
-        ChartAxis::InsideRight => label_at_the_right(row).to_string(),
+        Form::InsideRight => label_at_the_right(row).to_string(),
         _ => label_at_the_left(row).to_string(),
     };
     (read(&rows[0]), read(&rows[last_plot_row]))
@@ -205,7 +251,7 @@ fn the_form_inside_writes_the_two_ends_of_the_range_at_the_left_of_the_plot() {
     let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
         .options(from_0_to_100())
         .show_legend(false)
-        .axis(ChartAxis::Inside);
+        .form(Form::Inside);
     let want = [
         format!("100% {}", "⣿".repeat(13)),
         "⣿".repeat(18),
@@ -223,7 +269,7 @@ fn the_form_inside_right_writes_the_two_ends_of_the_range_at_the_right_of_the_pl
     let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
         .options(from_0_to_100())
         .show_legend(false)
-        .axis(ChartAxis::InsideRight);
+        .form(Form::InsideRight);
     let want = [
         format!("{} 100%", "⣿".repeat(13)),
         "⣿".repeat(18),
@@ -235,13 +281,13 @@ fn the_form_inside_right_writes_the_two_ends_of_the_range_at_the_right_of_the_pl
 }
 
 #[test]
-fn the_form_inside_with_time_keeps_the_line_of_the_time_axis_over_the_whole_width() {
+fn the_axis_inside_with_the_time_axis_below_keeps_the_line_over_the_whole_width() {
     let theme = Theme::default();
     let f = flat_frames("percent", 100.0, 40);
     let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
         .options(from_0_to_100())
         .show_legend(false)
-        .axis(ChartAxis::InsideWithTime);
+        .form(Form::InsideAndTime);
     let rows = inner_rows(&draw(&panel, 20, 8));
     let want = [
         format!("100% {}", "⣿".repeat(13)),
@@ -266,7 +312,7 @@ fn no_form_that_draws_the_ends_inside_the_plot_draws_a_line_of_the_value_axis() 
     for form in INSIDE_FORMS {
         let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
             .options(from_0_to_100())
-            .axis(form);
+            .form(form);
         for row in inner_rows(&draw(&panel, 40, 10)) {
             assert!(
                 !row.contains('│') && !row.contains('└'),
@@ -284,7 +330,7 @@ fn the_plot_takes_the_first_column_and_the_last_column_of_the_inner_area() {
         let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
             .options(from_0_to_100())
             .show_legend(false)
-            .axis(form);
+            .form(form);
         let buf = draw(&panel, 30, 10);
         // The second row holds no label, so each cell of it holds data.
         let row = &inner_rows(&buf)[1];
@@ -297,11 +343,11 @@ fn the_plot_takes_the_first_column_and_the_last_column_of_the_inner_area() {
 fn a_form_without_time_gives_the_plot_the_first_row_and_the_last_row_of_the_inner_area() {
     let theme = Theme::default();
     let f = flat_frames("percent", 100.0, 40);
-    for form in [ChartAxis::Inside, ChartAxis::InsideRight] {
+    for form in [Form::Inside, Form::InsideRight] {
         let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
             .options(from_0_to_100())
             .show_legend(false)
-            .axis(form);
+            .form(form);
         let rows = inner_rows(&draw(&panel, 30, 10));
         assert_eq!(rows.len(), 8);
         // The middle column holds no label, so it holds data in each row.
@@ -312,13 +358,14 @@ fn a_form_without_time_gives_the_plot_the_first_row_and_the_last_row_of_the_inne
 }
 
 #[test]
-fn the_form_with_time_keeps_one_row_for_the_axis_and_one_row_for_the_labels() {
+fn the_axis_inside_with_the_time_axis_below_keeps_one_row_for_the_line_and_one_row_for_the_labels()
+{
     let theme = Theme::default();
     let f = flat_frames("percent", 100.0, 40);
     let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
         .options(from_0_to_100())
         .show_legend(false)
-        .axis(ChartAxis::InsideWithTime);
+        .form(Form::InsideAndTime);
     let rows = inner_rows(&draw(&panel, 30, 10));
     assert_eq!(rows.len(), 8);
     for (y, row) in rows[..6].iter().enumerate() {
@@ -342,7 +389,7 @@ fn assert_the_ends_equal_the_labels_of_full(
         "{what}: the chart full holds 3 labels. {full:?}"
     );
     for form in INSIDE_FORMS {
-        let (top, bottom) = ends_of(&draw(&make().axis(form), 60, 14), form);
+        let (top, bottom) = ends_of(&draw(&make().form(form), 60, 14), form);
         assert_eq!(top, full[0], "{what}: the top label of {form:?}");
         assert_eq!(bottom, full[2], "{what}: the bottom label of {form:?}");
     }
@@ -381,13 +428,13 @@ fn the_ends_state_the_two_texts_that_the_unit_gives() {
     let theme = Theme::default();
     let f = rising_frames("percent", 63.0);
     for (form, top, bottom) in [
-        (ChartAxis::Inside, "100%", "0%"),
-        (ChartAxis::InsideRight, "100%", "0%"),
-        (ChartAxis::InsideWithTime, "100%", "0%"),
+        (Form::Inside, "100%", "0%"),
+        (Form::InsideRight, "100%", "0%"),
+        (Form::InsideAndTime, "100%", "0%"),
     ] {
         let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
             .show_legend(false)
-            .axis(form);
+            .form(form);
         let (got_top, got_bottom) = ends_of(&draw(&panel, 40, 12), form);
         assert_eq!((got_top.as_str(), got_bottom.as_str()), (top, bottom));
     }
@@ -397,15 +444,15 @@ fn the_ends_state_the_two_texts_that_the_unit_gives() {
 fn a_label_and_its_space_take_the_place_that_the_form_states() {
     let theme = Theme::default();
     let f = flat_frames("percent", 100.0, 40);
-    let place = |form: ChartAxis| {
+    let place = |form: Form| {
         let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
             .options(from_0_to_100())
             .show_legend(false)
-            .axis(form);
+            .form(form);
         draw(&panel, 30, 10)
     };
     // The inner area runs from column 1 to column 28, and from row 1 to row 8.
-    let left = place(ChartAxis::Inside);
+    let left = place(Form::Inside);
     let text: String = (1..=5).map(|x| left[(x, 1)].symbol()).collect();
     assert_eq!(text, "100% ");
     assert_eq!(left[(6, 1)].symbol(), "⣿");
@@ -413,7 +460,7 @@ fn a_label_and_its_space_take_the_place_that_the_form_states() {
     assert_eq!(text, "0% ");
     assert_eq!(left[(4, 8)].symbol(), "⣿");
 
-    let right = place(ChartAxis::InsideRight);
+    let right = place(Form::InsideRight);
     let text: String = (24..=28).map(|x| right[(x, 1)].symbol()).collect();
     assert_eq!(text, " 100%");
     assert_eq!(right[(23, 1)].symbol(), "⣿");
@@ -421,7 +468,7 @@ fn a_label_and_its_space_take_the_place_that_the_form_states() {
     assert_eq!(text, " 0%");
     assert_eq!(right[(25, 8)].symbol(), "⣿");
 
-    let timed = place(ChartAxis::InsideWithTime);
+    let timed = place(Form::InsideAndTime);
     let text: String = (1..=5).map(|x| timed[(x, 1)].symbol()).collect();
     assert_eq!(text, "100% ");
     // The plot ends in row 6, above the line of the time axis in row 7.
@@ -439,14 +486,14 @@ fn a_label_takes_the_style_of_a_value_label_and_its_space_takes_no_style() {
                 .options(from_0_to_100())
                 .show_legend(false)
                 .marker(marker)
-                .axis(form);
+                .form(form);
             let buf = draw(&panel, 30, 10);
             let start = match form {
-                ChartAxis::InsideRight => 25,
+                Form::InsideRight => 25,
                 _ => 1,
             };
             let space = match form {
-                ChartAxis::InsideRight => 24,
+                Form::InsideRight => 24,
                 _ => 5,
             };
             for x in start..start + 4 {
@@ -488,14 +535,14 @@ fn a_diverging_chart_writes_the_two_ends_of_the_chart_full_and_no_label_on_the_z
     let (top, zero, bottom) = (full[0].clone(), full[1].clone(), full[2].clone());
     assert_ne!(top, bottom);
     for form in INSIDE_FORMS {
-        let buf = draw(&make().axis(form), 60, 14);
+        let buf = draw(&make().form(form), 60, 14);
         let rows = inner_rows(&buf);
         let read = |row: &str| match form {
-            ChartAxis::InsideRight => label_at_the_right(row).to_string(),
+            Form::InsideRight => label_at_the_right(row).to_string(),
             _ => label_at_the_left(row).to_string(),
         };
         let last = match form {
-            ChartAxis::InsideWithTime => rows.len() - 3,
+            Form::InsideAndTime => rows.len() - 3,
             _ => rows.len() - 1,
         };
         assert_eq!(read(&rows[0]), top, "{form:?}");
@@ -516,11 +563,11 @@ fn a_diverging_chart_writes_the_two_ends_of_the_chart_full_and_no_label_on_the_z
 fn a_plot_of_one_row_draws_the_top_label_only() {
     let theme = Theme::default();
     let f = flat_frames("percent", 100.0, 40);
-    for form in [ChartAxis::Inside, ChartAxis::InsideRight] {
+    for form in [Form::Inside, Form::InsideRight] {
         let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
             .options(from_0_to_100())
             .show_legend(false)
-            .axis(form);
+            .form(form);
         let rows = inner_rows(&draw(&panel, 30, 3));
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].matches('%').count(), 1, "{form:?} {:?}", rows[0]);
@@ -536,7 +583,7 @@ fn a_plot_that_is_narrower_than_its_widest_label_and_5_cells_draws_no_label() {
         let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
             .options(from_0_to_100())
             .show_legend(false)
-            .axis(form);
+            .form(form);
         // The widest label is 100%, which holds 4 cells. A plot of 8 cells is
         // too narrow, and a plot of 9 cells holds the labels.
         for row in inner_rows(&draw(&panel, 10, 8)) {
@@ -563,13 +610,13 @@ fn the_legend_stands_at_the_top_right_except_for_the_form_inside_right() {
     for form in INSIDE_FORMS {
         let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
             .options(from_0_to_100())
-            .axis(form);
+            .form(form);
         // The legend takes a quarter of the height of the plot at most, so the
         // panel must hold 16 rows for a legend of two series.
         let buf = draw(&panel, 60, 20);
         let at = column_of(&buf, "alpha").expect("The legend must name the series alpha.");
         match form {
-            ChartAxis::InsideRight => assert!(at < 30, "{form:?} {at}"),
+            Form::InsideRight => assert!(at < 30, "{form:?} {at}"),
             _ => assert!(at >= 30, "{form:?} {at}"),
         }
     }
@@ -586,15 +633,15 @@ fn the_legend_and_the_two_labels_share_no_cell_and_all_three_show() {
     for form in INSIDE_FORMS {
         let panel = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
             .options(from_0_to_100())
-            .axis(form);
+            .form(form);
         let buf = draw(&panel, 60, 20);
         let rows = inner_rows(&buf);
         let last = match form {
-            ChartAxis::InsideWithTime => rows.len() - 3,
+            Form::InsideAndTime => rows.len() - 3,
             _ => rows.len() - 1,
         };
         let label = |row: &str| match form {
-            ChartAxis::InsideRight => label_at_the_right(row).to_string(),
+            Form::InsideRight => label_at_the_right(row).to_string(),
             _ => label_at_the_left(row).to_string(),
         };
         assert_eq!(label(&rows[0]), "100%", "{form:?}");
@@ -615,7 +662,7 @@ fn a_panel_that_shows_a_message_draws_it_as_it_does_with_the_form_full() {
     for data in data {
         let none = draw(&TimeSeriesPanel::new("p", data, &theme), 40, 8);
         for form in INSIDE_FORMS {
-            let panel = TimeSeriesPanel::new("p", data, &theme).axis(form);
+            let panel = TimeSeriesPanel::new("p", data, &theme).form(form);
             assert_eq!(draw(&panel, 40, 8), none, "{form:?}");
         }
     }
@@ -628,11 +675,11 @@ fn the_measurement_of_the_label_column_returns_0_for_each_form_inside_the_plot()
     let make = || TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme);
     assert!(make().measure_label_width() > 0);
     for form in INSIDE_FORMS {
-        assert_eq!(make().axis(form).measure_label_width(), 0, "{form:?}");
+        assert_eq!(make().form(form).measure_label_width(), 0, "{form:?}");
         let area = Rect::new(0, 0, 60, 10);
         for step in [StepWidth::Exact, StepWidth::Round] {
             let panel = make()
-                .axis(form)
+                .form(form)
                 .step(step)
                 .window(thunderbox_core::TimeWindow {
                     from: 0,
@@ -647,9 +694,9 @@ fn the_measurement_of_the_label_column_returns_0_for_each_form_inside_the_plot()
 /// Returns the symbol and the colour of each cell that holds no label.
 ///
 /// The cells start at the second row of the plot and end before its last row.
-fn middle_cells(buf: &Buffer, form: ChartAxis) -> Vec<(String, Color)> {
+fn middle_cells(buf: &Buffer, form: Form) -> Vec<(String, Color)> {
     let last = match form {
-        ChartAxis::InsideWithTime => buf.area.height - 5,
+        Form::InsideAndTime => buf.area.height - 5,
         _ => buf.area.height - 3,
     };
     (2..=last)
@@ -667,7 +714,7 @@ fn the_fill_the_markers_and_the_gradient_draw_in_the_plot_of_each_form() {
         let make = || {
             TimeSeriesPanel::new("p", PanelData::Frames(&rise), &theme)
                 .options(from_0_to_100())
-                .axis(form)
+                .form(form)
         };
         // The fill adds the cells below the line.
         let filled = middle_cells(&draw(&make().filled(true), 40, 14), form);
@@ -690,7 +737,7 @@ fn the_fill_the_markers_and_the_gradient_draw_in_the_plot_of_each_form() {
         let panel = TimeSeriesPanel::new("p", PanelData::Frames(&flat), &theme)
             .options(from_0_to_100())
             .gradient(Some(&gradient))
-            .axis(form);
+            .form(form);
         let buf = draw(&panel, 40, 14);
         let (first, last) = (
             middle_cells(&buf, form)[20].1,
@@ -704,7 +751,7 @@ fn the_fill_the_markers_and_the_gradient_draw_in_the_plot_of_each_form() {
         let two = two_series("alpha", "beta");
         let panel = TimeSeriesPanel::new("p", PanelData::Frames(&two), &theme)
             .show_legend(false)
-            .axis(form);
+            .form(form);
         let colours: std::collections::BTreeSet<String> = middle_cells(&draw(&panel, 60, 14), form)
             .into_iter()
             .filter(|(s, _)| s != " ")
@@ -714,11 +761,11 @@ fn the_fill_the_markers_and_the_gradient_draw_in_the_plot_of_each_form() {
     }
 }
 
-/// Asserts that the plot of the form `inside with time` draws the cells that
+/// Asserts that the plot of the pair `Form::InsideAndTime` draws the cells that
 /// the chart `full` draws in a plot of the same size.
 ///
-/// The form `inside with time` keeps the rows of the chart `full`, and it
-/// takes no column for the labels. A chart `full` that is wider by the label
+/// That pair keeps the rows of the chart `full`, and it takes no column for the
+/// labels. A chart `full` that is wider by the label
 /// column and the axis therefore holds a plot of the same size. The first row
 /// and the last row of the plot hold the two labels, so the comparison leaves
 /// out those rows.
@@ -729,7 +776,7 @@ fn assert_the_plot_equals_the_plot_of_full<'a>(
 ) {
     let shift = make().measure_label_width() + 1;
     let full = draw(&make().axis(ChartAxis::Full), w + shift, h);
-    let inside = draw(&make().axis(ChartAxis::InsideWithTime), w, h);
+    let inside = draw(&make().form(Form::InsideAndTime), w, h);
     for y in 2..=h - 5 {
         for x in 1..w - 1 {
             assert_eq!(
@@ -778,17 +825,17 @@ fn no_form_writes_a_cell_outside_its_area_or_panics_at_any_size_up_to_120_by_12(
     let two = two_series("alpha", "beta");
     let down = download_and_upload();
     for form in [
-        ChartAxis::Full,
-        ChartAxis::Inside,
-        ChartAxis::InsideRight,
-        ChartAxis::InsideWithTime,
+        Form::Full,
+        Form::Inside,
+        Form::InsideRight,
+        Form::InsideAndTime,
     ] {
         let panels: [TimeSeriesPanel<'_>; 3] = [
-            TimeSeriesPanel::new("p", PanelData::Frames(&one), &theme).axis(form),
-            TimeSeriesPanel::new("p", PanelData::Frames(&two), &theme).axis(form),
+            TimeSeriesPanel::new("p", PanelData::Frames(&one), &theme).form(form),
+            TimeSeriesPanel::new("p", PanelData::Frames(&two), &theme).form(form),
             TimeSeriesPanel::new("p", PanelData::Frames(&down), &theme)
                 .diverging(true)
-                .axis(form),
+                .form(form),
         ];
         for panel in &panels {
             for w in 0..=120_u16 {

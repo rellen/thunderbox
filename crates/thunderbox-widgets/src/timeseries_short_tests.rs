@@ -9,7 +9,7 @@
 //! therefore holds a plot of `h - 4` rows.
 
 use super::*;
-use thunderbox_core::{Field, FieldConfig, Frame};
+use thunderbox_core::{Field, FieldConfig, Frame, TimeLabelPlace};
 
 const GI: f64 = 1024.0 * 1024.0 * 1024.0;
 
@@ -215,7 +215,9 @@ fn the_column_of_labels_keeps_its_width_when_the_height_of_the_plot_changes() {
 fn a_chart_with_an_axis_inside_the_plot_keeps_its_two_ends() {
     let f = frames_of(vec![rising("v", "percent", 60.0, false)]);
     let theme = Theme::default();
-    let p = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme).axis(ChartAxis::Inside);
+    let p = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
+        .axis(ChartAxis::Inside)
+        .time_label_place(TimeLabelPlace::Hidden);
     let two = rows_of(&draw(&p, 20, 4));
     assert!(two[1].starts_with("\u{2502}100%"), "{two:?}");
     assert!(two[2].starts_with("\u{2502}0%"), "{two:?}");
