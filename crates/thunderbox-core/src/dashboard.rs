@@ -192,6 +192,12 @@ impl Dashboard {
     ///   field `marker`;
     /// - a panel that is not a time series panel or a strip panel states the
     ///   field `stack_series`;
+    /// - a panel that is not a time series panel or a strip panel states the
+    ///   field `max_percentile`;
+    /// - a panel states a `max_percentile` that is not more than 0, or that is
+    ///   more than 100;
+    /// - a time series panel states the fields `max` and `max_percentile`. A
+    ///   strip panel checks the pair for each chart instead;
     /// - a row panel states the field `gradient`;
     /// - a panel states a gradient that [`Gradient::check`] rejects. That
     ///   method lists the five conditions;
@@ -285,6 +291,9 @@ impl Dashboard {
     /// - a chart states one of the fields `scale`, `short`, and `bits`, and
     ///   the unit of the chart is not a count of bytes;
     /// - a chart has a `min` that is not smaller than its `max`;
+    /// - a chart states a `max_percentile` that is not more than 0, or that is
+    ///   more than 100;
+    /// - a chart has a `max` and a `max_percentile`;
     /// - a chart states a gradient that [`Gradient::check`] rejects;
     /// - a chart draws below the zero line, and it has a `min`, a gradient, or
     ///   a stack;
@@ -542,6 +551,35 @@ impl Dashboard {
                      timeseries or strip reads that field",
                     panel.title
                 )));
+            }
+            // The field sets the top of the axis of values of a chart. A panel
+            // of another kind draws no such axis. A percentile lies above 0
+            // and at 100 or below. The field `max` also sets the top, and one
+            // of the two would hide the other with no report. A strip checks
+            // the pair for each of its charts instead. ADR 0157 in
+            // docs/contributor/adr records the three checks.
+            if let Some(percent) = panel.max_percentile {
+                if !panel.draws_charts() {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field max_percentile. Only a panel of the kind \
+                         timeseries or strip reads that field",
+                        panel.title
+                    )));
+                }
+                if !percentile_is_correct(percent) {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states max_percentile = {percent}. The value must be more \
+                         than 0 and not more than 100",
+                        panel.title
+                    )));
+                }
+                if panel.kind == PanelKind::TimeSeries && panel.max.is_some() {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the fields max and max_percentile. Only one of the \
+                         two can set the top of the axis of values",
+                        panel.title
+                    )));
+                }
             }
             // A gradient colours a chart or a number. A row panel shows
             // neither. The list names each kind, so the compiler asks for a
@@ -1308,6 +1346,26 @@ pub struct Panel {
     /// The largest value that a meter shows. A gauge needs this value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
+    /// The percentile of the values in the window that sets the top of the
+    /// axis of values of a chart.
+    ///
+    /// A percentile is the value below which that percent of the values lie.
+    /// The value `90` puts the top of the axis at the round number above the
+    /// 90th percentile. One spike then does not push every other value into
+    /// the bottom row. A chart with no field takes the round number above the
+    /// largest value. A value above the top draws at the top of the plot, and the
+    /// top cell of its column takes another colour. The field never puts the
+    /// top above the top of a chart that states no field. The value `100`
+    /// gives the axis of a chart that states no field. ADR 0157 in
+    /// `docs/contributor/adr` records the rules.
+    ///
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] or
+    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
+    /// the field on every other kind of panel. It also rejects a value that
+    /// is not more than 0, and a value that is more than 100. It rejects a
+    /// time series panel that states this field and the field `max`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_percentile: Option<f64>,
     /// The step that turns a column of numbers into the one number that a stat
     /// panel, a gauge panel, or a bar gauge panel shows.
     #[serde(default, skip_serializing_if = "Reduce::is_default")]
@@ -1949,6 +2007,12 @@ impl Panel {
     pub fn stacks(&self) -> bool {
         self.stack_series == Some(true)
     }
+}
+
+/// Returns `true` when a value of the field `max_percentile` is more than 0
+/// and not more than 100. A value that is not a number returns `false`.
+pub(crate) fn percentile_is_correct(percent: f64) -> bool {
+    percent > 0.0 && percent <= 100.0
 }
 
 /// One query that belongs to a panel.
@@ -6487,3 +6551,7 @@ expr = "temperature.cores"
         }
     }
 }
+
+#[cfg(test)]
+#[path = "percentile_tests.rs"]
+mod percentile_tests;

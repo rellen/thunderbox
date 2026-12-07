@@ -1,5 +1,6 @@
 //! The panel that draws values against time.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use ratatui_core::buffer::{Buffer, Cell};
@@ -16,7 +17,7 @@ use thunderbox_core::{
     TimeLabelPlace, TimeWindow, Timestamp,
 };
 
-use crate::axis::{axis_ends, round_up};
+use crate::axis::{axis_ends, percentile, percentile_ends, round_up};
 use crate::bands::{
     self, LOWER_HALF, Runs, UPPER_HALF, column_owners, dot_owners, dots_of, symbol_of,
 };
@@ -78,6 +79,7 @@ pub struct TimeSeriesPanel<'a> {
     border: bool,
     time_axis: bool,
     axes_with_no_series: bool,
+    max_percentile: Option<f64>,
 }
 
 /// The name, the colour, and the newest value of one series of a chart.
@@ -133,6 +135,7 @@ impl<'a> TimeSeriesPanel<'a> {
             border: true,
             time_axis: true,
             axes_with_no_series: false,
+            max_percentile: None,
         }
     }
 
@@ -355,6 +358,60 @@ impl<'a> TimeSeriesPanel<'a> {
     /// ```
     pub fn diverging(mut self, diverging: bool) -> Self {
         self.diverging = diverging;
+        self
+    }
+
+    /// States the percentile of the values that sets the top of the axis of
+    /// values.
+    ///
+    /// A percentile is the value below which that percent of the values lie.
+    /// The value `Some(90.0)` puts the top of the axis at the round number
+    /// above the 90th percentile of the values in the window. One spike then
+    /// does not push every other value into the bottom row. A chart with no
+    /// percentile takes the round number above the largest value. ADR 0157 in
+    /// `docs/contributor/adr` states each rule:
+    ///
+    /// - The values are the values of each series inside the window of
+    ///   [`TimeSeriesPanel::window`], or each value for a chart with no
+    ///   window. A hole is no value.
+    /// - A diverging chart takes the percentile of each side by itself. A
+    ///   stacked chart takes the percentile of the sum of the stack at each
+    ///   moment.
+    /// - The percentile lies at rank `percent / 100 * (n - 1)` of the sorted
+    ///   values, on the straight line between two ranks.
+    /// - The field has no effect on too few values: the count of the values
+    ///   times `(100 - percent) / 100` must be 1 or more. The percentile 90
+    ///   needs 10 values.
+    /// - The top is the round number above the percentile (ADR 0113). The
+    ///   chart keeps the top of a chart with no percentile when that top is
+    ///   lower, so the percentile never raises the top. A largest value that
+    ///   a column declares can therefore hold. The bottom keeps its rule.
+    /// - A value above the top draws at the top of the plot. The top cell of
+    ///   its column takes the colour [`Theme::clipped`], so a reader does not
+    ///   take it for a value at the top. The numbers of the frames do not
+    ///   change.
+    ///
+    /// The value `None` is the default, and it gives the axis of the largest
+    /// value. The value 100 gives the same axis. A `max` of the
+    /// [`PanelOptions`] wins over this value, and the chart then draws as it
+    /// does with no percentile. The chart also ignores a value that is not
+    /// more than 0, or that is more than 100.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use thunderbox_core::{Field, Frame};
+    /// # use thunderbox_widgets::{PanelData, Theme, TimeSeriesPanel};
+    /// # let theme = Theme::default();
+    /// let frames = vec![Frame::new(vec![
+    ///     Field::time("time", (0..20).map(|s| s * 1000).collect()),
+    ///     Field::f64("rx", (0..20).map(|s| Some(if s == 9 { 900.0 } else { 8.0 })).collect()),
+    /// ])];
+    /// let panel = TimeSeriesPanel::new("network", PanelData::Frames(&frames), &theme)
+    ///     .max_percentile(Some(90.0));
+    /// ```
+    pub fn max_percentile(mut self, percent: Option<f64>) -> Self {
+        self.max_percentile = percent;
         self
     }
 
@@ -785,9 +842,171 @@ impl<'a> TimeSeriesPanel<'a> {
     /// shows bits states that field in bits, and
     /// [`PanelOptions::limits_of_panel`] holds that rule. A diverging chart
     /// reads no field `min`, because each side starts at the zero line.
+    ///
+    /// A chart whose top follows a percentile takes the percentile of the
+    /// values of each side by itself ([`TimeSeriesPanel::max_percentile`]). A
+    /// value below 0 has no size, so it counts as 0.
     fn ends_of(&self, plot: &Plot) -> Ends {
         let (_, max) = self.options.limits_of_panel(&plot.config);
-        Ends::of(plot, max, &self.options.format_for(&plot.config))
+        let at = |below: bool| {
+            let percent = self.top_percentile()?;
+            let values = plot
+                .series
+                .iter()
+                .filter(|series| series.below == below)
+                .flat_map(|series| series.points.iter())
+                .filter(|point| self.inside_window(point.0))
+                .map(|point| point.1.max(0.0))
+                .collect();
+            percentile(values, percent)
+        };
+        Ends::of(plot, max, &at, &self.options.format_for(&plot.config))
+    }
+
+    /// Returns the percentile that sets the top of the axis of values, or
+    /// `None` when the chart takes the top of the largest value.
+    ///
+    /// A finite `max` of the [`PanelOptions`] wins over the percentile.
+    /// [`percentile`] gives no value for a percentile that is not more than 0,
+    /// or that is more than 100, so such a percentile has no effect. ADR 0157
+    /// in `docs/contributor/adr` states the rules.
+    fn top_percentile(&self) -> Option<f64> {
+        let max = self.options.max.filter(|max| max.is_finite());
+        self.max_percentile.filter(|_| max.is_none())
+    }
+
+    /// Returns `true` when a moment lies inside the window of the chart. Each
+    /// moment lies inside the window of a chart with no window.
+    fn inside_window(&self, time: f64) -> bool {
+        self.window
+            .is_none_or(|window| (window.from as f64..=window.to as f64).contains(&time))
+    }
+
+    /// Returns the values that the percentile of the top of the axis reads.
+    ///
+    /// The values are the values of each series inside the window. A stacked
+    /// chart reads the sum of the stack at each moment instead. That sum is
+    /// the largest edge of a band at that moment. A hole of the top band
+    /// therefore leaves the sum of the bands below it. The plot holds no hole,
+    /// so a hole is no value.
+    fn axis_values(&self, plot: &Plot) -> Vec<f64> {
+        let points = plot
+            .series
+            .iter()
+            .flat_map(|series| series.points.iter())
+            .filter(|point| self.inside_window(point.0));
+        if !plot.stacked {
+            return points.map(|point| point.1).collect();
+        }
+        // A time of a point is a whole count of milliseconds, so the cast
+        // loses nothing.
+        let mut sums: BTreeMap<i64, f64> = BTreeMap::new();
+        for &(time, value) in points {
+            let sum = sums.entry(time as i64).or_insert(value);
+            *sum = sum.max(value);
+        }
+        sums.into_values().collect()
+    }
+
+    /// Replaces each value above the top of its side with that top, and
+    /// returns the place of each such value.
+    ///
+    /// Only a chart whose top follows a percentile does this
+    /// ([`TimeSeriesPanel::max_percentile`]). Each other chart returns an
+    /// empty list and draws as before. ratatui draws no point above the axis,
+    /// and it cuts a line at the edge of the plot. The fill between two such
+    /// points would then show a hole. The method changes the points of the
+    /// plot alone, so the frames keep their numbers.
+    ///
+    /// The argument `top` returns the top of the side of a series, or `None`
+    /// for a side that has no end. Each item of the result holds the place of
+    /// the point on the axis of time. It also holds `true` for a point of the
+    /// lower side of a diverging chart. ADR 0157 in `docs/contributor/adr`
+    /// states the rule.
+    fn clip(&self, plot: &mut Plot, top: &dyn Fn(&Series) -> Option<f64>) -> Vec<(f64, bool)> {
+        if self.top_percentile().is_none() {
+            return Vec::new();
+        }
+        let mut clipped = Vec::new();
+        for series in &mut plot.series {
+            let Some(limit) = top(series) else {
+                continue;
+            };
+            for point in &mut series.points {
+                if point.1 > limit {
+                    clipped.push((point.0, series.below));
+                    point.1 = limit;
+                }
+            }
+        }
+        clipped
+    }
+
+    /// Gives the top cell of each column that holds a clipped value the
+    /// colour [`Theme::clipped`].
+    ///
+    /// The list `clipped` holds the places that [`TimeSeriesPanel::clip`]
+    /// returns. The method finds the cell of each place with the rule of
+    /// ratatui: the column of dots is `round((x - x0) * (dots - 1) / (x1 -
+    /// x0))`, and a cell holds [`Marker::horizontal_subcells`] columns of
+    /// dots. A line marker holds one column of dots in each cell, and
+    /// [`TimeSeriesPanel::render_line`] uses the same rule. ADR 0157 in
+    /// `docs/contributor/adr` states these rules:
+    ///
+    /// - The mark of the upper side stands in the first row of the plot. The
+    ///   mark of the lower side of a diverging chart stands in the last row.
+    ///   A plot of one row holds the upper side alone, so
+    ///   [`TimeSeriesPanel::render_diverging`] gives this method no place of
+    ///   the lower side for such a plot.
+    /// - The mark changes the foreground alone, so the cell keeps its glyph and
+    ///   its dots. The shape of the chart therefore follows ADR 0113.
+    /// - A cell of the legend keeps its colour. A label inside the plot
+    ///   (ADR 0126) replaces the cell of a mark, because
+    ///   [`ChartParts::draw_ends`] writes after this method.
+    fn mark_clipped(
+        &self,
+        clipped: &[(f64, bool)],
+        parts: &ChartParts<'a>,
+        plot: &Plot,
+        cells: &PlotCells,
+        area: Rect,
+        buf: &mut Buffer,
+    ) {
+        let Some((columns, rows)) = cells else {
+            return;
+        };
+        let [x0, x1] = plot.x_bounds;
+        if clipped.is_empty() || columns.is_empty() || rows.is_empty() || x1 <= x0 {
+            return;
+        }
+        let per_cell = f64::from(self.marker.horizontal_subcells());
+        let dots = f64::from(columns.end - columns.start) * per_cell;
+        // A legend lies over the plot. A cell that differs from the same cell
+        // of the chart with no legend belongs to the legend.
+        let legend = (!parts.hide_legend).then(|| {
+            (
+                parts.scratch(self.legend_datasets(plot), area),
+                parts.scratch(Vec::new(), area),
+            )
+        });
+        for &(x, below) in clipped {
+            // ratatui draws no point outside the axis of time.
+            if x < x0 || x > x1 {
+                continue;
+            }
+            let dot = ((x - x0) * (dots - 1.0) / (x1 - x0)).round();
+            let column = columns.start + (dot / per_cell) as u16;
+            let row = if below { rows.end - 1 } else { rows.start };
+            if column >= columns.end {
+                continue;
+            }
+            if let Some((with, without)) = &legend
+                && with[(column, row)] != without[(column, row)]
+            {
+                continue;
+            }
+            buf[(column, row)].set_fg(self.theme.clipped);
+        }
     }
 
     /// Returns the text of the end of the upper side, of the zero line, and
@@ -1649,7 +1868,18 @@ impl<'a> TimeSeriesPanel<'a> {
         };
         let count = rows.end - rows.start;
         let axis = DotAxis::new(count, self.marker.vertical_subcells());
+        let mut plot = plot;
+        let mut clipped = self.clip(&mut plot, &|series| {
+            if series.below { ends.lower } else { ends.upper }
+        });
+        // A plot of one row holds the upper side alone, so a value of the
+        // lower side draws in no cell. Its mark would colour a cell of the
+        // upper side (ADR 0157 in docs/contributor/adr).
+        if diverging::side_rows(count).1 == 0 {
+            clipped.retain(|&(_, below)| !below);
+        }
         let diverged = diverge(&plot, &ends, &axis);
+        let cells = Some((columns.clone(), rows.clone()));
         let labels = self.diverging_labels(count, upper.clone(), zero.clone(), lower.clone());
         let mut parts = self.parts_with_labels(&diverged, now, area, block, labels);
         // A chart with an axis inside the plot writes the end of each side.
@@ -1673,7 +1903,8 @@ impl<'a> TimeSeriesPanel<'a> {
         // fill (ADR 0123 in docs/contributor/adr).
         if self.marker.is_line() {
             self.render_line(&diverged, &parts, (&columns, &rows), None, area, buf);
-            return parts.draw_ends(&Some((columns, rows)), area, buf);
+            self.mark_clipped(&clipped, &parts, &diverged, &cells, area, buf);
+            return parts.draw_ends(&cells, area, buf);
         }
         if self.filled && diverged.series.len() >= 2 {
             let (above, _) = diverging::side_rows(count);
@@ -1687,7 +1918,8 @@ impl<'a> TimeSeriesPanel<'a> {
             let datasets = self.datasets(&diverged, 0..diverged.series.len(), layer, true);
             parts.chart(datasets).render(area, buf);
         }
-        parts.draw_ends(&Some((columns, rows)), area, buf);
+        self.mark_clipped(&clipped, &parts, &diverged, &cells, area, buf);
+        parts.draw_ends(&cells, area, buf);
     }
 
     /// Returns the points to draw, and the present moment.
@@ -1714,9 +1946,15 @@ impl<'a> TimeSeriesPanel<'a> {
             plot = stack_plot(&plot);
         }
         // The axis of values has round ends, so that it scales again only when
-        // the data passes a round number.
+        // the data passes a round number. A percentile of the values can lower
+        // the top (ADR 0157 in docs/contributor/adr). A diverging chart takes
+        // the percentile of each side in `Ends::of`.
         let format = self.options.format_for(&plot.config);
-        plot.y_bounds = round_ends(&plot, &format);
+        let at = self
+            .top_percentile()
+            .filter(|_| !self.diverges(&plot))
+            .and_then(|percent| percentile(self.axis_values(&plot), percent));
+        plot.y_bounds = round_ends(&plot, at, &format);
         // A limit that the panel states wins over the data source, and over the
         // data. The meter panels follow the same order.
         let (min, max) = self.options.limits_of_panel(&plot.config);
@@ -1999,14 +2237,35 @@ impl Ends {
     /// `max` of the panel, which is the end of both sides.
     /// [`diverging::side_end`] holds the rule of one side. A value below 0
     /// has no size, so it counts as 0.
-    fn of(plot: &Plot, max: Option<f64>, format: &NumberFormat<'_>) -> Self {
+    ///
+    /// The argument `at` returns the value at the percentile of the values
+    /// of a side, or `None` when no percentile sets the end. The argument of
+    /// `at` is `true` for the lower side. A percentile below the largest value
+    /// of its side gives a second end: the round number above the percentile.
+    /// The side then takes the smaller of the two ends. The percentile can
+    /// therefore lower the end of a side, and it never raises it
+    /// (ADR 0157 in `docs/contributor/adr`).
+    fn of(
+        plot: &Plot,
+        max: Option<f64>,
+        at: &dyn Fn(bool) -> Option<f64>,
+        format: &NumberFormat<'_>,
+    ) -> Self {
         let end = |below: bool| {
             let side = || plot.series.iter().filter(move |s| s.below == below);
             let largest = side()
                 .flat_map(|s| s.points.iter().map(|(_, v)| v.max(0.0)))
                 .reduce(f64::max);
+            let round = |value| round_up(value, format);
             let declared = side().filter_map(|s| s.declared_max).reduce(f64::max);
-            diverging::side_end(largest, declared, max, &|value| round_up(value, format))
+            let end = diverging::side_end(largest, declared, max, &round);
+            if let (Some(largest), Some(at)) = (largest, at(below))
+                && at < largest
+            {
+                let by_percentile = diverging::side_end(Some(at), None, None, &round);
+                return end.zip(by_percentile).map(|(end, by)| end.min(by));
+            }
+            end
         };
         Self {
             upper: end(false),
@@ -2022,10 +2281,22 @@ impl Ends {
 /// before the round ends. The data source declares a limit for a share of
 /// use, which runs from 0 to 100 whatever the data holds. The function keeps
 /// the ends that [`collect`] found when the round ends have no height.
-fn round_ends(plot: &Plot, format: &NumberFormat<'_>) -> [f64; 2] {
+///
+/// The argument `at` holds the value at the percentile of the values, when a
+/// percentile sets the top ([`TimeSeriesPanel::max_percentile`]). A
+/// percentile below the largest value gives a second top with
+/// [`percentile_ends`], and the axis takes the smaller of the two tops. The
+/// percentile can therefore lower the top below a limit that a data source
+/// declares, and it never raises the top. A percentile that is not below the
+/// largest value changes nothing. ADR 0157 in `docs/contributor/adr` states
+/// the rules.
+fn round_ends(plot: &Plot, at: Option<f64>, format: &NumberFormat<'_>) -> [f64; 2] {
     let [mut bottom, mut top] = axis_ends(plot.data_y, format);
     if let Some(limit) = plot.declared_y[1].filter(|limit| *limit >= plot.data_y[1]) {
         top = limit;
+    }
+    if let Some(at) = at.filter(|at| *at < plot.data_y[1]) {
+        top = top.min(percentile_ends(plot.data_y, at, format)[1]);
     }
     if let Some(limit) = plot.declared_y[0] {
         bottom = bottom.min(limit);
@@ -2369,6 +2640,8 @@ impl<'a> TimeSeriesPanel<'a> {
             self.value_axis_labels(plot)
         });
         self.write_the_ends_of_a_short_plot(&mut settled, now, area, &block);
+        let top = settled.plot.y_bounds[1];
+        let clipped = self.clip(&mut settled.plot, &|_| Some(top));
         let (plot, parts) = (&settled.plot, &settled.parts);
         if self.marker.is_line() {
             let gradient = self.gradient_of(plot);
@@ -2382,6 +2655,7 @@ impl<'a> TimeSeriesPanel<'a> {
                 }
                 None => parts.chart(Vec::new()).render(area, buf),
             }
+            self.mark_clipped(&clipped, parts, plot, &cells, area, buf);
             return parts.draw_ends(&cells, area, buf);
         }
         if plot.stacked && several {
@@ -2403,11 +2677,12 @@ impl<'a> TimeSeriesPanel<'a> {
                 }
             }
         }
-        if self.axis != ChartAxis::Full || parts.in_line.is_some() {
+        if self.axis != ChartAxis::Full || parts.in_line.is_some() || !clipped.is_empty() {
             let cells = settled
                 .probed
                 .clone()
                 .unwrap_or_else(|| plot_cells(parts, plot, area));
+            self.mark_clipped(&clipped, parts, plot, &cells, area, buf);
             parts.draw_ends(&cells, area, buf);
         }
     }
@@ -7175,3 +7450,7 @@ mod stack_tests;
 #[cfg(test)]
 #[path = "timeseries_bare_tests.rs"]
 mod bare_tests;
+
+#[cfg(test)]
+#[path = "timeseries_percentile_tests.rs"]
+mod percentile_tests;

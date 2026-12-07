@@ -203,6 +203,83 @@ pub(crate) fn axis_ends(data: [f64; 2], format: &NumberFormat<'_>) -> [f64; 2] {
     [bottom / rule.factor, top / rule.factor]
 }
 
+/// The relative error that the count rule of [`percentile`] accepts. The
+/// difference `100 - percent` of a percent such as 99.9 is not exact in a
+/// binary number.
+const COUNT_TOLERANCE: f64 = 1e-9;
+
+/// Returns the value at the percentile `percent` of `values`, or `None` when
+/// the percentile has no effect on these values.
+///
+/// A percentile is the value below which that percent of the values lie. The
+/// function sorts the values, and it counts the rank of each value from 0 for
+/// the smallest. The percentile lies at rank `percent / 100 * (n - 1)` of
+/// `n` values. A rank between two whole ranks takes the value on the straight
+/// line between the values of those two ranks. The function `quantile` of
+/// PromQL uses the same rule, so a chart and a query of Prometheus give the
+/// same number. ADR 0157 in `docs/contributor/adr` records the rule.
+///
+/// The function returns `None` in each of these conditions:
+///
+/// - `percent` is not more than 0, is more than 100, or is not a number;
+/// - the values are too few. The share of the values above the percentile
+///   must hold one whole value: `n * (100 - percent) / 100` must be 1 or more.
+///   The percentile 90 therefore needs 10 values, and the percentile 99 needs
+///   100 values. The percentile 100 never has an effect.
+///
+/// The caller passes finite values. A hole is no value.
+pub(crate) fn percentile(mut values: Vec<f64>, percent: f64) -> Option<f64> {
+    if !(percent > 0.0 && percent <= 100.0) {
+        return None;
+    }
+    let count = values.len() as f64;
+    if count * (100.0 - percent) < 100.0 * (1.0 - COUNT_TOLERANCE) {
+        return None;
+    }
+    values.sort_by(f64::total_cmp);
+    let rank = percent / 100.0 * (count - 1.0);
+    let below = rank.floor();
+    let low = values[below as usize];
+    let high = values[(below as usize + 1).min(values.len() - 1)];
+    Some(low + (high - low) * (rank - below))
+}
+
+/// Returns the two ends of the axis of values when a percentile sets the top.
+///
+/// The argument `data` holds the smallest value and the largest value of the
+/// data, and `at` holds the value at the percentile ([`percentile`]). The
+/// function applies these rules:
+///
+/// 1. The bottom is the bottom that [`axis_ends`] gives for `data`. The bottom
+///    therefore keeps its rule, and it does not follow the percentile.
+/// 2. The top is the smallest round number that is not below `at`. A negative
+///    value takes the round number nearer to 0, as the top of [`axis_ends`]
+///    does.
+/// 3. A top that is not above the bottom takes the round number after the
+///    bottom.
+/// 4. A value `at` that is not below the largest value gives the ends of
+///    [`axis_ends`]. No value is then above the top.
+///
+/// ADR 0157 in `docs/contributor/adr` records the rules.
+pub(crate) fn percentile_ends(data: [f64; 2], at: f64, format: &NumberFormat<'_>) -> [f64; 2] {
+    let ends = axis_ends(data, format);
+    if at >= data[1] {
+        return ends;
+    }
+    let rule = Rule::of(format);
+    let bottom = ends[0] * rule.factor;
+    let value = at * rule.factor;
+    let mut top = if value >= 0.0 {
+        rule.up(value)
+    } else {
+        -rule.down(-value)
+    };
+    if top <= bottom {
+        top = rule.above(top.max(bottom));
+    }
+    [ends[0], top / rule.factor]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,5 +405,125 @@ mod tests {
         assert_eq!(axis_ends([0.0, 0.0], &decimal()), [0.0, 1.0]);
         assert_eq!(axis_ends([5.0, 5.0], &decimal()), [0.0, 10.0]);
         assert_eq!(axis_ends([3.0, 3.0], &decimal()), [0.0, 10.0]);
+    }
+
+    /// Returns the whole numbers from 1 to `n`, in an order that is not
+    /// sorted.
+    fn one_to(n: u32) -> Vec<f64> {
+        let mut values: Vec<f64> = (1..=n).map(f64::from).collect();
+        values.reverse();
+        values.swap(0, (n / 2) as usize);
+        values
+    }
+
+    #[test]
+    fn the_percentile_takes_the_value_on_the_line_between_the_two_nearest_ranks() {
+        // Ten values: rank 0.9 * 9 = 8.1 lies between the values 9 and 10.
+        let at = percentile(one_to(10), 90.0).expect("Ten values give the percentile 90.");
+        assert!((at - 9.1).abs() < 1e-9, "The percentile 90 is {at}.");
+        // Rank 0.5 * 9 = 4.5 lies between the values 5 and 6.
+        let at = percentile(one_to(10), 50.0).expect("Ten values give the percentile 50.");
+        assert!((at - 5.5).abs() < 1e-9, "The percentile 50 is {at}.");
+        // A whole rank takes its own value: rank 0.75 * 100 = 75.
+        let at = percentile(one_to(101), 75.0).expect("101 values give the percentile 75.");
+        assert!((at - 76.0).abs() < 1e-9, "The percentile 75 is {at}.");
+    }
+
+    #[test]
+    fn the_percentile_of_values_with_a_spike_lies_below_the_spike() {
+        let mut values = vec![8.0; 39];
+        values.push(1000.0);
+        assert_eq!(percentile(values, 90.0), Some(8.0));
+    }
+
+    #[test]
+    fn the_percentile_needs_one_whole_value_above_it() {
+        assert_eq!(percentile(one_to(9), 90.0), None, "9 values are too few.");
+        assert!(
+            percentile(one_to(10), 90.0).is_some(),
+            "10 values are enough."
+        );
+        assert_eq!(percentile(one_to(99), 99.0), None, "99 values are too few.");
+        assert!(
+            percentile(one_to(100), 99.0).is_some(),
+            "100 values are enough."
+        );
+        assert_eq!(percentile(one_to(1), 50.0), None, "1 value is too few.");
+        assert!(
+            percentile(one_to(2), 50.0).is_some(),
+            "2 values are enough."
+        );
+        assert!(
+            percentile(one_to(1000), 99.9).is_some(),
+            "1000 values are enough for the percentile 99.9."
+        );
+        assert_eq!(
+            percentile(Vec::new(), 50.0),
+            None,
+            "An empty list gives no percentile."
+        );
+    }
+
+    #[test]
+    fn the_percentile_100_and_a_percent_outside_the_range_have_no_effect() {
+        for percent in [100.0, 0.0, -5.0, 100.5, f64::NAN, f64::INFINITY] {
+            assert_eq!(percentile(one_to(1000), percent), None, "{percent}");
+        }
+    }
+
+    #[test]
+    fn the_top_of_a_percentile_is_the_round_number_above_it_and_the_bottom_keeps_its_rule() {
+        // The bottom of the data 3 to 80 is 0, as the axis of a chart with no
+        // field states.
+        assert_eq!(axis_ends([3.0, 80.0], &decimal()), [0.0, 100.0]);
+        assert_eq!(percentile_ends([3.0, 80.0], 12.0, &decimal()), [0.0, 20.0]);
+        // The pair of the smallest value and the percentile would give the
+        // bottom 2, because 12 lies near 3.
+        assert_eq!(axis_ends([3.0, 12.0], &decimal())[0], 2.0);
+        // The bottom of data far from 0 is the bottom of the axis of a chart
+        // with no field.
+        assert_eq!(axis_ends([53.0, 400.0], &decimal()), [50.0, 500.0]);
+        assert_eq!(
+            percentile_ends([53.0, 400.0], 57.0, &decimal()),
+            [50.0, 100.0]
+        );
+        assert_eq!(axis_ends([53.0, 57.0], &decimal()), [50.0, 100.0]);
+        assert_eq!(
+            percentile_ends([53.0, 57.0], 56.0, &decimal()),
+            [50.0, 100.0]
+        );
+        // A count of bytes on the IEC scale takes the powers of 2.
+        let format = bytes(Scale::Iec, false);
+        assert_eq!(
+            percentile_ends([0.0, 900.0 * MI], 15.3 * MI, &format),
+            [0.0, 16.0 * MI]
+        );
+        // A count of bytes in bits takes the round number of the bits: 3 bytes
+        // are 24 bits, and the decimal scale takes 50 bits.
+        assert_eq!(
+            percentile_ends([0.0, 900.0], 3.0, &bytes(Scale::Iec, true)),
+            [0.0, 4.0]
+        );
+        assert_eq!(
+            percentile_ends([0.0, 900.0], 3.0, &bytes(Scale::Si, true)),
+            [0.0, 6.25]
+        );
+    }
+
+    #[test]
+    fn a_percentile_at_the_largest_value_gives_the_axis_of_a_chart_with_no_field() {
+        for (data, at) in [([3.0, 80.0], 80.0), ([5.0, 5.0], 5.0), ([0.0, 63.0], 70.0)] {
+            assert_eq!(
+                percentile_ends(data, at, &decimal()),
+                axis_ends(data, &decimal()),
+                "{data:?} {at}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_top_of_a_percentile_on_the_bottom_takes_the_round_number_after_the_bottom() {
+        // Nine values of ten are 0, so the percentile 90 is 0.
+        assert_eq!(percentile_ends([0.0, 50.0], 0.0, &decimal()), [0.0, 1.0]);
     }
 }

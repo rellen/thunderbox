@@ -87,7 +87,7 @@ A strip panel reads these fields of the table `[[panel]]`:
 | `step` | The width of one step of the grid of time of every chart. |
 | `marker` | The marker of every chart. The key `m` does not change a marker that the panel states. |
 | `empty_chart` | What a chart with no series does: `"stays"` or `"leaves"`. The section [Chart with no series](#chart-with-no-series) states the rule. |
-| `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `gradient`, `stack_series` | The default of each chart. A chart that leaves out one of these fields takes the field of the panel. |
+| `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `max_percentile`, `gradient`, `stack_series` | The default of each chart. A chart that leaves out one of these fields takes the field of the panel. |
 
 ## Fields of a chart
 
@@ -98,7 +98,7 @@ The table `[[panel.chart]]` holds these fields:
 | `title` | text | required | The text at the start of the header row of the chart. An empty text is correct. |
 | `targets` | array of text | required | The names of the targets that the chart draws. The order of the list is the order of the series. The first target lies at the bottom of a stack. |
 | `weight` | whole number from 1 to 65535 | 1 | The share of the spare rows that the chart takes. |
-| `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `gradient`, `stack_series` | as for a time series panel | the field of the panel | The fields of one chart. The page [Time series panel](timeseries.md) states each rule. |
+| `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `max_percentile`, `gradient`, `stack_series` | as for a time series panel | the field of the panel | The fields of one chart. The page [Time series panel](timeseries.md) states each rule. |
 
 A field that a chart leaves out takes the field of the panel. A field that
 neither states takes the value that the data source attaches to the column.
@@ -107,6 +107,12 @@ The panel alone states `axis`, `value_labels`, `time_labels`, `step`, and
 in a chart.
 
 Two charts can name the same target.
+
+A chart has a field when the chart states it, or when the panel states it and
+the chart does not. A chart that has both `max` and `max_percentile` is an
+error, because each of the two sets the top of the axis. A chart can state
+`max_percentile = 100` to draw the axis of a chart with no percentile, while
+the panel states another percentile.
 
 ## Header row
 
@@ -160,6 +166,8 @@ A header never draws the marks with no names. The rules of the total:
   data source declare. A diverging chart reads the columns above the zero
   line. A chart with no `max` of any kind shows no top. The round end of the
   data is not a top, because it is not a fact of the machine.
+- The field `max_percentile` changes no top of a header. The top of the axis
+  of such a chart can lie below the top of the header.
 - The total and the top take the unit and the format of the labels of the axis
   of values of the chart. The header of every chart of the panel follows these
   rules.
@@ -234,6 +242,7 @@ Each chart is a time series chart, so each rule of that chart applies:
 - the round step of the field `step`;
 - the field `gradient` for a chart of one series;
 - the stacked chart of the field `stack_series`;
+- the top at a percentile of the field `max_percentile`;
 - the diverging chart of a target that states `below = true`;
 - each marker, and the key `m`;
 - the field `clock` of the dashboard, which writes the clock labels of a held

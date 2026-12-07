@@ -130,8 +130,11 @@ The middle row holds three panels:
   middle. The chart above that line shows the bytes that the network cards
   received in each second. The chart below that line shows the bytes that they
   sent. Each side has a scale of its own. The panel states `axis = "inside"`, so
-  it draws no label column and no axis line. It writes the largest value of
-  each side over the first row and over the last row of the plot.
+  it draws no label column and no axis line. It writes the end of each side
+  over the first row and over the last row of the plot. The panel states
+  `max_percentile = 90`, so the end of each side is the round number above the
+  90th percentile of the values of that side. A spike above the end draws at
+  the end, and the cell of its column at the end takes the colour white.
 
 ## Step 5: Read the row of the table
 

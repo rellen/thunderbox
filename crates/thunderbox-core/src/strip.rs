@@ -17,9 +17,10 @@ use crate::{Error, Gradient, Panel, PanelKind, Result, Scale, UNITS};
 ///
 /// The chart draws the series of the targets that it names. It takes one
 /// header row and its plot rows inside the border of the panel. The fields
-/// `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `gradient`, and
-/// `stack_series` mean what the same fields of a time series panel mean. A
-/// field that the chart leaves out takes the field of the panel.
+/// `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`,
+/// `max_percentile`, `gradient`, and `stack_series` mean what the same fields
+/// of a time series panel mean. A field that the chart leaves out takes the
+/// field of the panel.
 ///
 /// The panel alone states the fields `axis`, `value_labels`, `time_labels`,
 /// `step`, and `marker`. Every chart of the panel then draws the same form.
@@ -67,6 +68,10 @@ pub struct StripChart {
     /// The number at the top of the axis of values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
+    /// The percentile of the values in the window that sets the top of the
+    /// axis of values. [`Panel::max_percentile`] states the rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_percentile: Option<f64>,
     /// The gradient that colours the chart by the height of each cell.
     ///
     /// The field takes the three forms of the field `gradient` of a panel:
@@ -107,6 +112,8 @@ pub struct ChartFields<'a> {
     pub min: Option<f64>,
     /// The number at the top of the axis of values.
     pub max: Option<f64>,
+    /// The percentile of the values that sets the top of the axis of values.
+    pub max_percentile: Option<f64>,
     /// The gradient that colours the chart.
     pub gradient: Option<&'a Gradient>,
     /// States whether the chart stacks its series.
@@ -181,6 +188,7 @@ impl StripChart {
             bits: self.bits.or(strip.bits),
             min: self.min.or(strip.min),
             max: self.max.or(strip.max),
+            max_percentile: self.max_percentile.or(strip.max_percentile),
             gradient: self.gradient.as_ref().or(strip.gradient.as_ref()),
             stack_series: self.stack_series.or(strip.stack_series) == Some(true),
             diverges,
@@ -344,6 +352,24 @@ fn check_chart(place: &str, chart: &StripChart, panel: &Panel, names: &[&str]) -
     {
         return Err(Error::Dashboard(format!(
             "{place} has min {min} and max {max}; min must be smaller than max"
+        )));
+    }
+    // A time series panel holds the same two checks of the field
+    // max_percentile (ADR 0157 in docs/contributor/adr). The check of the
+    // range reads the field of the chart, because the panel checks its own
+    // field. The check of the pair reads the fields that the chart has.
+    if let Some(percent) = chart.max_percentile
+        && !crate::dashboard::percentile_is_correct(percent)
+    {
+        return Err(Error::Dashboard(format!(
+            "{place} states max_percentile = {percent}. The value must be more than 0 and \
+             not more than 100"
+        )));
+    }
+    if fields.max.is_some() && fields.max_percentile.is_some() {
+        return Err(Error::Dashboard(format!(
+            "{place} has a max and a max_percentile. Only one of the two can set the top of \
+             the axis of values"
         )));
     }
     if let Some(gradient) = &chart.gradient

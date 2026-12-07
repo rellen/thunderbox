@@ -40,6 +40,12 @@ struct Case {
     /// 400 milliseconds after the moments of the first series, in a frame of
     /// its own.
     shifted: bool,
+    /// States whether each 17th sample of the first series is a spike of
+    /// 400, far above each other value.
+    spikes: bool,
+    /// The percentile that sets the top of the axis of values (ADR 0157). A
+    /// case with a percentile states no `max`.
+    percentile: Option<f64>,
 }
 
 impl Case {
@@ -57,6 +63,8 @@ impl Case {
             time_labels: TimeLabelPlace::Below,
             stacked: false,
             shifted: false,
+            spikes: false,
+            percentile: None,
         }
     }
 
@@ -92,6 +100,10 @@ fn value(k: i64, s: usize) -> f64 {
     50.0 + 30.0 * (k * (0.31 + 0.2 * s)).sin() + 15.0 * (k * 1.7 + s).sin()
 }
 
+/// The value of a spike of a case that states `spikes`. Each other value
+/// lies between 5 and 95.
+const SPIKE: f64 = 400.0;
+
 /// Returns the frames of a window that ends at the moment of sample `newest`.
 /// The frames hold each sample of the window and one sample before it.
 fn frames_of(case: Case, from: i64, newest: i64) -> Vec<Frame> {
@@ -109,7 +121,8 @@ fn frames_of(case: Case, from: i64, newest: i64) -> Vec<Frame> {
                 // A hole belongs to its sample, so each frame holds the same
                 // holes at the same moments.
                 let hole = case.holes && (130..140).contains(k) && k % 5 != 0;
-                (!hole).then(|| value(*k, s))
+                let spike = case.spikes && s == 0 && k % 17 == 0;
+                (!hole).then(|| if spike { SPIKE } else { value(*k, s) })
             })
             .collect();
         let mut field = Field::f64(format!("s{s}"), values);
@@ -282,14 +295,16 @@ fn panel_of<'a>(
         .options(PanelOptions {
             min: (case.below == 0).then_some(0.0),
             // A stack reaches the sum of its series, and each series stays
-            // below 100.
-            max: Some(if case.stacked {
+            // below 100. A case with a percentile states no max, because the
+            // percentile sets the top.
+            max: case.percentile.is_none().then_some(if case.stacked {
                 100.0 * case.series as f64
             } else {
                 100.0
             }),
             ..Default::default()
         })
+        .max_percentile(case.percentile)
         .marker(case.marker)
         .filled(case.filled)
         .show_legend(false)
@@ -1228,4 +1243,127 @@ fn the_line_of_the_axis_of_time_and_its_labels_do_not_move_while_the_window_move
             );
         }
     }
+}
+
+/// ADR 0157 in `docs/contributor/adr`: a chart whose top follows a percentile
+/// keeps the shape of ADR 0113. The spikes pass the top, so each frame draws
+/// them at the top with the mark of a clipped column.
+#[test]
+fn a_chart_with_a_percentile_keeps_each_column_of_dots_while_the_window_moves() {
+    for marker in MARKERS {
+        for series in [1, 2] {
+            let case = Case {
+                series,
+                spikes: true,
+                percentile: Some(90.0),
+                ..Case::of(marker)
+            };
+            assert_steady(case, &format!("{marker:?}, {series} series"));
+        }
+    }
+    let diverging = Case {
+        series: 2,
+        below: 1,
+        spikes: true,
+        percentile: Some(90.0),
+        ..Case::of(Marker::Braille)
+    };
+    assert_steady(diverging, "a diverging chart");
+    let stacked = Case {
+        series: 2,
+        stacked: true,
+        spikes: true,
+        percentile: Some(90.0),
+        ..Case::of(Marker::Braille)
+    };
+    assert_steady(stacked, "a stacked chart");
+}
+
+/// Returns the label at the top of the axis of values, with no space at its
+/// sides.
+fn top_label(buf: &Buffer) -> String {
+    let (axis_x, _) = corner(buf);
+    (1..axis_x)
+        .map(|x| buf[(x, 1)].symbol())
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// Returns the value of sample `k` of a series that rises from 60 to 90 over
+/// 150 samples, with a wave of 10 on top. Each 17th sample is a spike.
+fn rising(k: i64) -> f64 {
+    if k % 17 == 0 {
+        SPIKE
+    } else {
+        60.0 + 0.2 * k as f64 + 10.0 * (1.7 * k as f64).sin()
+    }
+}
+
+/// ADR 0157 in `docs/contributor/adr`, decision 10: the percentile of the
+/// window changes in many frames, and the round end holds the top of the axis.
+/// The measurement: the percentile changed in 14 of 29 moves, from 89.6 to
+/// 96.1, and the top stayed at 100 in each of the 30 frames.
+#[test]
+fn the_round_end_holds_the_top_while_the_percentile_changes_with_the_window() {
+    let theme = Theme::default();
+    let case = Case {
+        percentile: Some(90.0),
+        ..Case::of(Marker::Braille)
+    };
+    let mut percentiles = Vec::new();
+    let mut tops = Vec::new();
+    let mut marked = 0;
+    for frame in 0..30_i64 {
+        let newest = 120 + frame;
+        let to = moment(newest, case.loose);
+        let from = to - 90_000;
+        let first = newest - 91;
+        let frames = vec![Frame::new(vec![
+            Field::time("time", (first..=newest).map(|k| moment(k, false)).collect()),
+            Field::f64("s0", (first..=newest).map(|k| Some(rising(k))).collect()),
+        ])];
+        let window = TimeWindow { from, to, now: to };
+        let buf = render(&panel_of(case, &frames, &theme, window), 60, 14);
+        tops.push(top_label(&buf));
+        marked += (0..buf.area.height)
+            .flat_map(|y| (0..buf.area.width).map(move |x| (x, y)))
+            .filter(|&at| buf[at].fg == theme.clipped)
+            .count();
+        let values: Vec<f64> = frames
+            .iter()
+            .flat_map(|frame| {
+                let (stamps, columns) = frame
+                    .time_series()
+                    .expect("Each frame of the test is a time series.");
+                columns
+                    .into_iter()
+                    .flat_map(move |column| {
+                        let values = column.values.as_f64().unwrap_or(&[]);
+                        stamps.iter().zip(values).filter_map(move |(t, v)| {
+                            ((from..=to).contains(t)).then_some(*v).flatten()
+                        })
+                    })
+                    .collect::<Vec<f64>>()
+            })
+            .collect();
+        percentiles
+            .push(crate::axis::percentile(values, 90.0).expect("The window holds 90 values."));
+    }
+    let changes = |list: &[String]| list.windows(2).filter(|pair| pair[0] != pair[1]).count();
+    let texts: Vec<String> = percentiles.iter().map(|p| format!("{p:.3}")).collect();
+    assert!(
+        changes(&texts) >= 10,
+        "The percentile changes with the window. {texts:?}"
+    );
+    assert_eq!(
+        changes(&tops),
+        0,
+        "The round end holds the top. {tops:?} {texts:?}"
+    );
+    assert_eq!(tops[0], "100", "{texts:?}");
+    assert!(
+        marked >= 30,
+        "Each frame marks the spikes above the top. {marked}"
+    );
 }

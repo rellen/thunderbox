@@ -67,6 +67,12 @@ Each side has a scale of its own. A small upload therefore keeps its shape
 beside a large download, and the two labels state the two scales. Read the
 labels before you compare the height of the two sides.
 
+One spike can make the end of a side tall. The field `max_percentile` puts
+the end of each side at the round number above a percentile of the values of
+that side. The guide
+[Give a chart the room of its axis](give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile)
+shows the steps.
+
 ## Give both sides one scale
 
 1. Add the field `max` to the panel. The value is the largest value that each

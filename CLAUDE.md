@@ -278,6 +278,9 @@ word pair that no dictionary entry explains.
 | `hold to`, as in `hold each series to two rules` | `apply to` |
 | `hold down`, as in `hold the memory down` | `limit` |
 | `pass on`, as in `pass on an error` | `return` |
+| `give back` | `give again` |
+| `take away` | `remove` |
+| `pull down` | `make smaller` |
 
 Add a row when a reviewer finds another phrase.
 
@@ -436,12 +439,12 @@ The measurement: one link to an item that does not exist gives
 `cargo doc --no-deps` one warning and the code 0. The same link gives
 `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` the code 101.
 
-The count of the doctests must not fall. That count is 61 today:
+The count of the doctests must not fall. That count is 62 today:
 
 | crate | doctests |
 |---|---|
 | `thunderbox-core` | 30 |
-| `thunderbox-widgets` | 27 |
+| `thunderbox-widgets` | 28 |
 | `thunderbox-dashboard` | 2 |
 | `thunderbox-source-prometheus` | 1 |
 | `thunderbox-source-sysinfo` | 1 |

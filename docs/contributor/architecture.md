@@ -701,6 +701,24 @@ two ends of the axis. Each end is a round number, so the axis changes only when
 the data passes a round number. `TimeSeriesPanel::plot` applies it before the
 limits of the panel, and a diverging chart applies `round_up` to each side.
 
+A panel can set the top of that axis to a percentile of the values in the
+window, with the field `max_percentile`. `percentile` in `axis.rs` finds the
+value at the percentile, by the rule of the function `quantile` of PromQL. It
+returns `None` for too few values. `percentile_ends` keeps the bottom of
+`axis_ends`, and it gives the round number above the percentile as the top.
+`TimeSeriesPanel::plot` passes the percentile of all the values to
+`round_ends`, or the percentile of the sums for a stacked chart. `round_ends`
+takes the smaller of that top and the top of a chart with no percentile, so
+the percentile never raises the top. `Ends::of` takes the percentile of each
+side of a diverging chart by itself, with the same rule. After
+`settle`, `TimeSeriesPanel::clip` replaces each value above the top with the
+top, and it keeps the place of each such value. `mark_clipped` then gives the
+top cell of each such column the colour `Theme::clipped` in its foreground. It
+gives no colour to a cell of the legend, and `draw_ends` writes its labels
+after it.
+[ADR 0157](adr/0157-the-top-of-a-value-axis-can-follow-a-percentile-of-the-data.md)
+states the rules.
+
 The column of the labels of the axis of values also has a fixed width.
 `NumberFormat::widest_label` in `crates/thunderbox-widgets/src/value.rs` holds
 the table of widths, beside the rules that write a number. `parts_with_labels`
@@ -994,6 +1012,7 @@ documents of each feature that exists.
 | the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107, 0155, 0158 |
 | the part `bar` of a grid panel, and the built-in panel `cores` | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md#bar), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0121 |
 | the field `axis` of a time series panel, which draws the ends of the range inside the plot | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#axes-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md) | 0126 |
+| the field `max_percentile` of a time series panel and of a chart of a strip panel, which sets the top of the axis of values at a percentile of the values, and the built-in panel `network` | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#top-at-a-percentile), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile) | 0157 |
 | the field `time_labels` of a time series panel, which writes the time labels in the line of the axis of time | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-labels-in-the-line), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) | 0142 |
 | the field `border` of a grid panel, which draws lines between the cells, a frame, and a box round each cell | [reference of the dashboard file](../user/reference/dashboard-file.md#border-of-a-grid), [reference](../user/reference/panels/grid.md#lines-between-the-cells), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#draw-lines-between-the-cells) | 0125 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |

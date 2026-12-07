@@ -187,12 +187,20 @@ gradient = true
 # The panel states `axis = "inside"`. The chart then draws no column of labels
 # and no axis line. Its plot takes the whole inner width, and it writes the end
 # of each side over the first row and over the last row of the plot.
+#
+# The panel states `max_percentile = 90`. The end of each side is then the
+# round number above the 90th percentile of the values of that side in the
+# window. A panel with no field takes the round number above the largest
+# value. One spike of the network can then push the rest of the window into
+# the row next to the zero line. A value above the end draws at the end, and
+# the cell of its column at the end of the side takes another colour.
 [[panel]]
 title = "network"
 kind = "timeseries"
 unit = "bytes/s"
 short = true
 axis = "inside"
+max_percentile = 90
 grid = { x = 16, y = 7, w = 8, h = 6 }
 [[panel.target]]
 source = "machine"

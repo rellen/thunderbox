@@ -857,6 +857,31 @@ fn only_the_panel_of_the_network_states_the_axis_inside() {
     }
 }
 
+/// The panel `network` states `max_percentile = 90`, so one spike of the
+/// network does not push the rest of the window into the bottom row. No other
+/// panel and no chart of a strip states the field. ADR 0157 in
+/// `docs/contributor/adr` records the decision.
+#[test]
+fn only_the_panel_of_the_network_states_the_percentile_90_as_the_top_of_its_axis() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    for panel in &dashboard.panels {
+        let expected = (panel.title == "network").then_some(90.0);
+        assert_eq!(
+            panel.max_percentile, expected,
+            "The panel {:?}.",
+            panel.title
+        );
+        for chart in &panel.charts {
+            assert_eq!(
+                chart.max_percentile, None,
+                "A chart of the panel {:?}.",
+                panel.title
+            );
+        }
+    }
+}
+
 /// The panels `cpu`, `user+system`, and `memory` state `time_labels = "in the
 /// line"`, so their plots take the row of their time labels. No other panel
 /// states the field. ADR 0142 and ADR 0162 in `docs/contributor/adr` record the

@@ -7,7 +7,11 @@ its room to those parts. The field `axis` removes them. The chart then writes
 the two ends of its range over the plot. The field `time_labels` gives the row of
 the time labels to the plot, and the section
 [Write the time labels in the line](#write-the-time-labels-in-the-line) shows
-it.
+it. One spike can also take the room of the plot, because the axis then
+reaches the spike. The field `max_percentile` gives that room to the other
+values again, and the section
+[Let the top of the axis follow a percentile](#let-the-top-of-the-axis-follow-a-percentile)
+shows it.
 
 ## Add the field axis
 
@@ -173,6 +177,71 @@ What to expect:
 The built-in dashboard states `time_labels = "in the line"` for its panels
 `cpu`, `user+system`, and `memory`.
 
+## Let the top of the axis follow a percentile
+
+The top of the axis of values is the round number above the largest value in
+the window. One spike of a network can be a hundred times the usual rate. The
+usual rate then lies in the bottom row of the plot, and a reader sees a flat
+line. The field `max_percentile` puts the top at the round number above a
+percentile of the values. A percentile is the value below which that percent
+of the values lie.
+
+1. Find the panel of the kind `timeseries` or `strip` in your dashboard file.
+2. Remove the field `max` of the panel, if the panel states one. The field
+   `max` also sets the top, and the program rejects the pair.
+3. Add the line `max_percentile = 90` to the panel. A larger number keeps more
+   values below the top. A smaller number gives more room to the usual values.
+4. Run the program with your dashboard file.
+
+This dashboard file draws the bytes that the network cards of the machine
+receive, two times. The left chart takes the top of the largest value. The
+right chart takes the top of the 90th percentile:
+
+```toml
+title = "network"
+refresh = "1s"
+
+[source.machine]
+kind = "sysinfo"
+
+[[panel]]
+title = "the largest value"
+kind = "timeseries"
+unit = "bytes/s"
+short = true
+grid = { x = 0, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "machine"
+expr = "network.rx"
+
+[[panel]]
+title = "the 90th percentile"
+kind = "timeseries"
+unit = "bytes/s"
+short = true
+max_percentile = 90
+grid = { x = 12, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "machine"
+expr = "network.rx"
+```
+
+What to expect:
+
+- The top of the right chart is the round number above the 90th percentile of
+  the values in the window. The labels state that top.
+- A value above the top draws at the top of the plot. The top cell of its
+  column takes the colour white, so a reader sees that the value passes the
+  top. Read the left chart for the size of such a value.
+- The field has no effect until the window holds enough values. The percentile
+  90 needs 10 values.
+- The field never raises the top. A chart keeps the top of a panel with no
+  field when that top is lower.
+- A diverging chart takes the percentile of each side by itself. The built-in
+  dashboard states `max_percentile = 90` for its panel `network`.
+- A stacked chart takes the percentile of the sum of the stack.
+- The value `100` gives the axis of a panel that states no field.
+
 ## Pages for the facts and the reasons
 
 - [The time series panel](../reference/panels/timeseries.md#axes-inside-the-plot)
@@ -185,3 +254,7 @@ The built-in dashboard states `time_labels = "in the line"` for its panels
   states why the project added the field `axis`.
 - [Architecture decision record 0142](../../contributor/adr/0142-a-chart-can-write-its-time-labels-in-the-line-of-the-axis-of-time.md)
   states why the project added the field `time_labels`.
+- [The time series panel](../reference/panels/timeseries.md#top-at-a-percentile)
+  lists each rule of the field `max_percentile`.
+- [Architecture decision record 0157](../../contributor/adr/0157-the-top-of-a-value-axis-can-follow-a-percentile-of-the-data.md)
+  states why the project added the field `max_percentile`.

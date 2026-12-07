@@ -1333,6 +1333,82 @@ unit = "bytes/s"
     );
 }
 
+/// A chart of the file takes the field `max_percentile` of the panel when it
+/// states none (ADR 0157 in `docs/contributor/adr`).
+#[test]
+fn a_chart_of_the_file_takes_the_max_percentile_of_the_panel() {
+    let text = r#"
+title = "board"
+[[panel]]
+title = "network"
+kind = "strip"
+max_percentile = 90
+grid = { x = 0, y = 0, w = 12, h = 8 }
+[[panel.target]]
+name = "rx"
+source = "machine"
+expr = "network.rx"
+[[panel.target]]
+name = "tx"
+source = "machine"
+expr = "network.tx"
+[[panel.chart]]
+title = "in"
+targets = ["rx"]
+[[panel.chart]]
+title = "out"
+targets = ["tx"]
+max_percentile = 75
+"#;
+    let dashboard = Dashboard::from_toml(text).unwrap();
+    let panel = &dashboard.panels[0];
+    assert_eq!(
+        StripChart::from_chart(&panel.charts[0], panel),
+        StripChart::new("in", &["rx"]).max_percentile(Some(90.0))
+    );
+    assert_eq!(
+        StripChart::from_chart(&panel.charts[1], panel),
+        StripChart::new("out", &["tx"]).max_percentile(Some(75.0))
+    );
+}
+
+/// A chart of a strip that states a percentile takes the round number above
+/// that percentile as the top of its axis. It marks the column of a value
+/// above the top. ADR 0157 in `docs/contributor/adr` states the rules.
+#[test]
+fn a_chart_of_a_strip_takes_the_top_of_its_percentile_and_marks_a_spike() {
+    let theme = Theme::default();
+    let frames = vec![series("load", unit("percent"), |s| {
+        if s == 60 { 100.0 } else { 5.0 + (s % 4) as f64 }
+    })];
+    let targets = [Some("load")];
+    let draw = |percentile: Option<f64>| {
+        let charts = [StripChart::new("load", &["load"]).max_percentile(percentile)];
+        let area = Rect::new(0, 0, 60, 12);
+        let mut buf = Buffer::empty(area);
+        StripPanel::new("load", PanelData::Frames(&frames), &theme)
+            .charts(&charts)
+            .targets(&targets)
+            .window(window_at(T))
+            .render(area, &mut buf);
+        buf
+    };
+    let marks = |buf: &Buffer| {
+        (0..buf.area.height)
+            .flat_map(|y| (0..buf.area.width).map(move |x| (x, y)))
+            .filter(|&at| buf[at].fg == theme.clipped)
+            .count()
+    };
+    let buf = draw(Some(90.0));
+    let rows = rows_of(&buf);
+    assert!(rows.iter().any(|row| row.contains("10%│")), "{rows:#?}");
+    assert_eq!(marks(&buf), 1, "{rows:#?}");
+    let buf = draw(None);
+    let rows = rows_of(&buf);
+    assert!(rows.iter().any(|row| row.contains("100%│")), "{rows:#?}");
+    assert_eq!(marks(&buf), 0, "{rows:#?}");
+}
+
 #[test]
 fn a_weight_of_0_counts_as_1() {
     assert_eq!(

@@ -57,6 +57,15 @@ pub struct Theme {
     /// `bar_text_dark`, where the colour of the bar is dark. The default is
     /// white.
     pub bar_text_light: Color,
+    /// The colour of the mark of a value above the top of the axis of a chart.
+    ///
+    /// A chart whose top follows a percentile draws a value above the top at
+    /// the top of its plot. The top cell of the column of such a value takes
+    /// this colour in its foreground, and it keeps its glyph. A reader then
+    /// does not take the value for a value at the top. The default is white,
+    /// which no series and no default gradient takes. ADR 0157 in
+    /// `docs/contributor/adr` states the rule.
+    pub clipped: Color,
 }
 
 impl Default for Theme {
@@ -87,6 +96,7 @@ impl Default for Theme {
             critical: Color::Red,
             bar_text_dark: Color::Black,
             bar_text_light: Color::White,
+            clipped: Color::White,
         }
     }
 }
@@ -269,6 +279,31 @@ fn takes_dark_text(bar: Color) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_colour_of_a_clipped_value_differs_from_each_colour_of_a_chart() {
+        let theme = Theme::default();
+        assert!(!theme.series.contains(&theme.clipped), "{:?}", theme.series);
+        for colour in [
+            Color::Green,
+            Color::Yellow,
+            Color::Red,
+            theme.warning,
+            theme.critical,
+        ] {
+            assert_ne!(theme.clipped, colour);
+        }
+        for style in [
+            theme.text,
+            theme.muted,
+            theme.axis,
+            theme.border,
+            theme.border_focused,
+            theme.title,
+        ] {
+            assert_ne!(style.fg, Some(theme.clipped));
+        }
+    }
 
     #[test]
     fn series_color_starts_again_at_the_first_colour() {

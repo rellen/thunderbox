@@ -35,9 +35,10 @@ const MARK: &str = "■";
 /// One chart of a strip panel.
 ///
 /// The chart draws the series of the targets that it names, in the order of
-/// the list. The fields of the chart state its unit, its limits, its gradient,
-/// and its stack. The panel states the form of the axes, the marker, and the
-/// window, so every chart of the panel draws the same form.
+/// the list. The fields of the chart state its unit, its limits, the
+/// percentile of the top of its axis, its gradient, and its stack. The panel
+/// states the form of the axes, the marker, and the window, so every chart of
+/// the panel draws the same form.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StripChart<'a> {
     title: &'a str,
@@ -46,6 +47,7 @@ pub struct StripChart<'a> {
     options: PanelOptions<'a>,
     stack_series: bool,
     diverging: bool,
+    max_percentile: Option<f64>,
 }
 
 impl<'a> StripChart<'a> {
@@ -62,6 +64,7 @@ impl<'a> StripChart<'a> {
             options: PanelOptions::default(),
             stack_series: false,
             diverging: false,
+            max_percentile: None,
         }
     }
 
@@ -89,6 +92,7 @@ impl<'a> StripChart<'a> {
             })
             .stack_series(fields.stack_series)
             .diverging(fields.diverges)
+            .max_percentile(fields.max_percentile)
     }
 
     /// Sets the share of the spare rows that the chart takes. The panel reads
@@ -116,6 +120,14 @@ impl<'a> StripChart<'a> {
     /// [`TimeSeriesPanel::diverging`] states the rules.
     pub fn diverging(mut self, diverging: bool) -> Self {
         self.diverging = diverging;
+        self
+    }
+
+    /// States the percentile of the values that sets the top of the axis of
+    /// values of the chart. [`TimeSeriesPanel::max_percentile`] states the
+    /// rules.
+    pub fn max_percentile(mut self, percent: Option<f64>) -> Self {
+        self.max_percentile = percent;
         self
     }
 }
@@ -367,6 +379,7 @@ impl<'a> StripPanel<'a> {
             .options(chart.options)
             .stack_series(chart.stack_series)
             .diverging(chart.diverging)
+            .max_percentile(chart.max_percentile)
             .axis(self.axis)
             .value_labels(self.value_labels)
             .time_labels(self.time_labels)

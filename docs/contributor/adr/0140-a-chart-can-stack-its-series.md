@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted. [ADR 0149](0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md) replaces the rule for the kinds of panel that read the field `stack_series`. |
+| Status | Accepted. [ADR 0149](0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md) replaces the rule for the kinds of panel that read the field `stack_series`. [ADR 0157](0157-the-top-of-a-value-axis-can-follow-a-percentile-of-the-data.md) replaces the rule for the top of a stack that states the field `max_percentile`. |
 | Recorded | 2026-12-03 |
 | Source | new |
 | Code | `Panel::stack_series`, `Panel::stacks`, and `Dashboard::validate` in `crates/thunderbox-core/src/dashboard.rs`. `crates/thunderbox-widgets/src/bands.rs`. `TimeSeriesPanel::stack_series`, `stack_plot`, `padded_bounds`, `render_stacked`, `Stack`, `legend_datasets`, `render_line`, `gradient_of`, and `Plot::base_of` in `crates/thunderbox-widgets/src/timeseries.rs`. One line of `crates/thunderbox-dashboard/src/view.rs`. |

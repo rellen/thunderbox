@@ -383,6 +383,9 @@ the lower side. The chart follows these rules:
 - Each side has a scale of its own. Each side ends at the round number above
   the largest value of its own series. A small upload therefore keeps its shape
   beside a large download. The labels state the two ends.
+- The field `max_percentile` can lower the end of each side to the round
+  number above a percentile of the values of that side. The section
+  [Top at a percentile](#top-at-a-percentile) states the rule.
 - The field `max` of the panel gives both sides one end. The heights of the
   two sides then compare.
 - The axis of values holds three labels. The top row holds the end of the upper
@@ -458,8 +461,11 @@ The chart follows these rules:
 - The axis of values starts at 0. The field `max` of the panel sets the top.
   A panel can state no `max`. A largest value that the data source attaches to
   the columns then sets the top, as long as the sum stays at or below it. The
-  total of the memory of a machine is an example. In every other condition, the
-  top is the round number above the largest sum. The field `min` of the panel
+  total of the memory of a machine is an example. In every other condition,
+  the top is the round number above the largest sum. The field
+  `max_percentile` can lower the top to the round number above a percentile of
+  the sums. The section [Top at a percentile](#top-at-a-percentile) states the
+  rule. The field `min` of the panel
   sets the bottom. The bands start at 0, or at the bottom of the axis when the
   field `min` lies above 0.
 - A cell holds the dots of every band, so the upper edge of the stack is the
@@ -512,6 +518,11 @@ The panel finds each end of the axis with the first rule that applies:
 The data source `sysinfo` attaches the range 0 to 100 to each share of use. A
 chart of such a share therefore reaches 100.
 
+The field `max_percentile` can then lower the top end. The top end becomes the
+round number above a percentile of the values, when that number lies below the
+top end of the rules above. The section
+[Top at a percentile](#top-at-a-percentile) states the rule.
+
 ### Round numbers
 
 The round numbers depend on the unit and on the scale:
@@ -539,6 +550,82 @@ A diverging chart applies the same rule to each side. The top of the upper
 side and the end of the lower side are round numbers of their own data. A
 gradient divides the axis that the chart shows, so its levels follow the round
 ends.
+
+## Top at a percentile
+
+One spike can make the axis of values tall. Every other value of the window
+then lies in the bottom row. The field `max_percentile` sets the top of the
+axis by a percentile of the values, in place of the largest value. A
+percentile is the value below which that percent of the values lie. The value
+`90` puts the top at the round number above the 90th percentile.
+
+The example below is a part of a dashboard file, and it does not load alone.
+
+```toml
+[[panel]]
+title = "network in"
+kind = "timeseries"
+unit = "bytes/s"
+max_percentile = 90
+grid = { x = 0, y = 0, w = 12, h = 8 }
+
+[[panel.target]]
+source = "machine"
+expr = "network.rx"
+```
+
+A value above the top is a clipped value. The panel follows these rules:
+
+- The value of the field is a number more than 0 and not more than 100. The
+  value 100 gives the axis of a panel that states no field.
+- The values are the values of each series inside the window. A hole is no
+  value.
+- Put the `n` values in order from the smallest, and give the smallest the
+  rank 0. The percentile `p` lies at the rank `p / 100 * (n - 1)`. A rank
+  between two whole ranks takes the value on the straight line between the
+  values of those two ranks. The function `quantile` of PromQL uses the same
+  rule.
+- The field has no effect on too few values. The values above the percentile
+  must hold one whole value, so `n * (100 - p) / 100` must be 1 or more. The
+  percentile 90 therefore needs 10 values, and the percentile 99 needs 100
+  values. With fewer values, the panel draws the axis of a panel that states
+  no field.
+- The top is the round number above the percentile, by the rule of the section
+  [Round numbers](#round-numbers). The axis therefore stays the same while the
+  percentile changes below one round number. A percentile that equals the
+  largest value changes nothing.
+- The field never raises the top. The panel takes the smaller of two tops:
+  the round number above the percentile, and the top of a panel that states no
+  field. A largest value that a data source attaches to a
+  column therefore holds when it lies below the round number above the
+  percentile. A share of use of the data source `sysinfo` ends at 100 or
+  lower.
+- The bottom keeps its rule. The field `min` sets it, or the data sets it, as
+  the section [Ends of the axis of values](#ends-of-the-axis-of-values) states.
+- The panel draws a clipped value at the top of the plot. The top cell of its
+  column takes the colour white, and the cell keeps its glyph. A reader then
+  sees that the value passes the top. The numbers of the data do not change.
+- A cell of the legend keeps its cell over such a column. A label inside the
+  plot also keeps its cells.
+- A diverging chart takes the percentile of each side by itself, from the
+  values of the series of that side. A value below 0 counts as 0. The end of
+  the lower side lies in the bottom row of the plot. The mark of a clipped
+  value of that side therefore stands in the bottom row. A plot of one row
+  holds the upper side alone, so a clipped value of the lower side takes no
+  mark there.
+- A stacked chart takes the percentile of the sum of the stack at each moment.
+- The labels of the axis of values state the two ends of the axis, as they do
+  for each other chart.
+- A gradient runs over the two ends of the axis, as the section
+  [Gradient](#gradient) states. The colours of a gradient with equal parts
+  therefore follow the top. A gradient with stated levels keeps the colour of
+  each value.
+- A panel cannot state both `max` and `max_percentile`, because each of the two
+  sets the top. The page
+  [The dashboard file](../dashboard-file.md#second-step-dashboardvalidate)
+  gives the text of each error.
+
+The built-in dashboard states `max_percentile = 90` for its panel `network`.
 
 ## Axes inside the plot
 
@@ -777,6 +864,7 @@ explains the rule.
 | `bits` | The panel writes the labels of the axis of values in bits when the value is `true`. A panel that states no value takes the form of the first series, and then bytes. |
 | `min` | The panel puts this value at the bottom of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart cannot state this field. |
 | `max` | The panel puts this value at the top of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart puts this value at the end of each side. |
+| `max_percentile` | The panel puts the top of the axis of values at the round number above this percentile of the values in the window. The value is more than 0 and not more than 100. A panel cannot state this field and `max`. The section [Top at a percentile](#top-at-a-percentile) states the rule. |
 | `value_labels` | The panel draws the labels of the axis of values at this side of their column. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. A panel that states no value uses `"right"`. |
 | `axis` | The panel draws the axes in this form. The value `"full"` draws the column of labels and the axis lines. The values `"inside"`, `"inside right"`, and `"inside with time"` write the two ends of the range inside the plot. A panel that states no value uses `"full"`. The section [Axes inside the plot](#axes-inside-the-plot) states the rule. |
 | `time_labels` | The panel draws the labels of the axis of time in this row. The value `"below"` draws them below the line of that axis. The value `"in the line"` writes them into the line, and the plot takes the row below it. A panel that states no value uses `"below"`. The section [Time labels in the line](#time-labels-in-the-line) states the rule. |
@@ -827,6 +915,9 @@ The legend names each series. The page
 - [Architecture decision record 0140](../../../contributor/adr/0140-a-chart-can-stack-its-series.md)
   states the rules of a stacked chart, and the designs that the project
   rejected.
+- [Architecture decision record 0157](../../../contributor/adr/0157-the-top-of-a-value-axis-can-follow-a-percentile-of-the-data.md)
+  states why the top of the axis can follow a percentile, and the designs that
+  the project rejected.
 - [Architecture decision record 0089](../../../contributor/adr/0089-the-labels-of-the-axis-of-values-stand-at-the-right.md)
   states why the labels of the axis of values stand at the right, and why a
   panel can choose the side.

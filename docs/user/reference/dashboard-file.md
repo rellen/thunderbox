@@ -400,6 +400,7 @@ kind.
 | `bits` | true or false | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The unit of a count of bytes. The value `true` writes the count in bits. The column stays in bytes, and the panel multiplies each number by 8, so the text `95.4Mibit/s` replaces `11.9MiB/s`. The fields `min` and `max`, and the thresholds of the panel, then count bits. |
 | `min` | number | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The smallest value of the axis, of the small chart, or of the meter. It is also the lower end of the range of a gradient, and a table panel and a top panel read it for that range alone. The value counts bits when the panel states `bits = true`. |
 | `max` | number | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The largest value of the axis, of the small chart, or of the meter. It is also the upper end of the range of a gradient, and a table panel and a top panel read it for that range alone. The value counts bits when the panel states `bits = true`. |
+| `max_percentile` | number more than 0 and not more than 100 | none | `timeseries`, `strip` | The percentile of the values in the window that sets the top of the axis of values. The value `90` puts the top at the round number above the 90th percentile, in place of the round number above the largest value. A value above the top draws at the top, and the top cell of its column takes another colour. The value `100` gives the axis of a panel that states no field. The page [Time series panel](panels/timeseries.md#top-at-a-percentile) states the rules. |
 | `reduce` | text | `"last"` | `stat`, `gauge`, `bargauge` | The step that reduces a column of numbers to one number. |
 | `sort` | text | none | `top` | The header of the column that puts the rows in order. |
 | `left` | array of text | empty | `table`, `top` | The headers of the columns that stand at the left. Each name is the text that the header of a column shows. |
@@ -446,8 +447,9 @@ These rules apply to the fields of a panel:
 - A panel ignores a field that its kind does not read, with these exceptions.
   The program rejects `sort` on a panel that is not a top panel. It rejects
   `left` and `widths` on a panel that is not a table panel or a top panel. It rejects
-  `value_labels`, `axis`, `time_labels`, `step`, `marker`, and `stack_series` on
-  a panel that is not a time series panel or a strip panel. It rejects `value_labels` on a panel that
+  `value_labels`, `axis`, `time_labels`, `step`, `marker`, `stack_series`, and
+  `max_percentile` on a panel that is not a time series panel or a strip
+  panel. It rejects `value_labels` on a panel that
   states an `axis` other than `"full"`. It rejects `time_labels` on a panel that
   states the `axis` `"inside"` or `"inside right"`. It
   rejects `bar` on a panel that is not a bar gauge panel. It rejects
@@ -463,12 +465,16 @@ These rules apply to the fields of a panel:
 - A time series panel that states `stack_series = true` draws a stacked chart.
   Such a panel cannot hold a target that states `below = true`, and it cannot
   state a gradient.
+- A time series panel cannot state both `max` and `max_percentile`, because
+  each of the two sets the top of the axis. A chart of a strip panel cannot
+  have both.
 - A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a
   gradient or a threshold, and not both. One of the two decides the colour of
   a number.
 - A strip panel reads `unit`, `decimals`, `scale`, `short`, `bits`, `min`,
-  `max`, `gradient`, and `stack_series` as the defaults of its charts. A chart
-  that leaves out such a field takes the field of the panel. The program checks
+  `max`, `max_percentile`, `gradient`, and `stack_series` as the defaults of
+  its charts. A chart that leaves out such a field takes the field of the
+  panel. The program checks
   `scale`, `short`, and `bits` against the unit of each chart that states them,
   and not against the unit of the panel.
 - A grid panel reads `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`,
@@ -654,6 +660,7 @@ the other, and the line of the value axis of every chart stands in one column.
 | `bits` | true or false | the field of the panel | The form in bits of a count of bytes. |
 | `min` | number | the field of the panel | The number at the bottom of the axis of values. |
 | `max` | number | the field of the panel | The number at the top of the axis of values. |
+| `max_percentile` | number more than 0 and not more than 100 | the field of the panel | The percentile of the values in the window that sets the top of the axis of values. A chart cannot have this field and `max`. |
 | `gradient` | true or false, or a table | the field of the panel | The gradient that colours a chart of one series by the height of each cell. The keys of a table are the keys of [Field `gradient`](#field-gradient). |
 | `stack_series` | true or false | the field of the panel | The value `true` draws each series on top of the sum of the series before it. The value `false` draws no stack, also when the panel states `true`. |
 
@@ -847,6 +854,8 @@ table `[time]`. Both texts name the same moment.
 | A chart states a unit that no rule knows. | `chart N of panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius.` |
 | A chart states `scale`, `short`, or `bits`, and the unit of the chart is not a count of bytes. | `chart N of panel "NAME" states the field FIELD, and its unit is UNIT. Only a count of bytes has a NOUN`, where NOUN is `scale`, `short form`, or `form in bits` |
 | A chart has a `min` that is not smaller than its `max`. | `chart N of panel "NAME" has min MIN and max MAX; min must be smaller than max` |
+| A chart states a `max_percentile` that is not more than 0, or that is more than 100. | `chart N of panel "NAME" states max_percentile = VALUE. The value must be more than 0 and not more than 100` |
+| A chart has a `max` and a `max_percentile`. The chart states each of them, or the panel states one or both. | `chart N of panel "NAME" has a max and a max_percentile. Only one of the two can set the top of the axis of values` |
 | A chart states a gradient that the program rejects. | `chart N of panel "NAME" states ` and the fault of the gradient, as for a panel |
 | A chart has a `min`, and one of its targets states `below = true`. | `chart N of panel "NAME" has a min, and a target of it draws below the zero line. Each side of that chart starts at the zero line` |
 | A chart has a gradient, and one of its targets states `below = true`. | `chart N of panel "NAME" has a gradient, and a target of it draws below the zero line. That chart keeps the colour of each series` |
@@ -859,6 +868,9 @@ table `[time]`. Both texts name the same moment.
 | A panel that is not a time series panel or a strip panel states the field `stack_series`. | `panel "NAME" states the field stack_series. Only a panel of the kind timeseries or strip reads that field` |
 | A panel states `stack_series = true`, and one of its targets states `below = true`. | `panel "NAME" states the field stack_series, and a target of it draws below the zero line. A stack starts at the bottom of the axis` |
 | A panel states `stack_series = true` and a gradient. | `panel "NAME" states the field stack_series and a gradient. Each band of a stack keeps the colour of its series` |
+| A panel that is not a time series panel or a strip panel states the field `max_percentile`. | `panel "NAME" states the field max_percentile. Only a panel of the kind timeseries or strip reads that field` |
+| A panel states a `max_percentile` that is not more than 0, or that is more than 100. | `panel "NAME" states max_percentile = VALUE. The value must be more than 0 and not more than 100` |
+| A time series panel states the fields `max` and `max_percentile`. | `panel "NAME" states the fields max and max_percentile. Only one of the two can set the top of the axis of values` |
 | A row panel does not span the whole width of the grid with one row. | `row "NAME" must span the whole grid with one row, as in grid = { x = 0, y = Y, w = 24, h = 1 }` |
 | A row panel holds a target. | `row "NAME" holds a target. A row panel shows no data` |
 | A panel that is not a row panel states the field `collapsed`. | `panel "NAME" states the field collapsed. Only a panel of the kind row reads that field` |

@@ -403,6 +403,10 @@ impl DashboardView {
         // of the sum of the series before it. ADR 0140 in
         // docs/contributor/adr records the rules.
         .stack_series(panel.stacks())
+        // A panel can set the top of its axis of values to a percentile of
+        // the values in the window. ADR 0157 in docs/contributor/adr records
+        // the rules.
+        .max_percentile(panel.max_percentile)
         .focused(selected);
         // The panel draws the window that a person asked for, and not the
         // window that the data happens to cover. A snapshot that holds no
