@@ -196,6 +196,11 @@ impl Dashboard {
     ///   more than 100;
     /// - a time series panel states the fields `max` and `max_percentile`. A
     ///   strip panel checks the pair for each chart instead;
+    /// - a panel that is not a time series panel or a strip panel states the
+    ///   field `label_width`;
+    /// - a panel states a `label_width` that is not from 1 to
+    ///   [`MAX_LABEL_WIDTH`];
+    /// - a panel states the field `label_width`, and its `axis` is not `full`;
     /// - a row panel states the field `gradient`;
     /// - a panel states a gradient that [`Gradient::check`] rejects. That
     ///   method lists the five conditions;
@@ -559,6 +564,34 @@ impl Dashboard {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states the fields max and max_percentile. Only one of the \
                          two can set the top of the axis of values",
+                        panel.title
+                    )));
+                }
+            }
+            // The field states the width of the label column of a chart. A
+            // panel of another kind draws no such column, and neither does a
+            // chart with the axis inside the plot. A column of 0 cells holds
+            // no label, and a chart gives no more than a third of its width to
+            // the column. ADR 0161 in docs/contributor/adr records the checks.
+            if let Some(width) = panel.label_width {
+                if !panel.draws_charts() {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field label_width. Only a panel of the kind \
+                         timeseries or strip reads that field",
+                        panel.title
+                    )));
+                }
+                if !(1..=MAX_LABEL_WIDTH).contains(&width) {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states label_width = {width}. The value must be a whole \
+                         number from 1 to {MAX_LABEL_WIDTH}",
+                        panel.title
+                    )));
+                }
+                if panel.axis.is_some_and(|axis| axis != ChartAxis::Full) {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field label_width, and its axis is inside the \
+                         chart. Such a chart has no label column",
                         panel.title
                     )));
                 }
@@ -1457,6 +1490,24 @@ pub struct Panel {
     /// the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_labels: Option<TimeLabelPlace>,
+    /// The width of the label column of a chart, as a count of cells.
+    ///
+    /// A chart keeps a column of cells at the left of its plot for the labels
+    /// of the axis of values. The column takes a width that the chart plans
+    /// before the data arrives, and the width never follows the values that
+    /// the chart holds now. This field states that width. A panel that states
+    /// no width plans it from the range of the axis when both ends are known.
+    /// Otherwise it plans it from the widest label of the unit. A label that is wider than the
+    /// column shows the symbol `—` in place of its number. ADR 0161 in
+    /// `docs/contributor/adr` records the rules.
+    ///
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] or
+    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
+    /// the field on every other kind of panel. It also rejects a value that is
+    /// not from 1 to [`MAX_LABEL_WIDTH`]. It rejects a panel whose `axis` is
+    /// not `full`, because such a chart has no label column.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_width: Option<u16>,
     /// States the height of the bars of a bar gauge panel.
     ///
     /// The value `full` fills the whole height of each row. The values `half`,
@@ -2110,10 +2161,11 @@ impl Target {
 /// above another.
 ///
 /// A chart keeps a column of cells at its left edge. That column holds the
-/// labels of the axis of values. The chart takes the width of that column from
-/// its own widest label. A panel that shows a share of use writes `100%`, and a
-/// panel that shows a rate writes `8.3GiB/s`. The second panel therefore draws
-/// the narrower chart. A person who reads one panel above the other reads two
+/// labels of the axis of values. The chart plans the width of that column from
+/// its own unit and range, before the data arrives (ADR 0161 in
+/// `docs/contributor/adr`). A panel that shows a share of use writes `100%`,
+/// and a panel that shows a rate writes `8.3GiB/s`. The second panel therefore
+/// draws the narrower chart. A person who reads one panel above the other reads two
 /// axes of time that start at different cells.
 ///
 /// This rule states what a dashboard does about that.
@@ -2193,6 +2245,15 @@ impl Clock {
 /// The longest text, in characters, that a dashboard can state for one side of
 /// a title.
 pub const MAX_TITLE_PADDING_CHARS: usize = 4;
+
+/// The widest label column, in cells, that the field `label_width` of a panel
+/// can state.
+///
+/// A chart gives no more than a third of its width to the label column. A
+/// panel of 100 cells therefore gives it 32 cells at most. The widest label
+/// that a format writes holds 12 cells (`999.9Mibit/s`). ADR 0161 in
+/// `docs/contributor/adr` records the limit.
+pub const MAX_LABEL_WIDTH: u16 = 32;
 
 /// The padding on each side of the title of a panel.
 ///
@@ -6567,3 +6628,7 @@ mod percentile_tests;
 #[cfg(test)]
 #[path = "chart_legend_tests.rs"]
 mod chart_legend_tests;
+
+#[cfg(test)]
+#[path = "label_width_tests.rs"]
+mod label_width_tests;

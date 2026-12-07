@@ -27,6 +27,13 @@ again, and the section
 [Let the top of the axis follow a percentile](#let-the-top-of-the-axis-follow-a-percentile)
 shows it.
 
+The column of value labels keeps the width that the chart plans before the
+data arrives. A chart that cannot know its range plans the widest label of its
+unit, and that width can leave empty cells. The field `label_width` states the
+width, and the section
+[Give the label column a fixed width](#give-the-label-column-a-fixed-width)
+shows it.
+
 ## Add the field axis
 
 1. Find the panel of the kind `timeseries` in your dashboard file.
@@ -189,7 +196,11 @@ expr = "sine"
 What to expect:
 
 - The line of the axis of time stands in the last row inside the border. The
-  plot keeps its columns, and it gains the row of the labels.
+  plot gains the row of the labels.
+- The first label stands to the right of the corner, so the label column holds
+  the value labels alone. A held window writes a clock time such as
+  `14:00:00`, and below the line that label needs 7 cells of the column. In the
+  line, the plot keeps those cells.
 - The value `"full"` of `axis` keeps the corner of the two axes. One space
   follows the corner, and then the first label. The value `"inside"` starts the
   first label at the first column of the plot.
@@ -290,10 +301,55 @@ What to expect:
   value of `axis`.
 - The value `"full"` of `axis` with `time_labels = "none"` draws a value axis
   and no time axis.
-- The plot keeps its columns. Only its rows change.
+- The label column holds the value labels alone. A held window therefore gives
+  the plot the cells that a clock label below the line needs.
 
 The built-in dashboard states `axis = "inside"` and `time_labels = "none"` for
 its panel `network`.
+
+## Give the label column a fixed width
+
+A chart plans the width of its label column before the data arrives, and the
+width then never changes while the data changes. A chart that knows both ends
+of its axis takes the width of its widest label. A chart that cannot know its
+range takes the widest label of its unit, such as the 7 cells of `999.9Gi`.
+Such a column can hold empty cells at the left of its labels. The field
+`label_width` states the width.
+
+1. Find the panel of the kind `timeseries` or `strip` in your dashboard file.
+2. Make sure that the panel states no `axis`, or states `axis = "full"`. A
+   chart with its axis inside the plot has no label column.
+3. Add the field `label_width` to the panel. The value is a count of cells
+   from 1 to 32:
+
+   ```toml
+   [[panel]]
+   title = "swap"
+   kind = "timeseries"
+   unit = "bytes"
+   short = true
+   label_width = 4
+   grid = { x = 0, y = 0, w = 12, h = 8 }
+   [[panel.target]]
+   source = "machine"
+   expr = "swap.bytes"
+   ```
+
+4. Run the program with your dashboard file.
+
+What to expect:
+
+- Each label of the axis of values stands in a column of exactly that width.
+  A strip panel gives the width to each of its charts.
+- A label that is wider than the column shows the symbol `—` in place of its
+  number. Choose a width that holds the widest label that you expect.
+- With the time labels below the line, the column also holds the first time
+  label less one cell. A clock time such as `14:00:00` then needs 7 cells.
+- The field `align = "column"` can give the chart a wider width, the widest
+  width of its stack.
+
+The reference page of the panel lists the order of the rules in its section
+[The label column](../reference/panels/timeseries.md#the-label-column).
 
 ## Pages for the facts and the reasons
 
@@ -309,5 +365,7 @@ its panel `network`.
   states why the project added the field `time_labels`.
 - [The time series panel](../reference/panels/timeseries.md#top-at-a-percentile)
   lists each rule of the field `max_percentile`.
+- [Architecture decision record 0161](../../contributor/adr/0161-the-label-column-of-a-chart-takes-a-width-that-is-planned-ahead.md)
+  states why the label column takes a width that the chart plans ahead.
 - [Architecture decision record 0157](../../contributor/adr/0157-the-top-of-a-value-axis-can-follow-a-percentile-of-the-data.md)
   states why the project added the field `max_percentile`.

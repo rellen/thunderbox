@@ -161,8 +161,10 @@ impl NumberFormat<'_> {
     ///
     /// A format that states `decimals` takes 3 whole digits and the stated
     /// places, with the decimal point. A text can still be wider, for example
-    /// `1000%` or a negative number. A chart then takes the width of that
-    /// text, and it cuts no label.
+    /// `1000%` or a negative number. A chart then keeps the width of its
+    /// column, and the label shows the symbol [`MISSING`] in place of its
+    /// number. A chart reads this width when it knows no range of its axis
+    /// before the data arrives (ADR 0161 in `docs/contributor/adr`).
     ///
     /// # Examples
     ///

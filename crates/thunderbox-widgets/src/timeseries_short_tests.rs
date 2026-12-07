@@ -184,18 +184,19 @@ fn a_diverging_plot_of_3_rows_writes_the_zero_line_between_the_ends() {
 /// Returns the column of the axis of values for a chart of a stated height.
 fn axis_column(f: &[Frame], options: PanelOptions<'_>, rows: u16) -> u16 {
     let theme = Theme::default();
-    let p = TimeSeriesPanel::new("p", PanelData::Frames(f), &theme)
-        .options(options)
-        .label_width(1);
+    let p = TimeSeriesPanel::new("p", PanelData::Frames(f), &theme).options(options);
     corner_of(&draw(&p, 40, height_of(rows))).0
 }
 
 #[test]
 fn the_column_of_labels_keeps_its_width_when_the_height_of_the_plot_changes() {
-    // The axis runs from -1 to 1000, with one decimal place. The middle
-    // label is wider than each end. The plot of 2 rows writes no middle label.
-    // The panel states a width of 1, so each label keeps its own width. Only
-    // the rule of ADR 0113 keeps the column at the width of the middle label.
+    // The axis runs from -1 to 1000, with one decimal place. The panel states
+    // both ends, so the chart plans the width of the widest of the three
+    // labels `-1.0`, `499.5`, and `1.0K`. The middle label is wider than each
+    // end. The plot of 1 row writes the top label alone, and the plot of 2
+    // rows writes no middle label. The planned width keeps the column at the
+    // width of the middle label at each height (ADR 0161 in
+    // docs/contributor/adr).
     let f = frames_of(vec![rising("v", "", 1000.0, false)]);
     let options = PanelOptions {
         min: Some(-1.0),
@@ -208,7 +209,7 @@ fn the_column_of_labels_keeps_its_width_when_the_height_of_the_plot_changes() {
         columns.iter().all(|column| *column == columns[0]),
         "The columns of the axis of values for a plot of 1 row to 6 rows: {columns:?}."
     );
-    assert_eq!(columns[0], 6, "{columns:?}");
+    assert_eq!(columns[0], 1 + 5, "{columns:?}");
 }
 
 #[test]

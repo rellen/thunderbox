@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0161](0161-the-label-column-of-a-chart-takes-a-width-that-is-planned-ahead.md) replaces the rule for the width of the column of labels. |
 | Recorded | 2026-12-03 |
 | Source | new |
 | Code | `value_labels_for_rows` and `write_the_ends_of_a_short_plot` in `crates/thunderbox-widgets/src/timeseries.rs` |

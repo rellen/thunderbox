@@ -88,10 +88,10 @@ each column holds one value for each row.
 - The labels of the axis of values stand at the right of their column by
   default. Each label then ends at the axis, and the labels end in the same
   cell. The field `value_labels` chooses the side.
-- The label column has one width. The width depends on the unit and on the form
-  of the number, and not on the labels of one frame. The plot therefore keeps
-  its width while the labels change. The section
-  [The label column](#the-label-column) gives the widths.
+- The label column has one width, which the chart plans before the data
+  arrives. The width never comes from the labels of one frame, so the plot
+  keeps its width while the labels change. The section
+  [The label column](#the-label-column) gives the rules.
 - Each series takes the next colour of a fixed list of colours. The page
   [The panels](README.md#colour-of-a-series) gives that list. A chart of one
   series that states a gradient takes the colours of the gradient.
@@ -122,11 +122,13 @@ Half block, block, line, and heavy line hold 1.
   whole count of columns. Each column that stays in the plot keeps its dots.
 - The scale of the grid is the width of the window, the width of the plot, and
   the glyph. The shape can change one time when one of the three changes. Each
-  of these four things changes the scale:
+  of these three things changes the scale:
   - a new size of the terminal;
   - a key that makes the window wider or narrower;
-  - the key `m`;
-  - a label of the axis of values that is wider than the label column.
+  - the key `m`.
+
+  A new value never changes the scale, because the label column keeps the
+  width that the chart planned.
 - A key that moves the window keeps the scale. A held window that a person
   moves keeps each column.
 - A chart of one series moves by one column of dots. Two series on one side of
@@ -161,9 +163,14 @@ A panel that states no value uses `"exact"`.
 With `step = "round"` the plot is wider than the window. The program therefore
 asks the data source for the time that the plot shows. Each column of the plot
 then holds a point when the data source holds one. The program cannot know the
-width of the label column before the data source answers. It therefore asks
-for the largest time that a label column of 4 to 12 cells gives. A chart with
-the exact step asks for the window alone. The labels of the axis of time name the
+width of the label column before the data source answers, because the chart
+plans that width from the first answer. It therefore asks for the largest time
+that any planned width gives: 2 to 12 cells with the time labels below the
+line, and 1 to 12 cells with the time labels in the line or with no time
+labels. A panel that states `label_width` takes that width as the narrowest
+width, and as the widest width when it is wider than 12 cells. The request
+then covers the plot that the chart draws after it plans its width. A chart
+with the exact step asks for the window alone. The labels of the axis of time name the
 two moments that the plot shows.
 
 A dashboard with `align = "column"` measures the label column of such a chart
@@ -770,8 +777,11 @@ range of 2 minutes. The dots of the chart are not drawn.
 A chart with the time labels in the line follows these rules:
 
 - The line stands in the last row inside the border, and the plot takes every
-  row above it. The plot keeps its columns, because the label column keeps its
-  width.
+  row above it.
+- The first label stands to the right of the corner, so the label column holds
+  the labels of the axis of values alone. A held window writes a clock label
+  of 8 characters. Below the line, that label takes 7 cells of the label
+  column. In the line, the plot keeps those cells.
 - The axis `"full"` keeps the corner `└`. One space stands after the corner,
   and the first label starts in the second column of the plot. The axes
   `"inside"` and `"inside right"` start the first label in the first column of
@@ -795,8 +805,8 @@ A chart with the time labels in the line follows these rules:
   section [Grid of time](#grid-of-time) holds.
 - The gradient, the diverging chart, the fill, each marker, and the legend use
   the taller plot. A taller plot can show a legend that a shorter plot hides.
-- The field `align` gives the chart the same label width as the labels below
-  the line.
+- The field `align` gives the chart the width of its stack, as it does for
+  the labels below the line.
 
 The built-in dashboard states `time_labels = "in the line"` for its panels
 `cpu`, `user+system`, and `memory`. It states `time_labels = "none"` for its
@@ -811,9 +821,33 @@ shows the field in use.
 A chart with the form `"full"` draws this column. A chart with another value of
 the field `axis` draws no such column.
 
-The column of the labels of the axis of values holds the width of the widest
-text that the format of the panel writes. A label that is narrower stands at the
-side that the field `value_labels` states, and the column keeps its width.
+The chart plans the width of the column before the data arrives, and no width
+ever comes from the values that the chart holds now. The plot therefore never
+moves to the side while the data changes. The first rule of this list that
+applies gives the width of the labels of the axis of values:
+
+1. **The field `label_width`.** The panel states a count of cells from 1 to 32.
+2. **A known range.** The chart knows both ends of its axis before the data
+   arrives. The column then holds the widest of the three labels that those
+   ends give: the bottom, the middle, and the top. The top is known when the
+   panel states `max`, or when the data source declares a largest value. The
+   bottom is known when the panel states `min`, when the data source declares
+   the smallest value 0, or when the chart stacks its series. A chart that
+   states `max_percentile` has no known top, because its top follows the data.
+   A diverging chart knows the end of a side when the panel states `max`, or
+   when the series of that side declare a largest value.
+3. **The unit.** The column holds the widest text that the format of the panel
+   can write.
+
+The data source `sysinfo` declares the total memory as the largest value of
+the memory. It declares the swap total as the largest value of the swap area
+in use.
+It declares the smallest value 0 for each signal. A chart of the memory
+therefore plans the width of its labels from the total memory. The total
+arrives with the first answer, so the chart plans the width at the first
+answer, and it keeps that width after it.
+
+The widths of rule 3:
 
 | unit | width in cells | widest text |
 |---|---|---|
@@ -831,17 +865,22 @@ hold one character. A count of bytes in bits takes the cells of the word `bit`
 in place of the cells of the word `B`, which are 3 and 1. A panel that states
 `decimals` takes 3 whole digits and the stated places, with the decimal point.
 
-A label can be wider than the column. A share of use of `1500` reads `2000%`,
-and a number of seconds from 100 holds 3 whole digits. Such a label shows whole
-because no label is cut. The column then takes the width of that label, and the
-plot starts at another cell for as long as the label stays. This is the one
-way that the width of the label column changes.
+A chart that writes its time labels below the line writes its first time label
+below the column. The column then also holds that label less one cell. A chart
+that writes its time labels in the line, or that writes no time label, counts
+no time label.
+
+A label that is narrower than the column stands at the side that the field
+`value_labels` states. A label that is wider than the column shows the symbol
+`—` in place of its number, because no panel cuts a number. A share of use of
+`1500` reads `2000%`, and that text is wider than the 4 cells of `percent`. A
+value that passes a declared limit can also give a wider label. The column
+keeps its width in each such case.
 
 A dashboard that states `align = "column"` gives each chart of a stack the
-widest of these widths. The widths come from the units, so the charts of one
-column start at the same cell with no measure of each frame. The first label of
-the axis of time can need more cells than the column. The column then takes
-that width. A chart gives no more than a third of its width to the labels.
+widest of the planned widths. The charts of one column therefore start at the
+same cell with no measure of each frame. A chart gives no more than a third of
+its width to the labels.
 
 ## Field `marker`
 
@@ -954,6 +993,7 @@ explains the rule.
 | `max` | The panel puts this value at the top of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart puts this value at the end of each side. |
 | `max_percentile` | The panel puts the top of the axis of values at the round number above this percentile of the values in the window. The value is more than 0 and not more than 100. A panel cannot state this field and `max`. The section [Top at a percentile](#top-at-a-percentile) states the rule. |
 | `value_labels` | The panel draws the labels of the axis of values at this side of their column. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. A panel that states no value uses `"right"`. |
+| `label_width` | The panel gives the label column this count of cells, from 1 to 32. A label that is wider shows the symbol `—`. A panel that states no value plans the width from the range of its axis or from its unit. A chart with an `axis` other than `"full"` cannot state this field. The section [The label column](#the-label-column) states the rules. |
 | `axis` | The panel draws the value axis in this form. The value `"full"` draws the column of labels and the line of the value axis. The values `"inside"` and `"inside right"` write the two ends of the range inside the plot. A panel that states no value uses `"full"`. This field does not set the time axis. The section [Axes inside the plot](#axes-inside-the-plot) states the rule. |
 | `time_labels` | The panel draws the time axis in this form. The value `"below"` draws the labels below the line of that axis. The value `"in the line"` writes them into the line, and the plot takes the row below it. The value `"none"` draws no line and no label. A panel that states no value uses `"below"`, for every value of `axis`. The section [Time labels in the line](#time-labels-in-the-line) states the rule. |
 | `step` | The panel takes this width for one step of its grid of time. The value `"exact"` divides the window by the columns of dots of the plot. The value `"round"` takes a round time, such as 1 second. A panel that states no value uses `"exact"`. The section [Grid of time](#grid-of-time) states the rule. |

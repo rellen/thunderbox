@@ -632,9 +632,12 @@ A strip panel draws several charts, one above the other, inside one border.
 `crates/thunderbox-widgets/src/strip.rs` holds `StripPanel` and `StripChart`.
 Each chart is a `TimeSeriesPanel` with no border and no legend
 (`TimeSeriesPanel::border`). Only the last chart draws the axis of time
-(`TimeSeriesPanel::time_axis`). The panel measures each chart that holds a
-series with `measure_label_width_in`. It gives the widest width to every chart
-through `label_width`, so the line of each value axis stands in one column.
+(`TimeSeriesPanel::time_axis`). The panel lays out its charts first, and it
+measures each chart that it draws with `measure_label_width_in`. That method
+returns the planned width of the chart. The panel gives the widest width to
+every chart through `label_width`, so the line of each value axis stands in
+one column. A chart that does not fit gives no width
+([ADR 0161](adr/0161-the-label-column-of-a-chart-takes-a-width-that-is-planned-ahead.md)).
 The function `rows` gives each chart a header row and its plot rows. The
 function `columns` gives the first column of each plot and the column of the
 line. Each chart finds its frames by the name of each target. The module
@@ -736,12 +739,27 @@ after it.
 [ADR 0157](adr/0157-the-top-of-a-value-axis-can-follow-a-percentile-of-the-data.md)
 states the rules.
 
-The column of the labels of the axis of values also has a fixed width.
-`NumberFormat::widest_label` in `crates/thunderbox-widgets/src/value.rs` holds
-the table of widths, beside the rules that write a number. `parts_with_labels`
-pads each label to that width. `measure_label_width` reads it, so a stack of
-charts starts at one cell with no measure of each frame. A label that is
-wider than the width stays whole, and the column takes the width of that label.
+The column of the labels of the axis of values also has a fixed width, which
+the chart plans before the data arrives. No width of a number comes from the
+value on the screen now. `plan_number_width` in
+`crates/thunderbox-widgets/src/plan.rs` is the one place that plans the width
+of a number. It takes the format of the number and the fact that the caller
+knows (`Known`): a stated width, the numbers that a known range gives, or the
+format alone. `NumberFormat::widest_label` in
+`crates/thunderbox-widgets/src/value.rs` holds the table of the widths of the
+formats. `TimeSeriesPanel::planned_width` passes the field `label_width`, then
+the numbers of `TimeSeriesPanel::known_labels`, then the format.
+`known_labels` reads the fields `min` and `max` and the limits that the
+columns declare, and it reads no value of the data. `parts_with_labels` adds
+the first time label below the line, and `fit_labels` gives the symbol
+`MISSING` to a label that is wider than the column. `pad_labels` then pads
+each label to the column. `measure_label_width` reads the same width, so a
+stack of charts starts at one cell with no measure of each frame.
+`DashboardRuntime::plot_dots_of` asks a data source for the time of each width
+that the plan can give. The request then covers the plot that the chart draws
+after the first answer.
+[ADR 0161](adr/0161-the-label-column-of-a-chart-takes-a-width-that-is-planned-ahead.md)
+states the rules.
 
 A short plot writes fewer labels of the axis of values. ratatui puts the label
 of index `i` of `n` labels at the row `i * (rows - 1) / (n - 1)`. The middle
@@ -750,7 +768,8 @@ label of three would therefore replace the bottom label of a plot of 2 rows.
 not change the width of the column. `write_the_ends_of_a_short_plot` then reads
 the rows of the plot. It builds the parts again with the bottom label and the
 top label for a plot of 2 rows. For a plot of 1 row it uses the top label
-alone. It pads those labels to the width of the three labels.
+alone. `parts_with_labels` pads those labels to the planned width, so the
+column keeps its width at each height.
 [ADR 0143](adr/0143-a-short-plot-writes-the-ends-of-its-value-axis.md)
 states the rules.
 
@@ -780,8 +799,10 @@ and no label, and the plot takes both rows. `parts_with_labels` decides the plac
 in one step, `labels_in_the_line`, and `ChartParts` then holds the labels in its
 field `in_line`. `ChartParts::chart` gives ratatui a block with no bottom
 border, so ratatui puts its row of time labels on the row of the border. The
-plot takes the row above it. ratatui still measures the first time label, so
-the label column and the columns of the plot keep their width.
+plot takes the row above it. `parts_with_labels` gives ratatui three blank time
+labels, so ratatui reserves the row of the line and counts no time label in
+the label column. The first time label in the line stands to the right of the
+corner.
 `ChartParts::draw_ends` is the last step of each such chart. It draws the bottom
 border again, and it writes each label that `places_in_the_line` places into the
 line of the axis of time.
@@ -1041,6 +1062,7 @@ documents of each feature that exists.
 | the part `bar` of a grid panel, and the built-in panel `cores` | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md#bar), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0121 |
 | the field `axis` of a time series panel, which draws the ends of the range inside the plot | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#axes-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md) | 0126, 0164 |
 | the field `max_percentile` of a time series panel and of a chart of a strip panel, which sets the top of the axis of values at a percentile of the values, and the built-in panel `network` | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#top-at-a-percentile), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile) | 0157 |
+| the field `label_width` of a time series panel and of a strip panel, and the width of the label column that a chart plans before the data arrives | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#the-label-column), [reference of the strip panel](../user/reference/panels/strip.md#label-column), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#give-the-label-column-a-fixed-width) | 0161 |
 | the field `time_labels` of a time series panel, which writes the time labels in the line of the axis of time | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-labels-in-the-line), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) | 0142, 0164 |
 | the field `border` of a grid panel, which draws lines between the cells, a frame, and a box round each cell | [reference of the dashboard file](../user/reference/dashboard-file.md#border-of-a-grid), [reference](../user/reference/panels/grid.md#lines-between-the-cells), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#draw-lines-between-the-cells) | 0125 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |

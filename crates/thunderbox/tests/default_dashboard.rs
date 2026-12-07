@@ -1731,3 +1731,59 @@ async fn the_legend_of_the_panel_user_and_system_needs_a_terminal_of_97_columns(
         }
     }
 }
+
+/// Returns the label column of each row of a panel inside the border, from
+/// the left border to the line of the value axis. The line of each value axis
+/// stands in one column.
+fn label_column(rows: &[String]) -> Vec<String> {
+    let dump = rows.join("\n");
+    let lines = axis_columns(rows);
+    assert_eq!(
+        lines.len(),
+        1,
+        "The line of each value axis stands in one column. {dump}"
+    );
+    let line = *lines.first().expect("The panel holds a line.");
+    rows[1..rows.len() - 1]
+        .iter()
+        .map(|row| row.chars().take(line + 1).collect())
+        .collect()
+}
+
+/// The panel `memory` of the `app` scene shows the charts `ram` and `swap`.
+/// The data source testdata declares 0 and 16 Gi for `ram`, and 0 and 4 Gi
+/// for `swap`. Each chart therefore plans its column from that range, and the
+/// widest label `16Gi` starts in the first cell inside the border. The column
+/// once held the 7 cells of `999.9Gi`. ADR 0161 in `docs/contributor/adr`
+/// records the rule.
+#[tokio::test]
+async fn the_label_column_of_the_panel_memory_holds_its_widest_label_at_the_size_of_the_scene_app()
+{
+    let screen = draw_the_built_in_dashboard(None).await;
+    let rows = rows_of_the_panel(&screen, "memory");
+    let dump = rows.join("\n");
+    assert_eq!(
+        label_column(&rows),
+        ["│    │", "│16Gi│", "│    │", "│ 4Gi│", "│    └"],
+        "{dump}"
+    );
+}
+
+/// On the full screen the panel `memory` shows each of its three charts, and
+/// each plot holds its three labels. The widest labels `16Gi` and `100%`
+/// start in the first cell inside the border.
+#[tokio::test]
+async fn the_label_column_of_the_panel_memory_holds_its_widest_label_when_every_chart_fits() {
+    let screen = draw_the_built_in_dashboard(Some("memory")).await;
+    let rows = rows_of_the_panel(&screen, "memory");
+    let dump = rows.join("\n");
+    let blank = "│    │";
+    let mut want = vec![blank, "│16Gi│"];
+    want.extend([blank; 6]);
+    want.push("│ 8Gi│");
+    want.extend([blank; 5]);
+    want.push("│   0│");
+    want.extend([blank, "│ 4Gi│", blank, "│ 2Gi│", blank, "│   0│"]);
+    want.extend([blank, "│100%│", blank, "│ 50%│", blank, "│  0%│", "│    └"]);
+    assert_eq!(label_column(&rows), want, "{dump}");
+}

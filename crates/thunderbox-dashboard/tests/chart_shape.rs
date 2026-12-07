@@ -162,6 +162,27 @@ async fn a_chart_with_a_round_step_holds_a_point_in_each_column_of_its_plot() {
     assert_eq!(empty, 0, "{empty} columns of the plot hold no point.");
 }
 
+/// A chart with a round step asks for the time of its plot before the data
+/// source answers. The chart plans the width of its label column at the first
+/// frame, so the runtime reads each width that the column can take. A narrow
+/// column then still gives a plot with a point in each column. ADR 0161 in
+/// `docs/contributor/adr` records the rule.
+#[tokio::test]
+async fn a_chart_with_a_narrow_label_column_holds_a_point_in_each_column_of_its_plot() {
+    for lines in [
+        "step = \"round\"\nlabel_width = 1\ntime_labels = \"in the line\"",
+        "step = \"round\"\nlabel_width = 2",
+    ] {
+        let screens = screens(&dashboard(lines), &[START]).await;
+        let empty = screens[0].iter().filter(|c| !c.contains('1')).count();
+        assert!(screens[0].len() > 100, "{lines}: {}", screens[0].len());
+        assert_eq!(
+            empty, 0,
+            "{lines}: {empty} columns of the plot hold no point."
+        );
+    }
+}
+
 /// Returns one text for each cell column of the plot of a chart that draws
 /// with a line marker, from the oldest to the newest. A line marker holds one
 /// column for each cell.

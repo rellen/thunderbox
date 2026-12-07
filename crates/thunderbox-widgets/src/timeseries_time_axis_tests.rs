@@ -216,11 +216,13 @@ fn a_chart_with_no_time_axis_gives_the_rows_of_that_axis_to_the_plot() {
 }
 
 #[test]
-fn the_axis_full_keeps_the_columns_of_the_plot_when_the_chart_draws_no_time_axis() {
+fn the_axis_full_counts_the_first_time_label_in_the_label_column_below_the_line_alone() {
     // A held window writes clock labels, such as `14:00:00`. The first label is
     // wider than the value labels. ratatui counts that label in the width of
-    // the label column. A chart that draws no time axis gives ratatui no
-    // label, so the chart pads the column. The plot then keeps its columns.
+    // the label column below the line, so the line of the value axis stands
+    // after 7 cells. A chart with the labels in the line, or with no time
+    // label, counts no time label (ADR 0161 in docs/contributor/adr). The
+    // panel states the ends 0 and 9, so each value label holds 1 cell.
     let end = 50_400_000_i64;
     let stamps: Vec<i64> = (0..=120_i64).map(|i| end - 120_000 + i * 1000).collect();
     let values = vec![Some(5.0); stamps.len()];
@@ -249,7 +251,7 @@ fn the_axis_full_keeps_the_columns_of_the_plot_when_the_chart_draws_no_time_axis
             .find(|&x| buf[(x, 1)].symbol() == "│" && x > 0)
             .expect("The chart must draw the line of the value axis.")
     };
-    let below = axis_column(TimeLabelPlace::Below);
-    assert_eq!(axis_column(TimeLabelPlace::Hidden), below);
-    assert_eq!(axis_column(TimeLabelPlace::InTheLine), below);
+    assert_eq!(axis_column(TimeLabelPlace::Below), 1 + 7);
+    assert_eq!(axis_column(TimeLabelPlace::Hidden), 1 + 1);
+    assert_eq!(axis_column(TimeLabelPlace::InTheLine), 1 + 1);
 }

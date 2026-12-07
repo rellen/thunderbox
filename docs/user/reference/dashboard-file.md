@@ -406,6 +406,7 @@ kind.
 | `left` | array of text | empty | `table`, `top` | The headers of the columns that stand at the left. Each name is the text that the header of a column shows. |
 | `widths` | table of whole numbers | empty | `table`, `top` | The number of cells of each named column. Each key is the text that the header of a column shows. Each value is 1 or more. The columns that state no width share the rest of the panel in equal parts. |
 | `value_labels` | `"left"` or `"right"` | `"right"` | `timeseries`, `strip` | The side of the label column where the labels of the axis of values stand. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. |
+| `label_width` | whole number from 1 to 32 | none | `timeseries`, `strip` | The width of the label column of the chart, as a count of cells. A label that is wider shows the symbol `—` in place of its number. A panel that states no width plans it before the data arrives: from the range of the axis when both ends are known, or else from the widest label of the unit. A strip panel gives the width to each of its charts, and a chart cannot state the field. The page [Time series panel](panels/timeseries.md#the-label-column) states the rules. |
 | `axis` | `"full"`, `"inside"`, or `"inside right"` | `"full"` | `timeseries`, `strip` | The form of the value axis of the chart. The value `"full"` draws a column of value labels and a line of the value axis. The other values draw no such column and no such line, and they write the two ends of the range inside the plot. This field does not set the time axis. The field `time_labels` sets it. The old text `"inside with time"` still loads, as an old name for `"inside"`. The page [Time series panel](panels/timeseries.md#axes-inside-the-plot) states the rule. |
 | `time_labels` | `"below"`, `"in the line"`, or `"none"` | `"below"` | `timeseries`, `strip` | The time axis of the chart. The value `"below"` draws the labels in a row below the line of that axis. The value `"in the line"` writes them into the line, and the plot takes the row below it. The value `"none"` draws no line and no label of the time axis, and the plot takes those rows. The default is `"below"` for every value of `axis`, so a panel that states `axis = "inside"` and no `time_labels` draws a time axis. The page [Time series panel](panels/timeseries.md#time-labels-in-the-line) states the rule. |
 | `bar` | `"full"`, `"half"`, `"third"`, or `"line"` | `"full"` | `bargauge` | The height of each bar. The value `"full"` fills the whole height of the row, and a bar ends on one eighth of a cell. The other values draw a bar in the middle of the row, and a bar ends on one half of a cell. The value `"half"` is half the height of the row, the value `"third"` is one third, and the value `"line"` is a heavy line. The value `"half"` needs a font that knows Unicode 16, and the value `"third"` needs Unicode 13. |
@@ -448,10 +449,11 @@ These rules apply to the fields of a panel:
 - A panel ignores a field that its kind does not read, with these exceptions.
   The program rejects `sort` on a panel that is not a top panel. It rejects
   `left` and `widths` on a panel that is not a table panel or a top panel. It rejects
-  `value_labels`, `axis`, `time_labels`, `step`, `marker`, `stack_series`, and
-  `max_percentile` on a panel that is not a time series panel or a strip
-  panel. It rejects `legend` on a panel that is not a time series panel. It
-  rejects `value_labels` on a panel that states an `axis` other than `"full"`.
+  `value_labels`, `axis`, `time_labels`, `step`, `marker`, `stack_series`,
+  `max_percentile`, and `label_width` on a panel that is not a time series
+  panel or a strip panel. It rejects `legend` on a panel that is not a time
+  series panel. It rejects `value_labels` and `label_width` on a panel that
+  states an `axis` other than `"full"`.
   It rejects `bar` on a panel that is not a bar gauge panel. It rejects
   `gradient` on a row panel and on a grid panel. It rejects `unit_color = true` on a
   time series panel, on a strip panel, on a row panel, and on a grid panel. It rejects `collapsed` on a
@@ -870,6 +872,9 @@ table `[time]`. Both texts name the same moment.
 | A panel states a gradient, and one of its targets states `below = true`. | `panel "NAME" states a gradient, and a target of it draws below the zero line. That chart keeps the colour of each series` |
 | A panel states `stack_series = true`, and one of its targets states `below = true`. | `panel "NAME" states the field stack_series, and a target of it draws below the zero line. A stack starts at the bottom of the axis` |
 | A panel states `stack_series = true` and a gradient. | `panel "NAME" states the field stack_series and a gradient. Each band of a stack keeps the colour of its series` |
+| A panel that is not a time series panel or a strip panel states the field `label_width`. | `panel "NAME" states the field label_width. Only a panel of the kind timeseries or strip reads that field` |
+| A panel states a `label_width` of 0, or a `label_width` above 32. | `panel "NAME" states label_width = VALUE. The value must be a whole number from 1 to 32` |
+| A panel states `label_width` and an `axis` that is not `"full"`. | `panel "NAME" states the field label_width, and its axis is inside the chart. Such a chart has no label column` |
 | A panel that is not a time series panel or a strip panel states the field `max_percentile`. | `panel "NAME" states the field max_percentile. Only a panel of the kind timeseries or strip reads that field` |
 | A panel states a `max_percentile` that is not more than 0, or that is more than 100. | `panel "NAME" states max_percentile = VALUE. The value must be more than 0 and not more than 100` |
 | A time series panel states the fields `max` and `max_percentile`. | `panel "NAME" states the fields max and max_percentile. Only one of the two can set the top of the axis of values` |

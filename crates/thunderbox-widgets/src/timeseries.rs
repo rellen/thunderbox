@@ -27,10 +27,12 @@ use crate::legend::border_legend;
 use crate::linemarker::{Level, draw_line, levels, line_set};
 use crate::marker::MarkerDraw;
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
+use crate::plan::{Known, plan_number_width};
 use crate::theme::terminal_color;
 use crate::timecolumns::{TimeColumns, run_on_columns};
 use crate::{
-    ClockZone, Marker, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel, format_from_now,
+    ClockZone, MISSING, Marker, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel,
+    format_from_now,
 };
 
 /// The text that a panel writes at each label of its axis of time.
@@ -546,11 +548,17 @@ impl<'a> TimeSeriesPanel<'a> {
     /// row below the line of the axis of time. [`TimeLabelPlace::InTheLine`]
     /// writes the labels into that line, and the plot takes the row below it.
     /// [`TimeLabelPlace::Hidden`] draws no line and no label of the axis of
-    /// time, and the plot takes both rows. The width of the plot does not
-    /// change.
+    /// time, and the plot takes both rows.
+    ///
+    /// The label column of the form [`ChartAxis::Full`] counts the first time
+    /// label only below the line. A first time label in the line stands to
+    /// the right of the corner of the axes. The label column then holds the
+    /// labels of the axis of values alone. The label column of a chart with no
+    /// time label holds them alone too. ADR 0161 in `docs/contributor/adr`
+    /// records that rule.
     ///
     /// Every value of [`ChartAxis`] reads this value. ADR 0142 and ADR 0164
-    /// in `docs/contributor/adr` state each rule.
+    /// in `docs/contributor/adr` state each other rule.
     pub fn time_label_place(mut self, place: TimeLabelPlace) -> Self {
         self.time_label_place = place;
         self
@@ -595,11 +603,14 @@ impl<'a> TimeSeriesPanel<'a> {
     /// that axis and no time label, and its plot takes those rows. The value
     /// [`TimeLabelPlace::Hidden`] has the same effect.
     ///
-    /// The label column still counts the first time label, as the chart of
-    /// today counts it. The plot therefore keeps its columns, and its moments
-    /// stand in the columns of a chart that draws the axis. A strip panel
-    /// draws the axis of time under its last chart alone (ADR 0149 in
-    /// `docs/contributor/adr`).
+    /// The label column follows the place of the time labels
+    /// ([`TimeSeriesPanel::time_label_place`]), as the column of a chart that
+    /// draws the axis follows it. With the labels below the line, the column
+    /// counts the first time label. With the labels in the line, it counts no
+    /// time label. The plot therefore keeps its columns, and its moments stand
+    /// in the columns of a chart that draws the axis in the same place. A strip
+    /// panel draws the axis of time under its last chart alone (ADR 0149 and
+    /// ADR 0161 in `docs/contributor/adr`).
     pub fn time_axis(mut self, time_axis: bool) -> Self {
         self.time_axis = time_axis;
         self
@@ -733,19 +744,29 @@ impl<'a> TimeSeriesPanel<'a> {
     /// States the width of the column that holds the labels of the axis of
     /// values.
     ///
-    /// The chart keeps a column of cells at its left edge for those labels. It
-    /// takes the width of that column from its own widest label. Two panels
-    /// that hold labels of different widths therefore draw two charts of
-    /// different widths. A person who reads one panel above another then reads
-    /// two axes of time that start at different cells.
+    /// The chart keeps a column of cells at its left edge for those labels.
+    /// The column takes a width that the chart plans before the data arrives,
+    /// so the plot never moves while the data changes. The first rule of this
+    /// list that applies gives the width of the labels:
+    ///
+    /// 1. The width that a caller states here.
+    /// 2. The widest label of the range of the axis, when both ends of that
+    ///    range are known before the data arrives. The panel states `min` and
+    ///    `max`, or a column declares a largest value and a known bottom.
+    /// 3. The widest label that the format of the unit can write
+    ///    ([`NumberFormat::widest_label`]).
+    ///
+    /// The column also holds the first label of the axis of time, less one
+    /// cell, when the chart writes that label below the line. A label that is
+    /// wider than the column shows the symbol [`crate::MISSING`] in place of
+    /// its number. No width ever comes from the values that the chart holds
+    /// now. ADR 0161 in `docs/contributor/adr` states each rule.
     ///
     /// A caller that draws a stack of panels measures each panel with
     /// [`TimeSeriesPanel::measure_label_width`]. The caller takes the largest
     /// of the widths that the panels report, and it states that one width here
     /// for every panel of the stack. Every chart of the stack then starts at
     /// the same cell.
-    ///
-    /// A panel that states no width measures its own labels, as it did before.
     ///
     /// The chart gives no more than a third of its width to the labels. A panel
     /// that asks for more keeps that third. Every panel of a stack holds the
@@ -769,10 +790,12 @@ impl<'a> TimeSeriesPanel<'a> {
 
     /// Returns the width that the labels of this panel need at the left edge.
     ///
-    /// The width covers the widest label of the axis of values. It also covers
-    /// the first label of the axis of time, because the chart draws that label
-    /// in the same cells. The method returns 0 for a panel that draws a message
-    /// in place of a chart.
+    /// The width is the planned width of the labels of the axis of values
+    /// ([`TimeSeriesPanel::label_width`] lists the three rules). A chart that
+    /// writes its time labels below the line draws the first label of the
+    /// axis of time in the same cells. The width then covers that label too. A chart with the time labels in the line, or with no time label,
+    /// counts no time label. The method returns 0 for a panel that draws a
+    /// message in place of a chart.
     ///
     /// A caller passes the largest of these widths to
     /// [`TimeSeriesPanel::label_width`]. That method describes the whole rule.
@@ -810,7 +833,7 @@ impl<'a> TimeSeriesPanel<'a> {
             return self.measure_label_width();
         }
         let Some((plot, now)) = self.plot() else {
-            return 0;
+            return self.measure_label_width();
         };
         let block = self.block(area);
         let settled = if self.diverges(&plot) {
@@ -830,27 +853,122 @@ impl<'a> TimeSeriesPanel<'a> {
 
     /// Returns the width that the labels need, with `bounds` as the two moments
     /// that the labels of the axis of time name.
+    ///
+    /// A chart with no series can draw its axes
+    /// ([`TimeSeriesPanel::axes_with_no_series`]). It writes blank labels of
+    /// the axis of values, so it measures its first time label alone.
     fn measure(&self, bounds: Option<[f64; 2]>) -> u16 {
-        let Some((mut plot, now)) = self.plot() else {
+        let Some((mut plot, now)) = self.plot_or_axes() else {
             return 0;
         };
         plot.label_bounds = bounds;
-        let format = self.options.format_for(&plot.config);
-        let values = if self.diverges(&plot) {
-            let (upper, zero, lower) = self.side_labels(&plot, &self.ends_of(&plot));
-            [upper, Some(zero), lower]
-                .into_iter()
-                .flatten()
-                .map(|text| Line::from(text).width())
-                .max()
-                .unwrap_or(0) as u16
-        } else {
-            widest(&y_labels(plot.y_bounds, format, Style::default()))
-        };
-        // The column has the width of its format, and a label that is wider
-        // takes more.
-        let values = values.max(format.widest_label());
+        let values = self.planned_width(&plot);
+        if !self.counts_the_first_time_label() {
+            return values;
+        }
         needed_label_width(&plot, self.time_labels, self.clock, now, values)
+    }
+
+    /// Returns `true` when the label column of the form [`ChartAxis::Full`]
+    /// counts the first time label.
+    ///
+    /// A chart with the labels below the line draws the first time label
+    /// below the label column. A strip panel can hold a chart with no axis of
+    /// time and the labels below the line. Such a chart counts that label too,
+    /// so its plot keeps the columns of the last chart, which draws the axis.
+    /// A chart with the labels in the line draws the first time label to the
+    /// right of the corner. A chart with no time label draws none. The label
+    /// column of these two charts therefore counts no time label. ADR 0161 in `docs/contributor/adr`
+    /// records the rule.
+    fn counts_the_first_time_label(&self) -> bool {
+        self.time_label_place == TimeLabelPlace::Below
+    }
+
+    /// Returns the width of the labels of the axis of values that the chart
+    /// plans before the data arrives.
+    ///
+    /// The first rule of this list that applies gives the width:
+    ///
+    /// 1. The width that a caller states ([`TimeSeriesPanel::label_width`]).
+    /// 2. The widest label of a range that is known before the data arrives
+    ///    ([`TimeSeriesPanel::known_labels`]).
+    /// 3. The widest label that the format of the unit can write
+    ///    ([`NumberFormat::widest_label`]).
+    ///
+    /// [`plan_number_width`] applies the rules. It is the one place that plans
+    /// the width of a number. A plot with no series writes blank labels, so it
+    /// plans no width for them. No rule reads the values of the plot. The
+    /// width therefore stays the same while the data changes. ADR 0161 in
+    /// `docs/contributor/adr` records the rules.
+    fn planned_width(&self, plot: &Plot) -> u16 {
+        let format = self.options.format_for(&plot.config);
+        if let Some(width) = self.label_width {
+            return plan_number_width(&format, Known::Stated(width));
+        }
+        if plot.series.is_empty() {
+            return 0;
+        }
+        match self.known_labels(plot) {
+            Some(numbers) => plan_number_width(&format, Known::Numbers(&numbers)),
+            None => plan_number_width(&format, Known::Format),
+        }
+    }
+
+    /// Returns the numbers that the labels of the axis of values write, when
+    /// both ends of the axis are known before the data arrives. The method
+    /// returns `None` when an end follows the data.
+    ///
+    /// The method reads the fields of the panel and the limits that the
+    /// columns declare. It reads no value of the data. ADR 0161 in
+    /// `docs/contributor/adr` states the rules:
+    ///
+    /// - The top is known when the panel states `max`, or when a column
+    ///   declares a largest value. A chart whose top follows a percentile
+    ///   ([`TimeSeriesPanel::max_percentile`]) has no known top.
+    /// - The bottom is known when the panel states `min`, when a column
+    ///   declares the smallest value 0, or when the chart stacks its series.
+    ///   The axis of a stack starts at 0. A declared smallest value that is
+    ///   not 0 gives no known bottom. [`round_ends`] takes the smaller of that
+    ///   value and a round number below the data.
+    /// - The numbers are the bottom, the middle, and the top, as [`y_labels`]
+    ///   writes them for those two ends.
+    /// - A diverging chart knows the end of a side when the panel states
+    ///   `max`, or when the series of that side declare a largest value. Its
+    ///   numbers are the end of each side that holds a series, and the zero
+    ///   line, as [`TimeSeriesPanel::side_labels`] writes them.
+    fn known_labels(&self, plot: &Plot) -> Option<Vec<f64>> {
+        let (min, max) = self.options.limits_of_panel(&plot.config);
+        let max = max.filter(|value| value.is_finite());
+        if self.diverges(plot) {
+            let stated = max.filter(|value| *value > 0.0);
+            let end = |below: bool| -> Option<Option<f64>> {
+                let side = || plot.series.iter().filter(move |s| s.below == below);
+                if side().next().is_none() {
+                    return Some(None);
+                }
+                if stated.is_some() {
+                    return Some(stated);
+                }
+                if self.top_percentile().is_some() {
+                    return None;
+                }
+                let declared = side().filter_map(|s| s.declared_max).reduce(f64::max)?;
+                // An end that is not more than 0 becomes 1, as
+                // `diverging::side_end` states.
+                Some(Some(if declared > 0.0 { declared } else { 1.0 }))
+            };
+            let (upper, lower) = (end(false)?, end(true)?);
+            return Some([upper, Some(0.0), lower].into_iter().flatten().collect());
+        }
+        if self.top_percentile().is_some() {
+            return None;
+        }
+        let top = max.or(plot.declared_y[1])?;
+        let bottom = min
+            .filter(|value| value.is_finite())
+            .or_else(|| plot.declared_y[0].filter(|low| *low == 0.0))
+            .or_else(|| plot.stacked.then_some(0.0))?;
+        (top > bottom).then(|| vec![bottom, bottom + (top - bottom) / 2.0, top])
     }
 
     /// Returns the labels of the axis of values of a diverging chart, for a plot
@@ -1133,19 +1251,16 @@ impl<'a> TimeSeriesPanel<'a> {
     /// therefore puts the middle label in the bottom row of a plot of 2 rows,
     /// and it hides the bottom label.
     ///
-    /// The column of labels keeps the width of the three labels at each height
-    /// (ADR 0113 in docs/contributor/adr). The method pads each label to that
-    /// width.
+    /// The column of labels keeps its planned width at each height (ADR 0161
+    /// in docs/contributor/adr). [`TimeSeriesPanel::parts_with_labels`] pads
+    /// each label to that width.
     fn value_labels_for_rows(&self, plot: &Plot, rows: u16) -> Vec<Line<'static>> {
         let all = self.value_axis_labels(plot);
-        let width = widest(&all);
-        let mut labels = match rows {
+        match rows {
             0 | 1 => vec![all[2].clone(), all[2].clone()],
             2 => vec![all[0].clone(), all[2].clone()],
             _ => all,
-        };
-        pad_labels(&mut labels, width, self.theme.muted, self.value_labels);
-        labels
+        }
     }
 
     /// Writes the labels of a short plot into the parts of a settled chart.
@@ -1342,31 +1457,33 @@ impl<'a> TimeSeriesPanel<'a> {
             now,
             self.theme.muted,
         );
-        // A chart that writes its time labels in the line still gives ratatui
-        // the same labels. ratatui then keeps the label column of the labels
-        // below the line, and the plot keeps its columns (ADR 0142 in
-        // docs/contributor/adr).
+        // A chart that writes its time labels in the line writes them itself
+        // (ADR 0142 in docs/contributor/adr).
         let in_line = self.labels_in_the_line().then(|| time.clone());
         if self.axis != ChartAxis::Full {
             return self.parts_inside(plot, block, &value_labels, (time, in_line), area);
         }
-        // A caller that draws a stack of panels states one width for the whole
-        // stack. Every chart of the stack then starts at the same cell. A panel
-        // that states no width takes the width of its format, so the plot keeps
-        // its width while the labels change. A label that is wider than that
-        // width stays whole, and the column takes the width of that label.
-        let width = self
-            .label_width
-            .unwrap_or_else(|| self.options.format_for(&plot.config).widest_label());
-        // ratatui counts the first time label, less one cell, in the width of
-        // the label column. A chart with no axis of time gives ratatui no time
-        // label, so the padding counts it. The plot then keeps its columns.
-        let width = if self.draws_the_axis_of_time() {
-            width
-        } else {
+        // The column takes the width that the chart planned before the data
+        // arrived, so the plot keeps its columns while the labels change. A
+        // caller that draws a stack of panels states one width for the whole
+        // stack. Every chart of the stack then starts at the same cell (ADR
+        // 0161 in docs/contributor/adr).
+        let width = self.planned_width(plot);
+        // ratatui counts the first time label below the line, less one cell,
+        // in the width of the label column. The padding counts it too, so a
+        // label that fits beside that time label shows. A chart with no axis
+        // of time in a strip gives ratatui no time label. The padding then
+        // keeps the columns of the last chart, which draws the axis.
+        let width = if self.counts_the_first_time_label() {
             let first = time.first().map_or(0, Line::width) as u16;
             width.max(first.saturating_sub(1))
+        } else {
+            width
         };
+        // A label that is wider than the column shows the symbol of a number
+        // that the panel cannot show. The column never takes the width of a
+        // label, and no panel cuts a number (ADR 0065).
+        fit_labels(&mut value_labels, width, self.theme.muted);
         // ratatui gives no more than a third of the area inside the border to
         // the labels.
         let limit = if self.border {
@@ -1385,11 +1502,18 @@ impl<'a> TimeSeriesPanel<'a> {
             LabelAlign::Right => Alignment::Right,
         };
         // A chart with no axis of time gives ratatui no time label, so
-        // ratatui reserves no row for that axis.
-        let time = if self.draws_the_axis_of_time() {
-            time
-        } else {
+        // ratatui reserves no row for that axis. A chart with the labels in
+        // the line gives ratatui three blank labels. ratatui then reserves the
+        // row of the line, and it counts no time label in the label column.
+        // [`ChartParts::draw_in_the_line`] writes the labels, and it draws the
+        // border over the row of the blank labels (ADR 0161 in
+        // docs/contributor/adr).
+        let time = if !self.draws_the_axis_of_time() {
             Vec::new()
+        } else if in_line.is_some() {
+            vec![Line::default(); 3]
+        } else {
+            time
         };
         ChartParts {
             block,
@@ -2571,11 +2695,6 @@ fn needed_label_width(
     values.max(first_time.saturating_sub(1))
 }
 
-/// Returns the width of the widest label of a list.
-fn widest(labels: &[Line<'_>]) -> u16 {
-    labels.iter().map(Line::width).max().unwrap_or(0) as u16
-}
-
 /// Returns the widest column of labels that a chart of this area accepts.
 ///
 /// The chart gives no more than a third of its width to the labels at the left
@@ -2583,6 +2702,42 @@ fn widest(labels: &[Line<'_>]) -> u16 {
 /// cells of the area, and the chart measures the space inside that border.
 fn label_width_limit(area: Rect) -> u16 {
     area.width.saturating_sub(2) / 3
+}
+
+/// Replaces each label that is wider than the label column with the symbol
+/// [`MISSING`].
+///
+/// The column holds `width` cells, and it never takes the width of a label
+/// (ADR 0161 in `docs/contributor/adr`). No panel cuts a number (ADR 0065), so
+/// a label that does not fit shows the symbol in place of its number. A column
+/// of 0 cells holds no symbol, so such a label is blank.
+///
+/// The function reads the text of a label with no space at its sides. A label
+/// that a caller padded therefore counts its number alone. Each label then
+/// holds its text alone, in the style of its text, and [`pad_labels`] pads
+/// it again.
+fn fit_labels(labels: &mut [Line<'static>], width: u16, style: Style) {
+    for label in labels.iter_mut() {
+        let text: String = label
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
+        let text = text.trim();
+        let style = label
+            .spans
+            .iter()
+            .find(|span| !span.content.trim().is_empty())
+            .map_or(style, |span| span.style);
+        let text = if Line::from(text).width() <= usize::from(width) {
+            text
+        } else if width > 0 {
+            MISSING
+        } else {
+            ""
+        };
+        *label = Line::from(Span::styled(text.to_string(), style));
+    }
 }
 
 /// Adds spaces to each label, until every label holds `width`.
@@ -3889,7 +4044,8 @@ mod tests {
 
     /// Returns the labels of the axis of values that a reference chart draws.
     ///
-    /// The panel pads each label to the width of its format (ADR 0113), so the
+    /// The frames of these tests declare no limit. The panel therefore pads
+    /// each label to the width of its format (rule 3 of ADR 0161), and the
     /// reference does the same. The argument `width` is the width of the area.
     fn reference_labels(
         panel: &TimeSeriesPanel<'_>,
@@ -7594,3 +7750,7 @@ mod percentile_tests;
 #[cfg(test)]
 #[path = "timeseries_legend_tests.rs"]
 mod legend_tests;
+
+#[cfg(test)]
+#[path = "timeseries_plan_tests.rs"]
+mod plan_tests;

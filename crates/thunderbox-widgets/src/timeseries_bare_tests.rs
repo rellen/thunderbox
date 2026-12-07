@@ -410,23 +410,28 @@ fn a_chart_with_no_time_axis_draws_the_plot_and_the_label_column_of_the_chart_of
     }
 }
 
-/// The place of the time labels changes nothing for a chart that draws no
-/// axis of time.
+/// A chart that draws no axis of time takes the label column of the chart that
+/// draws the axis in the same place. With the labels below the line, both
+/// count the first time label. With the labels in the line, neither counts
+/// it. A strip panel draws the axis under its last chart alone, so each chart
+/// of a strip keeps the column of the last chart. ADR 0161 in
+/// `docs/contributor/adr` records the rule.
 #[test]
-fn a_chart_with_no_time_axis_ignores_the_place_of_the_time_labels() {
+fn a_chart_with_no_time_axis_takes_the_label_column_of_the_chart_with_the_axis_in_each_place() {
     let (data, theme, gradient) = (Data::new(), Theme::default(), Gradient::default());
+    let line = |rows: &[Vec<Cell>]| rows[0].iter().position(|cell| cell.symbol() == "│");
     for (name, build) in charts() {
-        let chart = |place| {
-            build(&data, &theme, &gradient)
-                .border(false)
-                .time_axis(false)
-                .time_label_place(place)
-        };
-        assert_eq!(
-            text_of(&with_no_border(&chart(TimeLabelPlace::InTheLine), 41, 5)),
-            text_of(&with_no_border(&chart(TimeLabelPlace::Below), 41, 5)),
-            "{name}"
-        );
+        for (place, rows) in [(TimeLabelPlace::Below, 2), (TimeLabelPlace::InTheLine, 1)] {
+            let chart = |axis: bool| {
+                build(&data, &theme, &gradient)
+                    .border(false)
+                    .time_axis(axis)
+                    .time_label_place(place)
+            };
+            let bare = with_no_border(&chart(false), 41, 5);
+            let axis = with_no_border(&chart(true), 41, 5 + rows);
+            assert_eq!(line(&bare), line(&axis), "{name}, {place:?}");
+        }
     }
 }
 

@@ -307,8 +307,9 @@ fn round_request(budget: u32, low: u32, high: u32) -> (u32, i64) {
 
 /// A strip panel with a round step asks for the time that the plot of its
 /// charts shows. A time series panel of the same width asks for the same
-/// time. The runtime
-/// knows no unit, so it reads the label columns from 4 cells to 12 cells.
+/// time. The runtime knows no unit and no declared limit before the first
+/// answer. It therefore reads the label columns from 2 cells to 12 cells
+/// (ADR 0161 in `docs/contributor/adr`).
 #[tokio::test]
 async fn a_strip_panel_with_a_round_step_asks_for_the_time_that_its_plot_shows() {
     let source = Arc::new(Memory::default());
@@ -337,7 +338,7 @@ expr = "alone"
     // Each panel holds 50 cells. The plot holds 48 cells less the label
     // column and the line of the axis.
     let inner = 48;
-    let (points, span) = round_request(100, (inner - 13) * 2, (inner - 5) * 2);
+    let (points, span) = round_request(100, (inner - 13) * 2, (inner - 3) * 2);
     assert!(
         span > WINDOW_MS,
         "A round step asks for more than the window."

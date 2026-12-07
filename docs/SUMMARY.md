@@ -242,6 +242,7 @@
   - [ADR 0158: A chart that colours each cell by its value moves by whole cells](contributor/adr/0158-a-chart-that-colours-each-cell-by-its-value-moves-by-whole-cells.md)
   - [ADR 0159: A chart can write its legend in the top border of its panel](contributor/adr/0159-a-chart-can-write-its-legend-in-the-top-border-of-its-panel.md)
   - [ADR 0160: The data source sysinfo can state how long it keeps its history](contributor/adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md)
+  - [ADR 0161: The label column of a chart takes a width that is planned ahead](contributor/adr/0161-the-label-column-of-a-chart-takes-a-width-that-is-planned-ahead.md)
   - [ADR 0162: The panel memory of the built-in dashboard writes its time labels in the line](contributor/adr/0162-the-panel-memory-of-the-built-in-dashboard-writes-its-time-labels-in-the-line.md)
   - [ADR 0163: The time column of the table of the built-in dashboard keeps 8 cells](contributor/adr/0163-the-time-column-of-the-table-of-the-built-in-dashboard-keeps-8-cells.md)
   - [ADR 0164: The field axis sets the value axis alone, and the field time_labels sets the time axis](contributor/adr/0164-the-field-axis-sets-the-value-axis-alone-and-the-field-time-labels-sets-the-time-axis.md)

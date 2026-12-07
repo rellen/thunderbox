@@ -165,21 +165,29 @@ fn the_labels_in_the_line_of_a_live_range_and_of_a_following_range_count_from_no
     );
 }
 
+/// The labels in the line stand to the right of the corner, so the label
+/// column holds the labels of the axis of values alone. The widest label
+/// `100%` holds 4 cells, so the corner stands in column 5 in each range. The
+/// labels below the line put the first time label below the label column. The
+/// clock label of the held range then needs 7 cells, and the corner stands in
+/// column 8. ADR 0161 in `docs/contributor/adr` replaces rule 15 of ADR 0142
+/// with this rule.
 #[test]
-fn the_labels_in_the_line_keep_the_column_of_the_axis_of_values() {
+fn the_labels_in_the_line_give_the_label_column_the_width_of_the_labels_of_values() {
     let corner = |rows: &[String]| {
         rows.iter()
             .find_map(|row| row.chars().position(|c| c == '└'))
             .expect("The chart must draw its corner.")
     };
-    for (what, range, updated_at) in ranges() {
+    for ((what, range, updated_at), below) in ranges().into_iter().zip([5, 5, 8]) {
         let new = rows(
             &dashboard("time_labels = \"in the line\""),
             range.clone(),
             updated_at,
         );
         let old = rows(&dashboard(""), range, updated_at);
-        assert_eq!(corner(&new), corner(&old), "{what}");
+        assert_eq!(corner(&new), 5, "{what}: {new:#?}");
+        assert_eq!(corner(&old), below, "{what}: {old:#?}");
     }
 }
 

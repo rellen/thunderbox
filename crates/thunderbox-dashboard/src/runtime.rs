@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use ratatui_core::layout::{Rect, Size};
 use thunderbox_core::{
-    ChartAxis, Dashboard, Panel, PanelKind, Query, Result, StepWidth, TimeRange, Timestamp,
-    max_data_points, now_ms, parse_duration_ms,
+    Align, ChartAxis, Dashboard, Panel, PanelKind, Query, Result, StepWidth, TimeLabelPlace,
+    TimeRange, Timestamp, max_data_points, now_ms, parse_duration_ms,
 };
 use thunderbox_source::Registry;
 use thunderbox_widgets::{Marker, draws_a_panel};
@@ -1064,12 +1064,25 @@ impl DashboardRuntime {
     /// the rule.
     ///
     /// The plot lies inside the border of the panel, to the right of the label
-    /// column and of the axis. The label column holds 4 cells at least (`100%`),
-    /// and 12 cells at most (`999.9Mibit/s`). A chart gives no more than a
-    /// third of its width to the labels. The runtime knows no unit before a data
-    /// source answers, so it reads both ends of that range. The argument
-    /// `budget` is the point limit of the panel, which holds the width of the
-    /// panel times the columns of dots of one cell.
+    /// column and of the axis. The chart plans the width of that column when
+    /// the first frame arrives. It reads a limit that the frame declares, or
+    /// the unit of the frame (ADR 0161 in `docs/contributor/adr`). The runtime
+    /// asks before that frame arrives, so it reads each width that the plan
+    /// can give. The time that it asks for covers each such plot, so the
+    /// request stays the same when the plan arrives:
+    ///
+    /// - The narrowest column is the `label_width` of the panel, or 1 cell, as
+    ///   the label `0` holds. A chart with the time labels below the line holds
+    ///   2 cells at least. Its first time label holds 3 characters at least
+    ///   (`-2m` or `now`), and the column counts it less one cell.
+    /// - The widest column is 12 cells (`999.9Mibit/s`), or the `label_width`
+    ///   of the panel when that is wider. Under `align = "column"`, a stack
+    ///   gives each of its panels the widest width of the stack. The widest
+    ///   `label_width` of the stack therefore counts too.
+    /// - A chart gives no more than a third of its width to the labels.
+    ///
+    /// The argument `budget` is the point limit of the panel, which holds the
+    /// width of the panel times the columns of dots of one cell.
     ///
     /// A chart with an axis inside the plot has no label column and no line of
     /// the value axis. The method gives the exact count for such a chart: the
@@ -1088,8 +1101,27 @@ impl DashboardRuntime {
         if panel.axis.is_some_and(|axis| axis != ChartAxis::Full) {
             return Some((inner * subcells, inner * subcells));
         }
-        let widest_label = 12.min(inner / 3);
-        let narrowest_label = 4.min(widest_label);
+        let stated = panel.label_width.map(u32::from);
+        let below = panel.time_labels.unwrap_or_default() == TimeLabelPlace::Below;
+        let narrowest = stated.unwrap_or(1).max(if below { 2 } else { 1 });
+        let stack = (self.dashboard.align == Align::Column)
+            .then(|| {
+                self.dashboard
+                    .panels
+                    .iter()
+                    .filter(|other| other.grid.x == panel.grid.x && other.grid.w == panel.grid.w)
+                    .filter_map(|other| other.label_width)
+                    .max()
+            })
+            .flatten()
+            .map(u32::from);
+        let widest = [Some(12), stated, stack]
+            .into_iter()
+            .flatten()
+            .max()
+            .unwrap_or(12);
+        let widest_label = widest.min(inner / 3);
+        let narrowest_label = narrowest.min(widest_label);
         let cells = |label: u32| inner.saturating_sub(label + 1);
         Some((
             cells(widest_label) * subcells,
@@ -2630,8 +2662,10 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
     }
 
     /// The plot of a panel of 100 cells lies inside the border, to the right of
-    /// a label column of 4 to 12 cells and of the axis. It holds 85 to 93
-    /// cells, which are 170 to 186 columns of dots with the braille marker.
+    /// a label column of 2 to 12 cells and of the axis. It holds 85 to 95
+    /// cells, which are 170 to 190 columns of dots with the braille marker.
+    /// The first time label below the line holds 3 characters at least, so
+    /// the column holds 2 cells at least (ADR 0161 in `docs/contributor/adr`).
     #[test]
     fn a_chart_with_a_round_step_asks_for_the_columns_of_its_plot() {
         let jobs = two_forms_of_the_step();
@@ -2639,7 +2673,7 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
             PanelJob::Ask(queries) => queries.plot_dots,
             PanelJob::Skip(_) => panic!("The runtime must ask about this panel."),
         };
-        assert_eq!(plot_dots(&jobs[0]), Some((170, 186)));
+        assert_eq!(plot_dots(&jobs[0]), Some((170, 190)));
     }
 
     /// Returns the jobs of a dashboard of six charts.
@@ -2688,8 +2722,8 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
             PanelJob::Ask(queries) => queries.plot_dots,
             PanelJob::Skip(_) => panic!("The runtime must ask about this panel."),
         };
-        assert_eq!(plot_dots(&jobs[0]), Some((170, 186)), "no form");
-        assert_eq!(plot_dots(&jobs[1]), Some((170, 186)), "full");
+        assert_eq!(plot_dots(&jobs[0]), Some((170, 190)), "no form");
+        assert_eq!(plot_dots(&jobs[1]), Some((170, 190)), "full");
         for (job, form) in jobs[2..5]
             .iter()
             .zip(["inside", "inside right", "inside, no time axis"])
@@ -2720,11 +2754,12 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         runtime.panel_jobs(Kept::Answers)
     }
 
-    /// ADR 0142 in `docs/contributor/adr`: the time labels in the line of the
-    /// axis of time change no column of the plot. The runtime therefore asks
-    /// for the counts of the columns of the labels below the line.
+    /// ADR 0161 in `docs/contributor/adr`: a chart with the time labels in the
+    /// line counts no time label in its label column. The label `0` holds 1
+    /// cell, so the plot of the form `full` holds 85 to 96 cells: 170 to 192
+    /// columns of dots.
     #[test]
-    fn a_chart_with_the_time_labels_in_the_line_asks_for_the_columns_of_the_same_plot() {
+    fn a_chart_with_the_time_labels_in_the_line_asks_for_a_label_column_of_1_cell_or_more() {
         let jobs = jobs_of_charts(&[
             "step = \"round\"",
             "step = \"round\"\ntime_labels = \"in the line\"",
@@ -2735,10 +2770,59 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
             PanelJob::Ask(queries) => queries.plot_dots,
             PanelJob::Skip(_) => panic!("The runtime must ask about this panel."),
         };
-        assert_eq!(plot_dots(&jobs[0]), Some((170, 186)), "full, below");
-        assert_eq!(plot_dots(&jobs[1]), Some((170, 186)), "full, in the line");
+        assert_eq!(plot_dots(&jobs[0]), Some((170, 190)), "full, below");
+        assert_eq!(plot_dots(&jobs[1]), Some((170, 192)), "full, in the line");
         assert_eq!(plot_dots(&jobs[2]), Some((196, 196)), "inside, below");
         assert_eq!(plot_dots(&jobs[3]), Some((196, 196)), "inside, in the line");
+    }
+
+    /// ADR 0161 in `docs/contributor/adr`: a panel that states `label_width`
+    /// plans that width. The runtime reads it as the narrowest column, and as
+    /// the widest column when it is wider than 12 cells. A chart with the time
+    /// labels below the line still holds 2 cells at least.
+    #[test]
+    fn a_chart_that_states_a_label_width_asks_for_the_columns_of_each_width_that_it_can_take() {
+        let jobs = jobs_of_charts(&[
+            "step = \"round\"\nlabel_width = 20",
+            "step = \"round\"\nlabel_width = 5\ntime_labels = \"in the line\"",
+            "step = \"round\"\nlabel_width = 1",
+        ]);
+        let plot_dots = |job: &PanelJob| match job {
+            PanelJob::Ask(queries) => queries.plot_dots,
+            PanelJob::Skip(_) => panic!("The runtime must ask about this panel."),
+        };
+        assert_eq!(plot_dots(&jobs[0]), Some((154, 154)), "20 cells");
+        assert_eq!(plot_dots(&jobs[1]), Some((170, 184)), "5 cells in the line");
+        assert_eq!(
+            plot_dots(&jobs[2]),
+            Some((170, 190)),
+            "1 cell below the line"
+        );
+    }
+
+    /// A stack of `align = "column"` gives each chart of a column the widest
+    /// width of the stack. The runtime therefore reads the widest
+    /// `label_width` that the dashboard states as the widest column.
+    #[test]
+    fn a_chart_of_a_stack_asks_for_the_columns_of_the_widest_stated_width() {
+        let text = "title = \"t\"\nalign = \"column\"\n[source.one]\nkind = \"testdata\"\n\
+                    [[panel]]\ntitle = \"a\"\nkind = \"timeseries\"\nlabel_width = 20\n\
+                    grid = { x = 0, y = 0, w = 24, h = 8 }\n\
+                    [[panel.target]]\nsource = \"one\"\nexpr = \"sine\"\n\
+                    [[panel]]\ntitle = \"b\"\nkind = \"timeseries\"\nstep = \"round\"\n\
+                    grid = { x = 0, y = 8, w = 24, h = 8 }\n\
+                    [[panel.target]]\nsource = \"one\"\nexpr = \"sine\"\n";
+        let dashboard = Dashboard::from_toml(text).expect("The dashboard must be correct.");
+        let runtime = tokio::runtime::Runtime::new().expect("The test needs a runtime.");
+        let mut runtime =
+            DashboardRuntime::new(dashboard, Registry::new(), runtime.handle().clone())
+                .expect("The runtime must start.");
+        runtime.set_panel_area(Size::new(100, 60));
+        let jobs = runtime.panel_jobs(Kept::Answers);
+        let PanelJob::Ask(queries) = &jobs[1] else {
+            panic!("The runtime must ask about this panel.");
+        };
+        assert_eq!(queries.plot_dots, Some((154, 190)));
     }
 
     #[test]

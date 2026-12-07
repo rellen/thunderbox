@@ -805,10 +805,14 @@ fn a_chart_that_states_no_stack_draws_the_buffer_that_it_drew_before() {
     // The picture of the default chart of two series, with the colour of each
     // cell. The two series overlap, and ADR 0096 chooses the owner of each
     // cell. The code before the stacked chart drew these cells.
+    // The picture holds the columns of a label column of 6 cells, the width of
+    // a number with no unit. The axis from 0 to 100 now plans the 3 cells of
+    // `100` (ADR 0161 in docs/contributor/adr), so the chart states 6 cells.
     let panel = TimeSeriesPanel::new("cpu", PanelData::Frames(&f), &theme)
         .options(percent())
         .show_legend(false)
-        .stack_series(false);
+        .stack_series(false)
+        .label_width(6);
     let buf = render(&panel, 30, 9);
     let (columns, _) = plot_of(&buf);
     let picture: Vec<String> = columns

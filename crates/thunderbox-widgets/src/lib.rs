@@ -73,6 +73,7 @@ mod legend;
 mod linemarker;
 mod marker;
 mod panel;
+mod plan;
 mod row;
 mod smallchart;
 mod stat;

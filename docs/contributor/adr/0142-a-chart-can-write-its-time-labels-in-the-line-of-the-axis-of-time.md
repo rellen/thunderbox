@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted. [ADR 0149](0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md) replaces the rule for the kinds of panel that read the field `time_labels`. [ADR 0164](0164-the-field-axis-sets-the-value-axis-alone-and-the-field-time-labels-sets-the-time-axis.md) replaces rules 1, 2, and 3. |
+| Status | Accepted. [ADR 0149](0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md) replaces the rule for the kinds of panel that read the field `time_labels`. [ADR 0164](0164-the-field-axis-sets-the-value-axis-alone-and-the-field-time-labels-sets-the-time-axis.md) replaces rules 1, 2, and 3. [ADR 0161](0161-the-label-column-of-a-chart-takes-a-width-that-is-planned-ahead.md) replaces the rule for the label column of a chart with the time labels in the line. |
 | Recorded | 2026-12-03 |
 | Source | new |
 | Code | `TimeLabelPlace`, `ChartAxis::draws_the_axis_of_time`, the field `Panel::time_labels`, and the two checks of `Dashboard::validate` in `crates/thunderbox-core/src/dashboard.rs`; `TimeSeriesPanel::time_label_place`, `labels_in_the_line`, `parts_with_labels`, `parts_inside`, `ChartParts::chart`, `ChartParts::draw_ends`, `ChartParts::draw_in_the_line`, and `places_in_the_line` in `crates/thunderbox-widgets/src/timeseries.rs`; one line of `crates/thunderbox-dashboard/src/view.rs`; `crates/thunderbox/src/default.toml` |

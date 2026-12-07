@@ -83,6 +83,7 @@ A strip panel reads these fields of the table `[[panel]]`:
 | `[[panel.chart]]` | The charts, from the top of the panel to the bottom. The panel needs one chart or more. |
 | `axis` | The form of the value axis of every chart. It does not set the time axis. The page [Time series panel](timeseries.md#axes-inside-the-plot) states the forms. |
 | `value_labels` | The side of the label column where the value labels of every chart stand. |
+| `label_width` | The width of the label column of every chart, as a count of cells from 1 to 32. A chart cannot state this field. The section [Label column](#label-column) states the rules. |
 | `time_labels` | The time axis under the last chart: `"below"`, `"in the line"`, or `"none"`. The default is `"below"` for every value of `axis`. |
 | `step` | The width of one step of the grid of time of every chart. |
 | `marker` | The marker of every chart. The key `m` does not change a marker that the panel states. |
@@ -185,11 +186,41 @@ A header never draws the marks with no names. The rules of the total:
 
 ## Label column
 
-The panel measures the labels of each chart that holds a series, and it gives
-the widest width to every chart. The measure counts the widest label that the
-unit of a chart can write, and the first label of the axis of time. The line
-of each value axis then stands in the same column. The table below gives the
-width of some units:
+Each chart plans the width of its labels before the data arrives, by the rules
+of the time series panel. The page
+[Time series panel](timeseries.md#the-label-column) states them: the field
+`label_width`, then a known range of the axis, then the widest label of the
+unit. The panel takes the widest planned width of the charts that it draws, and
+it gives that width to every chart. The line of each value axis then stands in
+the same column, and the widest label starts in the first cell inside the
+border. No width comes from the values that a chart holds now, so the line
+never moves while the data changes.
+
+These rules hold for the panel:
+
+- A chart that does not fit gives no width. The set of the charts that the
+  panel draws depends on the height of the panel, and not on the data. A panel
+  that grows by some rows can show one more chart, and the column can then
+  take the width of that chart.
+- A panel that states `label_width` gives that width to every chart that it
+  draws. A label that is wider shows the symbol `—` in place of its number.
+- With the time labels below the line, the column also holds the first time
+  label under the last chart, less one cell. With the time labels in the line,
+  or with no time labels, it holds no time label.
+- A chart with no series that stays writes blank labels. It gives the column
+  no width of its own.
+
+The table below gives the planned width of the charts of the built-in panel
+`memory` over the data source `testdata`. That data source declares the
+smallest value 0 for each signal.
+
+| chart | known range | widest label | cells |
+|---|---|---|---|
+| `ram` | 0 to the total memory of 16 Gi | `16Gi` | 4 |
+| `swap` | 0 to the swap total of 4 Gi | `4Gi` | 3 |
+| `pressure` | 0 to 100 | `100%` | 4 |
+
+A chart with no known range takes the widest label of its unit:
 
 | unit of the chart | widest label | cells |
 |---|---|---|

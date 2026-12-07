@@ -454,12 +454,18 @@ fn the_labels_in_the_line_hold_the_texts_of_the_labels_below_the_line_in_each_mo
             ),
         ];
         for (what, window, mode, step) in modes {
+            // A clock label in the line takes no cell of the label column. The
+            // plot in the line can then hold more columns than the plot below
+            // the line (ADR 0161 in `docs/contributor/adr`). A round step then
+            // names other moments. Both charts therefore state one width
+            // of the label column, and both plots hold the same columns.
             let [below, in_line] = both_label_rows(
                 &|| {
                     TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme)
                         .window(window)
                         .time_labels(mode)
                         .step(step)
+                        .label_width(8)
                 },
                 form,
             );
@@ -647,8 +653,15 @@ fn a_panel_that_states_the_labels_below_the_line_draws_the_chart_of_today() {
     }
 }
 
+/// The first time label of a chart with the labels below the line stands
+/// below the label column. A first time label in the line stands to the right
+/// of the corner. The label column of a chart with the labels in the line
+/// therefore holds the labels of the axis of values alone. The charts of this
+/// test declare no limit, so the labels take the width of the format: 4
+/// cells for `percent` and 8 cells for `bytes`. ADR 0161 in
+/// `docs/contributor/adr` replaces rule 15 of ADR 0142 with this rule.
 #[test]
-fn the_place_changes_no_measurement_of_the_label_column_and_no_column_of_the_plot() {
+fn the_labels_in_the_line_leave_the_label_column_to_the_labels_of_the_axis_of_values() {
     let theme = Theme::default();
     let percent = wave(T - 300_000, T);
     let mut bytes = wave(T - 300_000, T);
@@ -659,7 +672,7 @@ fn the_place_changes_no_measurement_of_the_label_column_and_no_column_of_the_plo
         now: T,
     };
     let area = Rect::new(0, 0, 60, 10);
-    for frames in [&percent, &bytes] {
+    for (frames, values) in [(&percent, 4), (&bytes, 8)] {
         for mode in [TimeLabels::FromNow, TimeLabels::Clock] {
             for step in [StepWidth::Exact, StepWidth::Round] {
                 let make = |place: TimeLabelPlace| {
@@ -671,26 +684,22 @@ fn the_place_changes_no_measurement_of_the_label_column_and_no_column_of_the_plo
                 };
                 let (below, in_line) =
                     (make(TimeLabelPlace::Below), make(TimeLabelPlace::InTheLine));
-                let what = format!("{mode:?} {step:?}");
-                assert_eq!(
-                    in_line.measure_label_width(),
-                    below.measure_label_width(),
-                    "{what}"
-                );
-                assert_eq!(
-                    in_line.measure_label_width_in(area),
-                    below.measure_label_width_in(area),
-                    "{what}"
-                );
-                // The corner stands in the column of the value axis, so the
-                // plot starts in the same column.
+                let what = format!("{mode:?} {step:?} {values}");
                 let corner = |buf: &Buffer| {
                     (0..buf.area.width)
                         .find(|&x| (0..buf.area.height).any(|y| buf[(x, y)].symbol() == "└"))
                 };
                 let (a, b) = (draw(&below, 60, 10), draw(&in_line, 60, 10));
-                assert!(corner(&a).is_some(), "{what}");
-                assert_eq!(corner(&b), corner(&a), "{what}");
+                assert_eq!(in_line.measure_label_width(), values, "{what}");
+                assert_eq!(in_line.measure_label_width_in(area), values, "{what}");
+                assert_eq!(corner(&b), Some(1 + values), "{what}");
+                let first = labels_of(&row_text(&a, 8))[0].chars().count() as u16;
+                let need = values.max(first - 1);
+                assert_eq!(below.measure_label_width_in(area), need, "{what}");
+                assert_eq!(corner(&a), Some(1 + need), "{what}");
+                if mode == TimeLabels::Clock && values == 4 {
+                    assert!(need > values, "{what}: a clock label needs 7 cells.");
+                }
             }
         }
     }

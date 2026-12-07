@@ -142,15 +142,18 @@ impl<'a> StripChart<'a> {
 ///   of the chart, and the name and the newest value of each series. A row
 ///   with no room for the names holds the title, the total, and the top of
 ///   the axis.
-/// - The line of the value axis of every chart stands in one column. The
-///   panel measures the labels of every chart, and it gives the widest width
-///   to each chart.
+/// - The line of the value axis of every chart stands in one column. Each
+///   chart plans the width of its labels before the data arrives. The panel
+///   takes the widest planned width of the charts that it draws, and it gives
+///   that width to each chart. The widest label then starts in the first cell
+///   inside the border.
 /// - Only the last chart that the panel shows draws the axis of time.
 /// - The panel shows the first charts that fit. The rows that remain go to
 ///   the charts in the ratio of their weights. A note on the bottom border
 ///   counts the charts that do not fit.
 ///
-/// ADR 0149 in `docs/contributor/adr` states each rule.
+/// ADR 0149 in `docs/contributor/adr` states each rule. ADR 0161 replaces its
+/// rule for the width of the label column.
 ///
 /// # Examples
 ///
@@ -312,9 +315,14 @@ impl<'a> StripPanel<'a> {
 
     /// States the width of the label column of every chart.
     ///
-    /// The panel measures its own charts, and it takes the widest
-    /// measurement. A caller that draws a stack of panels states a wider width
-    /// here. [`TimeSeriesPanel::label_width`] states the rule of a stack.
+    /// A panel that states no width takes the widest planned width of the
+    /// charts that it draws. A panel that states a width gives it to each
+    /// chart, in place of the width that the chart plans. A chart that writes
+    /// its time labels below the line still adds the room of its first time
+    /// label. A dashboard states the width with the field `label_width`, and a
+    /// caller that draws a stack of panels states a wider width here.
+    /// [`TimeSeriesPanel::label_width`] states each rule. ADR 0161 in
+    /// `docs/contributor/adr` records them.
     pub fn label_width(mut self, width: u16) -> Self {
         self.label_width = Some(width);
         self
@@ -323,21 +331,48 @@ impl<'a> StripPanel<'a> {
     /// Returns the width that the labels of the charts need at the left edge,
     /// for a panel that fills `area`.
     ///
-    /// The width is the widest measurement of the charts that hold a series.
-    /// The panel also measures a chart that does not fit, so the width does
-    /// not change with the height of the panel.
-    /// [`TimeSeriesPanel::measure_label_width_in`] measures each chart. The method returns 0 for a panel that draws a message, and for
-    /// the forms of the axes inside the plot.
+    /// The width is the widest measurement of the charts that the panel draws
+    /// in `area`. A chart that does not fit gives the width nothing. The set
+    /// of the charts that the panel draws depends on the height of the panel,
+    /// and not on the values of the data.
+    /// [`TimeSeriesPanel::measure_label_width_in`] measures each chart, and it
+    /// reads the planned width of the chart. The method returns 0 for a panel
+    /// that draws a message, and for the forms of the axes inside the plot.
+    /// ADR 0161 in `docs/contributor/adr` records the rule.
     pub fn measure_label_width_in(&self, area: Rect) -> u16 {
         let block = panel_block(self.title, self.theme, self.focused, area.width);
         let inner = block.inner(area);
         let frames = self.frames_of_charts();
+        let charts = self.charts_of(&frames);
+        self.layout(&charts, inner)
+            .map_or(0, |layout| widest_in(&charts, layout.shown(), inner))
+    }
+
+    /// Returns the time series panel of each chart, in the order of the panel.
+    fn charts_of<'p>(&'p self, frames: &'p [Vec<Frame>]) -> Vec<TimeSeriesPanel<'p>> {
         self.charts
             .iter()
-            .zip(&frames)
-            .map(|(chart, frames)| self.chart(chart, frames).measure_label_width_in(inner))
-            .max()
-            .unwrap_or(0)
+            .zip(frames)
+            .map(|(chart, frames)| self.chart(chart, frames))
+            .collect()
+    }
+
+    /// Returns the charts that the panel draws in the area `inner`, and the
+    /// rows of each. The method returns `None` when no chart holds a series,
+    /// because the panel then writes `no data`.
+    fn layout(&self, charts: &[TimeSeriesPanel<'_>], inner: Rect) -> Option<Layout> {
+        let holds: Vec<bool> = charts.iter().map(TimeSeriesPanel::holds_a_series).collect();
+        if !holds.contains(&true) {
+            return None;
+        }
+        // A chart with no series leaves when the panel states so. It then
+        // counts in no note, because it does not wait for room.
+        let present: Vec<usize> = (0..charts.len())
+            .filter(|&k| holds[k] || self.empty_chart == EmptyChart::Stays)
+            .collect();
+        let weights: Vec<u16> = present.iter().map(|&k| self.charts[k].weight).collect();
+        let rows = rows(inner.height, &weights, self.time_rows());
+        Some(Layout { present, rows })
     }
 
     /// Returns the frames of each chart, in the order of the targets of the
@@ -383,6 +418,12 @@ impl<'a> StripPanel<'a> {
             .time_label_place(self.time_label_place)
             .clock(self.clock)
             .step(self.step);
+        // A width that the panel states replaces the width that each chart
+        // plans (ADR 0161 in docs/contributor/adr).
+        let panel = match self.label_width {
+            Some(width) => panel.label_width(width),
+            None => panel,
+        };
         match self.window {
             Some(window) => panel.window(window),
             None => panel,
@@ -399,6 +440,36 @@ impl<'a> StripPanel<'a> {
             TimeLabelPlace::Hidden => 0,
         }
     }
+}
+
+/// The charts that a strip panel draws in one area.
+struct Layout {
+    /// The index of each chart that keeps its rows, in the order of the panel.
+    /// The panel draws the first of them, as many as `rows` holds.
+    present: Vec<usize>,
+    /// The rows of each chart that the panel draws, and of the axis of time.
+    rows: Rows,
+}
+
+impl Layout {
+    /// Returns the index of each chart that the panel draws.
+    fn shown(&self) -> &[usize] {
+        &self.present[..self.rows.plots.len()]
+    }
+}
+
+/// Returns the widest measurement of the label column of the charts `shown`.
+///
+/// Every chart measures in the same area, so a round step names the same
+/// first moment in each of them. A chart that the panel does not draw gives
+/// no width. No empty cell then stands at the left of the widest label that
+/// the panel draws (ADR 0161 in `docs/contributor/adr`).
+fn widest_in(charts: &[TimeSeriesPanel<'_>], shown: &[usize], inner: Rect) -> u16 {
+    shown
+        .iter()
+        .map(|&k| charts[k].measure_label_width_in(inner))
+        .max()
+        .unwrap_or(0)
 }
 
 /// The rows that a strip panel gives to the charts that it shows.
@@ -591,37 +662,21 @@ impl Widget for &StripPanel<'_> {
             return render_message(block, message, style, area, buf);
         }
         let frames = self.frames_of_charts();
-        let charts: Vec<TimeSeriesPanel<'_>> = self
-            .charts
-            .iter()
-            .zip(&frames)
-            .map(|(chart, frames)| self.chart(chart, frames))
-            .collect();
-        let holds: Vec<bool> = charts.iter().map(TimeSeriesPanel::holds_a_series).collect();
-        if !holds.contains(&true) {
-            return render_message(block, NO_DATA, self.theme.muted, area, buf);
-        }
-        // A chart with no series leaves when the panel states so. It then
-        // counts in no note, because it does not wait for room.
-        let present: Vec<usize> = (0..charts.len())
-            .filter(|&k| holds[k] || self.empty_chart == EmptyChart::Stays)
-            .collect();
+        let charts = self.charts_of(&frames);
         let inner = block.inner(area);
-        // Every chart measures in the same area, so a round step names the
-        // same first moment in each of them.
-        let width = self.label_width.unwrap_or_else(|| {
-            present
-                .iter()
-                .map(|&k| charts[k].measure_label_width_in(inner))
-                .max()
-                .unwrap_or(0)
-        });
-        let weights: Vec<u16> = present.iter().map(|&k| self.charts[k].weight).collect();
-        let rows = rows(inner.height, &weights, self.time_rows());
+        let Some(layout) = self.layout(&charts, inner) else {
+            return render_message(block, NO_DATA, self.theme.muted, area, buf);
+        };
+        // The panel takes the widest planned width of the charts that it
+        // draws. A width that the panel states reaches each chart through
+        // `StripPanel::chart`. Each chart still adds the room of its first
+        // time label below the line (ADR 0161 in docs/contributor/adr).
+        let width = widest_in(&charts, layout.shown(), inner);
+        let Layout { present, rows } = layout;
+        let shown = rows.plots.len();
         block.render(area, buf);
         let (start, line) = columns(inner, width, self.axis);
         let mut y = inner.y;
-        let shown = rows.plots.len();
         for (place, (&k, &plot)) in present.iter().zip(&rows.plots).enumerate() {
             let last = place + 1 == shown;
             self.draw_header(

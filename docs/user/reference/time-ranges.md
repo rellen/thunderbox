@@ -202,8 +202,10 @@ a refresh, because the window does not change.
 - Each label takes the offset of its own moment. An axis that holds a change of
   the offset can therefore show one time of day at two labels.
 - A live range and a following range keep the labels that state a distance.
-- The column of labels at the left edge of a held chart is wider. The label
-  `14:00:00` holds more characters than the label `-2m` does.
+- The column of labels at the left edge of a held chart is wider when the chart
+  writes its time labels below the line. The label `14:00:00` holds more
+  characters than the label `-2m` does. A chart that writes its time labels in
+  the line keeps the width of its value labels.
 
 ## Clock of a dashboard
 

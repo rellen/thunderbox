@@ -328,9 +328,11 @@ impl DashboardView {
     /// inside the plot has no label column, and its measurement is 0. It therefore
     /// widens no other panel (ADR 0126 in `docs/contributor/adr`).
     ///
-    /// A strip panel measures each of its charts, and it reports the widest
-    /// width. It then takes the width of its stack, as a time series panel
-    /// does (ADR 0149 in `docs/contributor/adr`).
+    /// A strip panel measures each chart that it draws, and it reports the
+    /// widest width. It then takes the width of its stack, as a time series
+    /// panel does (ADR 0149 and ADR 0161 in `docs/contributor/adr`). A panel
+    /// that states the field `label_width` reports that width, so a stack is
+    /// never narrower than the width that one of its panels states.
     fn label_widths(
         &self,
         dashboard: &Dashboard,
@@ -427,7 +429,11 @@ impl DashboardView {
         if !snapshot.range.moves_with_the_clock() {
             chart = chart.time_labels(TimeLabels::Clock).clock(clock);
         }
-        if let Some(width) = label_width {
+        // The width of a stack wins over the width that the panel states,
+        // because the stack measured that width too. A panel that states the
+        // field `label_width` gives the chart that width (ADR 0161 in
+        // docs/contributor/adr).
+        if let Some(width) = label_width.or(panel.label_width) {
             chart = chart.label_width(width);
         }
         chart
@@ -470,6 +476,12 @@ impl DashboardView {
         // states.
         if !snapshot.range.moves_with_the_clock() {
             strip = strip.time_labels(TimeLabels::Clock).clock(clock);
+        }
+        // A panel that states the field `label_width` gives each chart that
+        // width. The width of a stack replaces it in `render_panel` (ADR 0161
+        // in docs/contributor/adr).
+        if let Some(width) = panel.label_width {
+            strip = strip.label_width(width);
         }
         strip
     }

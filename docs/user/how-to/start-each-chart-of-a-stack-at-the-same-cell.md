@@ -2,9 +2,9 @@
 
 This guide makes the charts of a stack start at the same cell. A stack is the
 set of panels that hold the same columns of the grid, one above another. Each
-chart keeps a column for the labels of its values at its left edge, and each
-chart measures that column from its own labels. Two charts of a stack can
-therefore start at different cells.
+chart keeps a column for the labels of its values at its left edge. Each chart
+plans the width of that column from its own unit and range. Two charts of a
+stack can therefore start at different cells.
 
 ![Two charts stand in one column, under no rule. The two charts start at different cells.](../../media/stack_none.gif)
 
@@ -37,10 +37,12 @@ the same column on both axes of time.
 - Two charts with a different `x` or a different `w` keep their own
   measurements.
 - A chart gives no more than a third of its width to the labels.
-- The width of each label column comes from the unit of its panel. The widest
-  width of a stack is the width of the stack. The page
+- Each chart plans the width of its label column before the data arrives: from
+  the field `label_width`, from the range of its axis when both ends are known,
+  or from the unit of its panel. The widest width of a stack is the width of
+  the stack. The page
   [The time series panel](../reference/panels/timeseries.md#the-label-column)
-  gives the widths.
+  gives the rules.
 - The field `value_labels` of a panel chooses the side of the label column where
   the labels of the values stand. Both values give the chart the same width, so
   the rule keeps each chart at the same cell under both values.

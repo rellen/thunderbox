@@ -743,11 +743,17 @@ fn the_percentile_never_puts_the_top_above_the_top_of_a_chart_with_no_percentile
             frame_of(vec![ramp("rx", false), ramp("tx", true)]),
         ),
     ] {
+        // A chart whose top follows a percentile plans the width of the
+        // format. A diverging chart that declares the end of each side plans
+        // the width of its texts (ADR 0161 in docs/contributor/adr).
+        // Both charts state the width of the format, so the test compares the
+        // top and the plot alone.
         let chart = |percentile: Option<f64>| {
             draw(
                 &TimeSeriesPanel::new("network", PanelData::Frames(&frames), &theme)
                     .window(window())
-                    .max_percentile(percentile),
+                    .max_percentile(percentile)
+                    .label_width(10),
             )
         };
         let buf = chart(Some(90.0));

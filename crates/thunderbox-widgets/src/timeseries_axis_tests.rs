@@ -2,8 +2,10 @@
 //!
 //! ADR 0113 in `docs/contributor/adr` records the rules. A chart with no stated
 //! limit takes round ends, so its axis changes only when the data passes a
-//! round number. The column of the labels has one width. That width depends on
-//! the unit and on the form of the number, and not on the labels of one frame.
+//! round number. The column of the labels has one width. The frames of these
+//! tests declare no limit. That width therefore depends on the unit and on the
+//! form of the number, and not on the labels of one frame. ADR 0161 states the
+//! rules of the width, and `timeseries_plan_tests.rs` holds their tests.
 
 use super::*;
 use thunderbox_core::{Field, Frame, Gradient, Scale, StepWidth, TimeWindow};
@@ -287,15 +289,6 @@ fn the_label_column_of_a_unit_holds_the_width_of_its_widest_label() {
             value_labels(&buf)
         );
     }
-}
-
-#[test]
-fn a_label_that_is_wider_than_the_column_shows_whole() {
-    let buf = drawn("percent", 1500.0, PanelOptions::default());
-    let labels = value_labels(&buf);
-    assert_eq!(labels[0], "2000%", "{labels:?}");
-    // The column takes the width of the label of 5 cells.
-    assert_eq!(axis_column(&buf), 6);
 }
 
 #[test]

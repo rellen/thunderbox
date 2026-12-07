@@ -79,11 +79,15 @@ fn frames_of(series: &[Vec<Sample>]) -> (Vec<Frame>, TimeWindow) {
 fn small_chart(marker: Marker, series: &[Vec<Sample>], filled: bool) -> Buffer {
     let theme = Theme::default();
     let (frames, window) = frames_of(series);
+    // The pictures of these tests need a plot of 12 columns, and so a label
+    // column of 6 cells. The labels `0` to `4` plan 1 cell (ADR 0161 in
+    // docs/contributor/adr), so the chart states the 6 cells.
     let panel = TimeSeriesPanel::new("p", PanelData::Frames(&frames), &theme)
         .options(options(5))
         .marker(marker)
         .filled(filled)
-        .window(window);
+        .window(window)
+        .label_width(6);
     let area = Rect::new(0, 0, 21, 9);
     let mut buf = Buffer::empty(area);
     (&panel).render(area, &mut buf);

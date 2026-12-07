@@ -4,6 +4,7 @@
 //! in the same column of the terminal, whatever the widths of the labels. ADR 0149 in `docs/contributor/adr` records each rule.
 
 use super::*;
+use crate::MISSING;
 use crate::legend::MARK;
 use ratatui_core::layout::Position;
 use ratatui_core::style::Color;
@@ -262,6 +263,14 @@ fn the_line_of_each_value_axis_stands_in_one_column_on_the_full_screen() {
     }
 }
 
+/// Returns the widest planned width of the charts of [`three_widths`] that a
+/// panel of `h` rows draws. The charts plan 4, 7, and 9 cells, and the panel
+/// draws the first charts that fit (ADR 0161 in `docs/contributor/adr`).
+fn three_widths_in(h: u16) -> u16 {
+    let shown = rows(h - 2, &[1, 1, 1], 2).plots.len();
+    [4, 7, 9][..shown].iter().copied().max().unwrap_or(0)
+}
+
 #[test]
 fn the_line_of_each_value_axis_stands_in_one_column_at_each_size() {
     for w in [16, 24, 36, 60, 90] {
@@ -270,7 +279,7 @@ fn the_line_of_each_value_axis_stands_in_one_column_at_each_size() {
             let inner = w - 2;
             assert_eq!(
                 one_column(&buf, &format!("{w} by {h}")),
-                1 + 9.min(inner / 3),
+                1 + three_widths_in(h).min(inner / 3),
                 "{w} by {h}"
             );
         }
@@ -1486,7 +1495,7 @@ fn the_text_of_a_strip_of_three_charts_shows_one_column_for_the_value_axes() {
         println!("{w} by {h}:\n{}\n", rows_of(&buf).join("\n"));
         assert_eq!(
             one_column(&buf, &format!("{w} by {h}")),
-            1 + 9.min((w - 2) / 3)
+            1 + three_widths_in(h).min((w - 2) / 3)
         );
     }
 }
@@ -1706,4 +1715,165 @@ fn the_clock_labels_of_the_axis_of_time_take_the_clock_of_the_panel() {
         "{}",
         text(ClockZone::Local(&zone))
     );
+}
+
+/// Returns the frames of three charts of three planned widths.
+///
+/// - `share` declares 0 and 100, so its chart plans the 4 cells of `100%`.
+/// - `swap` declares 0 and 4 gibibytes, so its chart plans the 3 cells of
+///   `4Gi` in the short form.
+/// - `rate` declares no end, so its chart plans the 9 cells of `999.9Mi/s`,
+///   the widest label of the short form of a rate.
+fn planned() -> Memory {
+    let declared = |name: &str, max: f64| FieldConfig {
+        min: Some(0.0),
+        ..unit_max(name, max)
+    };
+    Memory {
+        frames: vec![
+            series("share", declared("percent", 100.0), |s| {
+                10.0 + (s % 50) as f64
+            }),
+            series("swap", declared("bytes", 4.0 * GI), |_| 1.1 * GI),
+            series("rate", unit("bytes/s"), |s| 1000.0 + s as f64),
+        ],
+        targets: vec![Some("share"), Some("swap"), Some("rate")],
+    }
+}
+
+/// Returns a strip panel of the charts `charts` over the frames `memory`.
+fn planned_panel<'p>(
+    memory: &'p Memory,
+    charts: &'p [StripChart<'p>],
+    theme: &'p Theme,
+) -> StripPanel<'p> {
+    StripPanel::new("memory", PanelData::Frames(&memory.frames), theme)
+        .charts(charts)
+        .targets(&memory.targets)
+        .window(window_at(T))
+}
+
+/// The panel takes the widest planned width of the charts that it draws. A
+/// chart that does not fit gives no width, so no empty cell stands at the left
+/// of the widest label that the panel draws. ADR 0161 in
+/// `docs/contributor/adr` records the rule.
+#[test]
+fn the_panel_takes_the_widest_planned_width_of_the_charts_that_it_draws() {
+    let memory = planned();
+    let theme = Theme::default();
+    let charts = [
+        StripChart::new("pressure", &["share"]),
+        StripChart::new("swap", &["swap"]).options(short()),
+        StripChart::new("rate", &["rate"]).options(short()),
+    ];
+    // The heights of 16, 9, and 7 rows show three charts, two charts, and one
+    // chart. The rate does not fit at 9 rows and at 7 rows.
+    for (h, line, shown) in [(16, 10, 3), (9, 5, 2), (7, 5, 1)] {
+        let buf = draw_with(&memory, &charts, 60, h, |panel| panel);
+        let rows = rows_of(&buf);
+        let headers = ["pressure", "swap ", "rate "]
+            .iter()
+            .filter(|title| rows.iter().any(|row| row.contains(&format!("│{title}"))))
+            .count();
+        assert!(headers <= shown, "{h} rows. {rows:#?}");
+        assert_eq!(one_column(&buf, &format!("{h} rows")), line, "{rows:#?}");
+        let measured =
+            planned_panel(&memory, &charts, &theme).measure_label_width_in(Rect::new(0, 0, 60, h));
+        assert_eq!(measured + 1, line, "The measurement at {h} rows.");
+    }
+    assert!(
+        rows_of(&draw_with(&memory, &charts, 60, 9, |panel| panel))
+            .iter()
+            .any(|row| row.starts_with("│100%│")),
+        "The widest label starts in the first cell inside the border."
+    );
+}
+
+/// The first chart plans the widest width. A panel that shows that chart
+/// alone takes its width, and a later chart of a narrower width that does not
+/// fit changes nothing.
+#[test]
+fn a_chart_that_does_not_fit_gives_no_width_to_the_label_column() {
+    let memory = planned();
+    let charts = [
+        StripChart::new("rate", &["rate"]).options(short()),
+        StripChart::new("swap", &["swap"]).options(short()),
+    ];
+    let one = draw_with(&memory, &charts, 60, 7, |panel| panel);
+    assert_eq!(one_column(&one, "the rate alone"), 10);
+    let charts = [
+        StripChart::new("swap", &["swap"]).options(short()),
+        StripChart::new("rate", &["rate"]).options(short()),
+    ];
+    let one = draw_with(&memory, &charts, 60, 7, |panel| panel);
+    assert_eq!(one_column(&one, "the swap alone"), 4);
+}
+
+/// A strip that states a width gives it to each chart that it draws. A label
+/// that is wider than that width takes the symbol of a number that a panel
+/// cannot show.
+#[test]
+fn a_stated_width_reaches_each_chart_and_a_wider_label_shows_the_symbol_in_place_of_its_number() {
+    let memory = planned();
+    let charts = [
+        StripChart::new("pressure", &["share"]),
+        StripChart::new("swap", &["swap"]).options(short()),
+    ];
+    let wide = draw_with(&memory, &charts, 60, 16, |panel| panel.label_width(6));
+    assert_eq!(one_column(&wide, "a width of 6"), 7);
+    let narrow = draw_with(&memory, &charts, 60, 16, |panel| panel.label_width(3));
+    assert_eq!(one_column(&narrow, "a width of 3"), 4);
+    let rows = rows_of(&narrow);
+    assert!(
+        rows.iter()
+            .any(|row| row.starts_with(&format!("│  {MISSING}│"))),
+        "The label 100% does not fit 3 cells. {rows:#?}"
+    );
+    assert!(
+        rows.iter().any(|row| row.starts_with("│4Gi│")),
+        "The label 4Gi fits 3 cells. {rows:#?}"
+    );
+}
+
+/// A chart that writes its time labels in the line counts no time label. A
+/// clock label of 8 characters then gives the label column no width.
+#[test]
+fn a_strip_with_clock_labels_in_the_line_counts_no_time_label_in_its_column() {
+    let memory = planned();
+    let shares = [
+        StripChart::new("a", &["share"]),
+        StripChart::new("b", &["share"]),
+    ];
+    let buf = draw_with(&memory, &shares, 60, 16, |panel| {
+        panel
+            .time_labels(TimeLabels::Clock)
+            .time_label_place(TimeLabelPlace::InTheLine)
+    });
+    let cells = axis_cells(&buf);
+    assert!(
+        !cells.is_empty() && cells.iter().all(|(x, _)| *x == 5),
+        "{cells:?}\n{}",
+        rows_of(&buf).join("\n")
+    );
+    let below = draw_with(&memory, &shares, 60, 16, |panel| {
+        panel.time_labels(TimeLabels::Clock)
+    });
+    assert_eq!(one_column(&below, "clock labels below the line"), 8);
+}
+
+/// A chart with no series that stays writes blank labels. It plans no width
+/// for them, and it still counts its first time label below the line. Here
+/// the panel draws that chart alone, and a chart that does not fit holds the
+/// series. The line of the value axis still stands in one column.
+#[test]
+fn a_shown_chart_with_no_series_keeps_the_line_of_its_axis_in_one_column() {
+    let memory = planned();
+    let charts = [
+        StripChart::new("none", &["nothing"]),
+        StripChart::new("pressure", &["share"]),
+    ];
+    let buf = draw_with(&memory, &charts, 60, 7, |panel| panel);
+    let rows = rows_of(&buf);
+    assert!(rows.iter().any(|row| row.contains("no data")), "{rows:#?}");
+    assert_eq!(one_column(&buf, "a chart with no series"), 3, "{rows:#?}");
 }
