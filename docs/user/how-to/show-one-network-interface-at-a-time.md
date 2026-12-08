@@ -24,6 +24,13 @@ The panel now shows that interface alone. Its top border names the interface,
 as in `network · eth0`. Press `Esc` in the menu to close it with no change.
 Choose `all` to show the sum again.
 
+![A dashboard of two panels over test data. The key Tab selects the chart network, and the status row ends with enter group. The key Enter opens a menu of all, eth0, tun0, and wlan0 over the panel. The down arrow moves the cursor to eth0, and the key Enter shows eth0 alone. The menu opens again, and the panel then shows wlan0.](../../media/groups.gif)
+
+In the picture, the top border of the chart reads `network` while the chart
+shows `all`. It reads `network · eth0` after the first choice, and
+`network · wlan0` after the second choice. The legend in the border shows the
+newest value of the interface that the chart shows.
+
 While the menu is open, every other key does nothing, and the status row lists
 the keys of the menu. `Ctrl+C` still stops the program. On the full screen,
 `Enter` opens the menu of the panel on the screen, and the full screen shows

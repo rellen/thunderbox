@@ -46,6 +46,9 @@ own list of keys. The scenes are these:
     zero_refresh    A dashboard that states `refresh = "0s"`.
     max_percentile  Two charts of one rate in a fixed window. The second chart
                     states `max_percentile = 90`, so its spike draws at the top.
+    groups          A chart of the network that states `group_by`. The key
+                    Enter opens the menu of its groups, and the arrows and
+                    Enter choose an interface.
 
 A scene can also hold a dashboard of its own. The script writes that dashboard
 to a file, and it gives the path of that file to the program.
@@ -974,6 +977,63 @@ kind = "testdata"
     )
 )
 
+# The dashboard of the scene `groups`.
+#
+# The chart `network` draws the queries of the network of testdata in the form
+# of the built-in panel `network`: the two sums, and one series for each of
+# three made-up interfaces. It states `group_by = "interface"`, so it first
+# draws the two sums, and the menu of the key Enter lists `all`, `eth0`,
+# `tun0`, and `wlan0`. The stat panel stands at the left, so the key Tab moves
+# the selection to the chart. ADR 0169 in docs/contributor/adr records the
+# rules.
+GROUPS_DASHBOARD = """
+title = "groups"
+refresh = "1s"
+
+[time]
+from = "now-2m"
+to = "now"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "load"
+kind = "stat"
+unit = "percent"
+grid = { x = 0, y = 0, w = 8, h = 10 }
+[[panel.target]]
+source = "test"
+expr = "cpu.user"
+
+[[panel]]
+title = "network"
+kind = "timeseries"
+unit = "bytes/s"
+short = true
+legend = "border"
+group_by = "interface"
+grid = { x = 8, y = 0, w = 16, h = 10 }
+[[panel.target]]
+source = "test"
+expr = "network.rx"
+legend = ["in", "▼"]
+[[panel.target]]
+source = "test"
+expr = "network.tx"
+legend = ["out", "▲"]
+below = true
+[[panel.target]]
+source = "test"
+expr = "network.rx.interfaces"
+legend = ["in", "▼"]
+[[panel.target]]
+source = "test"
+expr = "network.tx.interfaces"
+legend = ["out", "▲"]
+below = true
+"""
+
 # Each scene names a program, a size of terminal, and a list of steps. Each step
 # holds a pause in seconds, and then the keys to send. An empty text means that
 # the script only waits, and lets the program draw by itself.
@@ -1415,15 +1475,15 @@ SCENES = {
         ],
     },
     # This scene gives thunderbox the option `--help`. The program writes the
-    # help text and stops. The help text holds 48 lines, and the row of the key
+    # help text and stops. The help text holds 56 lines, and the row of the key
     # `f` takes two rows of a terminal of 82 columns. The cursor then stands on
-    # one more row, so the terminal holds 50 rows.
+    # one more row, so the terminal holds 58 rows.
     "help": {
         "program": "target/debug/thunderbox",
         "args": ["--help"],
         "dashboard": stack_dashboard(None),
         "cols": 82,
-        "rows": 50,
+        "rows": 58,
         "steps": [
             (2.0, ""),  # The program stops by itself.
         ],
@@ -1490,6 +1550,30 @@ SCENES = {
             # once, so each legend shows its values from the first frame.
             (3.0, ""),
             (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
+        ],
+    },
+    # This scene records the menu of the groups of a chart. The terminal holds
+    # 100 columns, so the status row holds the hint `enter group` after the
+    # list of the keys. The hint `z full screen` needs 107 columns beside it.
+    # The menu lists `all`, `eth0`, `tun0`, and `wlan0`.
+    "groups": {
+        "program": "target/debug/thunderbox",
+        "dashboard": GROUPS_DASHBOARD,
+        "cols": 100,
+        "rows": 18,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so the chart is full from the first frame.
+            (1.5, "\t"),  # Select the chart `network`. The row names the key.
+            (1.2, "\r"),  # Open the menu of the groups.
+            (1.0, "\x1b[B"),  # Move the cursor to `eth0`.
+            (0.8, "\r"),  # Show `eth0`. The top border names it.
+            (2.0, "\r"),  # Open the menu again. The cursor stands on `eth0`.
+            (0.8, "\x1b[B"),  # Move the cursor to `tun0`.
+            (0.6, "\x1b[B"),  # Move the cursor to `wlan0`.
+            (0.8, "\r"),  # Show `wlan0`.
+            (2.0, "q"),  # Open the dialog that asks whether to stop the program.
             (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
