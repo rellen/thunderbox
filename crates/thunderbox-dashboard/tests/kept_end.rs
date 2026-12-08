@@ -321,3 +321,91 @@ fn a_chart_of_a_strip_panel_keeps_its_end_through_the_view() {
         );
     }
 }
+
+/// The dashboard of one time series panel of groups that states the
+/// percentile 90. Each series carries the label `interface`.
+const GROUPS: &str = r#"
+title = "load"
+[source.s]
+kind = "testdata"
+
+[[panel]]
+title = "load"
+kind = "timeseries"
+unit = "percent"
+max_percentile = 90
+group_by = "interface"
+grid = { x = 0, y = 0, w = 24, h = 12 }
+[[panel.target]]
+source = "s"
+expr = "load"
+"#;
+
+/// Returns the snapshot of one set of queries. The panel holds one frame of
+/// each interface, with the percentile 90 that the list names.
+fn interfaces(dashboard: &Dashboard, levels: &[(&str, f64)], refresh: i64) -> Snapshot {
+    let frames: Vec<Frame> = levels
+        .iter()
+        .map(|(name, level)| {
+            let mut frame = frame("load", *level);
+            frame.fields[1]
+                .labels
+                .insert("interface".into(), (*name).into());
+            frame
+        })
+        .collect();
+    Snapshot {
+        panels: vec![PanelState::Ready(Arc::new(frames)); dashboard.panels.len()],
+        range: dashboard.time.clone(),
+        updated_at: Some(NOW + 1000 * refresh),
+        ..Snapshot::default()
+    }
+}
+
+/// A panel of groups keeps the ends of the group that it draws. Another group
+/// starts the chart from the first rule, because its series can lie in
+/// another range. The group `wlan0` holds the percentile 40, which lies
+/// inside the band of the end 60 of the group `eth0`. The kept end would stay
+/// at 60, and the first rule gives 48. ADR 0169 in `docs/contributor/adr`
+/// records the rule.
+#[test]
+fn another_group_starts_the_end_from_the_first_rule() {
+    let dashboard = dashboard(GROUPS);
+    let mut view = DashboardView::new();
+    let levels = [("eth0", 50.0), ("wlan0", 40.0)];
+    view.set_group(0, Some("eth0"));
+    let rows = draw(&view, &dashboard, &interfaces(&dashboard, &levels, 0));
+    assert!(shows(&rows, "60%"), "{}", rows.join("\n"));
+    // A refresh of the same group keeps the end.
+    let calmer = [("eth0", 40.0), ("wlan0", 40.0)];
+    let rows = draw(&view, &dashboard, &interfaces(&dashboard, &calmer, 1));
+    assert!(
+        shows(&rows, "60%") && !shows(&rows, "48%"),
+        "The group eth0 keeps its end.\n{}",
+        rows.join("\n")
+    );
+    view.set_group(0, Some("wlan0"));
+    let rows = draw(&view, &dashboard, &interfaces(&dashboard, &levels, 2));
+    assert!(
+        shows(&rows, "48%") && !shows(&rows, "60%"),
+        "The group wlan0 takes 1.2 times its percentile 40.\n{}",
+        rows.join("\n")
+    );
+    // The group eth0 leaves the answer, and the panel draws the next group.
+    // That group is the group of the ends, so the end stays.
+    view.set_group(0, Some("eth0"));
+    let gone = [("wlan0", 30.0)];
+    let rows = draw(&view, &dashboard, &interfaces(&dashboard, &gone, 3));
+    assert!(
+        shows(&rows, "48%"),
+        "The next group is wlan0, and it keeps its end.\n{}",
+        rows.join("\n")
+    );
+    // The group eth0 returns, so the panel draws another group again.
+    let rows = draw(&view, &dashboard, &interfaces(&dashboard, &levels, 4));
+    assert!(
+        shows(&rows, "60%") && !shows(&rows, "48%"),
+        "The group eth0 starts from the first rule again.\n{}",
+        rows.join("\n")
+    );
+}

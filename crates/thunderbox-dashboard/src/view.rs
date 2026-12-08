@@ -6,11 +6,11 @@ use std::sync::Arc;
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
 use ratatui_core::widgets::Widget;
-use thunderbox_core::{Align, Clock, Dashboard, GridPos, Panel, PanelKind};
+use thunderbox_core::{Align, Clock, Dashboard, Frame, GridPos, Panel, PanelKind, group};
 use thunderbox_widgets::{
-    BarGaugePanel, ClockZone, GaugePanel, GridPanel, GridPart, Marker, PanelData, PanelOptions,
-    RowPanel, StatPanel, StripChart, StripPanel, TablePanel, Theme, TimeLabels, TimeSeriesPanel,
-    TopPanel, Zone, draws_a_panel,
+    BarGaugePanel, ClockZone, GaugePanel, GridPanel, GridPart, GroupMenu, Marker, PanelData,
+    PanelOptions, RowPanel, StatPanel, StripChart, StripPanel, TablePanel, Theme, TimeLabels,
+    TimeSeriesPanel, TopPanel, Zone, draws_a_panel, group_title,
 };
 
 use crate::grid::{hidden, owners, places_of_screen};
@@ -58,6 +58,20 @@ pub struct DashboardView {
     /// The end of each axis of a chart that states `max_percentile`, which
     /// the next frame reads (ADR 0167 in `docs/contributor/adr`).
     kept: KeptAxes,
+    /// The group that the person chose for each panel, by the position of the
+    /// panel. A panel that is not in the map draws the group `all`.
+    groups: BTreeMap<usize, String>,
+    /// The menu of the groups, while it is open.
+    menu: Option<Menu>,
+}
+
+/// The menu of the groups of one panel, while it is open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Menu {
+    /// The position of the panel whose groups the menu lists.
+    panel: usize,
+    /// The group under the cursor. `None` is the group `all`.
+    cursor: Option<String>,
 }
 
 impl Default for DashboardView {
@@ -69,6 +83,8 @@ impl Default for DashboardView {
             focused: true,
             zone: Arc::new(LocalZone::new()),
             kept: KeptAxes::default(),
+            groups: BTreeMap::new(),
+            menu: None,
         }
     }
 }
@@ -170,12 +186,172 @@ impl DashboardView {
         self.focused
     }
 
+    /// Returns the group that the person chose for the panel at this position.
+    ///
+    /// The value `None` is the group `all`, which every panel draws until the
+    /// person chooses another group.
+    ///
+    /// The view keeps the name that the person chose, also while the answer
+    /// of the panel does not hold that group. The panel then draws the next
+    /// group, and [`thunderbox_core::group::in_effect`] states that rule. The
+    /// group of the person returns when its value returns.
+    pub fn group(&self, panel: usize) -> Option<&str> {
+        self.groups.get(&panel).map(String::as_str)
+    }
+
+    /// Chooses the group that the panel at this position draws.
+    ///
+    /// The value `None` chooses the group `all`. A program can call this
+    /// method to start a panel at a group of its own choice. A program that
+    /// never calls it starts each panel at the group `all`.
+    pub fn set_group(&mut self, panel: usize, group: Option<&str>) {
+        match group {
+            Some(group) => {
+                self.groups.insert(panel, group.to_string());
+            }
+            None => {
+                self.groups.remove(&panel);
+            }
+        }
+    }
+
+    /// Returns `true` while the menu of the groups is open.
+    ///
+    /// The menu takes every key while it is open. A program therefore passes
+    /// every key to [`DashboardView::handle_key`] first while this method
+    /// returns `true`, and it acts on none of them. The key `Ctrl+C` is the
+    /// one exception that a program can keep. ADR 0169 in
+    /// `docs/contributor/adr` records the rule.
+    pub fn menu_is_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    /// Returns `true` when the panel that a key reaches states the field
+    /// `group_by`.
+    ///
+    /// The key reaches the panel of the full screen while the snapshot names
+    /// one, and the selected panel at every other time. The key `Enter` opens
+    /// the menu of the groups of that panel. A program reads this method for a
+    /// hint that names the key.
+    pub fn selection_has_groups(&self, dashboard: &Dashboard, snapshot: &Snapshot) -> bool {
+        dashboard
+            .panels
+            .get(self.key_panel(snapshot))
+            .is_some_and(|panel| panel.group_by.is_some())
+    }
+
+    /// Returns the position of the panel that a key reaches.
+    ///
+    /// The full screen shows the panel that a person selected. A program that
+    /// does not call [`DashboardView::select`] can hold another selection, so
+    /// the panel on the screen wins.
+    fn key_panel(&self, snapshot: &Snapshot) -> usize {
+        snapshot.full_screen.unwrap_or(self.selected)
+    }
+
+    /// Returns the value of each group that the answer of a panel holds, in
+    /// the order of [`thunderbox_core::group::compare_names`].
+    ///
+    /// A panel that states no `group_by`, and a panel that holds no answer,
+    /// give an empty list.
+    fn values_of(&self, index: usize, dashboard: &Dashboard, snapshot: &Snapshot) -> Vec<String> {
+        let label = dashboard
+            .panels
+            .get(index)
+            .and_then(|panel| panel.group_by.as_deref());
+        match (label, snapshot.panel(index)) {
+            (Some(label), PanelState::Ready(frames)) => group::values(frames, label),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Returns the group that a panel draws, and the frames of that group.
+    ///
+    /// The first value is the name of the group, or `None` for the group
+    /// `all`. The second value holds the frames of the group. It is `None`
+    /// when the panel draws the state of the snapshot as it is: a panel that
+    /// states no `group_by`, and a panel that holds no answer. A panel that
+    /// holds no answer names the group that the person chose, because no
+    /// answer states that the group left.
+    fn group_of(
+        &self,
+        panel: &Panel,
+        index: usize,
+        snapshot: &Snapshot,
+    ) -> (Option<String>, Option<Vec<Frame>>) {
+        let Some(label) = panel.group_by.as_deref() else {
+            return (None, None);
+        };
+        match snapshot.panel(index) {
+            PanelState::Ready(frames) => {
+                let values = group::values(frames, label);
+                let shown = group::in_effect(&values, self.group(index)).map(str::to_string);
+                let kept = group::frames_of(frames, label, shown.as_deref());
+                (shown, Some(kept))
+            }
+            _ => (self.group(index).map(str::to_string), None),
+        }
+    }
+
+    /// Applies one key to the open menu, and returns the menu that stays open.
+    ///
+    /// The keys `Up` and `Down` move the cursor, and the cursor stops at each
+    /// end of the list. The key `Enter` chooses the group under the cursor and
+    /// closes the menu. The key `Esc` closes the menu with no change. Every
+    /// other key changes nothing.
+    fn menu_key(
+        &mut self,
+        menu: Menu,
+        key: Key,
+        dashboard: &Dashboard,
+        snapshot: &Snapshot,
+    ) -> Option<Menu> {
+        let values = self.values_of(menu.panel, dashboard, snapshot);
+        // The list of the menu is the group all, and then each value. The
+        // cursor stands on the group that the menu shows, which is the next
+        // group when the group under the cursor left the answer.
+        let position = cursor_position(&values, menu.cursor.as_deref());
+        let at = |position: usize| -> Option<String> {
+            position
+                .checked_sub(1)
+                .and_then(|value| values.get(value).cloned())
+        };
+        match key {
+            Key::Up => Some(Menu {
+                cursor: at(position.saturating_sub(1)),
+                ..menu
+            }),
+            Key::Down => Some(Menu {
+                cursor: at((position + 1).min(values.len())),
+                ..menu
+            }),
+            Key::Enter => {
+                self.set_group(menu.panel, at(position).as_deref());
+                None
+            }
+            Key::Esc => None,
+            _ => Some(menu),
+        }
+    }
+
     /// Reads a key and reports whether thunderbox used it.
     ///
     /// thunderbox uses these keys only:
     ///
     /// - `Tab` and `BackTab` move the selection between the panels;
-    /// - `m` changes the glyph that a chart draws a point with.
+    /// - `m` changes the glyph that a chart draws a point with;
+    /// - `Enter` opens the menu of the groups of the panel that the key
+    ///   reaches, when that panel states the field `group_by`;
+    /// - every key while the menu of the groups is open.
+    ///
+    /// The menu lists the group `all` and each group that the answer of the
+    /// panel holds. `Up` and `Down` move the cursor, `Enter` chooses the group
+    /// under the cursor, and `Esc` closes the menu with no change. Every other
+    /// key does nothing while the menu is open, and the method reports that it
+    /// used the key. [`DashboardView::menu_is_open`] states the rule for the
+    /// program. The key reaches the panel of the full screen while the
+    /// snapshot names one. ADR 0169 in `docs/contributor/adr` records the
+    /// rules.
     ///
     /// The selection skips each panel that a collapsed row panel hides.
     /// The snapshot states which row panels are collapsed, so this method
@@ -193,9 +369,10 @@ impl DashboardView {
     /// binds them, and it passes them to [`crate::variable_key`]. This method
     /// reports that it used none of them.
     ///
-    /// The keys `Enter` and `Space` are not in the list above either. The
-    /// program binds them, and it passes them to [`crate::row_key`]. This
-    /// method reports that it used neither of them.
+    /// The program binds the keys `Enter` and `Space` for a row panel, and it
+    /// passes them to [`crate::row_key`] first. A row panel states no
+    /// `group_by`, so `Enter` on a row panel never reaches the menu. This
+    /// method uses `Space` at no time, and it uses `Enter` only for the menu.
     ///
     /// The keys `z` and `Esc` are not in the list above either. The program
     /// binds them, and it passes them to [`crate::full_screen_key`]. This
@@ -206,6 +383,21 @@ impl DashboardView {
     pub fn handle_key(&mut self, key: Key, dashboard: &Dashboard, snapshot: &Snapshot) -> Consumed {
         if !self.focused {
             return Consumed::No;
+        }
+        if let Some(menu) = self.menu.take() {
+            self.menu = self.menu_key(menu, key, dashboard, snapshot);
+            return Consumed::Yes;
+        }
+        if key == Key::Enter {
+            if !self.selection_has_groups(dashboard, snapshot) {
+                return Consumed::No;
+            }
+            let panel = self.key_panel(snapshot);
+            let values = self.values_of(panel, dashboard, snapshot);
+            // The cursor starts on the group that the panel draws.
+            let cursor = group::in_effect(&values, self.group(panel)).map(str::to_string);
+            self.menu = Some(Menu { panel, cursor });
+            return Consumed::Yes;
         }
         let count = dashboard.panels.len().max(1);
         let hidden = hidden(dashboard, &snapshot.collapsed);
@@ -270,8 +462,27 @@ impl DashboardView {
     /// time range, of a new value of a variable, or of another dashboard
     /// starts each chart from the first rule. The ends change no query.
     /// ADR 0167 in `docs/contributor/adr` records the decision.
+    ///
+    /// A panel that states `group_by` draws the series of one group, and its
+    /// top border names that group. The group `all` keeps the title alone.
+    /// The open menu of the groups stands over the panel, and the method draws
+    /// it after every panel. ADR 0169 in `docs/contributor/adr` records the
+    /// rules.
     pub fn render(&self, dashboard: &Dashboard, snapshot: &Snapshot, area: Rect, buf: &mut Buffer) {
         self.kept.start_frame(dashboard, snapshot);
+        // A panel of groups keeps the ends of the group that it draws.
+        // Another group therefore starts its chart from the first rule. ADR
+        // 0169 in docs/contributor/adr records the rule.
+        for (index, panel) in dashboard.panels.iter().enumerate() {
+            if panel.group_by.is_some() {
+                let values = self.values_of(index, dashboard, snapshot);
+                let shown = match snapshot.panel(index) {
+                    PanelState::Ready(_) => group::in_effect(&values, self.group(index)),
+                    _ => self.group(index),
+                };
+                self.kept.start_group(index, shown);
+            }
+        }
         let placed = places_of_screen(dashboard, &snapshot.collapsed, snapshot.full_screen, area);
         let owners = owners(dashboard);
         let widths = self.label_widths(dashboard, snapshot, &placed);
@@ -297,6 +508,18 @@ impl DashboardView {
             }
             let width = widths.get(&column_of(panel.grid)).copied();
             self.render_panel(panel, index, snapshot, clock, place, width, buf);
+        }
+        // The menu stands over the panels, so the view draws it last.
+        if let Some(menu) = &self.menu {
+            let values = self.values_of(menu.panel, dashboard, snapshot);
+            let cursor = cursor_position(&values, menu.cursor.as_deref());
+            let mut names = vec![group::ALL.to_string()];
+            names.extend(values);
+            let widget = GroupMenu::new(&names, cursor, &self.theme);
+            let panel = placed.get(menu.panel).copied().flatten();
+            if let Some(place) = widget.place(panel, area) {
+                widget.render(place, buf);
+            }
         }
     }
 
@@ -380,8 +603,23 @@ impl DashboardView {
                 self.strip(panel, index, snapshot, clock, &charts, &targets)
                     .measure_label_width_in(place)
             } else {
-                self.time_series(panel, index, snapshot, clock, false, None)
-                    .measure_label_width_in(place)
+                // The measurement reads the series that the panel draws, so a
+                // panel of groups measures its group alone.
+                let (_, frames) = self.group_of(panel, index, snapshot);
+                let data = frames
+                    .as_deref()
+                    .map_or_else(|| self.data(index, snapshot), PanelData::Frames);
+                self.time_series(
+                    panel,
+                    index,
+                    &panel.title,
+                    data,
+                    snapshot,
+                    clock,
+                    false,
+                    None,
+                )
+                .measure_label_width_in(place)
             };
             let width = widths.entry(column_of(panel.grid)).or_insert(0);
             *width = (*width).max(need);
@@ -394,48 +632,51 @@ impl DashboardView {
     /// The renderer builds this value two times for one panel of a dashboard
     /// that gives one width to a stack. It measures the labels first, and it
     /// draws second. The value borrows the data, and it copies nothing.
+    ///
+    /// The caller gives the title and the data. A panel of groups draws the
+    /// frames of one group, and its title names that group.
+    #[allow(clippy::too_many_arguments)]
     fn time_series<'p>(
         &'p self,
         panel: &'p Panel,
         index: usize,
+        title: &'p str,
+        data: PanelData<'p>,
         snapshot: &'p Snapshot,
         clock: ClockZone<'p>,
         selected: bool,
         label_width: Option<u16>,
     ) -> TimeSeriesPanel<'p> {
-        let mut chart = TimeSeriesPanel::new(
-            panel.title.as_str(),
-            self.data(index, snapshot),
-            &self.theme,
-        )
-        .marker(panel.marker.unwrap_or(self.marker))
-        .options(PanelOptions::from_panel(panel))
-        .value_labels(panel.value_labels.unwrap_or_default())
-        .axis(panel.axis.unwrap_or_default())
-        .time_label_place(panel.time_labels.unwrap_or_default())
-        .step(panel.step.unwrap_or_default())
-        .gradient(panel.gradient.as_ref())
-        // A panel diverges when one of its targets draws below the zero
-        // line. The chart also reads that fact from each series. The panel
-        // states it here too, so the zero line keeps its place while such a
-        // target holds no series. ADR 0111 in docs/contributor/adr records
-        // the rule.
-        .diverging(panel.diverges())
-        // A panel that states `stack_series = true` draws each series on top
-        // of the sum of the series before it. ADR 0140 in
-        // docs/contributor/adr records the rules.
-        .stack_series(panel.stacks())
-        // A panel can set the top of its axis of values to a percentile of
-        // the values in the window. ADR 0157 in docs/contributor/adr records
-        // the rules.
-        .max_percentile(panel.max_percentile)
-        // The chart keeps the end of that axis from the frame before. ADR 0167
-        // in docs/contributor/adr records the rules.
-        .kept_ends(Some(self.kept.of(index, 0)))
-        // A panel that states no legend draws the box of today. ADR 0159 in
-        // docs/contributor/adr records the other places.
-        .legend(panel.legend.unwrap_or_default())
-        .focused(selected);
+        let mut chart = TimeSeriesPanel::new(title, data, &self.theme)
+            .marker(panel.marker.unwrap_or(self.marker))
+            .options(PanelOptions::from_panel(panel))
+            .value_labels(panel.value_labels.unwrap_or_default())
+            .axis(panel.axis.unwrap_or_default())
+            .time_label_place(panel.time_labels.unwrap_or_default())
+            .step(panel.step.unwrap_or_default())
+            .gradient(panel.gradient.as_ref())
+            // A panel diverges when one of its targets draws below the zero
+            // line. The chart also reads that fact from each series. The panel
+            // states it here too, so the zero line keeps its place while such a
+            // target holds no series. ADR 0111 in docs/contributor/adr records
+            // the rule.
+            .diverging(panel.diverges())
+            // A panel that states `stack_series = true` draws each series on top
+            // of the sum of the series before it. ADR 0140 in
+            // docs/contributor/adr records the rules.
+            .stack_series(panel.stacks())
+            // A panel can set the top of its axis of values to a percentile of
+            // the values in the window. ADR 0157 in docs/contributor/adr records
+            // the rules.
+            .max_percentile(panel.max_percentile)
+            // The chart keeps the end of that axis from the frame before. ADR 0167
+            // in docs/contributor/adr records the rules. A panel of groups keeps
+            // the ends of the group that it draws (ADR 0169).
+            .kept_ends(Some(self.kept.of(index, 0)))
+            // A panel that states no legend draws the box of today. ADR 0159 in
+            // docs/contributor/adr records the other places.
+            .legend(panel.legend.unwrap_or_default())
+            .focused(selected);
         // The panel draws the window that a person asked for, and not the
         // window that the data happens to cover. A snapshot that holds no
         // answer yet names no window, and that panel draws a message in place
@@ -561,7 +802,24 @@ impl DashboardView {
         let title = panel.title.as_str();
         match panel.kind {
             PanelKind::TimeSeries => {
-                let chart = self.time_series(panel, index, snapshot, clock, selected, label_width);
+                // A panel of groups draws the frames of one group, and its top
+                // border names that group (ADR 0169 in docs/contributor/adr).
+                let (shown, frames) = self.group_of(panel, index, snapshot);
+                let data = frames.as_deref().map_or(data, PanelData::Frames);
+                let title = match shown.as_deref() {
+                    Some(group) => group_title(&panel.title, group, area.width),
+                    None => panel.title.clone(),
+                };
+                let chart = self.time_series(
+                    panel,
+                    index,
+                    &title,
+                    data,
+                    snapshot,
+                    clock,
+                    selected,
+                    label_width,
+                );
                 // The next frame reads the ends of this frame (ADR 0167 in
                 // docs/contributor/adr).
                 if let Some(ends) = chart.ends_to_keep() {
@@ -684,6 +942,16 @@ pub enum Key {
     /// [`DashboardView::handle_key`] never uses this key. The program keeps
     /// it, and it can pass the key to [`crate::time_key`].
     Right,
+    /// The up arrow key.
+    ///
+    /// [`DashboardView::handle_key`] uses this key only while the menu of
+    /// the groups is open. The key then moves the cursor up.
+    Up,
+    /// The down arrow key.
+    ///
+    /// [`DashboardView::handle_key`] uses this key only while the menu of
+    /// the groups is open. The key then moves the cursor down.
+    Down,
     /// The key `Enter`.
     ///
     /// [`DashboardView::handle_key`] never uses this key. The program keeps
@@ -709,6 +977,17 @@ fn frame_targets(data: PanelData<'_>) -> Vec<Option<&str>> {
         PanelData::Frames(frames) => frames.iter().map(|f| f.target.as_deref()).collect(),
         _ => Vec::new(),
     }
+}
+
+/// Returns the position of the cursor in the list of the menu.
+///
+/// The list is the group `all`, and then each value of `values`. The cursor
+/// stands on the group that [`group::in_effect`] gives for `cursor`, so a group
+/// that left the answer moves the cursor to the next group.
+fn cursor_position(values: &[String], cursor: Option<&str>) -> usize {
+    group::in_effect(values, cursor)
+        .and_then(|shown| values.iter().position(|value| value == shown))
+        .map_or(0, |index| index + 1)
 }
 
 /// Returns the pair of grid columns that a panel holds.
@@ -1058,3 +1337,7 @@ grid = { x = 0, y = 13, w = 24, h = 6 }
         );
     }
 }
+
+#[cfg(test)]
+#[path = "group_tests.rs"]
+mod group_tests;

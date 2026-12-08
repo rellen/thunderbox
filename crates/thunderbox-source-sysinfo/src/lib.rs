@@ -55,6 +55,18 @@
 //! query asked for a temperature. It then reads them one time each 5 seconds,
 //! and each sample in between writes the last numbers again.
 //!
+//! The signals `network.rx.interfaces` and `network.tx.interfaces` return one
+//! series for each network interface that has carried a byte since the machine
+//! started. Each of those series carries the label `interface`, and its value
+//! is the name of the interface. The series come in the order of those names,
+//! and a run of digits counts as one number. The sampler records them only
+//! after a query asked for one, as it does for the sensors. An interface can
+//! start or stop inside the window, so each series holds a hole at each moment
+//! that its interface has no sample of. The signals `network.rx` and
+//! `network.tx` keep the sum of every interface, and that sum also counts the
+//! loopback interface and each tunnel. ADR 0169 in `docs/contributor/adr`
+//! records the rules.
+//!
 //! # The layers of the memory
 //!
 //! The signals `memory.bytes`, `memory.cache`, and `memory.free` split the
@@ -307,14 +319,33 @@ impl SysinfoSource {
     }
 }
 
-/// Returns the values of the points, with a hole for each number that is not a
-/// number.
+/// Returns each moment of the series, in order and one time each.
 ///
-/// The store holds a core that has no temperature as `f64::NAN`.
-fn values_of(points: &[(Timestamp, f64)]) -> Vec<Option<f64>> {
-    points
+/// Each series of a core holds a sample at the same moments, so the moments
+/// of the answer are the moments of each series. An interface can start or
+/// leave inside the window, so the answer holds every moment of every series.
+fn moments_of<'a>(series: impl Iterator<Item = &'a [(Timestamp, f64)]>) -> Vec<Timestamp> {
+    let moments: std::collections::BTreeSet<Timestamp> = series
+        .flat_map(|points| points.iter().map(|(at, _)| *at))
+        .collect();
+    moments.into_iter().collect()
+}
+
+/// Returns the value of the points at each moment of `times`.
+///
+/// The result holds a hole at each moment that the points do not hold. It also
+/// holds a hole for each number that is not a number.
+///
+/// The store holds a core that has no temperature as `f64::NAN`. Both lists
+/// are in the order of time.
+fn values_at(times: &[Timestamp], points: &[(Timestamp, f64)]) -> Vec<Option<f64>> {
+    let mut points = points.iter().peekable();
+    times
         .iter()
-        .map(|(_, value)| (!value.is_nan()).then_some(*value))
+        .map(|at| {
+            let point = points.next_if(|(moment, _)| moment == at)?;
+            (!point.1.is_nan()).then_some(point.1)
+        })
         .collect()
 }
 
@@ -358,23 +389,42 @@ impl DataSource for SysinfoSource {
         if matches!(signal, Signal::TemperatureCores) && inner.sampler.start_sensors() {
             inner.last_sample = None;
         }
+        // The series of each interface cost memory in the store. The sampler
+        // records them only after a query asked for them. One total gives no
+        // rate, so the first answer holds no interface.
+        let interfaces = matches!(
+            signal,
+            Signal::NetworkRxInterfaces | Signal::NetworkTxInterfaces
+        );
+        if interfaces {
+            inner.sampler.start_interfaces();
+        }
         Self::sample_if_due(&mut inner, req.now);
 
         let names = signal.series_names(&inner.history);
         let totals = inner.sampler.totals();
-        let mut fields = Vec::with_capacity(names.len() + 1);
-        let mut times: Vec<Timestamp> = Vec::new();
+        let mut series: Vec<(&String, Vec<(Timestamp, f64)>)> = names
+            .iter()
+            .map(|name| {
+                let points = inner
+                    .history
+                    .range(name, req.from, req.to, req.max_data_points);
+                (name, points)
+            })
+            .collect();
+        // An interface that has no sample inside the window leaves the
+        // answer, so a panel of groups stops to list it.
+        if interfaces {
+            series.retain(|(_, points)| !points.is_empty());
+        }
+        let times = moments_of(series.iter().map(|(_, points)| points.as_slice()));
+        let mut fields = Vec::with_capacity(series.len() + 1);
 
-        for (index, name) in names.iter().enumerate() {
-            let points = inner
-                .history
-                .range(name, req.from, req.to, req.max_data_points);
-            if index == 0 {
-                times = points.iter().map(|(at, _)| *at).collect();
-            }
-            // Every series of one signal shares one sample time, so the values
-            // line up with the times of the first series.
-            let values = values_of(&points);
+        for (name, points) in &series {
+            // A core takes a sample at each moment of the signal. An interface
+            // can start or leave inside the window, so each series holds a hole
+            // at each moment that it has no sample of.
+            let values = values_at(&times, points);
             let mut column = Field::f64(signal.field_name(name), values).with_config(FieldConfig {
                 unit: Some(signal.unit().to_string()),
                 min: signal.min(),
@@ -733,7 +783,7 @@ mod tests {
     fn a_number_that_is_not_a_number_becomes_a_hole_of_the_answer() {
         let points = [(1_000, 5.0), (2_000, f64::NAN), (3_000, 7.0)];
         assert_eq!(
-            values_of(&points),
+            values_at(&[1_000, 2_000, 3_000], &points),
             vec![Some(5.0), None, Some(7.0)],
             "The store holds a hole as a number that is not a number."
         );
@@ -1007,7 +1057,101 @@ mod tests {
         let names = block_on(SysinfoSource::new().label_values("")).unwrap();
         assert!(names.contains(&"cpu".to_string()));
         assert!(names.contains(&"network.tx".to_string()));
+        assert!(names.contains(&"network.rx.interfaces".to_string()));
+        assert!(names.contains(&"network.tx.interfaces".to_string()));
         assert!(names.contains(&"processes".to_string()));
+    }
+
+    /// Returns a data source whose store holds the samples of made-up
+    /// interfaces, and which reads no interface of the machine.
+    ///
+    /// Each entry holds the name of a series of the store, the moment of a
+    /// sample, and the value. The source takes no sample of its own during a
+    /// test that runs fast, because its last sample is new.
+    fn source_with_interfaces(samples: &[(&str, Timestamp, f64)]) -> SysinfoSource {
+        let source = SysinfoSource::new();
+        {
+            let mut inner = source.inner.lock().unwrap();
+            inner.sampler.network_override = Some(Vec::new());
+            inner.sampler.start_interfaces();
+            inner.last_sample = Some(Instant::now());
+            for (name, at, value) in samples {
+                inner.history.push(name, *at, *value);
+            }
+        }
+        source
+    }
+
+    /// The interface `eth0` started after the interface `wlan0`, so it has no
+    /// sample at the first moment. The interface `eth0` comes first in the
+    /// answer, so the moments of the answer cannot come from the first series
+    /// alone.
+    #[test]
+    fn the_query_of_the_interfaces_holds_one_series_for_each_interface_and_a_hole_before_its_first_sample()
+     {
+        let source = source_with_interfaces(&[
+            ("network.rx.interface.wlan0", 1_000, 10.0),
+            ("network.rx.interface.eth0", 2_000, 2.0),
+            ("network.rx.interface.wlan0", 2_000, 20.0),
+            ("network.rx.interface.eth0", 3_000, 3.0),
+            ("network.rx.interface.wlan0", 3_000, 30.0),
+        ]);
+        let frames = ask(&source, "network.rx.interfaces", 3_000).expect("The query must answer.");
+        let (times, series) = frames[0].time_series().expect("The frame must hold data.");
+        assert_eq!(times, &[1_000, 2_000, 3_000]);
+        let columns: Vec<(&str, &[Option<f64>])> = series
+            .iter()
+            .map(|field| (field.name.as_str(), field.values.as_f64().unwrap()))
+            .collect();
+        assert_eq!(
+            columns,
+            vec![
+                ("eth0", &[None, Some(2.0), Some(3.0)][..]),
+                ("wlan0", &[Some(10.0), Some(20.0), Some(30.0)][..]),
+            ]
+        );
+        for field in series {
+            assert_eq!(
+                field.labels.get("interface"),
+                Some(&field.name),
+                "Each series carries the name of its interface."
+            );
+            assert_eq!(field.config.display_name.as_ref(), Some(&field.name));
+            assert_eq!(field.config.unit.as_deref(), Some("bytes/s"));
+        }
+    }
+
+    #[test]
+    fn an_interface_with_no_sample_inside_the_window_leaves_the_answer() {
+        let source = source_with_interfaces(&[
+            ("network.tx.interface.tun0", 1_000, 5.0),
+            ("network.tx.interface.eth0", 1_000, 1.0),
+            ("network.tx.interface.eth0", 400_000, 4.0),
+        ]);
+        let frames =
+            ask(&source, "network.tx.interfaces", 400_000).expect("The query must answer.");
+        let names: Vec<&str> = frames[0]
+            .numeric_fields()
+            .map(|field| field.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["eth0"],
+            "The window of 5 minutes holds no sample of tun0."
+        );
+    }
+
+    #[test]
+    fn a_query_of_the_interfaces_starts_the_records_of_each_interface() {
+        let source = SysinfoSource::new();
+        source.inner.lock().unwrap().sampler.network_override = Some(Vec::new());
+        ask(&source, "network.rx", 1_000_000).expect("The query must answer.");
+        assert!(
+            !source.inner.lock().unwrap().sampler.records_interfaces(),
+            "A query of the sum must not start the records of each interface."
+        );
+        ask(&source, "network.tx.interfaces", 1_000_000).expect("The query must answer.");
+        assert!(source.inner.lock().unwrap().sampler.records_interfaces());
     }
 
     /// The numbers of a made-up machine of 16 Gi of memory.

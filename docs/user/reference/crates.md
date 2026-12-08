@@ -98,7 +98,7 @@ keeps its terminal and its event loop, and it binds its own keys.
 | item | what it is |
 |---|---|
 | `DashboardRuntime` | The dashboard runtime. It runs the queries of a dashboard, it refreshes them, and it holds the time range and the state of each panel. |
-| `DashboardView` | The view. It draws a dashboard from a snapshot, and it reads the keys `Tab`, `Shift+Tab`, and `m`. On the full screen, it draws one panel on the whole area. Its method `select` selects a panel. It draws each time of day on the clock that the field `clock` of the dashboard file states. Its method `with_zone` gives the zone of a local clock, and its method `clock_zone` returns the clock for a row that the program writes itself. |
+| `DashboardView` | The view. It draws a dashboard from a snapshot, and it reads the keys `Tab`, `Shift+Tab`, and `m`. It reads `Enter` on a panel that states `group_by`, and every key while the menu of the groups is open. Its methods `group` and `set_group` read and set the group of a panel, and its method `menu_is_open` reports the menu. On the full screen, it draws one panel on the whole area. Its method `select` selects a panel. It draws each time of day on the clock that the field `clock` of the dashboard file states. Its method `with_zone` gives the zone of a local clock, and its method `clock_zone` returns the clock for a row that the program writes itself. |
 | `LocalZone` | The time zone of this machine, which is the default zone of a `DashboardView`. `LocalZone::from_tz` returns the zone that a text of the variable `TZ` names. The crate `tz-rs` reads the rules of the zone. |
 | `Snapshot` | The state of every panel at one moment. Its field `full_screen` names the panel that fills the whole area of the panels, or holds `None`. |
 | `PanelState` | The state of one panel: `Loading`, `Ready`, or `Error`. |
@@ -148,6 +148,10 @@ These rules bind a program that uses this crate:
   the view. On the full screen, that function takes `Tab` and `Shift+Tab`. The
   program passes each new panel of the full screen to `DashboardView::select`,
   so the selection follows the panel on the screen.
+- While `DashboardView::menu_is_open` returns `true`, the program passes each
+  key to `DashboardView::handle_key` before it reads the key itself. The menu
+  of the groups takes every key at that time. A program that skips this step
+  stops on `q` or `Esc` while the menu shows.
 
 This command runs a short example of this way:
 

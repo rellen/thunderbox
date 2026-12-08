@@ -15,6 +15,7 @@ mod dashboard;
 mod error;
 mod frame;
 mod gradient;
+pub mod group;
 mod input;
 pub mod legend;
 mod marker;

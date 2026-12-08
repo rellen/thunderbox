@@ -32,6 +32,13 @@
 //! data of a machine. ADR 0144 and ADR 0153 in `docs/contributor/adr` record
 //! them.
 //!
+//! The queries `network.rx.interfaces` and `network.tx.interfaces` follow the
+//! sysinfo queries of the same names. Each returns three invented interfaces,
+//! `eth0`, `tun0`, and `wlan0`, with the label `interface`. The queries
+//! `network.rx` and `network.tx` return the sum of the three at each point. A
+//! scene can then draw a panel of groups with no data of a machine. ADR 0169 in
+//! `docs/contributor/adr` records them.
+//!
 //! `docs/contributor/architecture.md` states that this data source comes before
 //! any data source that reads real values.
 
@@ -97,6 +104,18 @@ enum Shape {
     SwapOut,
     /// The share of time in which a task waits for memory, in percent.
     Pressure,
+    /// The bytes that the invented machine received in each second. It is the
+    /// sum of the three interfaces of [`INTERFACES`].
+    NetworkRx,
+    /// The bytes that the invented machine sent in each second. It is the sum
+    /// of the three interfaces of [`INTERFACES`].
+    NetworkTx,
+    /// The bytes that each interface of [`INTERFACES`] received in each
+    /// second. One series for each interface, with the label `interface`.
+    NetworkRxInterfaces,
+    /// The bytes that each interface of [`INTERFACES`] sent in each second.
+    /// One series for each interface, with the label `interface`.
+    NetworkTxInterfaces,
 }
 
 impl Shape {
@@ -125,12 +144,17 @@ impl Shape {
             "swap.in" => Ok(Self::SwapIn),
             "swap.out" => Ok(Self::SwapOut),
             "memory.pressure" => Ok(Self::Pressure),
+            "network.rx" => Ok(Self::NetworkRx),
+            "network.tx" => Ok(Self::NetworkTx),
+            "network.rx.interfaces" => Ok(Self::NetworkRxInterfaces),
+            "network.tx.interfaces" => Ok(Self::NetworkTxInterfaces),
             other => Err(Error::Query(format!(
                 "The data source testdata knows no query {other:?}. The known queries are \
                  random_walk, sine, ramp, gappy, cpu.cores, cpu.user, cpu.system, \
                  temperature.cores, memory.bytes, memory.cache, memory.free, memory.apps, \
                  memory.wired, memory.compressed, swap.bytes, swap.in, swap.out, \
-                 memory.pressure, and {PROCESSES}."
+                 memory.pressure, network.rx, network.tx, network.rx.interfaces, \
+                 network.tx.interfaces, and {PROCESSES}."
             ))),
         }
     }
@@ -148,6 +172,37 @@ const SWAP_RATE_MAX: f64 = (20 << 20) as f64;
 
 /// The largest value of the invented pressure, in percent.
 const PRESSURE_MAX: f64 = 30.0;
+
+/// The name of the label that separates one invented interface from another.
+/// The sysinfo data source uses the same name.
+const INTERFACE_LABEL: &str = "interface";
+
+/// The invented interfaces of the queries of the network, in the order of
+/// their names.
+///
+/// Each entry holds the name of the interface and the largest rate that it
+/// receives, in bytes in each second. An interface sends a quarter of that
+/// rate at most. The names are common names of interfaces, and no machine
+/// gave them. ADR 0169 in `docs/contributor/adr` records the queries.
+const INTERFACES: [(&str, f64); 3] = [
+    ("eth0", (2 << 20) as f64),
+    ("tun0", (128 << 10) as f64),
+    ("wlan0", (512 << 10) as f64),
+];
+
+/// Returns the rate of one invented interface at one moment, in whole bytes
+/// in each second.
+///
+/// The argument `index` is the position of the interface in [`INTERFACES`].
+/// The series numbers from 50 000 on keep the interfaces apart from the other
+/// signals, and each interface and each direction takes a number of its own.
+/// Each rate is a whole number, so the sum of the three rates is exact.
+fn interface_rate(seed: u64, index: usize, sent: bool, t_ms: i64) -> f64 {
+    let (_, peak) = INTERFACES[index];
+    let share = if sent { 0.25 } else { 1.0 };
+    let series = 50_000 + 2 * index + usize::from(sent);
+    (peak * share * drift(seed, series, t_ms)).round()
+}
 
 impl Shape {
     /// Returns true when the signal describes the memory of the invented
@@ -169,6 +224,19 @@ impl Shape {
         )
     }
 
+    /// Returns true when the signal describes the network of the invented
+    /// machine. Such a signal holds the same series whatever the option
+    /// `series` states, as the sysinfo data source does.
+    fn is_network(self) -> bool {
+        matches!(
+            self,
+            Self::NetworkRx
+                | Self::NetworkTx
+                | Self::NetworkRxInterfaces
+                | Self::NetworkTxInterfaces
+        )
+    }
+
     /// Returns the unit, the label, and the limits of the column of this
     /// signal.
     fn column(self) -> (&'static str, &'static str, f64, Option<f64>) {
@@ -182,7 +250,12 @@ impl Shape {
             | Self::MemoryWired
             | Self::MemoryCompressed => ("bytes", "", 0.0, Some(MEMORY_TOTAL as f64)),
             Self::SwapUsed => ("bytes", "", 0.0, Some(SWAP_TOTAL as f64)),
-            Self::SwapIn | Self::SwapOut => ("bytes/s", "", 0.0, None),
+            Self::SwapIn | Self::SwapOut | Self::NetworkRx | Self::NetworkTx => {
+                ("bytes/s", "", 0.0, None)
+            }
+            Self::NetworkRxInterfaces | Self::NetworkTxInterfaces => {
+                ("bytes/s", INTERFACE_LABEL, 0.0, None)
+            }
             Self::Pressure => ("percent", "", 0.0, Some(100.0)),
             _ => ("percent", "series", 0.0, Some(100.0)),
         }
@@ -573,6 +646,15 @@ impl TestData {
             Shape::SwapIn => SWAP_RATE_MAX * burst(drift(self.seed, 40_003, t_ms), 0.45),
             Shape::SwapOut => SWAP_RATE_MAX * burst(drift(self.seed, 40_004, t_ms), 0.45),
             Shape::Pressure => PRESSURE_MAX * burst(drift(self.seed, 40_005, t_ms), 0.5),
+            // The sum of the three interfaces. Each rate is a whole number, so
+            // the sum is exact.
+            Shape::NetworkRx | Shape::NetworkTx => (0..INTERFACES.len())
+                .map(|index| interface_rate(self.seed, index, shape == Shape::NetworkTx, t_ms))
+                .sum(),
+            // The argument `series` is the position of the interface.
+            Shape::NetworkRxInterfaces | Shape::NetworkTxInterfaces => {
+                interface_rate(self.seed, series, shape == Shape::NetworkTxInterfaces, t_ms)
+            }
             Shape::Ramp => {
                 // The rise follows absolute time, and not the window. Each
                 // period starts at 0 and reaches 100 at its end. The value
@@ -604,7 +686,11 @@ impl DataSource for TestData {
         let stamps = Self::timestamps(&req);
 
         let mut fields = vec![Field::time("time", stamps.clone())];
-        let series = if shape.is_memory() { 1 } else { self.series };
+        let series = match shape {
+            Shape::NetworkRxInterfaces | Shape::NetworkTxInterfaces => INTERFACES.len(),
+            _ if shape.is_memory() || shape.is_network() => 1,
+            _ => self.series,
+        };
         for s in 0..series {
             let values: Vec<Option<f64>> =
                 stamps.iter().map(|t| self.value_at(shape, s, *t)).collect();
@@ -618,7 +704,16 @@ impl DataSource for TestData {
                 max,
                 ..Default::default()
             });
-            if !label.is_empty() {
+            if label == INTERFACE_LABEL
+                && let Some((name, _)) = INTERFACES.get(s)
+            {
+                // Each interface carries its name, as in the sysinfo data
+                // source. That data source also states the name that a panel
+                // draws, so a target with no pattern shows the short name.
+                field.name = (*name).to_string();
+                field.config.display_name = Some((*name).to_string());
+                field = field.with_label(label, *name);
+            } else if !label.is_empty() {
                 field = field.with_label(label, s.to_string());
             }
             fields.push(field);
@@ -913,7 +1008,7 @@ mod tests {
     /// One point of an answer: a time and a value that can be a hole.
     type Point = (Timestamp, Option<f64>);
 
-    const SIGNALS: [&str; 18] = [
+    const SIGNALS: [&str; 22] = [
         "random_walk",
         "sine",
         "ramp",
@@ -932,6 +1027,10 @@ mod tests {
         "swap.in",
         "swap.out",
         "memory.pressure",
+        "network.rx",
+        "network.tx",
+        "network.rx.interfaces",
+        "network.tx.interfaces",
     ];
 
     const MEMORY_QUERIES: [&str; 10] = [
@@ -1164,6 +1263,93 @@ mod tests {
             step < 0.05 * MEMORY_TOTAL as f64,
             "Two points one second apart differ by {step}."
         );
+    }
+
+    /// The queries of the network, in the order of the sum and of the
+    /// interfaces.
+    const NETWORK_QUERIES: [(&str, &str); 2] = [
+        ("network.rx", "network.rx.interfaces"),
+        ("network.tx", "network.tx.interfaces"),
+    ];
+
+    #[test]
+    fn the_queries_of_the_interfaces_hold_three_made_up_interfaces_with_the_label_interface() {
+        for (_, each) in NETWORK_QUERIES {
+            let frames = run(&TestData::new(), each, 10).unwrap();
+            let (_, numeric) = frames[0].time_series().unwrap();
+            let names: Vec<&str> = numeric.iter().map(|field| field.name.as_str()).collect();
+            assert_eq!(names, vec!["eth0", "tun0", "wlan0"], "{each}");
+            for field in numeric {
+                assert_eq!(field.labels.get("interface"), Some(&field.name), "{each}");
+                assert_eq!(field.labels.len(), 1, "{each}");
+                assert_eq!(field.config.display_name.as_ref(), Some(&field.name));
+                assert_eq!(field.config.unit.as_deref(), Some("bytes/s"));
+                assert_eq!(field.config.min, Some(0.0));
+                assert_eq!(field.config.max, None, "A rate has no fixed limit.");
+            }
+        }
+    }
+
+    #[test]
+    fn the_sum_of_the_interfaces_is_the_query_of_the_sum_at_each_point() {
+        let src = TestData::new();
+        for (sum, each) in NETWORK_QUERIES {
+            let total = one_series(&src, sum, 0, DAY_MS, 300);
+            let parts = answer(&src, each, 0, DAY_MS, 300);
+            assert_eq!(parts.len(), 3, "{each}");
+            for (index, value) in total.iter().enumerate() {
+                let added: f64 = parts
+                    .iter()
+                    .map(|part| part[index].1.expect("A rate holds no hole."))
+                    .sum();
+                assert_eq!(*value, added, "{sum} at the point {index}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_interface_moves_on_its_own_and_sends_less_than_it_receives() {
+        let src = TestData::new();
+        let received = answer(&src, "network.rx.interfaces", 0, DAY_MS, 300);
+        let sent = answer(&src, "network.tx.interfaces", 0, DAY_MS, 300);
+        for (index, series) in received.iter().enumerate() {
+            let values: Vec<f64> = series.iter().map(|(_, v)| v.unwrap()).collect();
+            assert!(values.iter().all(|v| *v >= 0.0 && v.fract() == 0.0));
+            assert!(
+                values.iter().any(|v| *v != values[0]),
+                "The interface {index} must move."
+            );
+            let received_sum: f64 = values.iter().sum();
+            let sent_sum: f64 = sent[index].iter().map(|(_, v)| v.unwrap()).sum();
+            assert!(sent_sum < received_sum, "The interface {index}.");
+        }
+        assert_ne!(received[0], received[1]);
+        assert_ne!(received[1], received[2]);
+    }
+
+    #[test]
+    fn a_query_of_the_network_holds_the_same_series_whatever_the_option_says() {
+        let one = TestData::new();
+        let three = TestData::new().with_series(3);
+        for (sum, each) in NETWORK_QUERIES {
+            assert_eq!(run(&one, sum, 10).unwrap(), run(&three, sum, 10).unwrap());
+            assert_eq!(run(&one, each, 10).unwrap(), run(&three, each, 10).unwrap());
+            let frames = run(&three, sum, 10).unwrap();
+            let (_, numeric) = frames[0].time_series().unwrap();
+            assert_eq!(numeric.len(), 1, "{sum}");
+            assert!(numeric[0].labels.is_empty(), "{sum}");
+        }
+    }
+
+    #[test]
+    fn the_error_for_an_unknown_query_lists_the_queries_of_the_network() {
+        let err = run(&TestData::new(), "nonsense", 10)
+            .unwrap_err()
+            .to_string();
+        for (sum, each) in NETWORK_QUERIES {
+            assert!(err.contains(sum), "The message must list {sum}. {err}");
+            assert!(err.contains(each), "The message must list {each}. {err}");
+        }
     }
 
     #[test]

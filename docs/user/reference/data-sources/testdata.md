@@ -63,12 +63,16 @@ ignores the spaces around the name.
 | `swap.in` | The bytes in each second that move into memory from the swap area. It rests at 0 for long stretches, and it rises in bursts to 20 Mi each second. |
 | `swap.out` | The bytes in each second that move out of memory into the swap area. It follows the same rule as `swap.in`, with its own bursts. |
 | `memory.pressure` | The share of time in which a task waits for memory. It rests at 0, and it rises in bursts to 30 percent. |
+| `network.rx` | The bytes that an invented machine received in each second. It is the sum of the three interfaces of `network.rx.interfaces` at each point. |
+| `network.tx` | The bytes that the same machine sent in each second. It is the sum of the three interfaces of `network.tx.interfaces` at each point. |
+| `network.rx.interfaces` | The bytes that each of three invented interfaces received in each second: `eth0`, `tun0`, and `wlan0`. The section "The queries of the network" below states the rules. |
+| `network.tx.interfaces` | The bytes that each of the same three interfaces sent in each second. |
 | `processes` | A list of 12 invented processes. The section below states the list. |
 
 A query of another name gives this error in the panel:
 
 ```
-The data source returned an error. The data source testdata knows no query "NAME". The known queries are random_walk, sine, ramp, gappy, cpu.cores, cpu.user, cpu.system, temperature.cores, memory.bytes, memory.cache, memory.free, memory.apps, memory.wired, memory.compressed, swap.bytes, swap.in, swap.out, memory.pressure, and processes.
+The data source returned an error. The data source testdata knows no query "NAME". The known queries are random_walk, sine, ramp, gappy, cpu.cores, cpu.user, cpu.system, temperature.cores, memory.bytes, memory.cache, memory.free, memory.apps, memory.wired, memory.compressed, swap.bytes, swap.in, swap.out, memory.pressure, network.rx, network.tx, network.rx.interfaces, network.tx.interfaces, and processes.
 ```
 
 ## Answer of a signal
@@ -90,6 +94,9 @@ frame:
   `core` in place of the label `series`, and the unit `celsius`. The label
   holds `0` for the first core and `1` for the second core. The label of the
   query `cpu.cores` of the data source `sysinfo` follows the same rule.
+- The queries of the memory and of the network are exceptions too. The
+  sections "The queries of the memory" and "The queries of the network" below
+  state their columns.
 - The answer holds exactly the point limit of the panel. The window is divided
   into steps of one width: the width of the window divided by the point limit.
   The steps count from the Unix epoch, and they do not move with the window.
@@ -136,6 +143,33 @@ the machine that draws it.
 
 Write `{{series}}` in the `legend` field to give each series a different name.
 The page [Legend patterns](../legend-patterns.md) states the rule.
+
+## The queries of the network
+
+The four queries of the network have the names, the unit, and the label of the
+queries of the data source `sysinfo`. A panel that reads them from `sysinfo`
+can read them from this data source instead. A scene can then show a panel of
+groups with no data of the machine that draws it.
+
+- `network.rx.interfaces` and `network.tx.interfaces` return three series:
+  `eth0`, `tun0`, and `wlan0`, in that order. Each column takes the name of its
+  interface, and it carries the label `interface` with the same name. The
+  names are common names of interfaces, and no machine gave them.
+- `network.rx` and `network.tx` return one series with no label. At each point,
+  its value is the sum of the three interfaces.
+- Each column carries the unit `bytes/s`, the smallest value 0, and no largest
+  value.
+- The interface `eth0` receives up to 2 Mi each second, `wlan0` up to 512 Ki,
+  and `tun0` up to 128 Ki. Each interface sends a quarter of that rate at most.
+  Each rate moves slowly in its own way, and it holds whole bytes. The sum is
+  therefore exact.
+- Each query of the network returns the same series, whatever the option
+  `series` states.
+
+A time series panel that states `group_by = "interface"` draws one interface at
+a time. The page
+[Show one network interface at a time](../../how-to/show-one-network-interface-at-a-time.md)
+holds such a panel.
 
 ## List of the processes
 
@@ -200,6 +234,8 @@ The data source states no longest wait. thunderbox therefore waits 60 seconds.
 
 - [Architecture decision record 0144](../../../contributor/adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md)
   states why the queries of the memory exist.
+- [Architecture decision record 0169](../../../contributor/adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md)
+  states why the queries of the network exist.
 - [Write your first dashboard](../../tutorials/write-your-first-dashboard.md)
   reads this data source.
 - [How thunderbox works](../../explanation/how-thunderbox-works.md) explains a

@@ -1,7 +1,9 @@
 //! The code that reads the machine and adds samples to the store.
 
+use std::collections::BTreeMap;
+
 use sysinfo::{MemoryRefreshKind, Networks, RefreshKind, System};
-use thunderbox_core::{Error, Result, Timestamp};
+use thunderbox_core::{Error, Result, Timestamp, group};
 
 use crate::cpu_times::{CpuTimes, cpu_shares};
 use crate::history::History;
@@ -25,6 +27,23 @@ pub const CORE_LABEL: &str = "core";
 
 /// The first part of the name that the store gives to one core.
 const CORE_PREFIX: &str = "cpu.core.";
+
+/// The name of the label that separates one network interface from another.
+///
+/// The signals `network.rx.interfaces` and `network.tx.interfaces` return one
+/// series for each interface. This label holds the name of the interface that
+/// the machine reports, such as `eth0`. A panel that states
+/// `group_by = "interface"` draws one interface at a time. ADR 0169 in
+/// `docs/contributor/adr` records the rule.
+pub const INTERFACE_LABEL: &str = "interface";
+
+/// The first part of the name that the store gives to the bytes that one
+/// interface received in each second.
+const RX_PREFIX: &str = "network.rx.interface.";
+
+/// The first part of the name that the store gives to the bytes that one
+/// interface sent in each second.
+const TX_PREFIX: &str = "network.tx.interface.";
 
 /// The first part of the name that the store gives to the temperature of one
 /// core.
@@ -82,6 +101,12 @@ pub enum Signal {
     NetworkRx,
     /// The bytes that the network cards sent in each second.
     NetworkTx,
+    /// The bytes that each network interface received in each second. One
+    /// series for each interface that has carried a byte.
+    NetworkRxInterfaces,
+    /// The bytes that each network interface sent in each second. One series
+    /// for each interface that has carried a byte.
+    NetworkTxInterfaces,
 }
 
 impl Signal {
@@ -107,6 +132,8 @@ impl Signal {
             "memory.pressure",
             "network.rx",
             "network.tx",
+            "network.rx.interfaces",
+            "network.tx.interfaces",
         ]
     }
 
@@ -136,6 +163,8 @@ impl Signal {
             "memory.pressure" => Ok(Self::MemoryPressure),
             "network.rx" => Ok(Self::NetworkRx),
             "network.tx" => Ok(Self::NetworkTx),
+            "network.rx.interfaces" => Ok(Self::NetworkRxInterfaces),
+            "network.tx.interfaces" => Ok(Self::NetworkTxInterfaces),
             other => Err(Error::Query(format!(
                 "The sysinfo data source does not hold a signal named {other:?}. \
                  It holds {}.",
@@ -149,12 +178,22 @@ impl Signal {
     /// The store orders its names by the text. The name `cpu.core.10` comes
     /// before `cpu.core.2` in that order. A person reads the cores in the order
     /// of their position, so this method orders them by that number.
+    ///
+    /// The interfaces come in the order of their names, and a run of digits
+    /// counts as one number, so `eth2` comes before `eth10`. The panel that
+    /// lists the groups of an interface uses the same order.
     pub fn series_names(self, history: &History) -> Vec<String> {
         match self {
             Self::CpuCores | Self::TemperatureCores => {
                 let prefix = self.key();
                 let mut names = history.names_with_prefix(prefix);
                 names.sort_by_key(|name| core_position(name, prefix));
+                names
+            }
+            Self::NetworkRxInterfaces | Self::NetworkTxInterfaces => {
+                let mut names = history.names_with_prefix(self.key());
+                names
+                    .sort_by(|a, b| group::compare_names(&self.field_name(a), &self.field_name(b)));
                 names
             }
             other => vec![other.key().to_string()],
@@ -164,16 +203,21 @@ impl Signal {
     /// Returns the labels of one series of this signal.
     ///
     /// A label states one property that separates one series of a signal from
-    /// another series of the same signal. The signals `cpu.cores` and
-    /// `temperature.cores` return more than one series, so every other signal
-    /// returns an empty list.
+    /// another series of the same signal. The signals `cpu.cores`,
+    /// `temperature.cores`, `network.rx.interfaces`, and
+    /// `network.tx.interfaces` return more than one series, so every other
+    /// signal returns an empty list.
     ///
     /// The value of the label [`CORE_LABEL`] is the position of the core in the
-    /// list that the machine reported.
+    /// list that the machine reported. The value of the label
+    /// [`INTERFACE_LABEL`] is the name of the interface.
     pub fn series_labels(self, series: &str) -> Vec<(&'static str, String)> {
         match self {
             Self::CpuCores | Self::TemperatureCores => {
                 vec![(CORE_LABEL, self.field_name(series))]
+            }
+            Self::NetworkRxInterfaces | Self::NetworkTxInterfaces => {
+                vec![(INTERFACE_LABEL, self.field_name(series))]
             }
             _ => Vec::new(),
         }
@@ -201,15 +245,21 @@ impl Signal {
             Self::MemoryPressure => "memory.pressure",
             Self::NetworkRx => "network.rx",
             Self::NetworkTx => "network.tx",
+            Self::NetworkRxInterfaces => RX_PREFIX,
+            Self::NetworkTxInterfaces => TX_PREFIX,
         }
     }
 
     /// Returns the name of the column that this signal draws for one series.
     pub fn field_name(self, series: &str) -> String {
         match self {
-            Self::CpuCores | Self::TemperatureCores => {
-                series.trim_start_matches(self.key()).to_string()
-            }
+            Self::CpuCores
+            | Self::TemperatureCores
+            | Self::NetworkRxInterfaces
+            | Self::NetworkTxInterfaces => series
+                .strip_prefix(self.key())
+                .unwrap_or(series)
+                .to_string(),
             _ => series.to_string(),
         }
     }
@@ -232,7 +282,12 @@ impl Signal {
             | Self::MemoryWired
             | Self::MemoryCompressed
             | Self::SwapBytes => "bytes",
-            Self::NetworkRx | Self::NetworkTx | Self::SwapIn | Self::SwapOut => "bytes/s",
+            Self::NetworkRx
+            | Self::NetworkTx
+            | Self::NetworkRxInterfaces
+            | Self::NetworkTxInterfaces
+            | Self::SwapIn
+            | Self::SwapOut => "bytes/s",
         }
     }
 
@@ -496,6 +551,11 @@ pub struct Sampler {
     networks: Networks,
     /// The totals of the last sample, so that the next one can report a rate.
     last: Option<NetworkTotals>,
+    /// `true` after a query asked for the series of each interface. The
+    /// sampler records those series only from then on.
+    interfaces: bool,
+    /// The totals of each interface at the last sample.
+    last_each: BTreeMap<String, NetworkTotals>,
     last_at: Option<Timestamp>,
     /// The reader of the sensors. It stays `None` until a query asks for a
     /// temperature, because a read of the sensors costs 61 ms on the machine
@@ -523,6 +583,22 @@ pub struct Sampler {
     /// The numbers that a test states in place of the machine.
     #[cfg(test)]
     pub(crate) memory_override: Option<MemoryNumbers>,
+    /// The interfaces that a test states in place of the machine: the name,
+    /// the bytes received, and the bytes sent, since the machine started.
+    #[cfg(test)]
+    pub(crate) network_override: Option<Vec<(String, u64, u64)>>,
+}
+
+/// Returns the bytes received and the bytes sent in each second, from two
+/// totals that lie `seconds` apart.
+///
+/// A total that falls gives the rate 0. A counter of a card can start again
+/// at 0, and a rate below 0 means nothing.
+fn rate(last: NetworkTotals, now: NetworkTotals, seconds: f64) -> (f64, f64) {
+    (
+        now.received.saturating_sub(last.received) as f64 / seconds,
+        now.transmitted.saturating_sub(last.transmitted) as f64 / seconds,
+    )
 }
 
 /// The bytes that every network card had carried at one moment.
@@ -550,6 +626,8 @@ impl Sampler {
             system,
             networks: Networks::new_with_refreshed_list(),
             last: None,
+            interfaces: false,
+            last_each: BTreeMap::new(),
             last_at: None,
             sensors: None,
             totals: Totals::default(),
@@ -564,6 +642,8 @@ impl Sampler {
             cpu_override: None,
             #[cfg(test)]
             memory_override: None,
+            #[cfg(test)]
+            network_override: None,
         }
     }
 
@@ -660,6 +740,30 @@ impl Sampler {
         true
     }
 
+    /// Makes the sampler record the series of each interface from now on.
+    ///
+    /// The method returns true when this call started the records, and false
+    /// when the sampler already recorded them.
+    ///
+    /// A query of the signal `network.rx.interfaces` or
+    /// `network.tx.interfaces` calls this method. A dashboard that asks for
+    /// neither therefore keeps no series of an interface in the store. One
+    /// interface costs two series, of 16 bytes for each sample. The first
+    /// sample after this call gives no rate, because one total gives no rate.
+    pub fn start_interfaces(&mut self) -> bool {
+        if self.interfaces {
+            return false;
+        }
+        self.interfaces = true;
+        true
+    }
+
+    /// Returns true when the sampler records the series of each interface.
+    #[cfg(test)]
+    pub fn records_interfaces(&self) -> bool {
+        self.interfaces
+    }
+
     /// Reads the machine once and adds a sample to each series.
     pub fn sample(&mut self, history: &mut History, at: Timestamp) {
         self.system.refresh_cpu_usage();
@@ -703,30 +807,86 @@ impl Sampler {
         self.sample_network(history, at);
     }
 
+    /// Returns the name and the totals of each interface of the machine, or
+    /// the interfaces that a test stated.
+    fn read_networks(&self) -> Vec<(String, NetworkTotals)> {
+        #[cfg(test)]
+        if let Some(list) = &self.network_override {
+            return list
+                .iter()
+                .map(|(name, received, transmitted)| {
+                    let totals = NetworkTotals {
+                        received: *received,
+                        transmitted: *transmitted,
+                    };
+                    (name.clone(), totals)
+                })
+                .collect();
+        }
+        self.networks
+            .iter()
+            .map(|(name, data)| {
+                let totals = NetworkTotals {
+                    received: data.total_received(),
+                    transmitted: data.total_transmitted(),
+                };
+                (name.clone(), totals)
+            })
+            .collect()
+    }
+
     /// Adds the rate of the network to the store.
     ///
     /// A network card reports a total, and a panel draws a rate. The reader
     /// therefore keeps the total of the last sample, and it divides the
     /// difference by the time between the two samples. The first sample adds
     /// nothing, because one total gives no rate.
+    ///
+    /// The series `network.rx` and `network.tx` hold the sum of every
+    /// interface that the machine reports. That sum also counts the loopback
+    /// interface and each tunnel, so it can count one byte two times.
+    ///
+    /// After [`Sampler::start_interfaces`], the reader also adds the rate of
+    /// each interface that has carried a byte since the machine started. An
+    /// interface that leaves the list of the machine loses its last totals, so
+    /// its return gives no rate from the totals of before. ADR 0169 in
+    /// `docs/contributor/adr` records the rules.
     fn sample_network(&mut self, history: &mut History, at: Timestamp) {
+        let interfaces = self.read_networks();
         let mut totals = NetworkTotals {
             received: 0,
             transmitted: 0,
         };
-        for data in self.networks.values() {
-            totals.received = totals.received.saturating_add(data.total_received());
-            totals.transmitted = totals.transmitted.saturating_add(data.total_transmitted());
+        for (_, each) in &interfaces {
+            totals.received = totals.received.saturating_add(each.received);
+            totals.transmitted = totals.transmitted.saturating_add(each.transmitted);
         }
 
-        if let (Some(last), Some(last_at)) = (self.last, self.last_at) {
-            let seconds = at.saturating_sub(last_at) as f64 / 1000.0;
-            if seconds > 0.0 {
-                let rx = totals.received.saturating_sub(last.received) as f64 / seconds;
-                let tx = totals.transmitted.saturating_sub(last.transmitted) as f64 / seconds;
-                history.push("network.rx", at, rx);
-                history.push("network.tx", at, tx);
+        let seconds = self
+            .last_at
+            .map(|last_at| at.saturating_sub(last_at) as f64 / 1000.0)
+            .filter(|seconds| *seconds > 0.0);
+        if let (Some(last), Some(seconds)) = (self.last, seconds) {
+            let (rx, tx) = rate(last, totals, seconds);
+            history.push("network.rx", at, rx);
+            history.push("network.tx", at, tx);
+        }
+        if self.interfaces {
+            let mut now = BTreeMap::new();
+            for (name, each) in interfaces {
+                // An interface that never carried a byte would only make the
+                // list of the groups longer.
+                if each.received == 0 && each.transmitted == 0 {
+                    continue;
+                }
+                if let (Some(last), Some(seconds)) = (self.last_each.get(&name), seconds) {
+                    let (rx, tx) = rate(*last, each, seconds);
+                    history.push(&format!("{RX_PREFIX}{name}"), at, rx);
+                    history.push(&format!("{TX_PREFIX}{name}"), at, tx);
+                }
+                now.insert(name, each);
             }
+            self.last_each = now;
         }
         self.last = Some(totals);
         self.last_at = Some(at);
@@ -1345,6 +1505,166 @@ mod tests {
             kept.iter().map(|(at, _)| *at).collect::<Vec<_>>(),
             vec![i64::MIN],
             "The series must hold the sample of the last moment alone."
+        );
+    }
+
+    /// Returns one made-up interface: its name, the bytes that it received,
+    /// and the bytes that it sent since the machine started.
+    fn interface(name: &str, received: u64, sent: u64) -> (String, u64, u64) {
+        (name.to_string(), received, sent)
+    }
+
+    /// Returns the moment and the value of each sample of one series.
+    fn samples(history: &History, name: &str) -> Vec<(Timestamp, f64)> {
+        history.range(name, i64::MIN, i64::MAX, u32::MAX)
+    }
+
+    /// Returns a sampler that records each interface, and two samples of
+    /// three made-up interfaces one second apart. The interface `wlan0` has
+    /// carried no byte.
+    fn two_samples() -> (Sampler, History) {
+        let mut sampler = Sampler::new();
+        assert!(
+            sampler.start_interfaces(),
+            "The first call starts the records."
+        );
+        let mut history = History::new();
+        sampler.network_override = Some(vec![
+            interface("eth0", 1_000, 500),
+            interface("wlan0", 0, 0),
+            interface("tun0", 10, 0),
+        ]);
+        sampler.sample_network(&mut history, 1_000);
+        sampler.network_override = Some(vec![
+            interface("eth0", 3_000, 1_500),
+            interface("wlan0", 0, 0),
+            interface("tun0", 30, 0),
+        ]);
+        sampler.sample_network(&mut history, 2_000);
+        (sampler, history)
+    }
+
+    #[test]
+    fn each_interface_that_carried_a_byte_gets_a_series_of_its_rate() {
+        let (_, history) = two_samples();
+        assert_eq!(
+            samples(&history, "network.rx.interface.eth0"),
+            vec![(2_000, 2_000.0)]
+        );
+        assert_eq!(
+            samples(&history, "network.tx.interface.eth0"),
+            vec![(2_000, 1_000.0)]
+        );
+        assert_eq!(
+            samples(&history, "network.rx.interface.tun0"),
+            vec![(2_000, 20.0)]
+        );
+        assert_eq!(
+            samples(&history, "network.tx.interface.tun0"),
+            vec![(2_000, 0.0)]
+        );
+        assert!(
+            samples(&history, "network.rx.interface.wlan0").is_empty(),
+            "An interface that carried no byte gets no series."
+        );
+    }
+
+    #[test]
+    fn the_sum_of_the_network_counts_every_interface() {
+        let (_, history) = two_samples();
+        assert_eq!(samples(&history, "network.rx"), vec![(2_000, 2_020.0)]);
+        assert_eq!(samples(&history, "network.tx"), vec![(2_000, 1_000.0)]);
+    }
+
+    #[test]
+    fn the_sampler_records_no_interface_until_a_query_asks_for_one() {
+        let mut sampler = Sampler::new();
+        let mut history = History::new();
+        for (at, received) in [(1_000, 100), (2_000, 300)] {
+            sampler.network_override = Some(vec![interface("eth0", received, 0)]);
+            sampler.sample_network(&mut history, at);
+        }
+        assert!(!sampler.records_interfaces());
+        assert!(
+            history.names_with_prefix(RX_PREFIX).is_empty(),
+            "A dashboard that asks for no interface must not pay for them."
+        );
+        assert_eq!(samples(&history, "network.rx"), vec![(2_000, 200.0)]);
+        assert!(sampler.start_interfaces());
+        assert!(
+            !sampler.start_interfaces(),
+            "The second call starts nothing."
+        );
+        assert!(sampler.records_interfaces());
+    }
+
+    #[test]
+    fn an_interface_that_leaves_and_returns_starts_its_rate_again() {
+        let (mut sampler, mut history) = two_samples();
+        sampler.network_override = Some(vec![interface("tun0", 40, 0)]);
+        sampler.sample_network(&mut history, 3_000);
+        // The interface eth0 returns with new totals, as after a restart of
+        // the interface. One total gives no rate.
+        sampler.network_override = Some(vec![interface("eth0", 200, 0), interface("tun0", 50, 0)]);
+        sampler.sample_network(&mut history, 4_000);
+        assert_eq!(
+            samples(&history, "network.rx.interface.eth0"),
+            vec![(2_000, 2_000.0)],
+            "The return gives no rate from the totals of before."
+        );
+        sampler.network_override = Some(vec![interface("eth0", 1_200, 0)]);
+        sampler.sample_network(&mut history, 5_000);
+        assert_eq!(
+            samples(&history, "network.rx.interface.eth0"),
+            vec![(2_000, 2_000.0), (5_000, 1_000.0)]
+        );
+    }
+
+    #[test]
+    fn the_interfaces_come_in_the_order_of_their_names() {
+        let mut history = History::new();
+        for name in ["lo", "eth10", "eth2", "eth0"] {
+            history.push(&format!("{RX_PREFIX}{name}"), 1_000, 1.0);
+        }
+        history.push("network.rx", 1_000, 4.0);
+        let names: Vec<String> = Signal::NetworkRxInterfaces
+            .series_names(&history)
+            .iter()
+            .map(|name| Signal::NetworkRxInterfaces.field_name(name))
+            .collect();
+        assert_eq!(names, vec!["eth0", "eth2", "eth10", "lo"]);
+    }
+
+    #[test]
+    fn each_series_of_an_interface_carries_the_label_interface() {
+        for (signal, prefix) in [
+            (Signal::NetworkRxInterfaces, RX_PREFIX),
+            (Signal::NetworkTxInterfaces, TX_PREFIX),
+        ] {
+            let series = format!("{prefix}eth0");
+            assert_eq!(
+                signal.series_labels(&series),
+                vec![(INTERFACE_LABEL, "eth0".to_string())]
+            );
+            assert_eq!(signal.field_name(&series), "eth0");
+            assert_eq!(signal.unit(), "bytes/s");
+            assert_eq!(signal.max(), None, "A rate has no fixed limit.");
+        }
+    }
+
+    #[test]
+    fn the_signals_of_the_interfaces_have_names_that_a_query_can_use() {
+        for (name, signal) in [
+            ("network.rx.interfaces", Signal::NetworkRxInterfaces),
+            ("network.tx.interfaces", Signal::NetworkTxInterfaces),
+        ] {
+            assert!(Signal::names().contains(&name), "{name}");
+            assert_eq!(Signal::parse(name).ok(), Some(signal), "{name}");
+        }
+        let message = Signal::parse("network.interfaces").unwrap_err().to_string();
+        assert!(
+            message.contains("network.rx.interfaces, network.tx.interfaces"),
+            "The error must list the new signals. {message}"
         );
     }
 }

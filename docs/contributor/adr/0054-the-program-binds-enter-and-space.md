@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0169](0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md) replaces the rule for the key `Enter` on a panel that states `group_by`. |
 | Recorded | 2026-11-20 |
 | Source | `docs/ARCHITECTURE.md` section 12 |
 | Code | `crates/thunderbox-dashboard/src/row.rs`, `crates/thunderbox-dashboard/src/view.rs`, `crates/thunderbox/src/main.rs`, `crates/thunderbox-dashboard/examples/full_embed.rs` |

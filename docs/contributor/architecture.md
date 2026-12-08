@@ -1021,6 +1021,23 @@ keys change the view alone. On the full screen, `full_screen_key` takes `Tab`
 and `BackTab` first, because each one changes the panel that the runtime asks
 about.
 
+The view also owns the groups of a chart, because a group changes nothing that
+the runtime asks. A time series panel that states `group_by` draws one group of
+its series at a time. The module `group.rs` of `thunderbox-core` holds the
+rules, and it draws nothing. `values` lists the value of each group in the
+order of `compare_names`. `in_effect` gives the next group when a group left
+the answer. `frames_of` keeps the series of one group. `DashboardView`
+holds the chosen group of each panel and the open menu. `handle_key` opens the
+menu on `Enter` when the panel that the key reaches states `group_by`, and it
+takes every key while the menu is open. `render` passes the frames of the group
+to the chart, and `group_title` of `menu.rs` in `thunderbox-widgets` names the
+group in the top border. `GroupMenu` of the same module draws the menu over the
+panel. The runtime asks for every target at each refresh, so a choice starts no
+set of queries. `apply_key` of `main.rs` passes each key to the view while the
+menu is open, after `Ctrl+C` and the dialog.
+[ADR 0169](adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md)
+records the rules.
+
 The full screen is the state in which one panel fills the whole area of the
 panels. The runtime owns that state, as it owns the collapse, and each snapshot
 carries it. `places_of_screen` of `grid.rs` gives that panel the whole area and
@@ -1150,6 +1167,7 @@ documents of each feature that exists.
 | the value `inside` of the field `time_labels`, which writes the time axis over one row of the plot, and the built-in panel `network`, which draws its time axis on its zero line | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-axis-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#put-the-time-axis-inside-the-plot), [tutorial](../user/tutorials/watch-this-machine.md) | 0168 |
 | the field `border` of a grid panel, which draws lines between the cells, a frame, and a box round each cell | [reference of the dashboard file](../user/reference/dashboard-file.md#border-of-a-grid), [reference](../user/reference/panels/grid.md#lines-between-the-cells), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#draw-lines-between-the-cells) | 0125 |
 | the row panels | [how-to](../user/how-to/group-panels-under-row-panels.md), [reference](../user/reference/panels/row.md), [explanation](../user/explanation/row-panels-and-the-place-of-a-panel.md) | 0050, 0051, 0052, 0053, 0054 |
+| the field `group_by` of a time series panel, which draws one group of series at a time, and the menu that chooses the group | [how-to](../user/how-to/show-one-network-interface-at-a-time.md), [time series panel](../user/reference/panels/timeseries.md#field-group_by), [reference of the dashboard file](../user/reference/dashboard-file.md), [command line](../user/reference/command-line.md#menu-of-the-groups), [data source sysinfo](../user/reference/data-sources/sysinfo.md#the-network-interfaces) | 0169 |
 | the full screen, on which the key `z` shows the selected panel alone | [how-to](../user/how-to/show-one-panel-on-the-whole-screen.md), [reference](../user/reference/command-line.md#rules-of-the-keys-of-the-full-screen), [explanation](../user/explanation/two-ways-into-another-program.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0139 |
 | the field `title_bar_line`, which draws a line through the title bar | [reference of the dashboard file](../user/reference/dashboard-file.md#field-title_bar_line), [how-to](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md#draw-a-line-through-the-title-bar), [reference](../user/reference/command-line.md#title-bar) | 0124 |
 | the title bar, which shows the title, the time range, the refresh rate, the load average, and the time now | [reference](../user/reference/command-line.md#title-bar), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0119, 0122 |

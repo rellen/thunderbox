@@ -202,6 +202,8 @@ impl Dashboard {
     /// - a panel states a `label_width` that is not from 1 to
     ///   [`MAX_LABEL_WIDTH`];
     /// - a panel states the field `label_width`, and its `axis` is not `full`;
+    /// - a panel that is not a time series panel states the field `group_by`;
+    /// - a panel states a `group_by` with an empty name;
     /// - a row panel states the field `gradient`;
     /// - a panel states a gradient that [`Gradient::check`] rejects. That
     ///   method lists the five conditions;
@@ -611,6 +613,26 @@ impl Dashboard {
                      timeseries reads that field",
                     panel.title
                 )));
+            }
+            // The groups split the series of a chart, and the person sees one
+            // group at a time. A grid draws every value of a label at once with
+            // its field by, and each other kind draws no series against time.
+            // ADR 0169 in docs/contributor/adr records the rules.
+            if let Some(label) = &panel.group_by {
+                if panel.kind != PanelKind::TimeSeries {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field group_by. Only a panel of the kind \
+                         timeseries reads that field",
+                        panel.title
+                    )));
+                }
+                if label.trim().is_empty() {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field group_by with an empty name. The field \
+                         names the label that makes the groups",
+                        panel.title
+                    )));
+                }
             }
             // A gradient colours a chart or a number. A row panel shows
             // neither. The list names each kind, so the compiler asks for a
@@ -1653,6 +1675,24 @@ pub struct Panel {
     /// It also rejects a name that is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// The name of the label that splits the series of a chart into groups.
+    ///
+    /// Each value of the label is one group. The chart draws one group at a
+    /// time, and the person chooses the group from a menu. The name
+    /// `interface` gives one group for each network interface. The list of
+    /// groups starts with the group `all`, which draws each series that
+    /// carries no value of the label. [`crate::group`] states the rules, and
+    /// ADR 0169 in `docs/contributor/adr` records them.
+    ///
+    /// The field [`Panel::by`] of a grid panel also names a label. A grid
+    /// draws every value at once, one cell for each value. This field draws
+    /// one value at a time.
+    ///
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// It also rejects a name that is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_by: Option<String>,
     /// The limits of the count of columns of a grid panel.
     ///
     /// A number states an exact count, as in `columns = 2`. A table states a
@@ -6755,3 +6795,7 @@ mod label_width_tests;
 #[cfg(test)]
 #[path = "legend_names_tests.rs"]
 mod legend_names_tests;
+
+#[cfg(test)]
+#[path = "group_by_tests.rs"]
+mod group_by_tests;

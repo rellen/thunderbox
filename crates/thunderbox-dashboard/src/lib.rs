@@ -27,6 +27,13 @@
 //! run a task on a thread other than the thread that draws. See
 //! [`DashboardRuntime::new`] for the reason.
 //!
+//! [`DashboardView`] holds the group of each time series panel that states the
+//! field `group_by`, and the menu that chooses that group. The view consumes the
+//! key `Enter` on such a panel, and every key while the menu is open. A program
+//! therefore passes each key to [`DashboardView::handle_key`] first while
+//! [`DashboardView::menu_is_open`] returns `true`. ADR 0169 in
+//! `docs/contributor/adr` states the rules.
+//!
 //! [`DashboardView`] draws each time of day on the clock that the dashboard
 //! file states in its field `clock`. [`LocalZone`] reads the time zone of this
 //! machine for a dashboard that states `clock = "local"`. ADR 0137 in

@@ -45,6 +45,7 @@ the need of the reader. A person who contributes to thunderbox reads
 | [Draw thin bars with space between them](how-to/draw-thin-bars-with-space-between-them.md) | Give a bar gauge panel bars that are thinner than a row. |
 | [Show an earlier window](how-to/show-an-earlier-window.md) | Move and scale the time range with the keys. |
 | [Show one panel on the whole screen](how-to/show-one-panel-on-the-whole-screen.md) | Show the selected panel alone with the key `z`, and return with `Esc`. |
+| [Show one network interface at a time](how-to/show-one-network-interface-at-a-time.md) | Add the field `group_by` to a time series panel. Choose a group with the key `Enter`. |
 | [Show the local time](how-to/show-the-local-time.md) | Add the field `clock` to the dashboard. |
 | [Give a chart the room of its axis](how-to/give-a-chart-the-room-of-its-axis.md) | Add the field `axis` to a time series panel. |
 | [Start each chart of a stack at the same cell](how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | Use the rule `align = "column"`. |

@@ -32,6 +32,10 @@ struct Store {
     /// index of the chart inside a strip panel. A time series panel takes the
     /// chart index 0.
     ends: BTreeMap<(usize, usize), KeptEnds>,
+    /// The group whose series set the ends of each panel of groups, by the
+    /// index of the panel. `None` is the group `all`. ADR 0169 in
+    /// `docs/contributor/adr` records the rule.
+    groups: BTreeMap<usize, Option<String>>,
 }
 
 /// The facts of a frame that start each chart from the first rule when they
@@ -86,7 +90,25 @@ impl KeptAxes {
             .is_some_and(|owner| owner.holds(dashboard, snapshot));
         if !same {
             kept.ends.clear();
+            kept.groups.clear();
             kept.owner = Some(Owner::of(dashboard, snapshot));
+        }
+    }
+
+    /// Forgets the ends of a panel when it draws another group than the group
+    /// that set them.
+    ///
+    /// A panel of groups draws the series of one group. The series of another
+    /// group can lie in another range, so each chart of the panel then starts
+    /// from the first rule. A choice of the person and a group that leaves the
+    /// answer both change the group that the panel draws. ADR 0169 in
+    /// `docs/contributor/adr` records the rule.
+    pub(crate) fn start_group(&self, panel: usize, group: Option<&str>) {
+        let mut kept = self.lock();
+        let group = group.map(str::to_string);
+        if kept.groups.get(&panel) != Some(&group) {
+            kept.ends.retain(|(owner, _), _| *owner != panel);
+            kept.groups.insert(panel, group);
         }
     }
 

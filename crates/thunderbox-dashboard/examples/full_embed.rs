@@ -27,6 +27,13 @@
 //! `[[variable]]` table to the text below reads that row, and the three keys
 //! then work.
 //!
+//! thunderbox reads the keys of the menu of the groups itself. A time series
+//! panel that states `group_by` draws one group of its series at a time. The
+//! key `Enter` opens a menu of those groups. The menu takes every key while it
+//! is open, so the program passes each key to the view first at that time. The dashboard of this example states no `group_by`, so the menu never
+//! opens here. A person who adds the field to a panel below reads the menu.
+//! ADR 0169 in `docs/contributor/adr` states the rule.
+//!
 //! The example holds no dialog that asks a person to confirm before it stops.
 //! The key `q` stops it at once in each state. The key `Esc` stops it at once
 //! while the screen shows every panel. The program `thunderbox` opens such a
@@ -417,6 +424,28 @@ async fn run() -> io::Result<()> {
                 continue;
             }
             event_count += 1;
+            let translated = match key.code {
+                KeyCode::Tab => Key::Tab,
+                KeyCode::BackTab => Key::BackTab,
+                KeyCode::Left => Key::Left,
+                KeyCode::Right => Key::Right,
+                KeyCode::Up => Key::Up,
+                KeyCode::Down => Key::Down,
+                KeyCode::Enter => Key::Enter,
+                KeyCode::Esc => Key::Esc,
+                KeyCode::Char(c) => Key::Char(c),
+                _ => Key::Other,
+            };
+            // The menu of the groups takes every key while it is open. The
+            // program therefore passes the key to thunderbox before it reads
+            // the key itself. The key `Esc` then closes the menu, and it does
+            // not stop the program.
+            if view.menu_is_open() {
+                let snapshot = dash.snapshot();
+                view.handle_key(translated, dash.dashboard(), &snapshot);
+                own_message = "thunderbox used that key in the menu of the groups.";
+                continue;
+            }
             // The program reads each key first, and it keeps the keys that it
             // wants. thunderbox never sees them.
             match key.code {
@@ -428,16 +457,6 @@ async fn run() -> io::Result<()> {
                 }
                 _ => {}
             }
-            let translated = match key.code {
-                KeyCode::Tab => Key::Tab,
-                KeyCode::BackTab => Key::BackTab,
-                KeyCode::Left => Key::Left,
-                KeyCode::Right => Key::Right,
-                KeyCode::Enter => Key::Enter,
-                KeyCode::Esc => Key::Esc,
-                KeyCode::Char(c) => Key::Char(c),
-                _ => Key::Other,
-            };
             // The program binds the keys of the full screen itself, and
             // `full_screen_key` holds that rule alone. The key `z` shows the
             // selected panel alone, and the key `z` or `Esc` shows every panel

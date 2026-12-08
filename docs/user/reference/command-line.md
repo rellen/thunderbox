@@ -138,7 +138,8 @@ dashboard:
 
 The program reads a key when a person presses it. Two parts of the code bind the
 keys. The program binds most keys itself. The crate `thunderbox-dashboard` binds
-three keys, and it uses them inside the dashboard.
+four keys, and it uses them inside the dashboard. It also takes every key
+while the menu of the groups is open.
 
 ### The keys that the program binds
 
@@ -157,7 +158,7 @@ three keys, and it uses them inside the dashboard.
 | `v` | Select the next variable of the dashboard. |
 | `]` | Take the choice that follows, on the variable that you selected. |
 | `[` | Take the choice before it, on the variable that you selected. |
-| `Enter`, `Space` | Collapse or expand the row panel that you selected. |
+| `Enter`, `Space` | Collapse or expand the row panel that you selected. On a time series panel that states `group_by`, the key `Enter` reaches the crate `thunderbox-dashboard`, and that crate opens the menu of the groups. |
 | `z` | Show the selected panel alone, on the whole area of the panels. On the full screen, show every panel again. |
 | `Tab`, `Shift+Tab` on the full screen | Show the next panel, or the panel before, on the whole area. |
 
@@ -173,8 +174,10 @@ dialog takes each other key. The program then keeps `q` and `r`. It passes each
 other key to `full_screen_key`. A key that this function does not take opens
 the dialog when the key is `Esc`. The program passes each other key to
 `time_key`, `variable_key`, and `row_key`, in that order. A key that no
-function takes then reaches the type `DashboardView`. The page
-[The crates](crates.md) lists these items.
+function takes then reaches the type `DashboardView`. The menu of the groups
+is the one exception. While it is open, the program passes each key to
+`DashboardView` right after the dialog, and it acts on none of them. The page [The crates](crates.md) lists
+these items.
 
 ### The keys that the crate thunderbox-dashboard binds
 
@@ -185,6 +188,7 @@ The type `DashboardView` of the crate `thunderbox-dashboard` uses these keys:
 | `Tab` | Select the next panel. The selection skips each panel that a collapsed row panel hides. |
 | `Shift+Tab` | Select the panel before. This key also skips each hidden panel. |
 | `m` | Change the marker of the dashboard, which is the glyph that a chart draws a point with. The key selects braille, octant, half block, block, line, and heavy line, in that order. Braille then follows heavy line. The program starts with the marker that the field `marker` of the dashboard file states, or with braille. A time series panel that states its own `marker` keeps it. |
+| `Enter` | Open the menu of the groups of the selected panel, when that panel states `group_by`. On the full screen, open the menu of the panel on the screen. The section [Menu of the groups](#menu-of-the-groups) states its keys. |
 
 The border of the selected panel is cyan. The guide
 [Change the glyph of a chart](../how-to/change-the-glyph-of-a-chart.md)
@@ -267,6 +271,48 @@ The page [The row panel](panels/row.md) states the rules of a row panel.
   to select a panel that the terminal cannot hold, and then press `z`.
 
 [ADR 0139](../../contributor/adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md)
+records the rules.
+
+### Menu of the groups
+
+A time series panel that states `group_by` draws one group of its series at a
+time. The page [Time series panel](panels/timeseries.md#field-group_by) states
+the field. Select such a panel with `Tab`. Then press `Enter`, and a menu of
+the groups opens over the panel:
+
+```
+╭───────╮
+│ all   │
+│ eth0  │
+│ tun0  │
+│ wlan0 │
+╰───────╯
+```
+
+| key | what the key does in the menu |
+|---|---|
+| up arrow | Move the cursor to the group above. The cursor stops at the first group. |
+| down arrow | Move the cursor to the group below. The cursor stops at the last group. |
+| `Enter` | Show the group under the cursor, and close the menu. |
+| `Esc` | Close the menu. The panel keeps its group. |
+| `Ctrl+C` | Stop the program. |
+| each other key | The key does nothing. |
+
+The menu follows these rules:
+
+- The menu stands over the panel, one cell to the right of and one line below
+  the top left corner of the panel. The title of the panel therefore stays in
+  view. The menu moves left and up to stay inside the area of the panels.
+- The border of the menu is cyan, as the border of the selected panel is. The
+  line of the cursor is reversed.
+- The cursor starts on the group that the panel shows. A list that is longer
+  than the area shows the lines round the cursor.
+- The queries still run while the menu is open, and the list follows each new
+  answer.
+- The status row lists the keys of the menu while the menu is open.
+- The key `Space` does not open the menu.
+
+[ADR 0169](../../contributor/adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md)
 records the rules.
 
 ### Dialog that confirms the stop
@@ -487,7 +533,7 @@ stands at the right end of the row. The section
 | 4 | `The dashboard waits for an answer.` | A set of queries has waited for 1 second or more. |
 | 5 | `The panels hold START to END UTC. Press f to follow the clock behind, or 0 to return.` or `The panels show WIDTH that ended DISTANCE ago. Press f to hold, or 0 to return.` | The window ends before the present moment. A held range gets the first text, and a following range gets the second text. The text `The panels hold 14:00:00 to 14:02:00 UTC. Press f to follow the clock behind, or 0 to return.` is an example of the first, and `The panels show 5 minutes that ended 1 hour ago. Press f to hold, or 0 to return.` is an example of the second. The row writes the short form `Held 14:00:00 to 14:02:00. f follows, 0 returns.` of the first text, and the short form `f holds, 0 returns.` of the last sentence of the second text, when the complete text does not fit. A dashboard that states `clock = "local"` writes the first text in local time, with the offset from UTC in place of the letters `UTC`. The section [Held window on a local clock](#held-window-on-a-local-clock) states both forms. |
 | 6 | `The numbers are N seconds old.` | The answers on the screen come from a set of queries that started 5 seconds ago or more. |
-| 7 | `q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range` or `esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range` | The row always writes a list of the keys. The full screen gets the second list, and the dashboard gets the first. |
+| 7 | `q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range`, `esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range`, or `arrows move  enter choose  esc close` | The row always writes a list of the keys. The full screen gets the second list, and the dashboard gets the first. While the menu of the groups is open, the row gets the third list. |
 
 The renderer is the part of thunderbox that draws the panels. It drops a panel
 that is under 3 cells wide or under 3 cells high. It also drops a row panel that
@@ -528,15 +574,26 @@ rule.
 - The row adds the hint `enter fold` only while the row ends with the list of
   the keys. The longer row must also fit. The list and the hint need 91
   columns.
+- The row adds the hint `enter group` while the selected panel states
+  `group_by`. The hint follows the list of the keys, and the hint
+  `enter fold` when that hint shows. Two spaces stand before the hint. The longer row must
+  also fit. The list and the hint need 92 columns. The list and the hints
+  `enter fold` and `enter group` need 104 columns.
 - The row adds the hint `z full screen` after the list of the keys, and after
-  the hint `enter fold` when that hint shows. Two spaces stand before the hint.
-  The longer row must also fit. The list and the hint need 94 columns. The list
-  and both hints need 106 columns.
-- On the full screen, the row adds neither hint. The list of the keys starts
-  with `esc back`, and it holds 85 characters. A terminal of 80 columns
-  therefore cuts the end of that list when the list is the only text of the
-  row. Beside a sentence, the list gives way as a whole, as the list of the
-  dashboard does.
+  the hints `enter fold` and `enter group` when they show. Two spaces stand
+  before the hint. The longer row must also fit. The list and the hint need 94
+  columns. The list and the hints `enter fold` and `z full screen` need 106
+  columns. With the hint `enter group` as well, they need 119 columns.
+- Each hint is longer than the hint before it. A row that is too narrow for one
+  hint is therefore too narrow for each later hint.
+- On the full screen, the row adds neither `enter fold` nor `z full screen`.
+  The list of the keys starts with `esc back`, and it holds 85 characters. A
+  terminal of 80 columns therefore cuts the end of that list when the list is
+  the only text of the row. Beside a sentence, the list gives way as a whole,
+  as the list of the dashboard does. A panel on the full screen that states
+  `group_by` adds the hint `enter group` after that list. The two need 98
+  columns.
+- While the menu of the groups is open, the row adds no hint.
 
 ### Held window on a local clock
 
@@ -658,3 +715,5 @@ records the hint `z full screen` and the list of the full screen.
   states why the program binds `z` and `Esc` for the full screen.
 - [Architecture decision record 0156](../../contributor/adr/0156-a-dialog-asks-the-person-to-confirm-before-the-program-stops.md)
   states why the program asks the person to confirm before it stops.
+- [Architecture decision record 0169](../../contributor/adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md)
+  states why the key `Enter` opens a menu of the groups of a chart.

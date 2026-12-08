@@ -90,10 +90,20 @@ async fn the_default_dashboard_names_each_core_by_its_position() {
         vec!["cpu"],
         "The panel of the processor draws one series."
     );
+    // The panel of the network holds the two sums, and then one series for
+    // each direction of each interface that the machine reports. The count of
+    // the interfaces depends on the machine, so the test reads the names alone.
+    let network = names(&snapshot, 4);
     assert_eq!(
-        names(&snapshot, 4),
-        vec!["in", "out"],
-        "The panel of the network draws one series for each direction, and each target names its series."
+        network[..2],
+        ["in", "out"],
+        "The panel of the network draws one sum for each direction, and each target names its series."
+    );
+    assert!(
+        network[2..]
+            .iter()
+            .all(|name| name == "in" || name == "out"),
+        "The target of each interface names its series too. {network:?}"
     );
 
     for (panel, prefix) in [(3, ""), (5, "C")] {
@@ -195,7 +205,12 @@ fn only_the_network_diverges_with_the_way_out_below_the_zero_line() {
         .collect();
     assert_eq!(
         sides,
-        vec![("network.rx", None), ("network.tx", Some(true))],
+        vec![
+            ("network.rx", None),
+            ("network.tx", Some(true)),
+            ("network.rx.interfaces", None),
+            ("network.tx.interfaces", Some(true)),
+        ],
         "The download stays above the line, and the upload draws below it."
     );
 }
@@ -982,6 +997,17 @@ fn network_frames() -> Vec<thunderbox_core::Frame> {
 /// and each other panel waits for its first answer. The argument
 /// `full_screen` shows the panel `network` on the whole area.
 fn rows_of_the_panel_network(full_screen: bool) -> Vec<String> {
+    rows_of_the_panel_network_in_group(full_screen, network_frames(), None)
+}
+
+/// Draws the built-in dashboard as [`rows_of_the_panel_network`] does, with
+/// these frames in the panel `network`, and with the group `group` chosen for
+/// that panel. The value `None` is the group `all`.
+fn rows_of_the_panel_network_in_group(
+    full_screen: bool,
+    frames: Vec<thunderbox_core::Frame>,
+    group: Option<&str>,
+) -> Vec<String> {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use thunderbox_dashboard::DashboardView;
@@ -994,7 +1020,7 @@ fn rows_of_the_panel_network(full_screen: bool) -> Vec<String> {
         .position(|panel| panel.title == "network")
         .expect("The default dashboard must hold the panel of the network.");
     let mut snapshot = Snapshot::loading(dashboard.panels.len(), dashboard.time.clone());
-    snapshot.panels[index] = PanelState::Ready(Arc::new(network_frames()));
+    snapshot.panels[index] = PanelState::Ready(Arc::new(frames));
     snapshot.updated_at = Some(NETWORK_NOW);
     snapshot.full_screen = full_screen.then_some(index);
     let theme = thunderbox_widgets::Theme {
@@ -1003,9 +1029,9 @@ fn rows_of_the_panel_network(full_screen: bool) -> Vec<String> {
     };
     let area = Rect::new(0, 0, 110, 30);
     let mut buf = Buffer::empty(area);
-    DashboardView::new()
-        .with_theme(theme)
-        .render(&dashboard, &snapshot, area, &mut buf);
+    let mut view = DashboardView::new().with_theme(theme);
+    view.set_group(index, group);
+    view.render(&dashboard, &snapshot, area, &mut buf);
     let screen: Vec<Vec<String>> = (0..area.height)
         .map(|y| {
             (0..area.width)
@@ -1018,15 +1044,19 @@ fn rows_of_the_panel_network(full_screen: bool) -> Vec<String> {
         .map(|row| row.concat())
         .collect::<Vec<_>>()
         .join("\n");
-    // The title part reads `─╮network╭`, and the corner of the panel stands
-    // two cells before the title. The panel is the last panel of its row of
-    // the grid, so it ends at the right edge of the area.
+    // The title part starts with `─╮network`, and the corner of the panel
+    // stands two cells before the title. The panel is the last panel of its
+    // row of the grid, so it ends at the right edge of the area. A group adds
+    // its name after the title.
     let (top, left) = screen
         .iter()
         .enumerate()
         .find_map(|(y, row)| {
             (0..row.len().saturating_sub(9))
-                .find(|&x| row[x..x + 9].concat() == "╮network╭")
+                .find(|&x| {
+                    let part = row[x..x + 9].concat();
+                    part == "╮network╭" || part == "╮network "
+                })
                 .map(|x| (y, x - 2))
         })
         .unwrap_or_else(|| panic!("The screen must show the panel network. {dump}"));
@@ -1065,6 +1095,54 @@ fn the_panel_network_draws_its_time_axis_on_its_zero_line_at_the_size_of_the_sce
         "╰───────────────────────────────────╯",
     ];
     assert_eq!(rows, want, "\n{}", rows.join("\n"));
+}
+
+/// The panel `network` keeps its time axis on its zero line while it shows a
+/// group. The frames hold the two sums of [`network_frames`], and the same two
+/// series for the made-up interface `eth0`, with the label `interface`. The
+/// group `eth0` therefore draws the rows of the group `all`, and the top border
+/// names the group. ADR 0168 and ADR 0169 in `docs/contributor/adr` record the
+/// two rules.
+#[test]
+fn the_panel_network_keeps_its_time_axis_on_its_zero_line_while_it_shows_a_group() {
+    let mut frames = network_frames();
+    let each: Vec<thunderbox_core::Frame> = frames
+        .iter()
+        .map(|frame| {
+            let mut frame = frame.clone();
+            for field in &mut frame.fields {
+                if field.is_numeric() {
+                    field.labels.insert("interface".into(), "eth0".into());
+                    // The runtime writes the name of the pattern of the
+                    // target, so the legend reads `in` and not the labels.
+                    field.config.display_name = Some(field.name.clone());
+                }
+            }
+            frame
+        })
+        .collect();
+    frames.extend(each);
+    let all = rows_of_the_panel_network_in_group(false, frames.clone(), None);
+    let eth0 = rows_of_the_panel_network_in_group(false, frames, Some("eth0"));
+    let before = rows_of_the_panel_network(false);
+    assert_eq!(all, before, "The group all draws the screen of before.");
+    assert_eq!(
+        eth0[0],
+        "╭─╮network · eth0╭───────╮■in ■out╭─╮",
+        "\n{}",
+        eth0.join("\n")
+    );
+    // The rows of the plot of the test of the scene app above. The upload
+    // stays below the zero line, and the axis of time stands on that line.
+    let plot = [
+        "│4Ki/s   ⣀⣤⣶⡇       ⢀⣠⣴⣾        ⣀⣠⣶⣾│",
+        "│   ⢀⣠⣴⣾⣿⣿⣿⣿⣧   ⣀⣤⣶⣾⣿⣿⣿⣿⡄  ⢀⣀⣤⣶⣿⣿⣿⣿⣿│",
+        "│-2m ─────────── -1m ─────────── now│",
+        "│⣿⣿⣿⣿⣿⣿⠙⠛⠻⠿⣿⣿⣿⣿⣿⣿⣿⡏⠛⠛⠿⠿⣿⣿⣿⣿⣿⣿⣿⡟⠛⠻⠿⢿⣿│",
+        "│1.3Ki/s     ⠉⠉⠛⠻⠿⠇     ⠈⠉⠙⠛⠻⠿      │",
+        "╰───────────────────────────────────╯",
+    ];
+    assert_eq!(eth0[1..], plot, "\n{}", eth0.join("\n"));
 }
 
 /// The full screen draws the panel `network` on the whole area. The axis of
@@ -1744,8 +1822,9 @@ async fn the_table_of_the_cores_shows_a_whole_time_when_the_machine_has_16_cores
 }
 
 /// The panels `user+system` and `network` state `legend = "border"`, and no
-/// other panel states the field. The two targets of the panel `network` name
-/// their series `in` and `out`. ADR 0159 in `docs/contributor/adr` records the
+/// other panel states the field. The targets of the panel `network` name
+/// their series `in` and `out`: the two sums, and the two targets of the
+/// interfaces of ADR 0169. ADR 0159 in `docs/contributor/adr` records the
 /// decision.
 #[test]
 fn only_the_panels_user_and_system_and_network_write_their_legend_in_the_border() {
@@ -1769,7 +1848,12 @@ fn only_the_panels_user_and_system_and_network_write_their_legend_in_the_border(
         .collect();
     assert_eq!(
         names,
-        vec![("network.rx", Some("in")), ("network.tx", Some("out"))]
+        vec![
+            ("network.rx", Some("in")),
+            ("network.tx", Some("out")),
+            ("network.rx.interfaces", Some("in")),
+            ("network.tx.interfaces", Some("out")),
+        ]
     );
 }
 
@@ -1947,7 +2031,9 @@ fn the_built_in_dashboard_states_shorter_legend_names_for_user_and_system_and_ne
         lists("network"),
         vec![
             list("network.rx", &["in", "▼"]),
-            list("network.tx", &["out", "▲"])
+            list("network.tx", &["out", "▲"]),
+            list("network.rx.interfaces", &["in", "▼"]),
+            list("network.tx.interfaces", &["out", "▲"]),
         ]
     );
     for panel in &dashboard.panels {
@@ -2106,4 +2192,108 @@ async fn the_legends_and_the_header_of_ram_keep_their_form_at_each_moment_of_the
         widths.len() >= 2,
         "The sums must write texts of two widths or more, so that the test reads a change. {widths:?}"
     );
+}
+
+/// The panel `network` splits its series by the label `interface`, so a
+/// person can show one network interface at a time. No other panel states the
+/// field. The panel keeps the two targets of the sum, and it adds one target
+/// for each direction that returns one series for each interface. ADR 0169 in
+/// `docs/contributor/adr` records the decision.
+#[test]
+fn only_the_panel_network_states_group_by_interface_and_it_keeps_the_two_sums() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    for panel in &dashboard.panels {
+        let expected = (panel.title == "network").then_some("interface");
+        assert_eq!(panel.group_by.as_deref(), expected, "{}", panel.title);
+    }
+    let network = dashboard
+        .panels
+        .iter()
+        .find(|panel| panel.title == "network")
+        .expect("The default dashboard must hold the panel of the network.");
+    let targets: Vec<(&str, Vec<String>)> = network
+        .targets
+        .iter()
+        .map(|target| {
+            (
+                target.expr.as_str(),
+                target.legend.clone().unwrap_or_default(),
+            )
+        })
+        .collect();
+    let names = |list: &[&str]| list.iter().map(|name| (*name).to_string()).collect();
+    assert_eq!(
+        targets,
+        vec![
+            ("network.rx", names(&["in", "▼"])),
+            ("network.tx", names(&["out", "▲"])),
+            ("network.rx.interfaces", names(&["in", "▼"])),
+            ("network.tx.interfaces", names(&["out", "▲"])),
+        ],
+        "The target of each interface states the names of its sum, so a group \
+         names its series as the group all does."
+    );
+}
+
+/// The panel `network` draws the group `all` until a person chooses another
+/// group. That group draws the two sums, so the screen of the built-in
+/// dashboard is the screen of before: the same file with no field `group_by`
+/// and no target of the interfaces.
+#[tokio::test]
+async fn the_built_in_dashboard_draws_the_screen_of_before_at_the_group_all() {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use thunderbox_dashboard::DashboardView;
+    use thunderbox_source_testdata::TestData;
+
+    let before = DEFAULT_DASHBOARD
+        .replace("group_by = \"interface\"\n", "")
+        .replace(
+            "[[panel.target]]\nsource = \"machine\"\nexpr = \"network.rx.interfaces\"\nlegend = [\"in\", \"▼\"]\n",
+            "",
+        )
+        .replace(
+            "[[panel.target]]\nsource = \"machine\"\nexpr = \"network.tx.interfaces\"\nlegend = [\"out\", \"▲\"]\nbelow = true\n",
+            "",
+        );
+    let parsed = Dashboard::from_toml(&before).expect("The text of before must be correct.");
+    let network = parsed
+        .panels
+        .iter()
+        .find(|panel| panel.title == "network")
+        .expect("The text of before must hold the panel of the network.");
+    assert_eq!(
+        (network.group_by.as_deref(), network.targets.len()),
+        (None, 2),
+        "The text of before holds no part of the groups."
+    );
+    // A fixed window puts each point in the same column in both screens.
+    let window = "from = \"1764499880000\"\nto = \"1764500000000\"";
+    let mut screens = Vec::new();
+    for text in [DEFAULT_DASHBOARD.to_string(), before] {
+        let text = text
+            .replace(
+                "[source.machine]\nkind = \"sysinfo\"",
+                "[source.machine]\nkind = \"testdata\"",
+            )
+            .replace("from = \"now-2m\"\nto = \"now\"", window)
+            .replace("expr = \"cpu\"", "expr = \"random_walk\"");
+        assert!(text.contains(window), "The window must be fixed.");
+        let dashboard = Dashboard::from_toml(&text).expect("The dashboard must be correct.");
+        let sources = Registry::new().with("machine", Arc::new(TestData::new().with_series(4)));
+        let mut runtime = DashboardRuntime::new(
+            dashboard.clone(),
+            sources,
+            tokio::runtime::Handle::current(),
+        )
+        .expect("The runtime must start.");
+        runtime.set_panel_area(ratatui::layout::Size::new(110, 30));
+        settle(&runtime).await;
+        let area = Rect::new(0, 0, 110, 30);
+        let mut buf = Buffer::empty(area);
+        DashboardView::new().render(&dashboard, &runtime.snapshot(), area, &mut buf);
+        screens.push(buf);
+    }
+    assert_eq!(screens[0], screens[1]);
 }

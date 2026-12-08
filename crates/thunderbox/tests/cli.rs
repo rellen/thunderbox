@@ -2252,3 +2252,107 @@ fn the_queries_still_run_and_the_panels_still_change_while_the_dialog_shows() {
     let (status, _) = screen.ends();
     assert_eq!(status.code(), Some(0), "The key y must return the code 0.");
 }
+
+/// A dashboard of a stat panel and a chart of the network that states
+/// `group_by`. The data source testdata gives the chart three made-up
+/// interfaces: `eth0`, `tun0`, and `wlan0`.
+const GROUPS_DASHBOARD: &str = r#"
+title = "groups"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "sine"
+kind = "stat"
+grid = { x = 0, y = 0, w = 12, h = 10 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "network"
+kind = "timeseries"
+unit = "bytes/s"
+group_by = "interface"
+grid = { x = 12, y = 0, w = 12, h = 10 }
+[[panel.target]]
+source = "test"
+expr = "network.rx"
+legend = "in"
+[[panel.target]]
+source = "test"
+expr = "network.rx.interfaces"
+legend = "in"
+"#;
+
+/// Sends the bytes of one or more keys, waits for the frame that they draw,
+/// and returns the rows of the screen.
+fn after_keys(screen: &mut Screen, bytes: &[u8], columns: usize, rows: usize) -> Vec<String> {
+    let before = screen.frames();
+    screen.type_bytes(bytes);
+    assert!(
+        screen.draws_more_than(before, Duration::from_millis(700)),
+        "The keys {bytes:?} must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(200));
+    screen.rows(columns, rows)
+}
+
+/// The key `Tab` selects the chart of the network, and the status row names
+/// the key `Enter`. The key `Enter` opens the menu of the groups, and the
+/// status row names the keys of the menu. Two keys `Down` and the key `Enter`
+/// choose the third group, and the top border of the panel names it. ADR 0169
+/// in `docs/contributor/adr` records the rules.
+#[test]
+fn tab_then_enter_and_the_arrows_choose_a_group_and_the_border_names_it() {
+    let path = write_dashboard("groups.toml", GROUPS_DASHBOARD);
+    let mut screen = Screen::start(&path, 100, 24);
+    screen.after_a_tick();
+
+    let rows = after_keys(&mut screen, b"\t", 100, 24);
+    assert!(
+        rows[23].trim_end().ends_with("0 range  enter group"),
+        "The status row must name the key of the menu. {rows:#?}"
+    );
+
+    let rows = after_keys(&mut screen, b"\r", 100, 24);
+    assert_eq!(
+        rows[23].trim_end(),
+        "arrows move  enter choose  esc close",
+        "The status row must name the keys of the menu. {rows:#?}"
+    );
+    let menu: Vec<String> = rows[2..8]
+        .iter()
+        .map(|row| row.chars().skip(51).take(9).collect())
+        .collect();
+    assert_eq!(
+        menu,
+        vec![
+            "╭───────╮",
+            "│ all   │",
+            "│ eth0  │",
+            "│ tun0  │",
+            "│ wlan0 │",
+            "╰───────╯",
+        ],
+        "The menu must list the groups over the panel. {rows:#?}"
+    );
+
+    after_keys(&mut screen, b"\x1b[B\x1b[B", 100, 24);
+    let rows = after_keys(&mut screen, b"\r", 100, 24);
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        rows[1].contains("╭network · tun0"),
+        "The top border must name the group. {rows:#?}"
+    );
+    assert!(
+        !rows.iter().any(|row| row.contains("│ wlan0 │")),
+        "The menu must close. {rows:#?}"
+    );
+    assert!(
+        rows[23].trim_end().ends_with("enter group"),
+        "The status row of the dashboard must return. {rows:#?}"
+    );
+    screen.stop();
+}

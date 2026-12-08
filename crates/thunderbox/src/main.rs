@@ -80,8 +80,10 @@ Keys:
     v         Select the next variable of the dashboard.
     ]         Take the choice that follows, on the variable that you selected.
     [         Take the choice before it, on the variable that you selected.
-    Enter     Collapse or expand the row panel that you selected.
-    Space     Do what Enter does.
+    Enter     Collapse or expand the row panel that you selected. On a chart
+              that shows groups of series, open the menu of the groups.
+    Space     Collapse or expand the row panel that you selected, as Enter
+              does.
     z         Show the selected panel alone, in the whole area of the panels.
               Tab and Shift+Tab then show another panel. Press z or Esc to
               show every panel again.
@@ -90,6 +92,12 @@ Dialog:
     The keys y, Enter, and q stop the program. The keys n and Esc close the
     dialog, and the dashboard stays as it was. Every other key does nothing.
     The queries still run while the dialog shows.
+
+Menu:
+    The menu lists the groups of a chart. The keys Up and Down move in the
+    menu, Enter shows the group under the cursor, and Esc closes the menu
+    with no change. Every other key does nothing, and Ctrl+C still stops the
+    program.
 ";
 
 /// The part of the sentence of a window that follows the clock behind, which
@@ -143,6 +151,22 @@ const ROW_KEY: &str = "enter fold";
 /// every panel. [`with_full_screen_key`] holds the rule. ADR 0139 in
 /// `docs/contributor/adr` records it.
 const FULL_SCREEN_KEY: &str = "z full screen";
+
+/// The key hint that the status row adds while the selected panel holds
+/// groups of series.
+///
+/// The key `Enter` opens the menu of the groups of the selected panel. The
+/// row adds this hint after [`ROW_KEY`], and before [`FULL_SCREEN_KEY`]. It
+/// adds the hint only while it fits. [`with_group_key`] holds the rule, and
+/// ADR 0169 in `docs/contributor/adr` records it.
+const GROUP_KEY: &str = "enter group";
+
+/// The list of the keys while the menu of the groups is open.
+///
+/// The menu takes every key while it is open, so the list of the dashboard
+/// names keys that do nothing at that time. The row writes this list in its
+/// place, and it adds no hint. `CLAUDE.md` lists the form in section 1.5.
+const MENU_KEYS: &str = "arrows move  enter choose  esc close";
 
 /// The key that the list of the keys names first on the full screen.
 ///
@@ -500,6 +524,9 @@ fn behind<'a>(
 /// when it is the only text of a narrow row. ADR 0139 in
 /// `docs/contributor/adr` records the rule.
 ///
+/// The field `menu` states that the menu of the groups is open. The row then
+/// writes [`MENU_KEYS`] in place of each other list, with the same rules.
+///
 /// The function reads no other field of the facts. [`status_row`] calls it,
 /// and it then adds the hints of the keys and the footprint of the program to
 /// this text.
@@ -550,7 +577,12 @@ fn status_text_of(facts: &StatusFacts<'_>, width: u16) -> String {
     }
     // On the full screen, the list names the key that returns first. The list
     // keeps the rule of the list of the dashboard: it gives way as a whole.
-    if facts.full_screen {
+    // The menu of the groups takes every key while it is open. The row
+    // therefore names the keys of the menu at that time. ADR 0169 in
+    // docs/contributor/adr records the rule.
+    if facts.menu {
+        parts.push(MENU_KEYS.to_string());
+    } else if facts.full_screen {
         parts.push(full_screen_keys());
     } else {
         parts.push(KEYS.to_string());
@@ -600,6 +632,8 @@ fn status_text(
         behind,
         row_panel: false,
         full_screen: false,
+        groups: false,
+        menu: false,
         footprint: "",
     };
     status_text_of(&facts, width)
@@ -626,21 +660,58 @@ fn with_row_key(text: String, rows: bool, width: u16) -> String {
     }
 }
 
+/// Adds the hint of the menu of the groups to the end of the status row.
+///
+/// The function adds [`GROUP_KEY`] when three conditions hold:
+///
+/// - the panel that a key reaches holds groups of series, so `groups` is
+///   `true`;
+/// - the row still ends with one of three texts: the list of the keys of the
+///   dashboard, that list and the hint of [`with_row_key`], or the list of
+///   the full screen;
+/// - the longer row fits the width.
+///
+/// The hint then reads as one more part of that list. It follows the hint of a
+/// row panel, and the hint of the full screen follows it. Each hint is longer
+/// than the hint before it, so a row too narrow for one hint is too narrow
+/// for each later hint. ADR 0169 in `docs/contributor/adr` records the rule.
+fn with_group_key(text: String, groups: bool, width: u16) -> String {
+    let after_the_keys = text.ends_with(KEYS)
+        || text.ends_with(&format!("{KEYS}  {ROW_KEY}"))
+        || text.ends_with(&full_screen_keys());
+    if !groups || !after_the_keys {
+        return text;
+    }
+    let longer = format!("{text}  {GROUP_KEY}");
+    if longer.chars().count() <= usize::from(width) {
+        longer
+    } else {
+        text
+    }
+}
+
 /// Adds the hint of the key of the full screen to the end of the status row.
 ///
 /// The function adds [`FULL_SCREEN_KEY`] when three conditions hold:
 ///
 /// - the screen shows every panel, so `full_screen` is `false`;
 /// - the row still ends with the list of the keys, or with the list and the
-///   hint of [`with_row_key`];
+///   hints of [`with_row_key`] and [`with_group_key`];
 /// - the longer row fits the width.
 ///
 /// The hint then reads as one more part of that list. It follows the hint of a
-/// row panel, and it is the last hint of the row. The rule is the rule of
-/// [`with_row_key`]. A row too narrow for the hint of a row panel is also too
-/// narrow for this hint, because this hint is longer.
+/// row panel and the hint of the groups, and it is the last hint of the row.
+/// The rule is the rule of [`with_row_key`]. A row too narrow for either
+/// earlier hint is also too narrow for this hint, because this hint is longer.
 fn with_full_screen_key(text: String, full_screen: bool, width: u16) -> String {
-    let after_the_keys = text.ends_with(KEYS) || text.ends_with(&format!("{KEYS}  {ROW_KEY}"));
+    let after_the_keys = [
+        KEYS.to_string(),
+        format!("{KEYS}  {ROW_KEY}"),
+        format!("{KEYS}  {GROUP_KEY}"),
+        format!("{KEYS}  {ROW_KEY}  {GROUP_KEY}"),
+    ]
+    .iter()
+    .any(|list| text.ends_with(list.as_str()));
     if full_screen || !after_the_keys {
         return text;
     }
@@ -761,6 +832,12 @@ struct StatusFacts<'a> {
     /// `true` while one panel fills the whole area of the panels. The list of
     /// the keys then starts with [`BACK_KEY`], and the row shows no hint.
     full_screen: bool,
+    /// `true` while the panel that a key reaches holds groups of series. The
+    /// row then adds the hint [`GROUP_KEY`] while it fits.
+    groups: bool,
+    /// `true` while the menu of the groups is open. The list of the keys is
+    /// then [`MENU_KEYS`], and the row shows no hint.
+    menu: bool,
     /// The footprint of the program. See [`footprint_text`]. The text is empty
     /// for a dashboard that does not read this machine.
     footprint: &'a str,
@@ -768,18 +845,19 @@ struct StatusFacts<'a> {
 
 /// Returns the whole text of the status row for one width.
 ///
-/// The function writes the four parts of the row in the order of their rank:
+/// The function writes the five parts of the row in the order of their rank:
 ///
 /// 1. [`status_text_of`] writes each sentence and the list of the keys.
 /// 2. [`with_row_key`] adds the hint of the key of a row panel.
-/// 3. [`with_full_screen_key`] adds the hint of the key of the full screen.
-/// 4. [`with_footprint`] adds the footprint of the program at the right end,
+/// 3. [`with_group_key`] adds the hint of the menu of the groups.
+/// 4. [`with_full_screen_key`] adds the hint of the key of the full screen.
+/// 5. [`with_footprint`] adds the footprint of the program at the right end,
 ///    in its whole form or in its short form.
 ///
 /// Each step reads the whole width of the row. The status text therefore takes
 /// the form that it takes with no footprint, and the footprint gets only the
-/// room that stays. The two hints come before the footprint, so they take
-/// their room first as well. ADR 0127, ADR 0133, and ADR 0139 in
+/// room that stays. The three hints come before the footprint, so they take
+/// their room first as well. ADR 0127, ADR 0133, ADR 0139, and ADR 0169 in
 /// `docs/contributor/adr` record the rule. The function draws nothing. The
 /// caller draws the text.
 fn status_row(facts: &StatusFacts<'_>, width: u16) -> String {
@@ -788,6 +866,7 @@ fn status_row(facts: &StatusFacts<'_>, width: u16) -> String {
     // there. The step names the state, so the rule does not depend on the
     // text of the list of the full screen.
     let text = with_row_key(text, facts.row_panel && !facts.full_screen, width);
+    let text = with_group_key(text, facts.groups, width);
     let text = with_full_screen_key(text, facts.full_screen, width);
     with_footprint(text, facts.footprint, width)
 }
@@ -1485,6 +1564,8 @@ fn translate(code: KeyCode) -> Key {
         KeyCode::BackTab => Key::BackTab,
         KeyCode::Left => Key::Left,
         KeyCode::Right => Key::Right,
+        KeyCode::Up => Key::Up,
+        KeyCode::Down => Key::Down,
         KeyCode::Enter => Key::Enter,
         KeyCode::Esc => Key::Esc,
         KeyCode::Char(c) => Key::Char(c),
@@ -1846,6 +1927,11 @@ fn apply_events(
 /// again. While the dialog shows, [`dialog::answer`] takes each key, and no
 /// key reaches the dashboard. ADR 0156 in `docs/contributor/adr` records the
 /// rules.
+///
+/// The key `Enter` on a panel that holds groups of series opens the menu of
+/// the groups. The view takes every key while that menu is open, and the
+/// program acts on none of them. The key `Ctrl+C` still stops the program.
+/// ADR 0169 in `docs/contributor/adr` records the rules.
 fn apply_key(
     key: KeyEvent,
     dash: &mut DashboardRuntime,
@@ -1859,6 +1945,14 @@ fn apply_key(
     }
     if *dialog == Dialog::Open {
         return dialog::answer(key.code, dialog);
+    }
+    // The menu of the groups takes every key while it is open. The key `Esc`
+    // then closes the menu, and it opens no dialog. ADR 0169 in
+    // docs/contributor/adr records the rule.
+    if view.menu_is_open() {
+        let snapshot = dash.snapshot();
+        let _: Consumed = view.handle_key(translate(key.code), dash.dashboard(), &snapshot);
+        return false;
     }
     match key.code {
         KeyCode::Char('q') => {
@@ -2075,6 +2169,8 @@ fn draw_frame(
                 behind,
                 row_panel: has_rows,
                 full_screen: snapshot.full_screen.is_some(),
+                groups: view.selection_has_groups(dashboard, snapshot),
+                menu: view.menu_is_open(),
                 footprint: &rows.footprint,
             },
             status.width,
@@ -2229,6 +2325,10 @@ async fn draw_loop(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "group_tests.rs"]
+mod group_tests;
 
 #[cfg(test)]
 mod tests {
@@ -6307,6 +6407,8 @@ mod footprint_tests {
             behind: None,
             row_panel: false,
             full_screen: false,
+            groups: false,
+            menu: false,
             footprint: FOOTPRINT,
         }
     }
@@ -6836,6 +6938,8 @@ mod full_screen_row_tests {
             behind: None,
             row_panel,
             full_screen,
+            groups: false,
+            menu: false,
             footprint,
         }
     }
@@ -7005,6 +7109,8 @@ mod full_screen_row_tests {
             status_row(
                 &StatusFacts {
                     full_screen: false,
+                    groups: false,
+                    menu: false,
                     ..error
                 },
                 111

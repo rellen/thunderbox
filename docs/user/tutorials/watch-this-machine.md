@@ -137,9 +137,9 @@ The middle row holds three panels:
   machine of 16 cores shows 3 columns. The bars become narrow so that every
   core fits.
 - The panel `network` draws a diverging chart, which holds a zero line in its
-  middle. The chart above that line shows the bytes that the network cards
-  received in each second. The chart below that line shows the bytes that they
-  sent. Each side has a scale of its own. The panel states `axis = "inside"`, so
+  middle. The chart above that line shows the bytes that the network
+  interfaces received in each second. The chart below that line shows the
+  bytes that they sent. Each side has a scale of its own. The panel states `axis = "inside"`, so
   it draws no label column and no line of the value axis. It writes the end of
   each side over the first row and over the last row of the plot. The panel
   also states `time_labels = "inside"`. The line of the time axis and its
@@ -154,6 +154,16 @@ The middle row holds three panels:
   line first. A border with room also shows the newest value of each side. A
   border with less room shows a triangle in place of each name: `▼` for the
   download, which comes in, and `▲` for the upload, which goes out.
+- The panel `network` first shows the sum of every interface of the machine.
+  That sum also counts the local traffic of the loopback interface, and the
+  bytes of a tunnel two times. Press `Tab` until the cyan border reaches the
+  panel `network`. Then press `Enter`. A menu lists `all` and each interface
+  that has carried a byte. Press the down arrow to move to an interface. Then
+  press `Enter`. The panel shows that interface alone, and its top border names
+  it, as in `network · eth0`. Choose `all` in the menu to show the sum again.
+  The guide
+  [Show one network interface at a time](../how-to/show-one-network-interface-at-a-time.md)
+  states each rule.
 
 ## Step 5: Read the row of the table
 

@@ -387,6 +387,8 @@ fn the_whole_status_row_holds_the_local_sentence_of_a_held_window() {
         behind: behind(&held_range(), Some(held_window()), ClockZone::Local(&AHEAD)),
         row_panel: false,
         full_screen: false,
+        groups: false,
+        menu: false,
         footprint: "",
     };
     assert_eq!(status_row(&facts, 96), LOCAL_SENTENCE);
@@ -433,6 +435,8 @@ fn local_held(full_screen: bool, footprint: &'static str) -> StatusFacts<'static
         behind: Some(Behind::Held(held_window(), ClockZone::Local(&AHEAD))),
         row_panel: false,
         full_screen,
+        groups: false,
+        menu: false,
         footprint,
     }
 }

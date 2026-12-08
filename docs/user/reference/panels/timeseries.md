@@ -1213,6 +1213,85 @@ does not read it. The labels of an axis write three known numbers, as `16Gi`
 does. A value of the same range can need more cells, as `15.9Gi` does. No
 field states the width of a legend value.
 
+## Field `group_by`
+
+The field `group_by` names a label of the series of the panel. Each value of
+that label is one group. The panel draws one group at a time, and the person
+chooses the group from a menu. ADR 0169 in `docs/contributor/adr` records the
+rules.
+
+```toml
+[[panel]]
+title = "network"
+kind = "timeseries"
+unit = "bytes/s"
+group_by = "interface"
+grid = { x = 16, y = 7, w = 8, h = 6 }
+[[panel.target]]
+source = "machine"
+expr = "network.rx"
+legend = "in"
+[[panel.target]]
+source = "machine"
+expr = "network.rx.interfaces"
+legend = "in"
+```
+
+The panel above holds the sum of every interface, and one series for each
+interface. The series of each interface carries the label `interface`.
+
+These rules make the list of the groups:
+
+- The groups are the values of the label in the answer of the panel. The list
+  holds each value one time.
+- The list comes in the order of the names. A run of digits counts as one
+  number, so `eth2` comes before `eth10`.
+- The list starts with the group `all`. That group draws each series that
+  carries no value of the label. The sum above is such a series. When every
+  series carries a value, the group `all` draws every series.
+- A panel cannot remove the group `all`, and each panel starts at `all`. A
+  panel at `all` therefore draws what it drew before the field.
+- The panel adds no numbers. A sum comes from a target of its own, such as
+  `network.rx`.
+- A group that leaves the answer gives the next group in the order of the
+  names. Past the last group, the panel draws `all`. The group that you chose
+  returns when its value returns.
+
+These rules show the group:
+
+- The top border names the group after the title and a middle dot, as in
+  `network · eth0`. A border that is too narrow for that form names the group
+  alone, as in `eth0`. The group `all` keeps the title alone.
+- The legend in the border follows the section [Field `legend`](#field-legend).
+  The title wins over the legend. As the panel narrows, the legend drops its
+  values, takes its shorter names, and leaves the border. The title then drops
+  its padding, and it takes the name of the group alone.
+- While the panel waits for an answer, or shows an error, the border names the
+  group that you chose.
+- A panel that states `max_percentile` keeps the end of its axis from one
+  frame to the next. Another group starts that end from the first rule again,
+  because its series can lie in another range.
+
+These keys choose the group:
+
+- Press `Tab` until the cyan border reaches the panel. Then press `Enter`. A
+  menu of the groups opens over the panel. The cursor starts on the group that the panel
+  draws.
+- The up arrow and the down arrow move the cursor. `Enter` shows the group
+  under the cursor. `Esc` closes the menu with no change.
+- Every other key does nothing while the menu is open. `Ctrl+C` still stops
+  the program.
+- On the full screen, `Enter` opens the menu of the panel on the screen. The
+  full screen draws the same group as the dashboard.
+
+The page [The command line](../command-line.md) lists the keys. The page
+[Show one network interface at a time](../../how-to/show-one-network-interface-at-a-time.md)
+shows the menu.
+
+Only a time series panel reads this field. The program rejects the field on
+each other kind of panel, and it rejects a name that is empty. The field `by`
+of a grid panel also names a label, and a grid draws every value at once.
+
 ## The point limit
 
 The point limit of the panel is its width in cells, times the sub-cells across
@@ -1246,6 +1325,7 @@ explains the rule.
 | `stack_series` | The value `true` draws each series on top of the sum of the series before it. A panel that states no value draws each series from the bottom of the axis. The section [Stacked chart](#stacked-chart) states the rules. |
 | `legend` | The panel shows its legend in this place. The value `"box"` draws a box in the plot. The value `"border"` writes the legend in the top border of the panel. The value `"none"` draws no legend. A panel that states no value uses `"box"`. The section [Field `legend`](#field-legend) states the rules. |
 | `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. A diverging chart cannot state this field. |
+| `group_by` | The panel draws one group of its series at a time: the series that carry one value of this label. The person chooses the group from a menu. A panel that states no value draws every series. The section [Field `group_by`](#field-group_by) states the rules. |
 | `[[panel.target]]` | The panel draws the answer of each target. A target that states `below = true` draws its series below the zero line of a diverging chart. The section [Diverging chart](#diverging-chart) states the rule. |
 
 The panel ignores the field `reduce` and the thresholds.
@@ -1276,6 +1356,8 @@ The legend names each series. The page
   shorter names that the targets state, the names alone, or no legend.
 - Under the rule `align = "column"`, the column of the labels takes a third of
   the width inside the border, or less.
+- A narrow panel of groups names its group alone in its top border, as in
+  `eth0`.
 
 ## Pages that give the reason
 

@@ -79,14 +79,16 @@ ignores the spaces around the name.
 | `swap.in` | The bytes in each second that moved into memory from the swap area. Linux and macOS. The section "The swap traffic and the pressure" below states the rule. | `bytes/s` | 0 and more | none |
 | `swap.out` | The bytes in each second that moved out of memory into the swap area. Linux and macOS. | `bytes/s` | 0 and more | none |
 | `memory.pressure` | The share of time in which at least one task waited for memory. Linux only. | `percent` | 0 to 100 | none |
-| `network.rx` | The sum of the bytes that each network card received in one second. | `bytes/s` | 0 and more | none |
-| `network.tx` | The sum of the bytes that each network card sent in one second. | `bytes/s` | 0 and more | none |
+| `network.rx` | The sum of the bytes that each network interface received in one second. The section "The network interfaces" below states what the sum counts. | `bytes/s` | 0 and more | none |
+| `network.tx` | The sum of the bytes that each network interface sent in one second. | `bytes/s` | 0 and more | none |
+| `network.rx.interfaces` | The bytes that each network interface received in one second. The data source returns one series for each interface that has carried a byte since the machine started. | `bytes/s` | 0 and more | `interface` |
+| `network.tx.interfaces` | The bytes that each network interface sent in one second. The data source returns one series for each interface that has carried a byte since the machine started. | `bytes/s` | 0 and more | `interface` |
 | `processes` | One row for each process of the machine. The section below states the columns. | `percent` and `bytes` | 0 and more | none |
 
 A query of another name gives this error in the panel:
 
 ```
-The data source returned an error. The sysinfo data source does not hold a signal named "NAME". It holds cpu, cpu.cores, cpu.user, cpu.system, temperature.cores, memory, memory.bytes, memory.cache, memory.free, memory.apps, memory.wired, memory.compressed, swap, swap.bytes, swap.in, swap.out, memory.pressure, network.rx, network.tx, processes.
+The data source returned an error. The sysinfo data source does not hold a signal named "NAME". It holds cpu, cpu.cores, cpu.user, cpu.system, temperature.cores, memory, memory.bytes, memory.cache, memory.free, memory.apps, memory.wired, memory.compressed, swap, swap.bytes, swap.in, swap.out, memory.pressure, network.rx, network.tx, network.rx.interfaces, network.tx.interfaces, processes.
 ```
 
 ## Answer of a signal
@@ -106,10 +108,45 @@ frame:
 - The signal `temperature.cores` names each column and each label in the same
   way. A target of `temperature.cores` and a target of `cpu.cores` therefore
   hold the same values of the label `core`.
+- The signals `network.rx.interfaces` and `network.tx.interfaces` name each
+  column after its interface, such as `eth0`. Each such column carries the
+  label `interface`, and the label holds the same name. The section "The
+  network interfaces" below states the rules.
 
 The machine decides what the list of the cores holds. It reports one entry for
 each stream of instructions that it can run. A machine that runs two streams on
 one piece of hardware therefore reports two entries for that piece.
+
+## The network interfaces
+
+The crate `sysinfo` reports every network interface of the machine. That list
+holds the real links, the loopback interface, each tunnel of a private
+network, and each bridge. The queries `network.rx` and `network.tx` give the
+sum of every interface of that list. The sum therefore counts the local traffic of
+the loopback interface. It also counts the bytes of a tunnel two times: one
+time in the tunnel, and one time in the link that carries the tunnel.
+
+The queries `network.rx.interfaces` and `network.tx.interfaces` give one series
+for each interface. These rules apply to them:
+
+- An interface that has carried no byte since the machine started gets no
+  series. Many virtual interfaces of a machine never carry a byte.
+- The series come in the order of the names of the interfaces. A run of digits
+  counts as one number, so `eth2` comes before `eth10`.
+- An interface that has no sample inside the window leaves the answer.
+- An interface can start or stop inside the window. The time column holds each
+  moment of each interface, and a series holds a hole at each moment that its
+  interface has no sample of.
+- The store records the series of each interface only after the first query of
+  one of the two signals. A dashboard that never asks for them keeps no such
+  series.
+- An interface that leaves the list of the machine loses its last totals. When
+  it returns, its next sample gives no rate, because one total gives no rate.
+
+A time series panel that states `group_by = "interface"` draws one interface at
+a time. The page
+[Show one network interface at a time](../../how-to/show-one-network-interface-at-a-time.md)
+states how.
 
 ## The user share and the system share
 
@@ -401,21 +438,24 @@ reserves no room before its first sample.
 | `"24h"` | `"250ms"` | 345,601 | 8 MiB |
 
 The store holds one series for each signal that a sample writes. A sample
-writes each signal except the temperature. It writes the temperature of each
-core only after a query of `temperature.cores`. The built-in dashboard asks for
-the temperature. It then keeps 17 series and two series for each core on
-Linux. It keeps 16 series and two series for each core on macOS, because macOS
+writes each signal except the temperature and the series of each interface. It
+writes the temperature of each core only after a query of
+`temperature.cores`. It writes two series for each interface that carried a
+byte only after a query of `network.rx.interfaces` or `network.tx.interfaces`.
+The built-in dashboard asks for both. It then keeps 17 series, two series for
+each core, and two series for each such interface on Linux. It keeps 16 series
+and the same series of the cores and of the interfaces on macOS, because macOS
 gives no pressure. The count is lower on a machine with no swap area.
 
-On a machine with 8 cores and a swap area that runs Linux, the store
-therefore holds 33 series. At a refresh of 1 second, the store of the built-in
-dashboard then takes these buffers:
+On a machine with 8 cores, 3 interfaces that carried a byte, and a swap area
+that runs Linux, the store therefore holds 39 series. At a refresh of 1
+second, the store of the built-in dashboard then takes these buffers:
 
-- about 2.1 MiB with the default history of 1 hour;
-- 66 MiB with a history of 24 hours.
+- about 2.4 MiB with the default history of 1 hour;
+- 78 MiB with a history of 24 hours.
 
 The same machine at a refresh of 250 milliseconds and a history of 24 hours
-takes 264 MiB. A longer history costs more in proportion, so the range of the
+takes 312 MiB. A longer history costs more in proportion, so the range of the
 option stops at 24 hours.
 
 ### Signals that need two samples
@@ -425,7 +465,9 @@ Some signals need two samples:
 - The first sample of `cpu` and of `cpu.cores` reports a share of 0. The
   machine needs two samples to measure a share.
 - The first sample adds no point to `network.rx` and `network.tx`. A rate needs
-  two totals.
+  two totals. The first sample after the first query of
+  `network.rx.interfaces` or `network.tx.interfaces` adds no point to the
+  series of an interface, for the same reason.
 - The first sample adds no point to `swap.in` and `swap.out`. A rate needs two
   counters.
 - A machine that holds no swap area adds no point to `swap` and to
@@ -556,6 +598,9 @@ The data source states no longest wait. thunderbox therefore waits 60 seconds.
   states why one module of the data source holds `unsafe` code for macOS.
 - [Architecture decision record 0083](../../../contributor/adr/0083-a-column-can-hold-identifiers.md)
   states why the number of a process is an identifier.
+- [Architecture decision record 0169](../../../contributor/adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md)
+  states why the data source gives one series for each interface, and why the
+  sum stays.
 - [Architecture decision record 0160](../../../contributor/adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md)
   states why the option `history` states a duration, and why its range stops
   at 24 hours.

@@ -244,6 +244,16 @@ gradient = true
 # 999.9Mi/s, the widest text of the format. A terminal of 110 columns then
 # shows ■in ■out, and the key z shows the values. ADR 0166 in
 # docs/contributor/adr records the rule.
+#
+# The panel states group_by = "interface", so it draws one group of series at
+# a time. The targets network.rx and network.tx give the sum of every
+# interface of the machine. That sum also counts the loopback interface and
+# each tunnel. The two other targets give one series for each interface, with
+# the label interface. They state the names of the two sums, so the legend of
+# each group reads ■in ■out, or ■▼ ■▲. The panel first draws the group all,
+# which is the two sums. Press Tab to select the panel. Press Enter to open the menu of the
+# interfaces. The top border then names the interface that you chose, as in
+# network · eth0. ADR 0169 in docs/contributor/adr records the rules.
 [[panel]]
 title = "network"
 kind = "timeseries"
@@ -253,6 +263,7 @@ axis = "inside"
 max_percentile = 90
 legend = "border"
 time_labels = "inside"
+group_by = "interface"
 grid = { x = 16, y = 7, w = 8, h = 6 }
 [[panel.target]]
 source = "machine"
@@ -261,6 +272,15 @@ legend = ["in", "▼"]
 [[panel.target]]
 source = "machine"
 expr = "network.tx"
+legend = ["out", "▲"]
+below = true
+[[panel.target]]
+source = "machine"
+expr = "network.rx.interfaces"
+legend = ["in", "▼"]
+[[panel.target]]
+source = "machine"
+expr = "network.tx.interfaces"
 legend = ["out", "▲"]
 below = true
 
