@@ -1097,6 +1097,72 @@ fn the_panel_network_draws_its_time_axis_on_its_zero_line_at_the_size_of_the_sce
     assert_eq!(rows, want, "\n{}", rows.join("\n"));
 }
 
+/// The panel `network` states `legend_decimals = 0`, and no other panel states
+/// the field. ADR 0173 in `docs/contributor/adr` records the decision.
+#[test]
+fn only_the_panel_network_states_legend_decimals_0() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    for panel in &dashboard.panels {
+        let expected = (panel.title == "network").then_some(0);
+        assert_eq!(
+            panel.legend_decimals, expected,
+            "The panel {:?}.",
+            panel.title
+        );
+    }
+}
+
+/// Returns the frames of [`network_frames`], with the shorter names of the
+/// built-in dashboard: `in` and `▼` for the download, and `out` and `▲` for the
+/// upload. The newest value of the download is 9.2 kibibytes per second, and
+/// the newest value of the upload is 6.9 kibibytes per second.
+fn network_frames_with_short_names() -> Vec<thunderbox_core::Frame> {
+    network_frames()
+        .into_iter()
+        .map(|mut frame| {
+            for field in &mut frame.fields {
+                if field.is_numeric() {
+                    let triangle = if field.name == "in" { "▼" } else { "▲" };
+                    field.config.short_names = vec![triangle.to_string()];
+                    let newest = if field.name == "in" { 9.2 } else { 6.9 };
+                    if let thunderbox_core::Values::F64(values) = &mut field.values {
+                        *values.last_mut().expect("The column holds a value.") =
+                            Some(newest * 1024.0);
+                    }
+                }
+            }
+            frame
+        })
+        .collect()
+}
+
+/// The legend of the panel `network` writes each value as a whole number of
+/// at most three digits. Each value takes the 7 cells of `999Ki/s`. The newest
+/// values are 9.2 and 6.9 kibibytes per second, and the legend writes `9Ki/s`
+/// and `7Ki/s`. The panel of the scene `app` holds 37 cells. It shows the
+/// triangles with the values, which need 37 cells. The key `z` shows the names
+/// with the values, which need 40 cells.
+/// ADR 0173 in `docs/contributor/adr` records the rule.
+#[test]
+fn the_panel_network_writes_whole_numbers_in_its_legend_at_the_size_of_the_scene_app() {
+    let rows = rows_of_the_panel_network_in_group(false, network_frames_with_short_names(), None);
+    assert_eq!(
+        rows[0],
+        "╭─╮network╭─╮■▼   9Ki/s ■▲   7Ki/s╭─╮",
+        "\n{}",
+        rows.join("\n")
+    );
+    let full = rows_of_the_panel_network_in_group(true, network_frames_with_short_names(), None);
+    let legend = "╮■in   9Ki/s ■out   7Ki/s╭─";
+    assert_eq!(
+        full[0],
+        format!("╭─╮network╭{}{legend}╮", "─".repeat(110 - 11 - 27 - 1)),
+        "\n{}",
+        full.join("\n")
+    );
+}
+
 /// The panel `network` keeps its time axis on its zero line while it shows a
 /// group. The frames hold the two sums of [`network_frames`], and the same two
 /// series for the made-up interface `eth0`, with the label `interface`. The

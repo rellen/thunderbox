@@ -104,6 +104,11 @@ each number is the newest value of that series.
   no largest rate, so the panel plans the widest text of the format. A value
   that is shorter takes spaces at its left, so the marks and the names never
   move when a value changes.
+- The line `legend_decimals = 0` in the table `[[panel]]` writes each value as
+  a whole number of at most three digits, as `9Ki/s`. Each value then takes the
+  7 cells of `999Ki/s`. The labels of the axis keep their decimal places. The
+  page [Time series panel](../reference/panels/timeseries.md#whole-numbers-in-the-legend)
+  states the rules.
 - The legend never cuts the title of the panel.
 - A border that is too narrow for the values shows the names alone, as in
   `■in ■out`. A border that is too narrow for the names shows no legend.

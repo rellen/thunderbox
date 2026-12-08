@@ -1361,6 +1361,101 @@ mod tests {
         assert_eq!(width("bytes", Scale::Si, true, true), 7);
     }
 
+    /// A rate with no decimal place writes `999Ki/s` at most, which holds 7
+    /// cells. A count in bits on the SI scale holds 7 cells too.
+    #[test]
+    fn the_widest_label_of_a_count_of_bytes_with_no_decimal_place_holds_three_digits() {
+        let width = |scale, bits| {
+            NumberFormat {
+                unit: Some("bytes/s"),
+                decimals: Some(0),
+                scale,
+                short: true,
+                bits,
+            }
+            .widest_label()
+        };
+        assert_eq!(width(Scale::Iec, false), 7);
+        assert_eq!(width(Scale::Si, false), 6);
+        assert_eq!(width(Scale::Si, true), 7);
+    }
+
+    /// A format that states no decimal place writes a whole number of at most
+    /// three digits, with the letter of its scale. ADR 0173 in
+    /// `docs/contributor/adr` records the rule. A number that rounds to 1000
+    /// takes the next letter, on the IEC scale and on the SI scale.
+    #[test]
+    fn a_format_with_no_decimal_place_writes_at_most_three_digits_with_the_next_letter() {
+        let rate = |scale, bits| NumberFormat {
+            unit: Some("bytes/s"),
+            decimals: Some(0),
+            scale,
+            short: true,
+            bits,
+        };
+        let ki = 1_024.0;
+        for (value, expected) in [
+            (0.0, "0/s"),
+            (0.4, "0/s"),
+            (9.2 * ki, "9Ki/s"),
+            (99.6 * ki, "100Ki/s"),
+            (999.4 * ki, "999Ki/s"),
+            (999.6 * ki, "1Mi/s"),
+            (1_000.0 * ki, "1Mi/s"),
+            (1_023.9 * ki, "1Mi/s"),
+            (1.5 * ki * ki, "2Mi/s"),
+        ] {
+            assert_eq!(
+                rate(Scale::Iec, false).text(value),
+                expected,
+                "The value {value} on the IEC scale."
+            );
+        }
+        for (value, expected) in [
+            (0.0, "0b/s"),
+            (124.9, "999b/s"),
+            (125.0, "1Kb/s"),
+            (1_234.0, "10Kb/s"),
+            (125_000.0, "1Mb/s"),
+        ] {
+            assert_eq!(
+                rate(Scale::Si, true).text(value),
+                expected,
+                "The value {value} in bits on the SI scale."
+            );
+        }
+    }
+
+    #[test]
+    fn a_format_with_no_decimal_place_writes_the_missing_symbol_for_a_value_that_is_not_finite() {
+        let format = NumberFormat {
+            decimals: Some(0),
+            ..bytes(Scale::Iec, true)
+        };
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(format.text(value), MISSING);
+            assert_eq!(format.parts(value), (MISSING.to_string(), String::new()));
+        }
+    }
+
+    /// The automatic form never writes four digits either: from 1000 to 1023
+    /// of one letter, it takes the next letter. ADR 0173 records that fact.
+    #[test]
+    fn the_automatic_form_writes_no_four_digits_from_1000_to_1023() {
+        let format = bytes(Scale::Iec, true);
+        for value in [
+            1_000.0,
+            1_023.0,
+            1_023.9,
+            1_000.0 * 1_024.0,
+            1_023.9 * 1_024.0,
+        ] {
+            let text = format.text(value);
+            let digits = text.chars().take_while(|c| c.is_ascii_digit()).count();
+            assert!(digits <= 3, "The value {value} writes {text}.");
+        }
+    }
+
     #[test]
     fn the_widest_label_adds_the_decimals_that_the_format_states() {
         let width = |unit, decimals| {

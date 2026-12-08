@@ -189,3 +189,75 @@ fn the_panels_of_the_tests_of_another_kind_load_with_no_field_legend() {
         Dashboard::from_toml(&one_panel(kind, "")).expect("The panel must load.");
     }
 }
+
+/// A time series panel that writes its legend in the border, with the field
+/// `legend_decimals` that the text `lines` holds.
+fn border_panel(lines: &str) -> String {
+    one_panel("timeseries", &format!("legend = \"border\"\n{lines}"))
+}
+
+#[test]
+fn a_time_series_panel_reads_the_field_legend_decimals_and_writes_it_back() {
+    for places in [0_u8, 1, 2] {
+        let dash = Dashboard::from_toml(&border_panel(&format!("legend_decimals = {places}")))
+            .expect("The reader must accept the field legend_decimals.");
+        assert_eq!(dash.panels[0].legend_decimals, Some(places));
+        assert_eq!(
+            dash.panels[0].decimals, None,
+            "The field decimals is another field."
+        );
+        let written = dash.to_toml().unwrap();
+        assert!(
+            written.contains(&format!("legend_decimals = {places}")),
+            "The writer must write the field. {written}"
+        );
+        assert_eq!(Dashboard::from_toml(&written).unwrap(), dash);
+    }
+}
+
+#[test]
+fn a_panel_that_states_no_legend_decimals_holds_none_and_writes_no_field() {
+    let dash = Dashboard::from_toml(&border_panel("")).unwrap();
+    assert_eq!(dash.panels[0].legend_decimals, None);
+    let written = dash.to_toml().unwrap();
+    assert!(
+        !written.contains("legend_decimals"),
+        "The writer leaves out a field that the panel does not state. {written}"
+    );
+}
+
+#[test]
+fn validate_returns_an_error_for_legend_decimals_on_a_panel_that_is_not_a_time_series() {
+    let line = "legend_decimals = 0";
+    let mut texts: Vec<(&str, String)> = ["table", "top", "stat", "gauge", "bargauge"]
+        .into_iter()
+        .map(|kind| (kind, one_panel(kind, line)))
+        .collect();
+    texts.push(("strip", strip_panel(line)));
+    texts.push(("grid", grid_panel(line)));
+    texts.push(("row", row_panel(line)));
+    for (kind, text) in texts {
+        let err = Dashboard::from_toml(&text).unwrap_err().to_string();
+        assert_eq!(
+            err,
+            "The dashboard is not correct. panel \"processes\" states the field \
+             legend_decimals. Only a panel of the kind timeseries reads that field",
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn validate_returns_an_error_for_legend_decimals_when_the_legend_is_not_in_the_border() {
+    for legend in ["legend = \"box\"\n", "legend = \"none\"\n", ""] {
+        let text = one_panel("timeseries", &format!("{legend}legend_decimals = 0"));
+        let err = Dashboard::from_toml(&text).unwrap_err().to_string();
+        assert_eq!(
+            err,
+            "The dashboard is not correct. panel \"processes\" states the field \
+             legend_decimals, and its legend is not in the border. The field changes the \
+             values of a legend in the border only",
+            "{legend:?}"
+        );
+    }
+}

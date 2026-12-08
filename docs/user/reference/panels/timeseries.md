@@ -1083,6 +1083,9 @@ These rules apply to the legend in the border:
 - The value is the newest value of the series. It takes the number format of
   the panel, as the labels of the axis of values do. That format holds the
   unit, the decimal places, the scale, the short form, and the form in bits.
+  The field `legend_decimals` changes the decimal places of the legend alone.
+  The section [Whole numbers in the legend](#whole-numbers-in-the-legend)
+  states the rule.
 - A stacked chart names the top band first. A diverging chart names each series
   above the zero line first, and then each series below it.
 - Each mark has the colour of its series. A chart of one series with a gradient
@@ -1176,7 +1179,8 @@ gives it:
    width is then the width of the widest text that the format writes for a
    value of the range. That value can lie anywhere in the range.
 2. **The format.** The width is the widest text that the format of the unit
-   can write: 4 cells for `100%`, and 9 cells for `999.9Mi/s`.
+   can write: 4 cells for `100%`, and 9 cells for `999.9Mi/s`. A panel that
+   states `legend_decimals = 0` takes 7 cells for `999Ki/s`.
 
 The panel knows the range of its values in these cases:
 
@@ -1199,6 +1203,7 @@ These examples show the widest text of a range:
 | `bytes`, `short = true` | 0 to 16 Gi | `15.9Gi` or `99.9Mi` | 6 |
 | `bytes/s`, `short = true` | 0 to 100 | `100/s` | 5 |
 | `bytes/s`, `short = true` | no known range | `999.9Mi/s` | 9 |
+| `bytes/s`, `short = true`, `legend_decimals = 0` | no known range | `999Ki/s` | 7 |
 
 A value that is shorter than its width takes spaces at its left. A value that
 is wider than its width shows the symbol `—`, because no panel cuts a number. A
@@ -1212,6 +1217,56 @@ The field `label_width` states the width of the label column, and the legend
 does not read it. The labels of an axis write three known numbers, as `16Gi`
 does. A value of the same range can need more cells, as `15.9Gi` does. No
 field states the width of a legend value.
+
+### Whole numbers in the legend
+
+The field `legend_decimals` states the number of decimal places of the values
+in the legend in the border. The value `0` writes each value as a whole number
+of at most three digits, with the letter of its scale. A rate that the legend
+writes as `9.2Ki/s` without the field reads `9Ki/s` with it. A panel that
+states no value writes the legend values in the format of the axis of values.
+
+```toml
+[[panel]]
+title = "network"
+kind = "timeseries"
+unit = "bytes/s"
+short = true
+legend = "border"
+legend_decimals = 0
+grid = { x = 16, y = 7, w = 8, h = 6 }
+[[panel.target]]
+source = "machine"
+expr = "network.rx"
+legend = ["in", "▼"]
+[[panel.target]]
+source = "machine"
+expr = "network.tx"
+legend = ["out", "▲"]
+below = true
+```
+
+These rules apply to the field:
+
+- The field changes the legend alone. The labels of the axis, the ends of an
+  axis that follows a percentile, and every other panel text keep their form.
+  The field `decimals` changes the labels of the axis too.
+- The number never holds more than three digits. A number that rounds to 1000
+  takes the next letter of the scale. The values 1000 Ki/s and 1023.9 Ki/s
+  both read `1Mi/s`, on the IEC scale and on the SI scale.
+- A value below 1 of the base unit reads `0/s`. A value that is not finite
+  reads `—`.
+- Each value takes the width of its widest text. A rate with no known range
+  takes the 7 cells of `999Ki/s`, and not the 9 cells of `999.9Mi/s`. The
+  legend of the panel `network` then shows the triangles and the values from
+  37 cells. It shows the names and the values from 40 cells.
+- The field needs `legend = "border"`, because only that legend shows values.
+  Only a time series panel reads the field. The program rejects the field on
+  each other panel, and on a panel with another legend.
+
+The panel `network` of the built-in dashboard states the field. The picture in
+the section [Shorter names in the border](#shorter-names-in-the-border) shows
+its legend beside the legend of a panel that states no field.
 
 ## Field `group_by`
 
@@ -1324,6 +1379,7 @@ explains the rule.
 | `marker` | The panel draws its chart with this marker. A panel that states no value uses the marker of the dashboard. The section [Field `marker`](#field-marker) states the rule. |
 | `stack_series` | The value `true` draws each series on top of the sum of the series before it. A panel that states no value draws each series from the bottom of the axis. The section [Stacked chart](#stacked-chart) states the rules. |
 | `legend` | The panel shows its legend in this place. The value `"box"` draws a box in the plot. The value `"border"` writes the legend in the top border of the panel. The value `"none"` draws no legend. A panel that states no value uses `"box"`. The section [Field `legend`](#field-legend) states the rules. |
+| `legend_decimals` | The panel writes the values of its legend in the border with this number of decimal places. The value `0` writes a whole number of at most three digits. A panel that states no value writes them in the format of the axis of values. The section [Whole numbers in the legend](#whole-numbers-in-the-legend) states the rules. |
 | `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. A diverging chart cannot state this field. |
 | `group_by` | The panel draws one group of its series at a time: the series that carry one value of this label. The person chooses the group from a menu. A panel that states no value draws every series. The section [Field `group_by`](#field-group_by) states the rules. |
 | `[[panel.target]]` | The panel draws the answer of each target. A target that states `below = true` draws its series below the zero line of a diverging chart. The section [Diverging chart](#diverging-chart) states the rule. |

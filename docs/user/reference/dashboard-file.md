@@ -414,6 +414,7 @@ kind.
 | `marker` | text | the marker of the dashboard | `timeseries`, `strip` | The marker that this chart draws with. The texts are the six texts of the field `marker` of the top level. A chart that states a marker always draws with it, and the key `m` does not change it. The page [Time series panel](panels/timeseries.md#field-marker) states the rule. |
 | `stack_series` | true or false | `false` | `timeseries`, `strip` | The value `true` draws each series on top of the sum of the series before it. The first target lies at the bottom, and the upper edge of the last band is the sum of all the series. Each series shows as a band of its own colour, and the axis of values starts at 0. The page [Time series panel](panels/timeseries.md#stacked-chart) states the rules, and the guide [Stack the series of a chart](../how-to/stack-the-series-of-a-chart.md) shows an example. |
 | `legend` | `"box"`, `"border"`, or `"none"` | `"box"` | `timeseries` | The place of the legend of the chart. The value `"box"` draws a box in a corner of the plot. The value `"border"` writes the legend in the top border of the panel, at the right end, with the name and the newest value of each series. The value `"none"` draws no legend. The page [Time series panel](panels/timeseries.md#field-legend) states the rules. |
+| `legend_decimals` | whole number from 0 to 255 | none | `timeseries` | The number of decimal places of the values in the legend in the border. The value `0` writes each value as a whole number of at most three digits, as `9Ki/s` or `1Mi/s`. The field changes the legend alone, and a panel that states no value writes the legend values in the format of the axis of values. The field needs `legend = "border"`. The page [Time series panel](panels/timeseries.md#whole-numbers-in-the-legend) states the rules. |
 | `gradient` | true or false, or a table | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The gradient that colours a chart of one series by the height of each cell, or a number by its value. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
 | `unit_color` | true or false | `false` | `stat`, `gauge`, `bargauge`, `table`, `top` | The value `true` gives the unit of each number the colour of the number. The value `false` draws the unit in the colour of plain text, and only the digits take the colour. A gauge ignores the value where its number stands on the filled part of the bar, because that number takes a dark or a light colour. The page [Numbers and units](numbers-and-units.md#colour-of-the-unit) states the rule. |
 | `by` | text | required for `grid` | `grid` | The name of the label that makes the cells of a grid panel. The panel makes one cell for each value of that label. The name must not be empty. |
@@ -452,8 +453,9 @@ These rules apply to the fields of a panel:
   `left` and `widths` on a panel that is not a table panel or a top panel. It rejects
   `value_labels`, `axis`, `time_labels`, `step`, `marker`, `stack_series`,
   `max_percentile`, and `label_width` on a panel that is not a time series
-  panel or a strip panel. It rejects `legend` on a panel that is not a time
-  series panel. It rejects `value_labels` and `label_width` on a panel that
+  panel or a strip panel. It rejects `legend` and `legend_decimals` on a panel that is not a time
+  series panel. It rejects `legend_decimals` on a time series panel whose `legend` is not
+  `"border"`. It rejects `value_labels` and `label_width` on a panel that
   states an `axis` other than `"full"`.
   It rejects `bar` on a panel that is not a bar gauge panel. It rejects
   `gradient` on a row panel and on a grid panel. It rejects `unit_color = true` on a
@@ -829,6 +831,8 @@ table `[time]`. Both texts name the same moment.
 | A panel that is not a time series panel or a strip panel states the field `marker`. | `panel "NAME" states the field marker. Only a panel of the kind timeseries or strip reads that field` |
 | A panel that is not a time series panel or a strip panel states the field `stack_series`. | `panel "NAME" states the field stack_series. Only a panel of the kind timeseries or strip reads that field` |
 | A panel that is not a time series panel states the field `legend`. A strip panel is such a panel. | `panel "NAME" states the field legend. Only a panel of the kind timeseries reads that field` |
+| A panel that is not a time series panel states the field `legend_decimals`. A strip panel is such a panel. | `panel "NAME" states the field legend_decimals. Only a panel of the kind timeseries reads that field` |
+| A time series panel states `legend_decimals`, and its `legend` is not `"border"`. | `panel "NAME" states the field legend_decimals, and its legend is not in the border. The field changes the values of a legend in the border only` |
 | A panel that is not a time series panel states the field `group_by`. A strip panel and a grid panel are such panels. | `panel "NAME" states the field group_by. Only a panel of the kind timeseries reads that field` |
 | A panel states `group_by` with an empty name. | `panel "NAME" states the field group_by with an empty name. The field names the label that makes the groups` |
 | A row panel states a gradient. | `row "NAME" states the field gradient. A row panel shows no data` |

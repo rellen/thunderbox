@@ -240,10 +240,13 @@ gradient = true
 # values, then ■in ■out, then ■▼ ■▲. ADR 0165 in docs/contributor/adr records
 # the decision.
 #
-# The data source declares no largest rate, so each value takes the 9 cells of
-# 999.9Mi/s, the widest text of the format. A terminal of 110 columns then
-# shows ■in ■out, and the key z shows the values. ADR 0166 in
-# docs/contributor/adr records the rule.
+# The field legend_decimals = 0 writes each value of the legend as a whole
+# number of at most three digits, as 9Ki/s, 920Ki/s, and 1Mi/s. The labels of
+# the axis keep their decimal places. The data source declares no largest
+# rate, so each value takes the 7 cells of 999Ki/s, the widest text of that
+# form. A terminal of 110 columns then shows ■▼ and ■▲ with the values, and
+# the key z shows the names with the values. ADR 0166 and ADR 0173 in
+# docs/contributor/adr record the rules.
 #
 # The panel states group_by = "interface", so it draws one group of series at
 # a time. The targets network.rx and network.tx give the sum of every
@@ -262,6 +265,7 @@ short = true
 axis = "inside"
 max_percentile = 90
 legend = "border"
+legend_decimals = 0
 time_labels = "inside"
 group_by = "interface"
 grid = { x = 16, y = 7, w = 8, h = 6 }

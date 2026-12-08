@@ -86,6 +86,7 @@ pub struct TimeSeriesPanel<'a> {
     time_axis: bool,
     axes_with_no_series: bool,
     max_percentile: Option<f64>,
+    legend_decimals: Option<u8>,
     kept: Option<KeptEnds>,
 }
 
@@ -235,6 +236,7 @@ impl<'a> TimeSeriesPanel<'a> {
             time_axis: true,
             axes_with_no_series: false,
             max_percentile: None,
+            legend_decimals: None,
             kept: None,
         }
     }
@@ -279,7 +281,7 @@ impl<'a> TimeSeriesPanel<'a> {
         let Some(plot) = collect(frames) else {
             return Vec::new();
         };
-        let format = self.options.format_for(&plot.config);
+        let format = self.legend_format(&plot.config);
         let width = self.value_width(&plot);
         let entries = plot
             .series
@@ -370,7 +372,7 @@ impl<'a> TimeSeriesPanel<'a> {
             return None;
         };
         let plot = collect(frames)?;
-        let format = self.options.format_for(&plot.config);
+        let format = self.legend_format(&plot.config);
         let diverges = self.diverges(&plot);
         let sum = if self.stack_series && !diverges {
             plot.series
@@ -404,6 +406,20 @@ impl<'a> TimeSeriesPanel<'a> {
         })
     }
 
+    /// Returns the format that writes the values of the legend.
+    ///
+    /// The format is the format of the axis of values, with the one change
+    /// that [`TimeSeriesPanel::legend_decimals`] states. The method serves
+    /// each value of the legend, and the planned width of each value, so
+    /// that the two always agree.
+    fn legend_format<'b>(&'b self, config: &'b FieldConfig) -> NumberFormat<'b> {
+        let mut format = self.options.format_for(config);
+        if self.legend_decimals.is_some() {
+            format.decimals = self.legend_decimals;
+        }
+        format
+    }
+
     /// Returns the planned width in cells of each value of the legend and of
     /// the header of a strip chart.
     ///
@@ -424,7 +440,7 @@ impl<'a> TimeSeriesPanel<'a> {
     /// takes 6 cells, and `16Gi` takes 4. ADR 0166 in `docs/contributor/adr`
     /// records the rule.
     fn value_width(&self, plot: &Plot) -> u16 {
-        let format = self.options.format_for(&plot.config);
+        let format = self.legend_format(&plot.config);
         match self.known_values(plot) {
             Some((low, high)) => plan_number_width(&format, Known::Range(low, high)),
             None => plan_number_width(&format, Known::Format),
@@ -963,6 +979,19 @@ impl<'a> TimeSeriesPanel<'a> {
     /// ```
     pub fn legend(mut self, legend: ChartLegend) -> Self {
         self.legend = legend;
+        self
+    }
+
+    /// States the number of decimal places of the values in the legend.
+    ///
+    /// A chart with the value `None` writes each value of the legend in the
+    /// format of the axis of values. The value `Some(0)` writes each value as
+    /// a whole number of at most three digits, with the letter of its scale.
+    /// The width of each value then follows that form (ADR 0166). The field
+    /// changes the legend alone. The labels of the axis keep their form. ADR
+    /// 0173 in `docs/contributor/adr` records the rule.
+    pub fn legend_decimals(mut self, places: Option<u8>) -> Self {
+        self.legend_decimals = places;
         self
     }
 

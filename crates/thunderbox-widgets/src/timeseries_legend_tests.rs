@@ -1144,3 +1144,133 @@ fn the_first_legend_of_a_panel_takes_the_form_that_each_later_answer_keeps() {
         ]
     );
 }
+
+/// Returns a chart of the frames with the legend in the border and the
+/// whole numbers of `legend_decimals = 0`. The chart writes a count of bytes
+/// in the short form.
+fn whole<'a>(frames: &'a [Frame], theme: &'a Theme) -> TimeSeriesPanel<'a> {
+    panel("network", frames, theme)
+        .options(short())
+        .legend(ChartLegend::Border)
+        .legend_decimals(Some(0))
+}
+
+/// A value of the legend writes a whole number of at most three digits with
+/// the letter of its scale. The rounded number never reaches 1000: the value
+/// then takes the next letter. ADR 0173 in `docs/contributor/adr` records the
+/// rule. Each text takes the 7 cells of `999Ki/s`.
+#[test]
+fn a_legend_with_whole_numbers_writes_at_most_three_digits_for_each_value() {
+    let theme = Theme::default();
+    let ki = 1024.0;
+    let cases = [
+        (0.0, "0/s"),
+        (0.4, "0/s"),
+        (9.2 * ki, "9Ki/s"),
+        (99.6 * ki, "100Ki/s"),
+        (999.4 * ki, "999Ki/s"),
+        (999.6 * ki, "1Mi/s"),
+        (1000.0 * ki, "1Mi/s"),
+        (1023.9 * ki, "1Mi/s"),
+        (1.5 * MI, "2Mi/s"),
+        (920.0 * ki, "920Ki/s"),
+    ];
+    for (newest, want) in cases {
+        let frames = frame(vec![rising("in", "bytes/s", newest)]);
+        let chart = whole(&frames, &theme);
+        assert_eq!(values_of(&chart), [format!("{want:>7}")], "{newest}");
+    }
+}
+
+/// The field writes bits in the SI scale with the same rule.
+#[test]
+fn a_legend_with_whole_numbers_writes_at_most_three_digits_for_bits_in_the_si_scale() {
+    let theme = Theme::default();
+    let options = PanelOptions {
+        scale: Some(Scale::Si),
+        bits: Some(true),
+        short: Some(true),
+        ..PanelOptions::default()
+    };
+    // The values are in bytes per second, and the panel writes bits.
+    let cases = [
+        (0.0, "0b/s"),
+        (124.9, "999b/s"),
+        (125.0, "1Kb/s"),
+        (1234.0, "10Kb/s"),
+        (12_500_000.0, "100Mb/s"),
+    ];
+    for (newest, want) in cases {
+        let frames = frame(vec![rising("in", "bytes/s", newest)]);
+        let chart = whole(&frames, &theme).options(options);
+        assert_eq!(values_of(&chart), [format!("{want:>7}")], "{newest}");
+    }
+}
+
+/// A panel that states no field keeps the form of its format: one decimal
+/// place for a number below 100, and the width of `999.9Mi/s`.
+#[test]
+fn a_legend_with_no_field_legend_decimals_keeps_the_form_of_the_format() {
+    let (frames, theme) = (network(), Theme::default());
+    let chart = panel("network", &frames, &theme)
+        .options(short())
+        .legend(ChartLegend::Border);
+    assert_eq!(values_of(&chart), ["  1.5Mi/s", "   30Ki/s"]);
+    let chart = chart.legend_decimals(Some(0));
+    assert_eq!(values_of(&chart), ["  2Mi/s", " 30Ki/s"]);
+}
+
+/// The field changes the legend alone. The labels of the axis, the rows of
+/// the plot, and the end of the axis that follows a percentile keep their
+/// form (ADR 0167). Only the top border differs.
+#[test]
+fn the_field_legend_decimals_changes_the_legend_and_no_other_row() {
+    let (frames, theme) = (network(), Theme::default());
+    let chart = |whole: bool| {
+        let chart = panel("network", &frames, &theme)
+            .options(short())
+            .max_percentile(Some(90.0))
+            .legend(ChartLegend::Border);
+        let chart = if whole {
+            chart.legend_decimals(Some(0))
+        } else {
+            chart
+        };
+        render(&chart, 60, 12)
+    };
+    let (plain, whole) = (chart(false), chart(true));
+    assert_ne!(row(&plain, 0), row(&whole, 0));
+    assert!(row(&whole, 0).ends_with("■in   2Mi/s ■out  30Ki/s╮"));
+    for y in 1..12 {
+        assert_eq!(row(&plain, y), row(&whole, y), "The row {y}.");
+    }
+}
+
+/// The planned width of a value follows the new form: `999Ki/s` takes 7 cells,
+/// and `999.9Mi/s` takes 9 cells. The border therefore shows the values from a
+/// panel of 40 cells, and no longer from a panel of 44 cells.
+#[test]
+fn the_top_border_of_network_with_whole_numbers_takes_each_form_at_its_width() {
+    let (frames, theme) = (
+        network_with_short_names(),
+        theme_with(TitlePadding::Corners),
+    );
+    let chart = |width| row(&render(&whole(&frames, &theme), width, 12), 0);
+    let title = "─╮network╭";
+    let full = "╮■in   2Mi/s ■out  30Ki/s╭─";
+    let triangles = "╮■▼   2Mi/s ■▲  30Ki/s╭─";
+    assert_eq!(chart(40), border(title, 1, full));
+    assert_eq!(chart(39), border(title, 3, triangles));
+    assert_eq!(chart(37), border(title, 1, triangles));
+    assert_eq!(chart(36), border(title, 13, "╮■in ■out╭─"));
+}
+
+/// The total of a chart takes the same form as the values of its legend, so
+/// that the two widths agree.
+#[test]
+fn the_total_of_a_chart_takes_the_form_of_the_legend_decimals() {
+    let (frames, theme) = (network(), Theme::default());
+    let chart = whole(&frames, &theme);
+    let total = chart.legend_total().expect("The chart holds a total.");
+    assert_eq!(total.sum, "  2Mi/s");
+}

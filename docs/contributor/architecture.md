@@ -658,6 +658,19 @@ form at the planned widths. The form therefore stays the same at each refresh.
 [ADR 0166](adr/0166-the-values-of-a-legend-and-of-a-strip-header-take-a-width-that-is-planned-ahead.md)
 states the rules.
 
+A time series panel can write the values of its legend in the border as whole
+numbers. The field `legend_decimals` of `Panel` holds the number of decimal
+places, and `view.rs` passes it to `TimeSeriesPanel::legend_decimals`. The
+method `TimeSeriesPanel::legend_format` takes the format of the axis of values
+and replaces its `decimals` with that number. `legend_entries`,
+`legend_total`, and `value_width` read that format, so each value and its
+planned width agree. `planned_width` of the label column keeps the format of
+the axis. The rule of the number is the rule of `NumberFormat` for
+`decimals = Some(0)`: `scaled_down` of `value.rs` takes the next letter when
+the rounded number reaches 1000, and `NumberFormat::widest_label` plans 3
+digits. [ADR 0173](adr/0173-a-panel-can-write-its-legend-values-as-whole-numbers-of-at-most-three-digits.md)
+states the rules.
+
 A strip panel draws several charts, one above the other, inside one border.
 `crates/thunderbox-widgets/src/strip.rs` holds `StripPanel` and `StripChart`.
 Each chart is a `TimeSeriesPanel` with no border and no legend

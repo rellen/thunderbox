@@ -244,6 +244,27 @@ mod tests {
         assert_eq!(plan_number_width(&si, Known::Numbers(&[16.0 * GI])), 5);
     }
 
+    /// A rate with no decimal place plans the 7 cells of `999Ki/s`. The
+    /// automatic form plans the 9 cells of `999.9Mi/s`. ADR 0173 in
+    /// `docs/contributor/adr` records the rule.
+    #[test]
+    fn a_rate_with_no_decimal_place_plans_the_width_of_three_digits() {
+        let automatic = NumberFormat {
+            unit: Some("bytes/s"),
+            short: true,
+            ..NumberFormat::default()
+        };
+        let whole = NumberFormat {
+            decimals: Some(0),
+            ..automatic
+        };
+        assert_eq!(plan_number_width(&automatic, Known::Format), 9);
+        assert_eq!(plan_number_width(&whole, Known::Format), 7);
+        // The range of a rate gives the same width, for a range that holds a
+        // value of three digits.
+        assert_eq!(range(&whole, 0.0, 2.0 * GI), 7);
+    }
+
     /// Returns the format of the unit `unit`, with no other field.
     fn of_unit(unit: &'static str) -> NumberFormat<'static> {
         NumberFormat {
@@ -411,6 +432,10 @@ mod tests {
             },
             NumberFormat {
                 decimals: Some(3),
+                ..short_bytes()
+            },
+            NumberFormat {
+                decimals: Some(0),
                 ..short_bytes()
             },
             NumberFormat {

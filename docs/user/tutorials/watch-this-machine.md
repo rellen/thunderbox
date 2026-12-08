@@ -151,9 +151,12 @@ The middle row holds three panels:
   when the percentile falls below half of it. A spike above the end draws at the
   end, and the cell of its column at the end takes the colour white. Its top
   border ends with the legend `■in ■out`, which names the side above the zero
-  line first. A border with room also shows the newest value of each side. A
-  border with less room shows a triangle in place of each name: `▼` for the
-  download, which comes in, and `▲` for the upload, which goes out.
+  line first. A border with room also shows the newest value of each side. The
+  panel states `legend_decimals = 0`, so each value is a whole number of at
+  most three digits, as `9Ki/s`. A border with less room shows a triangle in
+  place of each name: `▼` for the download, which comes in, and `▲` for the
+  upload, which goes out. On a terminal of 110 columns the border shows the
+  triangles with the values.
 - The panel `network` first shows the sum of every interface of the machine.
   That sum also counts the local traffic of the loopback interface, and the
   bytes of a tunnel two times. Press `Tab` until the cyan border reaches the

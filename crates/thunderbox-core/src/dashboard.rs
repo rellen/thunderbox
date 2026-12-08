@@ -614,6 +614,27 @@ impl Dashboard {
                     panel.title
                 )));
             }
+            // The field sets the form of the values in a legend in the border.
+            // A panel of another kind draws no such legend, and a legend in a
+            // box or no legend shows no value. A person who writes the field
+            // there expects a change that the panel never draws (ADR 0173 in
+            // docs/contributor/adr).
+            if panel.legend_decimals.is_some() {
+                if panel.kind != PanelKind::TimeSeries {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field legend_decimals. Only a panel of the kind \
+                         timeseries reads that field",
+                        panel.title
+                    )));
+                }
+                if panel.legend != Some(ChartLegend::Border) {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field legend_decimals, and its legend is not in \
+                         the border. The field changes the values of a legend in the border only",
+                        panel.title
+                    )));
+                }
+            }
             // The groups split the series of a chart, and the person sees one
             // group at a time. A grid draws every value of a label at once with
             // its field by, and each other kind draws no series against time.
@@ -1608,6 +1629,23 @@ pub struct Panel {
     /// legend.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legend: Option<ChartLegend>,
+    /// The number of decimal places of the values in the legend of a chart.
+    ///
+    /// The value `0` writes each value of the legend as a whole number of at
+    /// most three digits, with the letter of its scale: `9Ki/s`, `920Ki/s`,
+    /// and `1Mi/s`. A number that rounds to 1000 takes the next letter. A
+    /// panel that states no value writes the values of its legend in the
+    /// form of the axis of values. The field changes the legend alone. The
+    /// labels of the axis, and the end of an axis that follows a percentile,
+    /// keep their form. ADR 0173 in `docs/contributor/adr` records the
+    /// rules.
+    ///
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// It also rejects the field on a panel whose legend is not in the border
+    /// (`legend = "border"`), because only that legend shows values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legend_decimals: Option<u8>,
     /// The gradient that colours a chart by the height of each cell, or a
     /// number by its value.
     ///

@@ -29,7 +29,9 @@ Choose `all` to show the sum again.
 In the picture, the top border of the chart reads `network` while the chart
 shows `all`. It reads `network · eth0` after the first choice, and
 `network · wlan0` after the second choice. The legend in the border shows the
-newest value of the interface that the chart shows.
+newest value of the interface that the chart shows. The panel states
+`legend_decimals = 0`, so each value is a whole number, as `1Mi/s` and
+`294Ki/s`.
 
 While the menu is open, every other key does nothing, and the status row lists
 the keys of the menu. `Ctrl+C` still stops the program. On the full screen,

@@ -929,6 +929,7 @@ unit = "bytes/s"
 short = true
 axis = "inside"
 legend = "border"
+legend_decimals = 0
 time_labels = "none"
 grid = {{ x = {x}, y = {y}, w = {w}, h = 7 }}
 [[panel.target]]
@@ -980,8 +981,9 @@ kind = "testdata"
 # The dashboard of the scene `groups`.
 #
 # The chart `network` draws the queries of the network of testdata in the form
-# of the built-in panel `network`: the two sums, and one series for each of
-# three made-up interfaces. It states `group_by = "interface"`, so it first
+# of the built-in panel `network`, with its field `legend_decimals`. The legend
+# then writes whole numbers (ADR 0173). The chart has the two sums, and one
+# series for each of three made-up interfaces. It states `group_by = "interface"`, so it first
 # draws the two sums, and the menu of the key Enter lists `all`, `eth0`,
 # `tun0`, and `wlan0`. The stat panel stands at the left, so the key Tab moves
 # the selection to the chart. ADR 0169 in docs/contributor/adr records the
@@ -1012,6 +1014,7 @@ kind = "timeseries"
 unit = "bytes/s"
 short = true
 legend = "border"
+legend_decimals = 0
 group_by = "interface"
 grid = { x = 8, y = 0, w = 16, h = 10 }
 [[panel.target]]
