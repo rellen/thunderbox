@@ -122,11 +122,29 @@ async fn the_default_dashboard_names_each_core_by_its_position() {
 
 /// The panel `processes` reads the list of the processes of this machine. The
 /// process that runs this test is one of them.
+///
+/// The built-in dashboard takes a list each 2 seconds on a thread, so its
+/// first answer holds no row. This test states `processes = "query"` on the
+/// data source, so the first answer holds the list. The panel reads the same
+/// frame in both modes. ADR 0171 in `docs/contributor/adr` records the modes.
 #[tokio::test]
 async fn the_panel_of_the_processes_lists_the_process_that_runs_this_test() {
-    let snapshot = answer().await;
-    let dashboard =
-        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let dashboard = Dashboard::from_toml(&DEFAULT_DASHBOARD.replace(
+        "[source.machine]\nkind = \"sysinfo\"\n",
+        "[source.machine]\nkind = \"sysinfo\"\nprocesses = \"query\"\n",
+    ))
+    .expect("The dashboard must be correct.");
+    let source = SysinfoSource::from_declaration(&dashboard.sources["machine"])
+        .expect("The declaration must load.");
+    let sources = Registry::new().with("machine", Arc::new(source));
+    let runtime = DashboardRuntime::new(
+        dashboard.clone(),
+        sources,
+        tokio::runtime::Handle::current(),
+    )
+    .expect("The runtime must start.");
+    settle(&runtime).await;
+    let snapshot = runtime.snapshot();
     let index = dashboard
         .panels
         .iter()

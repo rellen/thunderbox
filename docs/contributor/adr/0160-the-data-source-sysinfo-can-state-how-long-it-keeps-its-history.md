@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0171](0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md) replaces the rule for the distance between two samples, for a store that takes its samples on a clock. |
 | Recorded | 2026-12-07 |
 | Source | The owner of the project wrote "add a history duration field to the sysinfo source" on 2026-12-07. |
 | Code | `History`, `History::with_duration`, `History::push`, `DEFAULT_HISTORY_MS`, `MIN_HISTORY_MS`, and `MAX_HISTORY_MS` in `crates/thunderbox-source-sysinfo/src/history.rs`; `SysinfoSource::from_declaration`, `history_ms`, `HISTORY`, and `HISTORY_RANGE` in `crates/thunderbox-source-sysinfo/src/lib.rs`; the comment above `[source.machine]` in `crates/thunderbox/src/default.toml` |

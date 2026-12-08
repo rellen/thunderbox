@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0171](0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md) replaces the rule for the moment of a new sample, for a store that takes its samples on a clock. |
 | Recorded | 2026-11-20 |
 | Source | `docs/ARCHITECTURE.md` section 12 |
 | Code | `crates/thunderbox-core/src/query.rs`, `crates/thunderbox-source-sysinfo/src/lib.rs`, `crates/thunderbox-dashboard/src/snapshot.rs`, `crates/thunderbox-widgets/src/value.rs`, `crates/thunderbox/src/main.rs` |

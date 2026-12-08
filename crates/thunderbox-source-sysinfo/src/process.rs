@@ -208,12 +208,29 @@ pub struct ProcessSampler {
     system: System,
     /// The names of the users of the processes.
     users: UserNames,
-    /// The processes of the last sample, in the order of their number.
-    rows: Vec<ProcessRow>,
-    /// The moment when the machine produced the last sample.
-    taken_at: Option<Timestamp>,
+    /// The list of the last sample.
+    list: ProcessList,
     /// The moment of the last sample, on the clock that measures a gap.
     last: Option<Instant>,
+    /// A report and a pause that a test puts at the start of each read of the
+    /// processes. The reader sends one message on the channel, and it then
+    /// waits for the time.
+    #[cfg(test)]
+    pub(crate) during_read: Option<(std::sync::mpsc::Sender<()>, Duration)>,
+}
+
+/// The list of the processes of one sample, and the moment of that sample.
+///
+/// The thread of the list takes a list from its sampler and gives it to the
+/// queries. A query then builds its frame from the list, and it takes no
+/// sample. ADR 0171 in `docs/contributor/adr` records the rule.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProcessList {
+    /// The processes of the sample, in the order of their number.
+    rows: Vec<ProcessRow>,
+    /// The moment when the machine produced the sample. It is `None` before
+    /// the first sample.
+    taken_at: Option<Timestamp>,
 }
 
 impl Default for ProcessSampler {
@@ -237,9 +254,10 @@ impl ProcessSampler {
         Self {
             system: System::new(),
             users,
-            rows: Vec::new(),
-            taken_at: None,
+            list: ProcessList::default(),
             last: None,
+            #[cfg(test)]
+            during_read: None,
         }
     }
 
@@ -251,12 +269,27 @@ impl ProcessSampler {
     /// The first sample reports a share of 0 for every process. The `sysinfo`
     /// crate needs two samples before it can report a share, as it does for the
     /// signal `cpu`.
-    pub fn sample_if_due(&mut self, now: Timestamp, gap: Duration) {
+    ///
+    /// The method returns `true` when it took a sample.
+    pub fn sample_if_due(&mut self, now: Timestamp, gap: Duration) -> bool {
         if self.last.is_some_and(|at| at.elapsed() < gap) {
-            return;
+            return false;
         }
         self.last = Some(Instant::now());
-        self.taken_at = Some(now);
+        self.sample(now);
+        true
+    }
+
+    /// Reads the processes again, and gives the list the moment `now`.
+    ///
+    /// The thread of the list calls this method at each interval. A query in
+    /// the mode `query` calls [`ProcessSampler::sample_if_due`] instead.
+    pub fn sample(&mut self, now: Timestamp) {
+        #[cfg(test)]
+        if let Some((started, pause)) = &self.during_read {
+            let _ = started.send(());
+            std::thread::sleep(*pause);
+        }
         // The reader asks for no task. A task is a thread of a process, and
         // `sysinfo` otherwise lists each thread as a process of its own. A
         // thread of the kernel stays in the list, because the kernel runs it as
@@ -293,10 +326,38 @@ impl ProcessSampler {
         // data for two rows that hold the same number. An order that changed
         // on each sample would move those rows on each refresh.
         rows.sort_by_key(|row| row.pid);
-        self.rows = rows;
+        self.list = ProcessList {
+            rows,
+            taken_at: Some(now),
+        };
+    }
+
+    /// Returns the list of the last sample, and leaves an empty list in the
+    /// reader.
+    ///
+    /// The next sample builds a new list from the machine, so the reader needs
+    /// no copy of the old one.
+    pub fn take_list(&mut self) -> ProcessList {
+        std::mem::take(&mut self.list)
     }
 
     /// Returns the frame of the last sample, for a window from `from` to `to`.
+    ///
+    /// [`ProcessList::frame`] states the rule.
+    #[cfg(test)]
+    pub fn frame(&self, from: Timestamp, to: Timestamp) -> Frame {
+        self.list.frame(from, to)
+    }
+}
+
+impl ProcessList {
+    /// Returns the moment of the sample of this list.
+    #[cfg(test)]
+    pub fn taken_at(&self) -> Option<Timestamp> {
+        self.taken_at
+    }
+
+    /// Returns the frame of this list, for a window from `from` to `to`.
     ///
     /// The frame holds the rows only when the window holds the moment of the
     /// sample. This data source keeps no list of processes from the past. A
@@ -529,6 +590,7 @@ mod tests {
         spin(Duration::from_millis(400));
         sampler.sample_if_due(1_400, GAP);
         let me = sampler
+            .list
             .rows
             .iter()
             .find(|row| row.pid == std::process::id())
@@ -551,7 +613,7 @@ mod tests {
         sampler.sample_if_due(1_000, gap);
         sampler.sample_if_due(1_100, gap);
         assert_eq!(
-            sampler.taken_at,
+            sampler.list.taken_at,
             Some(1_000),
             "Two panels that ask in one refresh must share one sample."
         );

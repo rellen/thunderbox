@@ -168,20 +168,25 @@ short period as a long one.
 ## Why the sysinfo data source shows nothing from before the program started
 
 The machine reports its state at one moment, and it keeps no past. The sysinfo
-data source therefore keeps its own store of samples in memory. It takes a new
-sample when a query arrives, so the store fills only while the program runs. The
-distance between two samples is about the refresh interval of the dashboard. It
-is never less than 250 milliseconds, because the data source takes no sample
-closer than that to the sample before. A dashboard of six panels therefore
-takes one sample for each refresh, and not six.
+data source therefore keeps its own store of samples in memory. A thread of the
+program takes a sample at each interval of the option `collect` of the data
+source. That clock is apart from the refresh of the dashboard. The default is
+one sample each second, and the shortest interval is 250 milliseconds. The
+value `"query"` of that option keeps the rule before: a sample when a panel
+asks. The
+store fills only while the program runs. A query reads the store and takes no
+sample, so a dashboard of six panels reads the same samples, and it adds none.
+[ADR 0171](../../contributor/adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md)
+states the rules.
 
 The store keeps each sample for the time that the option `history` of the data
 source states. The default is one hour, and the longest history is 24 hours.
-The refresh interval does not change that time. The store drops each sample
-that is older than that. It counts the age of a sample from the newest sample
-of the same series. A series that gets no new sample therefore keeps its last
-samples until it gets a new sample, or until the program stops. The store lives
-in memory alone, so a restart of the program empties it.
+Neither the collection nor the refresh interval changes that time. The store
+drops each sample that is older than that. It counts the age of a sample from
+the newest sample of the same series. A series that gets no new sample
+therefore keeps its last samples until it gets a new sample, or until the
+program stops. The store lives in memory alone, so a restart of the program
+empties it.
 
 Three effects follow. In the first minutes of each run, each chart draws a
 short line at its right edge. The rest of the window holds no sample. A window
@@ -218,28 +223,31 @@ A sample carries the moment when the machine produced it. The data source once
 stamped each new sample with the end of the window. While a person studied a
 window one hour in the past, each new sample carried a moment one hour old. The
 store then held its samples out of order, and a chart drew a line that jumped
-backwards. Each query now carries the present moment beside the window, and the
-data source stamps each new sample with that moment.
+backwards. The thread that takes the samples now stamps each sample with a
+moment of its own clock, and never with a moment of the window.
 [ADR 0038](../../contributor/adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md)
 states that rule.
+[ADR 0171](../../contributor/adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md)
+states the moment that the thread gives. The moment is the moment of the grid
+of the sample, which lies 200 milliseconds or less after the read. A late read
+gives its own moment.
 
 ## Why the refresh continues while the window stands still
 
 A window that stands still names the same two moments on each refresh. A person
 can therefore expect thunderbox to stop the refresh. thunderbox continues it,
-for three reasons:
+for two reasons:
 
-- The store of the sysinfo data source fills only while a query runs. A refresh
-  that stopped would leave a hole in that store. The hole would be as long as
-  the visit to the past.
 - A refresh is the way that a panel which holds an error tries again.
 - A data source can change its answer for a window that stands still. A
   Prometheus server can receive a late sample. A rule of that server can also
   write a value for a moment in the past.
 
-The first reason decides the question by itself. A person can read the last hour
-for five minutes and then press `0`. That person must not meet a hole of five
-minutes at the present moment.
+A third reason once decided the question by itself. The store of the sysinfo
+data source filled only while a query ran, so a refresh that stopped would
+leave a hole in that store. By default, the store now fills on its own clock
+([ADR 0171](../../contributor/adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md)),
+so a visit to the past leaves no hole at the present moment.
 
 The cost is real. A dashboard that refreshes each second asks for the same
 window once a second, and most of those answers hold nothing new. A person who

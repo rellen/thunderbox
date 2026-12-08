@@ -139,9 +139,10 @@ pub struct SensorReader {
 
 /// The time between two reads of the sensors, in milliseconds.
 ///
-/// One read costs 61 ms on the machine that measured it. A refresh of 1
-/// second would spend 6 percent of one core on the sensors. Nobody asked to
-/// set this number, so no field of the dashboard file holds it.
+/// One read costs 61 ms on the machine that measured it. A read at each sample
+/// of a collection of 1 second would spend 6 percent of one core on the
+/// sensors. Nobody asked to set this number, so no field of the dashboard file
+/// holds it.
 pub const SENSOR_INTERVAL_MS: Timestamp = 5_000;
 
 /// Returns true when the reader must read the sensors at the moment `now`.

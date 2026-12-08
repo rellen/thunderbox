@@ -289,26 +289,14 @@ the part that no file holds. `docs/ARCHITECTURE.md:636-654` argues at length
 that the project needs no limit for a whole set. That argument rests on a bound
 that the code does not hold.
 
-## 3.5 The sysinfo store holds a floor of 250 milliseconds, and its swap signal can be empty
+## 3.5 The swap signal of the sysinfo store can be empty
 
-**doc wrong**, and **defect**
+**defect**
 
-Two facts, and no file holds either one.
-
-**`MIN_SAMPLE_GAP` is a floor of 250 milliseconds** (`lib.rs:65`). Its doc
-comment, at `:60-64`, presents that value as a way to take one sample for the
-panels of one refresh. It does not present the value as a floor of the
-resolution. A dashboard of `refresh = "50ms"` loads, because `ms` is a unit that
-`time.rs:327-328` permits. The measurement: 24 queries, 50 milliseconds apart,
-across 1200 milliseconds, produce 5 samples.
-
-A second fact belongs to a person who writes a test. `sample_if_due` measures
-the distance on the clock of the machine (`lib.rs:120-129`, through
-`at.elapsed()` and `Instant::now()`), while every other moment comes from
-`req.now`. A test that moves `req.now` forward therefore takes exactly one
-sample. The three tests of that file call
-`std::thread::sleep(MIN_SAMPLE_GAP)` (`lib.rs:251`, `:337`, `:480`), and no
-comment states why.
+This item held two more facts about the floor of 250 milliseconds between two
+samples. ADR 0171 in `docs/contributor/adr` repaired both: a collector now
+takes the samples, and the option `collect` states that floor as the end of its
+range. One fact remains.
 
 **The signal `swap` holds no series on a machine that reports no swap.**
 `crates/thunderbox-source-sysinfo/src/sample.rs:229-233` pushes the sample only
@@ -357,15 +345,6 @@ and its own `cells_of` scores a control character of the ASCII set as 0 cells.
 `panel::cells_of` reads `unicode-width` for that character, so a control
 character is the one input where the two can differ.
 `docs/ARCHITECTURE.md:244-247` forbids exactly this duplication.
-
-## 1.10 Two files overstate how often the sysinfo source takes a sample
-
-**doc wrong**
-
-`README.md:405-409` and `crates/thunderbox-source-sysinfo/src/lib.rs:15-17` each
-state that "the distance between two samples equals the refresh interval of the
-dashboard". `MIN_SAMPLE_GAP` is a floor of 250 milliseconds (`lib.rs:65`), and a
-dashboard of `refresh = "50ms"` loads. Item 3.5 above holds the measurement.
 
 ---
 
@@ -1174,8 +1153,8 @@ omit the next scene that runs `target/debug/thunderbox`.
 
 `CLAUDE.md:67-71` places the constant `HELP` of `crates/thunderbox/src/main.rs`
 under the standard. `CLAUDE.md:216-219` states that `scripts/ste-lint.py` reads
-no Rust expression. Neither passage counts the lines. Item 1.10 above holds a
-different fault, so this item takes the letter `b`.
+no Rust expression. Neither passage counts the lines. Another item held the
+number 1.10 for a different fault, until ADR 0171 repaired that fault.
 
 `const HELP: &str = "\` stands at `main.rs:32`, and the `";` that closes it
 stands at `:70`. The 37 lines between them hold the text. Six of those lines

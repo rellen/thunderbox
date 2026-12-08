@@ -253,6 +253,7 @@
   - [ADR 0168: The time axis can stand inside the plot, on the zero line of a diverging chart](contributor/adr/0168-the-time-axis-can-stand-inside-the-plot-on-the-zero-line-of-a-diverging-chart.md)
   - [ADR 0169: A chart can show one group of series at a time, and the person chooses it](contributor/adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md)
   - [ADR 0170: The charts of a strip panel move on one grid of time](contributor/adr/0170-the-charts-of-a-strip-panel-move-on-one-grid-of-time.md)
+  - [ADR 0171: The data source sysinfo collects on its own clock, apart from the refresh](contributor/adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md)
   - [ADR 0172: A moment of the data source sysinfo that holds several samples gives the largest of them](contributor/adr/0172-a-moment-of-the-data-source-sysinfo-that-holds-several-samples-gives-the-largest-of-them.md)
   - [ADR 0173: A panel can write its legend values as whole numbers of at most three digits](contributor/adr/0173-a-panel-can-write-its-legend-values-as-whole-numbers-of-at-most-three-digits.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)

@@ -46,9 +46,7 @@ pub fn build(dashboard: &Dashboard) -> Result<Registry> {
 /// Returns one data source.
 fn one(uid: &str, declaration: &SourceDecl) -> Result<Arc<dyn DataSource>> {
     match declaration.kind.as_str() {
-        thunderbox_source_sysinfo::KIND => {
-            Ok(Arc::new(SysinfoSource::from_declaration(declaration)?))
-        }
+        thunderbox_source_sysinfo::KIND => Ok(Arc::new(sysinfo(declaration)?)),
         thunderbox_source_testdata::KIND => Ok(Arc::new(TestData::from_declaration(declaration)?)),
         #[cfg(feature = "prometheus")]
         thunderbox_source_prometheus::KIND => {
@@ -62,9 +60,25 @@ fn one(uid: &str, declaration: &SourceDecl) -> Result<Arc<dyn DataSource>> {
     }
 }
 
+/// Returns the data source that reads this machine.
+///
+/// The function passes the whole declaration to the data source, which reads
+/// the options `history` and `collect`. A test reads the type that this
+/// function returns, because a registry holds each data source behind the
+/// trait alone.
+///
+/// # Errors
+///
+/// This function returns an error when the declaration holds an option that
+/// the data source rejects.
+pub(crate) fn sysinfo(declaration: &SourceDecl) -> Result<SysinfoSource> {
+    SysinfoSource::from_declaration(declaration)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use thunderbox_source_sysinfo::Schedule;
 
     fn dashboard(sources: &str) -> Dashboard {
         let text = format!("title = \"x\"\n{sources}");
@@ -138,55 +152,83 @@ mod tests {
         );
     }
 
-    /// Runs the query `cpu` of the data source `machine` at the moment `now`.
-    ///
-    /// The function returns the count of samples between the moment 0 and the
-    /// moment 120,000.
-    fn samples(registry: &Registry, runtime: &tokio::runtime::Runtime, now: i64) -> usize {
-        let request = thunderbox_core::QueryRequest {
-            query: thunderbox_core::Query {
-                source: "machine".into(),
-                expr: "cpu".into(),
-            },
-            from: 0,
-            to: 120_000,
-            now,
-            step_ms: 1_000,
-            max_data_points: 1_000,
-        };
-        let source = registry
+    /// Returns the data source `machine` of a dashboard, as the type that
+    /// reads this machine.
+    fn machine(sources: &str) -> SysinfoSource {
+        let dash = dashboard(sources);
+        let declaration = dash
+            .sources
             .get("machine")
-            .expect("The registry must hold the source.");
-        let frames = runtime
-            .block_on(source.query(request))
-            .expect("The query must answer.");
-        frames[0].len()
+            .expect("The dashboard must declare the data source machine.");
+        sysinfo(declaration).expect("The declaration must load.")
     }
 
     #[test]
-    fn build_gives_a_sysinfo_source_the_history_that_its_declaration_states() {
-        let short = build(&dashboard(
-            "[source.machine]\nkind = \"sysinfo\"\nhistory = \"1m\"\n",
-        ))
-        .expect("A history of one minute must load.");
-        let long = build(&dashboard("[source.machine]\nkind = \"sysinfo\"\n")).unwrap();
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-
-        // Each data source takes its first sample at the moment 0.
-        samples(&short, &runtime, 0);
-        samples(&long, &runtime, 0);
-        // The data source takes no second sample within 250 ms of the first.
-        std::thread::sleep(std::time::Duration::from_millis(300));
-
-        assert_eq!(
-            samples(&short, &runtime, 120_000),
-            1,
-            "A history of one minute must drop the sample of two minutes before."
+    fn build_gives_a_sysinfo_source_the_collection_that_its_declaration_states() {
+        let stated = machine(
+            "[source.machine]\nkind = \"sysinfo\"\ncollect = \"250ms\"\nprocesses = \"query\"\n",
         );
         assert_eq!(
-            samples(&long, &runtime, 120_000),
-            2,
-            "The default history of one hour must keep both samples."
+            stated.collect_schedule(),
+            Schedule::Every(std::time::Duration::from_millis(250)),
+            "The data source must take the collection that its declaration states."
+        );
+        assert_eq!(
+            stated.processes_schedule(),
+            Schedule::Query,
+            "The data source must take the list of the processes as its declaration states."
+        );
+        let default = machine("[source.machine]\nkind = \"sysinfo\"\n");
+        assert_eq!(
+            default.collect_schedule(),
+            Schedule::Every(std::time::Duration::from_secs(1)),
+            "A declaration with no collection must take a sample each second."
+        );
+        assert_eq!(
+            default.processes_schedule(),
+            Schedule::Every(std::time::Duration::from_secs(2)),
+            "A declaration with no option processes must take a list each 2 seconds."
+        );
+        // The function `build` makes the data source through the same function.
+        build(&dashboard(
+            "[source.machine]\nkind = \"sysinfo\"\ncollect = \"250ms\"\n",
+        ))
+        .expect("A collection of 250 ms must load.");
+    }
+
+    #[test]
+    fn build_returns_the_error_of_the_option_collect() {
+        let error = build(&dashboard(
+            "[source.machine]\nkind = \"sysinfo\"\ncollect = \"100ms\"\n",
+        ))
+        .expect_err("A collection of 100 ms must return an error.")
+        .to_string();
+        assert!(
+            error.contains(
+                "the option collect of a sysinfo source holds \"100ms\", and the value must be \
+                 \"query\" or a duration from 250ms to 1m"
+            ),
+            "The message must name the option, the value, and the range. {error}"
+        );
+    }
+
+    /// The data source reads the option `history` from the declaration that
+    /// this module gives it. A test of the time that the store keeps needs a
+    /// clock that a test can drive. The crate of the data source holds those
+    /// tests.
+    #[test]
+    fn build_returns_the_error_of_the_option_history() {
+        let error = build(&dashboard(
+            "[source.machine]\nkind = \"sysinfo\"\nhistory = \"59s\"\n",
+        ))
+        .expect_err("A history of 59 seconds must return an error.")
+        .to_string();
+        assert!(
+            error.contains(
+                "the option history of a sysinfo source holds \"59s\", and the value must be \
+                 a duration from 1m to 24h"
+            ),
+            "The message must name the option, the value, and the range. {error}"
         );
     }
 
@@ -212,6 +254,45 @@ mod tests {
             !machine.options.contains_key("history"),
             "The built-in dashboard must keep the default history. {:?}",
             machine.options
+        );
+    }
+
+    #[test]
+    fn the_dashboard_inside_the_program_refreshes_each_2_seconds_and_takes_the_default_schedules() {
+        // The comment above the table [source.machine] of default.toml names
+        // both values and their reasons. ADR 0171 in docs/contributor/adr
+        // records them.
+        let dash = Dashboard::from_toml(include_str!("default.toml"))
+            .expect("The dashboard must be correct.");
+        assert_eq!(
+            dash.refresh.as_deref(),
+            Some("2s"),
+            "The built-in dashboard must draw new numbers each 2 seconds."
+        );
+        let machine = dash
+            .sources
+            .get("machine")
+            .expect("The dashboard must declare the data source machine.");
+        assert!(
+            !machine.options.contains_key("collect"),
+            "The built-in dashboard must take the default collection of one second. {:?}",
+            machine.options
+        );
+        assert!(
+            !machine.options.contains_key("processes"),
+            "The built-in dashboard must take the default list of the processes. {:?}",
+            machine.options
+        );
+        let source = sysinfo(machine).expect("The declaration must load.");
+        assert_eq!(
+            source.collect_schedule(),
+            Schedule::Every(std::time::Duration::from_secs(1)),
+            "The data source of the built-in dashboard must take a sample each second."
+        );
+        assert_eq!(
+            source.processes_schedule(),
+            Schedule::Every(std::time::Duration::from_secs(2)),
+            "The built-in dashboard must take a list of the processes each 2 seconds."
         );
     }
 

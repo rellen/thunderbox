@@ -151,8 +151,8 @@ explains it.
 ## A refresh keeps each answer
 
 A refresh does not clear the panels. Each panel keeps the answer that it holds
-until the new answer arrives. The default dashboard refreshes each second. A
-panel that cleared on each refresh would show `loading…` many times a minute.
+until the new answer arrives. The default dashboard refreshes each 2 seconds.
+A panel that cleared on each refresh would show `loading…` many times a minute.
 [ADR 0018](../../contributor/adr/0018-a-refresh-keeps-the-answer-of-each-panel.md)
 states that decision.
 
@@ -174,8 +174,10 @@ each second, so the program draws at least one frame each second. A dashboard
 that refreshes each second starts each refresh at that same moment. The
 program then holds the frame for up to 100 milliseconds, until the answer
 arrives. The time now and the numbers therefore change in one frame, and such
-a dashboard draws about one frame each second. A line can go
-through the title bar, as the border goes through the top line of a panel. The
+a dashboard draws about one frame each second. The default dashboard refreshes
+each 2 seconds. It still draws about one frame each second, because the time
+now changes each second, and its numbers change in every second frame. A line
+can go through the title bar, as the border goes through the top line of a panel. The
 line follows the padding of the panel titles, unless the field `title_bar_line`
 of the dashboard file selects another form.
 

@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0171](0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md) replaces the rule for the first query of a temperature, for a store that takes its samples on a clock. |
 | Recorded | 2026-11-30 |
 | Source | new |
 | Code | `crates/thunderbox-source-sysinfo/src/temperature.rs`, `crates/thunderbox-source-sysinfo/src/sample.rs`, `crates/thunderbox-source-sysinfo/src/lib.rs`, `crates/thunderbox-source-testdata/src/lib.rs` |

@@ -18,6 +18,8 @@ kind = "sysinfo"
 | option | type | default | what it states |
 |---|---|---|---|
 | `history` | a duration from `"1m"` to `"24h"` | `"1h"` | The data source keeps each sample for this time. The section [Store of samples](#store-of-samples) states the rules. |
+| `collect` | `"query"`, or a duration from `"250ms"` to `"1m"` | `"1s"` | When the store takes its samples of the machine. A duration is the time between two samples, on a clock of the data source, apart from the field `refresh` of the dashboard. The text `"query"` takes a sample when a panel asks. The section [Collector](#collector) states the rules. |
+| `processes` | `"query"`, or a duration from `"250ms"` to `"1m"` | `"2s"` | When the data source takes the list of the processes, with the same two modes. The section [List of the processes](#list-of-the-processes) states the rules. |
 
 The example below keeps 4 hours of samples. It is a part of a dashboard file,
 and it does not load alone. The file also needs a `title`.
@@ -28,23 +30,59 @@ kind = "sysinfo"
 history = "4h"
 ```
 
+The example below takes a sample each 5 seconds and keeps 24 hours of
+samples. It is a part of a dashboard file, and it does not load alone. The file
+also needs a `title`.
+
+```toml
+[source.machine]
+kind = "sysinfo"
+collect = "5s"
+history = "24h"
+```
+
+The example below takes each sample only when a panel asks, as the data source
+did before
+[ADR 0171](../../../contributor/adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md).
+It is a part of a dashboard file, and it does not load alone. The file also
+needs a `title`.
+
+```toml
+[source.machine]
+kind = "sysinfo"
+collect = "query"
+processes = "query"
+```
+
 - The data source ignores the field `url`.
-- The option `history` takes the form of the other durations of a dashboard
-  file, for example `"30m"`, `"4h"`, or `"1d"`. The page
-  [Time ranges](../time-ranges.md#form-of-a-duration) states that form.
-- The range holds both of its ends. `"24h"` and `"1d"` state the same
-  duration.
-- The range stops at 24 hours, because the store lives in memory. The section
-  [Memory of the store](#memory-of-the-store) states the cost.
+- The options `history`, `collect`, and `processes` take the form of the other
+  durations of a dashboard file, for example `"500ms"`, `"30m"`, `"4h"`, or
+  `"1d"`. The page [Time ranges](../time-ranges.md#form-of-a-duration) states
+  that form. The options `collect` and `processes` also take the text
+  `"query"`, in lowercase letters.
+- Each range holds both of its ends. `"24h"` and `"1d"` state the same
+  duration, and so do `"1m"` and `"60s"`.
+- The range of `history` stops at 24 hours, because the store lives in memory.
+  The section [Memory of the store](#memory-of-the-store) states the cost.
+- The range of `collect` and of `processes` starts at 250 milliseconds. The
+  data source takes no two samples closer together than that. The range stops
+  at 1 minute, which is the shortest `history`. The store therefore always
+  holds at least two samples of a series.
 
 ### Errors of the options
 
 | fault | the text of the error |
 |---|---|
-| The table holds another option. | `a sysinfo source has no option "NAME"; it takes history` |
+| The table holds another option. | `a sysinfo source has no option "NAME"; it takes history, collect, and processes` |
 | The option `history` holds a value that is not text. | `the option history of a sysinfo source holds 60, and the value must be a duration from 1m to 24h` |
 | The option `history` holds a text that is not a duration. | `the option history of a sysinfo source holds "soon", and the value must be a duration from 1m to 24h.` and the reason |
 | The option `history` holds a duration outside the range. | `the option history of a sysinfo source holds "25h", and the value must be a duration from 1m to 24h` |
+| The option `collect` holds a value that is not text. | `the option collect of a sysinfo source holds 1, and the value must be "query" or a duration from 250ms to 1m` |
+| The option `collect` holds a text that is neither `"query"` nor a duration. | `the option collect of a sysinfo source holds "often", and the value must be "query" or a duration from 250ms to 1m.` and the reason |
+| The option `collect` holds a duration outside the range. | `the option collect of a sysinfo source holds "100ms", and the value must be "query" or a duration from 250ms to 1m` |
+| The option `processes` holds a value that is not text. | `the option processes of a sysinfo source holds 2, and the value must be "query" or a duration from 250ms to 1m` |
+| The option `processes` holds a text that is neither `"query"` nor a duration. | `the option processes of a sysinfo source holds "often", and the value must be "query" or a duration from 250ms to 1m.` and the reason |
+| The option `processes` holds a duration outside the range. | `the option processes of a sysinfo source holds "60001ms", and the value must be "query" or a duration from 250ms to 1m` |
 
 The program writes `The dashboard is not correct.` before each text of the
 table. The message of each of these errors starts with the line
@@ -53,7 +91,8 @@ writes the error before it opens the terminal.
 
 Each text names the value that the file holds. The reason of a text that is not
 a duration comes from the reader of durations. The text `"soon"` gives the
-reason `The text does not start with a whole number.`
+reason `The text does not start with a whole number.` The text `"Query"` gives
+the same reason, because the mode takes the text in lowercase letters alone.
 
 ## Queries
 
@@ -140,9 +179,13 @@ for each interface. These rules apply to them:
 - An interface can start or stop inside the window. The time column holds each
   moment of each interface, and a series holds a hole at each moment that its
   interface has no sample of.
-- The store records the series of each interface only after the first query of
-  one of the two signals. A dashboard that never asks for them keeps no such
-  series.
+- The [collector](#collector) records the series of each interface only after
+  the first query of one of the two signals. A dashboard that never asks for
+  them keeps no such series. The query takes no sample, and the first sample
+  after it gives no rate. Each interface therefore appears at the second sample
+  of the collector after that query, which comes one or two seconds later at
+  the default collection. The built-in dashboard shows the interfaces from its
+  second or third refresh.
 - An interface that leaves the list of the machine loses its last totals. When
   it returns, its next sample gives no rate, because one total gives no rate.
 
@@ -364,24 +407,73 @@ with no such query never reads a sensor.
 
 After the first query, the data source reads the sensors one time each 5
 seconds. A sample in between writes the last temperature again, so the history
-holds a number for each sample and a chart has no hole. The first query gets an
-answer at once. No field of the dashboard file sets the interval of 5 seconds.
-The reason is cost. A read at each sample of a refresh of 1 second would spend
-6 percent of one core. On the Mac above, a sample took 61 ms with a read, and
-less than 1 ms without one. The mean of 10 samples at a refresh of 1 second
+holds a number for each sample and a chart has no hole. A query takes no
+sample, so the first answer of `temperature.cores` holds no point. The next
+sample of the [collector](#collector) reads the sensors, and the next refresh
+shows the temperature. No field of the dashboard file sets the interval of 5
+seconds. The reason is cost. A read at each sample of a collection of 1 second
+would spend 6 percent of one core. On the Mac above, a sample took 61 ms with a
+read, and less than 1 ms without one. The mean of 10 samples, one each second,
 fell from 68 ms to between 14 ms and 22 ms.
+
+## Collector
+
+The option `collect` selects one of two modes for the store:
+
+- A duration selects the mode of an interval, which is the default with 1
+  second. The data source takes its samples on its own clock, apart from the
+  field `refresh` of the dashboard. The field `refresh` states when the panels
+  ask for the samples and draw them.
+- The text `"query"` selects the mode `query`. A query takes a sample when a
+  panel asks, and it takes no sample within 250 milliseconds of the sample
+  before. The panels of one refresh therefore share one sample. No thread runs
+  for the store, and the distance between two samples is the field `refresh`.
+  The first query of `temperature.cores` takes a sample at once, so that its
+  answer holds a point. This mode is the rule of the data source before
+  [ADR 0171](../../../contributor/adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md).
+
+These rules hold in the mode of an interval:
+
+- The data source takes the first sample when the program makes it. The first
+  query of the program then gets a point.
+- The first query of a signal starts a thread of the program, which is the
+  collector. The thread then takes a sample at each interval, whether a query
+  asks or not. A dashboard that refreshes each 2 seconds and collects each
+  second therefore holds one sample for each second.
+- The thread keeps its clock while no panel asks. A panel that the program
+  does not draw asks no query, for example a panel inside a collapsed row. The
+  history of that panel stays whole, and the panel shows it when it returns.
+- A dashboard that declares the data source and shows no panel of it starts no
+  thread. The query `processes` starts no thread of the store, because the list
+  of the processes reads no store. The section
+  [List of the processes](#list-of-the-processes) states the thread of the
+  list.
+- A query reads the store, and it takes no sample. The thread reads the
+  machine first, and it then moves the new sample into the store. A query
+  therefore never waits for a read of the machine.
+- The samples lie on the whole multiples of the interval on the clock of the
+  machine. The default interval gives each whole second. The thread reads the
+  machine 200 milliseconds before each such moment, and the sample carries
+  that moment. A refresh of a whole count of seconds starts on the whole
+  second, so it finds the sample of that second. The newest point of a chart
+  then stands at the right edge of the chart.
+- A read that starts late carries the moment of the read. A wake that comes
+  late, for example after the machine slept, takes one sample. It takes no
+  sample for each interval that passed.
+- The thread starts no program. It stops when the program stops.
+- A refresh that is faster than the collection draws the same newest sample
+  more than one time. Such a dashboard can state a `collect` that is not
+  longer than its `refresh`, or `collect = "query"`.
+
+[ADR 0171](../../../contributor/adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md) records the rules.
 
 ## Store of samples
 
 The machine reports its state at one moment. A panel draws values against time,
 so this data source keeps a store of samples.
 
-- The data source takes a sample when a query runs. It starts no timer of its
-  own.
-- The distance between two samples therefore equals the field `refresh` of the
-  dashboard.
-- The data source takes no more than one sample in 250 milliseconds. The panels
-  of one set of queries therefore share one sample.
+- The [collector](#collector) fills the store, and the option `collect` states
+  the distance between two samples.
 - The store lives in memory alone. It holds nothing from before the program
   started, and a restart of the program empties it. A window that ends before
   the first sample shows `no data`.
@@ -399,17 +491,17 @@ so this data source keeps a store of samples.
     sample for each new sample. A history of 1 hour holds 14,401 samples or
     fewer.
 - The rule of count drops a sample only when two samples arrive closer
-  together than 250 milliseconds. The first query of `temperature.cores` is
-  one such case, because it takes a sample at once.
-- The rule of time does not depend on the field `refresh`. A history of 1 hour
-  keeps 3,601 samples at a refresh of 1 second, and 361 samples at a refresh
-  of 10 seconds.
+  together than 250 milliseconds. The collector keeps that distance, so the
+  rule of count guards against a clock that gives two samples one moment.
+- The rule of time does not depend on the option `collect` or on the field
+  `refresh`. A history of 1 hour keeps 3,601 samples at a collection of 1
+  second, and 361 samples at a collection of 10 seconds.
 - A time range that is wider than the history draws the part of the range that
   the store holds. The rest of each chart stays empty. The program writes no
   error and no warning for such a range. A series that gets a sample at each
-  refresh keeps one hour with the default history. A range of `now-6h`
-  therefore draws such a series in one hour or less at the right edge of each
-  chart.
+  interval of the collector keeps one hour with the default history. A range
+  of `now-6h` therefore draws such a series in one hour or less at the right
+  edge of each chart.
 - The age counts from the newest sample of the same series. A series that gets
   no new sample keeps its last samples until it gets a new sample, or until the
   program stops. A chart of such a series then draws no sample near its right
@@ -426,8 +518,9 @@ so this data source keeps a store of samples.
   window belong to it. A step that holds no sample gives no point.
 - A window can hold no more samples than the point limit. The query then
   returns each sample with its own time.
-- A series can hold two samples at one moment. The first query of
-  `temperature.cores` gives such a moment, because it takes a sample at once.
+- A series can hold two samples at one moment, for example when a program
+  passes one moment to two queries with `collect = "query"`. Before ADR 0171,
+  the first query of `temperature.cores` gave such a moment too.
   The answer holds one row for that moment, and the row holds the largest of
   the samples, as a step does. A hole never wins over a number. Each later row
   keeps its own value.
@@ -440,7 +533,7 @@ One sample takes 16 bytes. The buffer of a series doubles as it fills, so its
 room is the smallest power of 2 that holds the count of samples. A new series
 reserves no room before its first sample.
 
-| history | refresh | samples of one series | buffer of one series |
+| history | collect | samples of one series | buffer of one series |
 |---|---|---|---|
 | `"1h"`, the default | `"1s"` | 3,601 | 64 KiB |
 | `"1h"`, the default | `"250ms"` | 14,401 | 256 KiB |
@@ -458,15 +551,17 @@ and the same series of the cores and of the interfaces on macOS, because macOS
 gives no pressure. The count is lower on a machine with no swap area.
 
 On a machine with 8 cores, 3 interfaces that carried a byte, and a swap area
-that runs Linux, the store therefore holds 39 series. At a refresh of 1
+that runs Linux, the store therefore holds 39 series. At a collection of 1
 second, the store of the built-in dashboard then takes these buffers:
 
 - about 2.4 MiB with the default history of 1 hour;
 - 78 MiB with a history of 24 hours.
 
-The same machine at a refresh of 250 milliseconds and a history of 24 hours
-takes 312 MiB. A longer history costs more in proportion, so the range of the
-option stops at 24 hours.
+The same machine at a collection of 250 milliseconds and a history of 24 hours
+takes 312 MiB. A collection of 1 minute and a history of 24 hours keep 1,441
+samples of each series, and the buffers of the 39 series then take about
+1.2 MiB. A longer history costs more in proportion, so the range of the
+option `history` stops at 24 hours.
 
 ### Signals that need two samples
 
@@ -494,7 +589,7 @@ The query `processes` reads no store. Its answer holds one frame, named
 | `pid` | The number of the process. | numbers, and an identifier | none | 6 cells |
 | `name` | The short name of the program that the process runs. | text | none, weight 3 | none |
 | `user` | The name of the user who owns the process. | text | none | none, weight 1 |
-| `cpu` | The share of the processor since the sample before. A value of 100 is one whole core, as in the program `top`. | numbers | `percent` | 4 cells |
+| `cpu` | The share of the processor since the list before. That time is 2 seconds by default. A value of 100 is one whole core, as in the program `top`. | numbers | `percent` | 4 cells |
 | `MemB` | The memory that the process holds in physical memory, in bytes. | numbers | `bytes`, in the short form | 5 cells |
 
 - The frame holds no time column, because a row describes a process and not a
@@ -543,6 +638,33 @@ The query `processes` reads no store. Its answer holds one frame, named
   shows `no data`.
 - The data source takes no sample of the processes for a dashboard that asks
   for no list of the processes.
+- The option `processes` selects one of two modes for the list, as the option
+  `collect` does for the store. The section [Collector](#collector) states
+  both modes.
+- In the mode of an interval, which is the default with 2 seconds, a thread
+  of the program takes a list at each interval. The first query of `processes`
+  starts that thread, and no query takes a list. A query reads the last list,
+  so it waits for no read of the processes. The share in the column `cpu`
+  then covers one interval, 2 seconds by default, whatever the refresh of the
+  dashboard is.
+- In the mode of an interval, the first answer of `processes` holds no row,
+  because the thread has taken no list yet. The thread takes its first list
+  250 milliseconds or more after that query, on the next whole multiple of the
+  interval on the clock. The first list reports a share of 0 for each process,
+  and the list after it reports the shares.
+- In the mode of an interval, the thread keeps its clock while no panel asks,
+  until the program stops. A panel inside a collapsed row then finds a list of
+  the last interval when it returns.
+- The list carries the moment of its read. A window shows the list only when
+  the window holds that moment.
+- In the mode `query`, a query of `processes` takes the list when the panel
+  asks. It takes no list within 250 milliseconds of the list before, so the
+  panels of one refresh share one list. The share in the column `cpu` covers
+  the time since the query before, which is the field `refresh`.
+- One list of 1,015 processes took 13.6 ms on one machine. In the mode
+  `query`, each refresh waits for that read before it shows its answers. In the
+  mode of an interval, the thread reads the processes, and a refresh reads the
+  last list.
 
 ## A variable of this data source
 

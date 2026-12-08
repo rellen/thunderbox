@@ -46,8 +46,10 @@ type Series = VecDeque<(Timestamp, f64)>;
 ///
 /// A sampler that keeps the gap of 250 ms meets both rules at the same sample.
 /// The rule of count therefore drops a sample only when the samples arrive
-/// closer together than that gap. The rule of count keeps the memory of a
-/// series inside a limit that the refresh of a dashboard cannot pass.
+/// closer together than that gap. The collector of the data source keeps that
+/// gap, so the rule of count guards against a caller that gives many samples
+/// one moment. It keeps the memory of a series inside a limit in that case
+/// too.
 ///
 /// The age counts from the newest sample of the same series. A series that
 /// gets no new sample therefore keeps its last samples until it gets a new
@@ -113,6 +115,21 @@ impl History {
             series.pop_front();
         }
         series.push_back((at, value));
+    }
+
+    /// Moves each sample of `staged` into this store, and leaves `staged`
+    /// empty.
+    ///
+    /// The method adds the samples of each series with [`History::push`], in
+    /// the order of that series, so both rules of the store apply. `staged`
+    /// keeps the name and the buffer of each series, so the next sample of
+    /// the collector allocates nothing.
+    pub fn take_from(&mut self, staged: &mut History) {
+        for (name, series) in &mut staged.series {
+            for (at, value) in series.drain(..) {
+                self.push(name, at, value);
+            }
+        }
     }
 
     /// Returns the name of every series that starts with a prefix.
@@ -230,6 +247,38 @@ mod tests {
     }
 
     #[test]
+    fn take_from_moves_each_staged_sample_and_leaves_the_staging_empty() {
+        let mut store = History::with_duration(60_000);
+        store.push("cpu", 0, 1.0);
+        let mut staged = History::new();
+        staged.push("cpu", 1_000, 2.0);
+        staged.push("memory", 1_000, 3.0);
+        store.take_from(&mut staged);
+        assert_eq!(
+            store.range("cpu", Timestamp::MIN, Timestamp::MAX, u32::MAX),
+            vec![(0, 1.0), (1_000, 2.0)],
+            "The store must keep its sample and add the staged sample after it."
+        );
+        assert_eq!(
+            store.range("memory", Timestamp::MIN, Timestamp::MAX, u32::MAX),
+            vec![(1_000, 3.0)],
+            "The store must add a series that it did not hold."
+        );
+        assert!(
+            staged.series.values().all(VecDeque::is_empty),
+            "The staging must hold no sample after the move."
+        );
+        // The rule of time of the store applies to each staged sample.
+        staged.push("cpu", 61_000, 4.0);
+        store.take_from(&mut staged);
+        assert_eq!(
+            moments(&store),
+            vec![1_000, 61_000],
+            "A staged sample must drop each sample that is older than the history of the store."
+        );
+    }
+
+    #[test]
     fn a_new_store_keeps_one_hour_of_samples() {
         let mut history = History::new();
         history.push("cpu", 0, 1.0);
@@ -263,9 +312,9 @@ mod tests {
 
     #[test]
     fn a_sample_after_a_gap_longer_than_the_history_drops_each_older_sample() {
-        // The data source takes a sample only when a query asks for one. A
-        // machine that sleeps for ten minutes therefore gives a gap of ten
-        // minutes between two samples.
+        // The collector takes no sample while the machine sleeps. A machine
+        // that sleeps for ten minutes therefore gives a gap of ten minutes
+        // between two samples.
         let mut history = History::with_duration(60_000);
         for second in 0..60 {
             history.push("cpu", second * 1000, 1.0);
@@ -306,7 +355,7 @@ mod tests {
 
     #[test]
     fn a_sample_at_the_moment_of_the_newest_sample_drops_no_sample() {
-        // A caller can pass the same moment to two queries. The older sample
+        // A caller can give two samples the same moment. The older sample
         // then has an age of 0, and the rule of time keeps it.
         let mut history = History::with_duration(60_000);
         history.push("cpu", 1_000, 1.0);

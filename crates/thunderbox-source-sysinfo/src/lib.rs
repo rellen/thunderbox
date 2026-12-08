@@ -5,18 +5,39 @@
 //! The query `processes` is the one exception, and the section below states
 //! it.
 //!
-//! The store fills when a caller runs a query. This crate starts no task of its
-//! own, and it needs no async runtime. The trait gives this crate no place to
-//! stop such a task. A dashboard that refreshes once a second therefore adds
-//! one sample a second to each series.
+//! # The collector
 //!
-//! Two effects follow from that choice, and a reader should know both:
+//! A collector fills the store on its own clock, apart from the refresh of a
+//! dashboard. The option `collect` of a declaration states when the store takes
+//! its samples, as a [`Schedule`]. A duration from `250ms` to `1m` is the time
+//! between two samples, and the default is `1s`. The text `"query"` takes a
+//! sample when a panel asks, at most one each 250 ms, as this crate did before
+//! ADR 0171. No thread runs for the store in that mode. These rules hold for a
+//! duration:
 //!
-//! - The store holds nothing from before the program started. A chart of the
-//!   last hour draws only the part of that hour that the program saw.
-//! - The distance between two samples equals the refresh interval of the
-//!   dashboard. A dashboard that refreshes every ten seconds cannot draw a
-//!   change that lasted one second.
+//! - A constructor takes the first sample, so the first query gets a point.
+//! - The first query of a signal of the store starts a thread, which is the
+//!   collector. A query of `processes` starts no thread, because that list
+//!   reads no store. A data source that no panel asks starts no thread.
+//! - The thread takes a sample at each interval, whether a query asks or not.
+//!   The store therefore holds one sample for each interval, also while no
+//!   panel draws the data source.
+//! - A query reads the store, and it takes no sample. The thread reads the
+//!   machine with no lock. It holds the lock of the store only while it moves
+//!   the new samples into the store. A query therefore never waits for a read
+//!   of the machine.
+//! - The thread wakes 200 ms before each whole multiple of the interval on the
+//!   wall clock. The sample carries that whole multiple as its moment, or the
+//!   moment of the read when the read starts later. A refresh that starts on
+//!   a whole second therefore finds the sample of that second.
+//! - A drop of the data source stops the thread, and the drop waits until the
+//!   thread ends.
+//!
+//! The thread starts no program. ADR 0171 in `docs/contributor/adr` records
+//! the rules, and ADR 0135 states the rule about a program.
+//!
+//! The store holds nothing from before the program started. A chart of the last
+//! hour therefore draws only the part of that hour that the program saw.
 //!
 //! # The history
 //!
@@ -51,15 +72,17 @@
 //! that has no temperature gets a hole. The rule that gives a core its
 //! temperature is in the module `temperature`, and ADR 0104 in
 //! `docs/contributor/adr` records it. One read of the sensors costs 61 ms on the
-//! machine that measured it. This data source therefore reads them only after a
+//! machine that measured it. The collector therefore reads them only after a
 //! query asked for a temperature. It then reads them one time each 5 seconds,
-//! and each sample in between writes the last numbers again.
+//! and each sample in between writes the last numbers again. The query takes
+//! no sample, so the first answer of a temperature holds no point. The next
+//! sample of the collector reads the sensors, and the next refresh shows them.
 //!
 //! The signals `network.rx.interfaces` and `network.tx.interfaces` return one
 //! series for each network interface that has carried a byte since the machine
 //! started. Each of those series carries the label `interface`, and its value
 //! is the name of the interface. The series come in the order of those names,
-//! and a run of digits counts as one number. The sampler records them only
+//! and a run of digits counts as one number. The collector records them only
 //! after a query asked for one, as it does for the sensors. An interface can
 //! start or stop inside the window, so each series holds a hole at each moment
 //! that its interface has no sample of. The signals `network.rx` and
@@ -128,6 +151,16 @@
 //! row. The first sample reports a share of 0 for each process, because the
 //! `sysinfo` crate needs two samples before it can report a share.
 //!
+//! The option `processes` states when the list takes its samples, with the same
+//! two modes. The default is `2s`. A thread then takes a list at each interval,
+//! after the first query of `processes`, and a query reads the last list. One
+//! list of about 1,000 processes took 13.6 ms on one machine, and no query
+//! waits for that read. The share of a process covers one interval. The first
+//! answer holds no row, because the thread has taken no list yet. In the mode
+//! `query`, the query of `processes` takes the list, at most one each 250 ms.
+//! The share then covers the time since the query before. ADR 0171 in
+//! `docs/contributor/adr` records the rules.
+//!
 //! A variable of this data source takes the name of a signal, and not the value
 //! of a label. [`DataSource::label_values`] returns the names of the signals for
 //! every query. ADR 0042 in `docs/contributor/adr` states when the runtime asks for those
@@ -145,6 +178,7 @@
 // needs a `SAFETY` comment.
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+mod collect;
 mod cpu_times;
 mod history;
 mod kernel;
@@ -159,12 +193,13 @@ mod usage;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod vm_counts;
 
-use std::sync::Mutex;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use thunderbox_core::{
-    Error, Field, FieldConfig, Frame, QueryRequest, Result, SourceDecl, Timestamp,
+    Error, Field, FieldConfig, Frame, QueryRequest, Result, SourceDecl, Timestamp, now_ms,
     parse_duration_ms,
 };
 use thunderbox_source::{DataSource, SourceDescriptor};
@@ -172,6 +207,7 @@ use thunderbox_source::{DataSource, SourceDescriptor};
 /// The type name that a dashboard writes in the `kind` field.
 pub const KIND: &str = "sysinfo";
 
+use crate::collect::{Collector, Plan, Shared};
 use crate::history::{DEFAULT_HISTORY_MS, History, MAX_HISTORY_MS, MIN_HISTORY_MS};
 use crate::process::{PROCESSES, ProcessSampler};
 use crate::sample::{Sampler, Signal, query_names};
@@ -179,22 +215,85 @@ pub use crate::usage::{Usage, UsageReader};
 
 /// The shortest time between two samples.
 ///
-/// A dashboard runs the query of each panel, and every panel reads the same
-/// machine. This limit stops a dashboard of six panels from taking six samples
-/// for one refresh.
+/// The value is the floor of the options `collect` and `processes`. A
+/// collector also keeps this time after its first sample, which lies off its
+/// grid. The rule of count of the store reads it (ADR 0160 in
+/// `docs/contributor/adr`). In the mode `query`, a query takes no sample within
+/// this time of the sample before. The panels of one refresh then share one
+/// sample.
 const MIN_SAMPLE_GAP: Duration = Duration::from_millis(250);
 
 /// The name of the option that states how long the store keeps each sample.
 const HISTORY: &str = "history";
 
-/// The range of the option `history`, in the words of an error.
+/// The values that the option `history` accepts, in the words of an error.
 ///
 /// The text names [`MIN_HISTORY_MS`] and [`MAX_HISTORY_MS`] in the units of a
 /// dashboard file.
-const HISTORY_RANGE: &str = "from 1m to 24h";
+const HISTORY_VALUES: &str = "a duration from 1m to 24h";
 
-/// Returns the history that the value of the option `history` states, in
-/// milliseconds.
+/// The name of the option that states when the store takes its samples.
+const COLLECT: &str = "collect";
+
+/// The name of the option that states when the list of the processes takes
+/// its samples. It is also the name of the query of that list.
+const PROCESSES_OPTION: &str = PROCESSES;
+
+/// The text that selects the mode `query` in the options `collect` and
+/// `processes`.
+const QUERY_MODE: &str = "query";
+
+/// When the store takes its samples, for a declaration that states no option
+/// `collect`: one sample each second.
+const DEFAULT_COLLECT: Schedule = Schedule::Every(Duration::from_secs(1));
+
+/// When the list of the processes takes its samples, for a declaration that
+/// states no option `processes`: one list each 2 seconds.
+///
+/// The owner of the project chose this default on 2026-12-08. This constant is
+/// the one place that holds it.
+const DEFAULT_PROCESSES: Schedule = Schedule::Every(Duration::from_secs(2));
+
+/// The shortest interval that the options `collect` and `processes` accept, in
+/// milliseconds. The value is [`MIN_SAMPLE_GAP`].
+const MIN_INTERVAL_MS: Timestamp = MIN_SAMPLE_GAP.as_millis() as Timestamp;
+
+/// The longest interval that the options `collect` and `processes` accept, in
+/// milliseconds. The value is one minute.
+///
+/// One minute is also the shortest history, [`MIN_HISTORY_MS`]. A store
+/// therefore always holds at least two samples of a series: the newest
+/// sample, and a sample whose age equals the history.
+const MAX_INTERVAL_MS: Timestamp = 60_000;
+
+/// The values that the options `collect` and `processes` accept, in the words
+/// of an error.
+///
+/// The text names [`QUERY_MODE`], [`MIN_INTERVAL_MS`], and [`MAX_INTERVAL_MS`]
+/// in the units of a dashboard file.
+const SCHEDULE_VALUES: &str = "\"query\" or a duration from 250ms to 1m";
+
+/// When a part of the data source takes its samples.
+///
+/// The option `collect` sets it for the store, and the option `processes` sets
+/// it for the list of the processes. ADR 0171 in `docs/contributor/adr` records
+/// the two modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Schedule {
+    /// A query takes a sample when a panel asks. It takes no sample within
+    /// 250 ms of the sample before. No thread runs for the part.
+    Query,
+    /// A thread takes a sample at each interval, on the whole multiples of the
+    /// interval on the wall clock. A query reads the last sample, and it takes
+    /// none.
+    Every(Duration),
+}
+
+/// Returns the duration that the value of an option states, in milliseconds.
+///
+/// `name` is the name of the option, and `values` is the text that names the
+/// values that the option accepts. The duration must lie from `min` to `max`,
+/// and both ends count.
 ///
 /// # Errors
 ///
@@ -204,8 +303,14 @@ const HISTORY_RANGE: &str = "from 1m to 24h";
 /// - the text is not a duration;
 /// - the duration is outside the range.
 ///
-/// Each error names the option, the value, and the range.
-fn history_ms(value: &toml::Value) -> Result<i64> {
+/// Each error names the option, the value, and the values that the option
+/// accepts.
+fn duration_option(
+    name: &str,
+    values: &str,
+    (min, max): (Timestamp, Timestamp),
+    value: &toml::Value,
+) -> Result<Timestamp> {
     // The error writes a text in quotes, as the other errors of an option do.
     // It writes any other value in its TOML form.
     let shown = value
@@ -213,8 +318,8 @@ fn history_ms(value: &toml::Value) -> Result<i64> {
         .map_or_else(|| value.to_string(), |text| format!("{text:?}"));
     let wrong = |reason: &str| {
         Error::Dashboard(format!(
-            "the option {HISTORY} of a sysinfo source holds {shown}, and the value \
-             must be a duration {HISTORY_RANGE}{reason}"
+            "the option {name} of a sysinfo source holds {shown}, and the value \
+             must be {values}{reason}"
         ))
     };
     let text = value.as_str().ok_or_else(|| wrong(""))?;
@@ -222,24 +327,150 @@ fn history_ms(value: &toml::Value) -> Result<i64> {
         Error::Time { reason, .. } => wrong(&format!(". {reason}")),
         other => other,
     })?;
-    if (MIN_HISTORY_MS..=MAX_HISTORY_MS).contains(&ms) {
+    if (min..=max).contains(&ms) {
         Ok(ms)
     } else {
         Err(wrong(""))
     }
 }
 
-/// A data source that reads the processor, the memory, the network, and the
-/// processes of this machine.
-pub struct SysinfoSource {
-    inner: Mutex<Inner>,
+/// Returns the schedule that the value of the option `collect` or `processes`
+/// states.
+///
+/// The text `"query"` gives [`Schedule::Query`]. A duration gives
+/// [`Schedule::Every`].
+///
+/// # Errors
+///
+/// This function returns the errors of [`duration_option`] for each other
+/// value.
+fn schedule_option(name: &str, value: &toml::Value) -> Result<Schedule> {
+    if value.as_str() == Some(QUERY_MODE) {
+        return Ok(Schedule::Query);
+    }
+    let ms = duration_option(
+        name,
+        SCHEDULE_VALUES,
+        (MIN_INTERVAL_MS, MAX_INTERVAL_MS),
+        value,
+    )?;
+    Ok(Schedule::Every(Duration::from_millis(ms.unsigned_abs())))
 }
 
-struct Inner {
+/// Returns the grid of an interval.
+fn plan_of(interval: Duration) -> Plan {
+    Plan::new(Timestamp::try_from(interval.as_millis()).unwrap_or(MAX_INTERVAL_MS))
+}
+
+/// A data source that reads the processor, the memory, the network, and the
+/// processes of this machine.
+///
+/// The option `collect` states when the store takes its samples, and the option
+/// `processes` states when the list of the processes takes its samples. The
+/// module comment states the rules.
+pub struct SysinfoSource {
+    /// The store, the list of the processes, and the flags that a query sets.
+    shared: Arc<Shared>,
+    /// When the store takes its samples.
+    collect: Schedule,
+    /// When the list of the processes takes its samples.
+    processes: Schedule,
+    /// The sampler of the store, or the thread that owns it.
+    store: Mutex<Part<StoreSampler>>,
+    /// The sampler of the list of the processes, or the thread that owns it.
+    list: Mutex<Part<ProcessSampler>>,
+}
+
+/// The sampler of the store, and the facts of its last sample.
+struct StoreSampler {
+    /// The reader of the machine.
     sampler: Sampler,
-    history: History,
-    last_sample: Option<Instant>,
-    processes: ProcessSampler,
+    /// The store that the reader fills before the lock of the shared store.
+    staging: History,
+    /// The moment of the last sample, on the clock that measures a gap. It is
+    /// `None` before the first sample.
+    last: Option<Instant>,
+    /// The moment of the last sample on the wall clock. A collector starts its
+    /// grid from it.
+    last_at: Option<Timestamp>,
+    /// The shortest time between two samples in the mode `query`. The value is
+    /// [`MIN_SAMPLE_GAP`], and a test can state a longer one.
+    gap: Duration,
+}
+
+impl StoreSampler {
+    /// Returns a sampler that has taken no sample.
+    fn new() -> Self {
+        Self {
+            sampler: Sampler::new(),
+            staging: History::new(),
+            last: None,
+            last_at: None,
+            gap: MIN_SAMPLE_GAP,
+        }
+    }
+
+    /// Takes one sample at the moment `at`, and moves it into the store.
+    fn sample(&mut self, shared: &Shared, at: Timestamp) {
+        self.last = Some(Instant::now());
+        self.last_at = Some(at);
+        shared.record(&mut self.sampler, &mut self.staging, at);
+    }
+}
+
+/// A sampler of the data source, or the thread that owns it.
+enum Part<S> {
+    /// No thread owns the sampler. In the mode `query`, a query takes its
+    /// samples with it. In the mode of an interval, the first query that needs
+    /// it moves it into a thread.
+    Idle(Box<S>),
+    /// A thread owns the sampler.
+    Running(
+        #[expect(
+            dead_code,
+            reason = "The value holds the thread, and its drop stops the thread."
+        )]
+        Collector,
+    ),
+    /// The system did not start the thread. The text names the cause, and each
+    /// query returns it as an error.
+    Failed(String),
+    /// A test takes the samples itself, so no thread starts and no query takes
+    /// a sample.
+    #[cfg(test)]
+    Never,
+}
+
+/// Starts the thread of a part, when no thread owns its sampler yet.
+///
+/// `spawn` starts the thread with the sampler. A part that a thread already
+/// owns stays as it is.
+///
+/// # Errors
+///
+/// This function returns an error when the system did not start the thread,
+/// now or at an earlier query.
+fn start_part<S>(
+    part: &Mutex<Part<S>>,
+    spawn: impl FnOnce(S) -> std::io::Result<Collector>,
+) -> Result<()> {
+    let mut part = part
+        .lock()
+        .map_err(|_| Error::Query("A sampler of the data source is not usable.".into()))?;
+    let state = std::mem::replace(&mut *part, Part::Failed(String::new()));
+    *part = match state {
+        Part::Idle(sampler) => match spawn(*sampler) {
+            Ok(collector) => Part::Running(collector),
+            Err(error) => Part::Failed(format!(
+                "The data source cannot start the thread that takes the samples. {error}"
+            )),
+        },
+        other => other,
+    };
+    match &*part {
+        Part::Failed(text) => Err(Error::Query(text.clone())),
+        _ => Ok(()),
+    }
 }
 
 impl Default for SysinfoSource {
@@ -249,73 +480,198 @@ impl Default for SysinfoSource {
 }
 
 impl SysinfoSource {
-    /// Returns a data source that holds no sample yet.
+    /// Returns a data source with the default of each option.
     ///
-    /// The first query takes the first sample. The processor needs two samples
-    /// before it can report a share of use, so the first chart of the processor
-    /// holds one point at zero.
-    ///
-    /// The store keeps one hour of history. ADR 0160 in `docs/contributor/adr`
-    /// states that default.
+    /// The store keeps one hour of history, and it takes a sample each second.
+    /// The list of the processes takes a sample each 2 seconds. The constructor
+    /// takes the first sample of the store, so the first query gets a point.
+    /// The processor needs two samples before it can report a share of use, so
+    /// the first chart of the processor holds one point at zero. ADR 0160 and
+    /// ADR 0171 in `docs/contributor/adr` state those defaults.
     pub fn new() -> Self {
-        Self::with_history(History::new())
+        Self::with_options(History::new(), DEFAULT_COLLECT, DEFAULT_PROCESSES)
     }
 
-    /// Returns a data source that holds no sample yet and fills `history`.
-    fn with_history(history: History) -> Self {
-        Self {
-            inner: Mutex::new(Inner {
-                sampler: Sampler::new(),
-                history,
-                last_sample: None,
-                processes: ProcessSampler::new(),
-            }),
+    /// Returns a data source that fills `history` by the two schedules.
+    ///
+    /// In the mode of an interval, the constructor takes the first sample of
+    /// the store. In the mode `query`, the first query takes it, as before
+    /// ADR 0171.
+    fn with_options(history: History, collect: Schedule, processes: Schedule) -> Self {
+        let shared = Arc::new(Shared::new(history));
+        let mut store = StoreSampler::new();
+        if matches!(collect, Schedule::Every(_)) {
+            store.sample(&shared, now_ms());
         }
+        Self {
+            shared,
+            collect,
+            processes,
+            store: Mutex::new(Part::Idle(Box::new(store))),
+            list: Mutex::new(Part::Idle(Box::new(ProcessSampler::new()))),
+        }
+    }
+
+    /// Returns a data source that holds no sample, and whose store takes no
+    /// sample. A test fills its store.
+    ///
+    /// In the mode `query`, a query of `processes` still takes a list. In the
+    /// mode of an interval, no thread starts, and the list stays empty until a
+    /// test gives one.
+    #[cfg(test)]
+    fn idle(history: History, processes: Schedule) -> Self {
+        let list = match processes {
+            Schedule::Query => Part::Idle(Box::new(ProcessSampler::new())),
+            Schedule::Every(_) => Part::Never,
+        };
+        Self {
+            shared: Arc::new(Shared::new(history)),
+            collect: DEFAULT_COLLECT,
+            processes,
+            store: Mutex::new(Part::Never),
+            list: Mutex::new(list),
+        }
+    }
+
+    /// Returns when the store takes its samples, which the option `collect`
+    /// states.
+    ///
+    /// ADR 0171 in `docs/contributor/adr` records the option.
+    pub fn collect_schedule(&self) -> Schedule {
+        self.collect
+    }
+
+    /// Returns when the list of the processes takes its samples, which the
+    /// option `processes` states.
+    ///
+    /// ADR 0171 in `docs/contributor/adr` records the option.
+    pub fn processes_schedule(&self) -> Schedule {
+        self.processes
     }
 
     /// Returns a data source from the declaration in a dashboard.
     ///
     /// This data source reads the machine that the program runs on, so it takes
-    /// no address. It reads one option:
+    /// no address. It reads three options:
     ///
     /// - `history`, a duration from `1m` to `24h`. The store keeps each sample
     ///   for that time. The default is `1h`. ADR 0160 in `docs/contributor/adr`
     ///   records the option.
+    /// - `collect`, the text `"query"` or a duration from `250ms` to `1m`. It
+    ///   states when the store takes its samples. The default is `1s`.
+    /// - `processes`, the same values. It states when the list of the processes
+    ///   takes its samples. The default is `2s`.
+    ///
+    /// ADR 0171 in `docs/contributor/adr` records the options `collect` and
+    /// `processes`. The function takes the first sample of the store, as
+    /// [`SysinfoSource::new`] does, unless `collect` states `"query"`.
     ///
     /// # Errors
     ///
     /// This function returns an error in each of these conditions:
     ///
     /// - the declaration holds an option that is not in the list above;
-    /// - the value of `history` is not a text;
-    /// - the text of `history` is not a duration;
-    /// - the duration of `history` is outside the range.
+    /// - the value of an option is not a text;
+    /// - the text of an option is not a duration, and not `"query"` where the
+    ///   option accepts it;
+    /// - the duration of an option is outside its range.
     pub fn from_declaration(declaration: &SourceDecl) -> Result<Self> {
         let mut keep_ms = DEFAULT_HISTORY_MS;
+        let mut collect = DEFAULT_COLLECT;
+        let mut processes = DEFAULT_PROCESSES;
         for (key, value) in &declaration.options {
             match key.as_str() {
-                HISTORY => keep_ms = history_ms(value)?,
+                HISTORY => {
+                    keep_ms = duration_option(
+                        HISTORY,
+                        HISTORY_VALUES,
+                        (MIN_HISTORY_MS, MAX_HISTORY_MS),
+                        value,
+                    )?;
+                }
+                COLLECT => collect = schedule_option(COLLECT, value)?,
+                PROCESSES_OPTION => processes = schedule_option(PROCESSES_OPTION, value)?,
                 other => {
                     return Err(Error::Dashboard(format!(
-                        "a sysinfo source has no option {other:?}; it takes {HISTORY}"
+                        "a sysinfo source has no option {other:?}; it takes \
+                         {HISTORY}, {COLLECT}, and {PROCESSES_OPTION}"
                     )));
                 }
             }
         }
-        Ok(Self::with_history(History::with_duration(keep_ms)))
+        Ok(Self::with_options(
+            History::with_duration(keep_ms),
+            collect,
+            processes,
+        ))
     }
 
-    /// Takes a sample when enough time has passed since the last one.
-    fn sample_if_due(inner: &mut Inner, now: Timestamp) {
-        let due = match inner.last_sample {
-            None => true,
-            Some(at) => at.elapsed() >= MIN_SAMPLE_GAP,
-        };
-        if !due {
-            return;
+    /// Makes the store ready for a query of a signal.
+    ///
+    /// In the mode of an interval, the first such query starts the thread of
+    /// the store. In the mode `query`, the method takes a sample at the moment
+    /// `now`. It takes that sample when the gap has passed since the sample
+    /// before, or when `force` is `true`.
+    ///
+    /// # Errors
+    ///
+    /// This method returns an error when the system did not start the thread,
+    /// or when a panic left the sampler of the store unusable.
+    fn ready_store(&self, now: Timestamp, force: bool) -> Result<()> {
+        match self.collect {
+            Schedule::Every(interval) => {
+                let shared = Arc::clone(&self.shared);
+                start_part(&self.store, move |store| {
+                    let first = store.last_at.unwrap_or_else(now_ms);
+                    Collector::store(shared, store.sampler, plan_of(interval), first)
+                })
+            }
+            Schedule::Query => {
+                let mut part = self
+                    .store
+                    .lock()
+                    .map_err(|_| Error::Query("The sampler of the store is not usable.".into()))?;
+                if let Part::Idle(store) = &mut *part {
+                    let due = force || store.last.is_none_or(|at| at.elapsed() >= store.gap);
+                    if due {
+                        store.sample(&self.shared, now);
+                    }
+                }
+                Ok(())
+            }
         }
-        inner.last_sample = Some(Instant::now());
-        inner.sampler.sample(&mut inner.history, now);
+    }
+
+    /// Makes the list of the processes ready for a query.
+    ///
+    /// In the mode of an interval, the first query starts the thread of the
+    /// list, and no query takes a list. In the mode `query`, the method takes a
+    /// list at the moment `now` when the gap has passed since the list before.
+    ///
+    /// # Errors
+    ///
+    /// This method returns an error when the system did not start the thread,
+    /// or when a panic left the sampler of the list unusable.
+    fn ready_list(&self, now: Timestamp) -> Result<()> {
+        match self.processes {
+            Schedule::Every(interval) => {
+                let shared = Arc::clone(&self.shared);
+                start_part(&self.list, move |sampler| {
+                    Collector::processes(shared, sampler, plan_of(interval), now_ms())
+                })
+            }
+            Schedule::Query => {
+                let mut part = self.list.lock().map_err(|_| {
+                    Error::Query("The sampler of the processes is not usable.".into())
+                })?;
+                if let Part::Idle(sampler) = &mut *part
+                    && sampler.sample_if_due(now, MIN_SAMPLE_GAP)
+                {
+                    self.shared.publish(sampler.take_list());
+                }
+                Ok(())
+            }
+        }
     }
 }
 
@@ -376,36 +732,29 @@ impl DataSource for SysinfoSource {
     }
 
     async fn query(&self, req: QueryRequest) -> Result<Vec<Frame>> {
-        let processes = req.query.expr.trim() == PROCESSES;
-        let signal = if processes {
-            None
-        } else {
-            Some(Signal::parse(&req.query.expr)?)
-        };
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|_| Error::Query("The store of samples is not usable.".into()))?;
-
-        // The list of processes reads no store. A sample of the processes
-        // costs more than a sample of the other signals. A dashboard that shows
-        // no list of processes therefore takes no such sample.
-        let Some(signal) = signal else {
-            inner.processes.sample_if_due(req.now, MIN_SAMPLE_GAP);
-            return Ok(vec![inner.processes.frame(req.from, req.to)]);
-        };
-
-        // The sample carries the moment when the machine produced it, and
-        // never the end of the range. This data source would otherwise stamp
-        // every sample with an old moment while a person studies the past. The
-        // store would then hold its samples out of order.
-        // The sensors cost more than the other signals. The sampler reads
-        // them only after a query asked for a temperature. The first such
-        // query forces a sample, so that its answer holds a point.
-        if matches!(signal, Signal::TemperatureCores) && inner.sampler.start_sensors() {
-            inner.last_sample = None;
+        // The list of processes reads no store, so its query starts no
+        // collector of the store. A sample of the processes costs more than a
+        // sample of the other signals. A dashboard that shows no list of
+        // processes therefore takes no such sample.
+        if req.query.expr.trim() == PROCESSES {
+            self.ready_list(req.now)?;
+            let list = self
+                .shared
+                .list
+                .lock()
+                .map_err(|_| Error::Query("The list of the processes is not usable.".into()))?;
+            return Ok(vec![list.frame(req.from, req.to)]);
         }
-        // The series of each interface cost memory in the store. The sampler
+        let signal = Signal::parse(&req.query.expr)?;
+        // The sensors cost more than the other signals, so the store reads
+        // them only after a query asked for a temperature. In the mode of an
+        // interval the query takes no sample, so its first answer holds no
+        // temperature. The next sample of the collector reads the sensors.
+        // In the mode `query`, the first such query takes a sample at once, so
+        // that its answer holds a point, as before ADR 0171.
+        let first_temperature = matches!(signal, Signal::TemperatureCores)
+            && !self.shared.sensors.swap(true, Ordering::Relaxed);
+        // The series of each interface cost memory in the store, so the store
         // records them only after a query asked for them. One total gives no
         // rate, so the first answer holds no interface.
         let interfaces = matches!(
@@ -413,16 +762,22 @@ impl DataSource for SysinfoSource {
             Signal::NetworkRxInterfaces | Signal::NetworkTxInterfaces
         );
         if interfaces {
-            inner.sampler.start_interfaces();
+            self.shared.interfaces.store(true, Ordering::Relaxed);
         }
-        Self::sample_if_due(&mut inner, req.now);
+        self.ready_store(req.now, first_temperature)?;
 
-        let names = signal.series_names(&inner.history);
-        let totals = inner.sampler.totals();
+        let store = self
+            .shared
+            .store
+            .lock()
+            .map_err(|_| Error::Query("The store of samples is not usable.".into()))?;
+
+        let names = signal.series_names(&store.history);
+        let totals = store.totals;
         let mut series: Vec<(&String, Vec<(Timestamp, f64)>)> = names
             .iter()
             .map(|name| {
-                let points = inner
+                let points = store
                     .history
                     .range(name, req.from, req.to, req.max_data_points);
                 (name, points)
@@ -484,6 +839,7 @@ impl DataSource for SysinfoSource {
 mod tests {
     use super::*;
     use crate::sample::MemoryNumbers;
+    use std::time::Instant;
     use thunderbox_core::{Query, RelativeTime, TimeRange};
 
     fn request(expr: &str, now: Timestamp) -> QueryRequest {
@@ -505,10 +861,44 @@ mod tests {
         block_on(source.query(request(expr, now)))
     }
 
+    /// A data source with no collector, and the sampler that fills its store.
+    ///
+    /// A test takes each sample at a moment of its own, through the same path
+    /// as the thread of the collector. The test therefore states every moment,
+    /// and no test waits for a clock.
+    struct Bench {
+        source: SysinfoSource,
+        sampler: Sampler,
+        staging: History,
+    }
+
+    impl Bench {
+        fn new() -> Self {
+            Self {
+                source: SysinfoSource::idle(History::new(), Schedule::Query),
+                sampler: Sampler::new(),
+                staging: History::new(),
+            }
+        }
+
+        /// Takes one sample of the machine at the moment `at`.
+        fn sample(&mut self, at: Timestamp) {
+            self.source
+                .shared
+                .record(&mut self.sampler, &mut self.staging, at);
+        }
+
+        /// Runs one query at the moment `now`.
+        fn ask(&self, expr: &str, now: Timestamp) -> Result<Vec<Frame>> {
+            ask(&self.source, expr, now)
+        }
+    }
+
     /// Returns the time of every sample of one series.
     fn stamps_of(source: &SysinfoSource, name: &str) -> Vec<Timestamp> {
         source
-            .inner
+            .shared
+            .store
             .lock()
             .unwrap()
             .history
@@ -539,14 +929,34 @@ mod tests {
     /// Each call writes a series of its own, so two calls do not meet.
     fn keeps(source: &SysinfoSource, age: Timestamp) -> bool {
         let name = format!("test.{age}");
-        let mut inner = source.inner.lock().unwrap();
-        inner.history.push(&name, 0, 1.0);
-        inner.history.push(&name, age, 2.0);
-        inner
+        let mut store = source.shared.store.lock().unwrap();
+        store.history.push(&name, 0, 1.0);
+        store.history.push(&name, age, 2.0);
+        store
             .history
             .range(&name, Timestamp::MIN, Timestamp::MAX, u32::MAX)
             .len()
             == 2
+    }
+
+    /// Returns `true` while a thread owns the sampler of the store.
+    fn store_runs(source: &SysinfoSource) -> bool {
+        matches!(*source.store.lock().unwrap(), Part::Running(_))
+    }
+
+    /// Returns `true` while a thread owns the sampler of the list of the
+    /// processes.
+    fn list_runs(source: &SysinfoSource) -> bool {
+        matches!(*source.list.lock().unwrap(), Part::Running(_))
+    }
+
+    /// The text of each error of the options `collect` and `processes`, for a
+    /// value in its TOML form.
+    fn schedule_error(option: &str, shown: &str, reason: &str) -> String {
+        format!(
+            "The dashboard is not correct. the option {option} of a sysinfo source holds \
+             {shown}, and the value must be \"query\" or a duration from 250ms to 1m{reason}"
+        )
     }
 
     #[test]
@@ -654,19 +1064,358 @@ mod tests {
     #[test]
     fn a_declaration_with_another_option_returns_an_error() {
         let expected = "The dashboard is not correct. a sysinfo source has no option \
-                        \"interval\"; it takes history";
+                        \"interval\"; it takes history, collect, and processes";
         assert_eq!(error_of("kind = \"sysinfo\"\ninterval = \"1s\""), expected);
         assert_eq!(
             error_of("kind = \"sysinfo\"\nhistory = \"1h\"\ninterval = \"1s\""),
             expected,
             "A correct history must not hide another option."
         );
+        assert_eq!(
+            error_of("kind = \"sysinfo\"\ncollect = \"2s\"\ninterval = \"1s\""),
+            expected,
+            "A correct collection must not hide another option."
+        );
+        assert_eq!(
+            error_of("kind = \"sysinfo\"\nprocesses = \"query\"\ninterval = \"1s\""),
+            expected,
+            "A correct schedule of the processes must not hide another option."
+        );
     }
 
-    /// The fields of a request are public, so a caller can state any number.
-    /// The data source must answer, and it must not panic.
+    #[test]
+    fn a_declaration_with_no_option_collects_each_second_and_takes_a_list_each_2_seconds() {
+        for source in [
+            declared("kind = \"sysinfo\"").expect("A declaration with no option must load."),
+            SysinfoSource::new(),
+        ] {
+            assert_eq!(
+                source.collect_schedule(),
+                Schedule::Every(Duration::from_secs(1)),
+                "The default collection is one sample each second."
+            );
+            assert_eq!(
+                source.processes_schedule(),
+                Schedule::Every(Duration::from_secs(2)),
+                "The default list of the processes is one list each 2 seconds."
+            );
+        }
+    }
+
+    #[test]
+    fn a_declaration_gives_each_part_the_schedule_that_it_states() {
+        for (text, schedule) in [
+            ("\"query\"", Schedule::Query),
+            ("\"500ms\"", Schedule::Every(Duration::from_millis(500))),
+            ("\"2s\"", Schedule::Every(Duration::from_secs(2))),
+            ("\"30s\"", Schedule::Every(Duration::from_secs(30))),
+        ] {
+            let source = declared(&format!("kind = \"sysinfo\"\ncollect = {text}"))
+                .expect("The declaration must load.");
+            assert_eq!(source.collect_schedule(), schedule, "collect = {text}");
+            let source = declared(&format!("kind = \"sysinfo\"\nprocesses = {text}"))
+                .expect("The declaration must load.");
+            assert_eq!(source.processes_schedule(), schedule, "processes = {text}");
+        }
+    }
+
+    #[test]
+    fn the_options_collect_and_processes_accept_each_end_of_their_range() {
+        for option in ["collect", "processes"] {
+            for (text, ms) in [("250ms", 250), ("1m", 60_000)] {
+                let source = declared(&format!("kind = \"sysinfo\"\n{option} = \"{text}\""))
+                    .expect("Each end of the range must load.");
+                let schedule = if option == "collect" {
+                    source.collect_schedule()
+                } else {
+                    source.processes_schedule()
+                };
+                assert_eq!(
+                    schedule,
+                    Schedule::Every(Duration::from_millis(ms)),
+                    "{option} = {text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_options_collect_and_processes_return_an_error_for_a_duration_below_250_ms() {
+        for option in ["collect", "processes"] {
+            assert_eq!(
+                error_of(&format!("kind = \"sysinfo\"\n{option} = \"249ms\"")),
+                schedule_error(option, "\"249ms\"", "")
+            );
+        }
+        assert_eq!(
+            error_of("kind = \"sysinfo\"\ncollect = \"249ms\""),
+            "The dashboard is not correct. the option collect of a sysinfo source holds \
+             \"249ms\", and the value must be \"query\" or a duration from 250ms to 1m"
+        );
+    }
+
+    #[test]
+    fn the_options_collect_and_processes_return_an_error_for_a_duration_above_one_minute() {
+        for option in ["collect", "processes"] {
+            assert_eq!(
+                error_of(&format!("kind = \"sysinfo\"\n{option} = \"60001ms\"")),
+                schedule_error(option, "\"60001ms\"", "")
+            );
+        }
+        assert_eq!(
+            error_of("kind = \"sysinfo\"\nprocesses = \"60001ms\""),
+            "The dashboard is not correct. the option processes of a sysinfo source holds \
+             \"60001ms\", and the value must be \"query\" or a duration from 250ms to 1m"
+        );
+    }
+
+    #[test]
+    fn the_options_collect_and_processes_return_an_error_for_a_text_that_is_not_a_duration() {
+        for option in ["collect", "processes"] {
+            assert_eq!(
+                error_of(&format!("kind = \"sysinfo\"\n{option} = \"often\"")),
+                schedule_error(
+                    option,
+                    "\"often\"",
+                    ". The text does not start with a whole number."
+                )
+            );
+            assert_eq!(
+                error_of(&format!("kind = \"sysinfo\"\n{option} = \"1\"")),
+                schedule_error(
+                    option,
+                    "\"1\"",
+                    ". The text holds no unit. The known units are ms, s, m, h, d, and w."
+                )
+            );
+            assert_eq!(
+                error_of(&format!("kind = \"sysinfo\"\n{option} = \"Query\"")),
+                schedule_error(
+                    option,
+                    "\"Query\"",
+                    ". The text does not start with a whole number."
+                ),
+                "The mode query takes the text in lowercase alone."
+            );
+        }
+    }
+
+    #[test]
+    fn the_options_collect_and_processes_return_an_error_for_a_value_that_is_not_a_text() {
+        for option in ["collect", "processes"] {
+            assert_eq!(
+                error_of(&format!("kind = \"sysinfo\"\n{option} = 1")),
+                schedule_error(option, "1", "")
+            );
+        }
+        assert_eq!(
+            error_of("kind = \"sysinfo\"\nprocesses = 2"),
+            "The dashboard is not correct. the option processes of a sysinfo source holds \
+             2, and the value must be \"query\" or a duration from 250ms to 1m"
+        );
+    }
+
+    /// The mode `query` of the store keeps the rule before ADR 0171: a query
+    /// takes a sample, no thread runs, and two queries within the gap share
+    /// one sample.
+    #[test]
+    fn in_the_mode_query_a_query_takes_a_sample_and_no_thread_starts() {
+        let source = declared("kind = \"sysinfo\"\ncollect = \"query\"")
+            .expect("The declaration must load.");
+        assert!(
+            stamps_of(&source, "cpu").is_empty(),
+            "In the mode query, the constructor takes no sample."
+        );
+        // A gap of one minute holds the rule on any machine.
+        if let Part::Idle(store) = &mut *source.store.lock().unwrap() {
+            store.gap = Duration::from_secs(60);
+        }
+        ask(&source, "cpu", 1_000_000).expect("The query must answer.");
+        assert_eq!(
+            stamps_of(&source, "cpu"),
+            vec![1_000_000],
+            "The query must take a sample with its own moment."
+        );
+        ask(&source, "cpu", 1_000_100).expect("The query must answer.");
+        assert_eq!(
+            stamps_of(&source, "cpu"),
+            vec![1_000_000],
+            "A second query within the gap must take no sample."
+        );
+        assert!(!store_runs(&source), "No thread may run in the mode query.");
+        assert_eq!(
+            Arc::strong_count(&source.shared),
+            1,
+            "No thread may hold the store in the mode query."
+        );
+    }
+
+    /// The first query of a temperature in the mode `query` reads the sensors
+    /// at once, so its answer holds a point, as before ADR 0171.
+    #[test]
+    fn in_the_mode_query_the_first_query_of_a_temperature_takes_a_sample_at_once() {
+        let source = declared("kind = \"sysinfo\"\ncollect = \"query\"")
+            .expect("The declaration must load.");
+        if let Part::Idle(store) = &mut *source.store.lock().unwrap() {
+            store.gap = Duration::from_secs(60);
+        }
+        ask(&source, "cpu", 1_000_000).expect("The query must answer.");
+        let frames = ask(&source, "temperature.cores", 1_000_001).expect("The query must answer.");
+        let (times, _) = frames[0].time_series().expect("The frame must hold data.");
+        assert_eq!(
+            times.to_vec(),
+            vec![1_000_001],
+            "The first query of a temperature must take a sample within the gap."
+        );
+        ask(&source, "temperature.cores", 1_000_002).expect("The query must answer.");
+        assert_eq!(
+            stamps_of(&source, "cpu"),
+            vec![1_000_000, 1_000_001],
+            "A later query of a temperature keeps the gap."
+        );
+    }
+
+    #[test]
+    fn in_the_mode_query_a_query_of_the_processes_takes_a_list_and_no_thread_starts() {
+        let source = declared("kind = \"sysinfo\"\nprocesses = \"query\"")
+            .expect("The declaration must load.");
+        let frames = ask(&source, PROCESSES, 1_000_000).expect("The query must answer.");
+        assert!(
+            !frames[0].is_empty(),
+            "The query must take a list, and the list holds this process."
+        );
+        assert!(
+            !list_runs(&source),
+            "No thread may own the list in the mode query."
+        );
+        assert!(
+            !store_runs(&source),
+            "The list must start no thread of the store."
+        );
+    }
+
+    /// In the mode of an interval, the thread takes each list. A query that
+    /// took a list would show rows here, because no thread runs in this test.
+    #[test]
+    fn in_the_mode_of_an_interval_a_query_of_the_processes_takes_no_list() {
+        let source = SysinfoSource::idle(History::new(), DEFAULT_PROCESSES);
+        let frames = ask(&source, PROCESSES, 1_000_000).expect("The query must answer.");
+        assert!(
+            frames[0].is_empty(),
+            "The query must read the last list, and the thread has given none."
+        );
+    }
+
+    #[test]
+    fn in_the_mode_of_an_interval_a_query_of_the_processes_reads_the_last_list() {
+        let source = SysinfoSource::idle(History::new(), DEFAULT_PROCESSES);
+        let mut sampler = ProcessSampler::new();
+        source.shared.record_processes(&mut sampler, 999_800);
+        let frames = ask(&source, PROCESSES, 1_000_000).expect("The query must answer.");
+        assert!(
+            !frames[0].is_empty(),
+            "The query must show the list that the thread gave."
+        );
+    }
+
+    #[test]
+    fn the_first_query_of_the_processes_starts_the_thread_of_the_list_and_no_thread_of_the_store() {
+        let source = SysinfoSource::new();
+        ask(&source, PROCESSES, now_ms()).expect("The query must answer.");
+        assert!(
+            list_runs(&source),
+            "The first query of the processes must start the thread of the list."
+        );
+        assert!(
+            !store_runs(&source),
+            "The list of the processes reads no store, so its query must start no thread of the store."
+        );
+    }
+
+    #[test]
+    fn a_new_data_source_holds_one_sample_and_runs_no_thread() {
+        let source = SysinfoSource::new();
+        assert_eq!(
+            stamps_of(&source, "cpu").len(),
+            1,
+            "The constructor must take the first sample, so the first query gets a point."
+        );
+        assert!(
+            !store_runs(&source) && !list_runs(&source),
+            "No thread may run before the first query."
+        );
+    }
+
+    #[test]
+    fn the_first_query_of_a_signal_starts_the_collector() {
+        let source = SysinfoSource::new();
+        let frames = ask(&source, "cpu", now_ms()).expect("The query must answer.");
+        assert_eq!(
+            frames[0].len(),
+            1,
+            "The first answer must hold the sample of the constructor."
+        );
+        assert!(
+            store_runs(&source),
+            "The first query of a signal must start the thread."
+        );
+        assert!(
+            !list_runs(&source),
+            "A query of a signal must start no thread of the list."
+        );
+    }
+
+    #[test]
+    fn the_collector_stops_when_the_data_source_is_dropped() {
+        // An interval of one minute puts each thread in a wait of up to one
+        // minute. The drop must end that wait, and not wait for the next
+        // sample.
+        let minute = Schedule::Every(Duration::from_secs(60));
+        let source = SysinfoSource::with_options(History::new(), minute, minute);
+        ask(&source, "cpu", now_ms()).expect("The query must answer.");
+        ask(&source, PROCESSES, now_ms()).expect("The query must answer.");
+        assert!(
+            store_runs(&source) && list_runs(&source),
+            "The first queries must start both threads."
+        );
+        let shared = Arc::downgrade(&source.shared);
+        let start = Instant::now();
+        drop(source);
+        assert!(
+            shared.upgrade().is_none(),
+            "Each thread must end before the drop returns."
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "The drop must end the wait of the thread at once. It took {:?}.",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_query_takes_no_sample() {
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
+        for now in [1_000_000, 1_005_000, 1_060_000] {
+            let frames = bench.ask("cpu", now).expect("The query must answer.");
+            let (times, _) = frames[0].time_series().expect("The frame must hold data.");
+            assert_eq!(
+                times.to_vec(),
+                vec![1_000_000],
+                "The answer must hold the sample of the store, and no sample of the query."
+            );
+        }
+        assert_eq!(
+            stamps_of(&bench.source, "cpu"),
+            vec![1_000_000],
+            "Three queries must leave the store as it was."
+        );
+    }
+
     #[test]
     fn a_request_at_the_limits_of_the_number_gets_an_answer() {
+        // The fields of a request are public, so a caller can state any number.
+        // The data source must answer, and it must not panic.
         let source = SysinfoSource::new();
         for expr in [
             "cpu",
@@ -694,19 +1443,17 @@ mod tests {
         }
     }
 
-    /// A person can move the range one hour into the past. A new sample must
-    /// still carry the moment when the machine produced it. The store would
+    /// A person can move the range one hour into the past. A sample must still
+    /// carry the moment when the machine produced it. The store would
     /// otherwise hold its samples out of order, and a chart would draw a line
     /// that jumps backwards.
     #[test]
     fn a_sample_carries_the_present_moment_and_not_the_end_of_the_range() {
+        let before = now_ms();
         let source = SysinfoSource::new();
-        ask(&source, "cpu", 1_000_000).expect("The query must answer.");
-        std::thread::sleep(MIN_SAMPLE_GAP);
-
         let past = TimeRange {
-            from: RelativeTime::Absolute(1_000_000 - 3_600_000),
-            to: RelativeTime::Absolute(1_000_000 - 3_540_000),
+            from: RelativeTime::Absolute(before - 3_600_000),
+            to: RelativeTime::Absolute(before - 3_540_000),
         };
         let request = QueryRequest::new(
             Query {
@@ -714,19 +1461,22 @@ mod tests {
                 expr: "cpu".into(),
             },
             &past,
-            1_000_300,
+            before,
             200,
         );
         block_on(source.query(request)).expect("The query must answer.");
+        let after = now_ms();
 
         let stamps = stamps_of(&source, "cpu");
-        assert_eq!(stamps.len(), 2, "The store must hold both samples.");
+        assert!(!stamps.is_empty(), "The store must hold the first sample.");
         assert!(
             stamps.windows(2).all(|pair| pair[0] < pair[1]),
             "The store must stay in order. {stamps:?}"
         );
         assert!(
-            stamps.iter().all(|at| *at >= 1_000_000),
+            stamps
+                .iter()
+                .all(|at| (before..=after + crate::collect::LEAD_MS).contains(at)),
             "Each sample must carry the moment of the machine. {stamps:?}"
         );
     }
@@ -736,8 +1486,8 @@ mod tests {
     /// has no data.
     #[test]
     fn a_window_that_the_store_does_not_cover_returns_no_point() {
-        let source = SysinfoSource::new();
-        ask(&source, "cpu", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
         let past = TimeRange {
             from: RelativeTime::Absolute(0),
             to: RelativeTime::Absolute(60_000),
@@ -751,7 +1501,7 @@ mod tests {
             1_000_000,
             200,
         );
-        let frames = block_on(source.query(request)).expect("The query must answer.");
+        let frames = block_on(bench.source.query(request)).expect("The query must answer.");
         assert!(
             frames[0].is_empty(),
             "This data source holds nothing from that window."
@@ -760,31 +1510,58 @@ mod tests {
 
     #[test]
     fn a_query_of_the_cpu_reads_no_sensor() {
-        let source = SysinfoSource::new();
-        ask(&source, "cpu.cores", 1_000_000).expect("The query must answer.");
-        ask(&source, "cpu", 1_000_300).expect("The query must answer.");
-        let inner = source.inner.lock().unwrap();
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
+        bench
+            .ask("cpu.cores", 1_000_000)
+            .expect("The query must answer.");
+        bench.ask("cpu", 1_000_000).expect("The query must answer.");
+        bench.sample(1_001_000);
         assert!(
-            !inner.sampler.reads_sensors(),
+            !bench.sampler.reads_sensors(),
             "A dashboard with no temperature query must not read the sensors."
         );
         assert!(
-            inner
+            bench
+                .source
+                .shared
+                .store
+                .lock()
+                .unwrap()
                 .history
                 .names_with_prefix("temperature.core.")
                 .is_empty()
         );
     }
 
+    /// A query takes no sample, so the query of a temperature asks the
+    /// collector for the sensors. The next sample reads them.
     #[test]
-    fn a_query_of_the_temperature_reads_the_sensors_and_answers_at_once() {
-        let source = SysinfoSource::new();
-        // A first query of the cpu takes a sample with no sensor read. The
-        // query of the temperature must still get a point at once.
-        ask(&source, "cpu.cores", 1_000_000).expect("The query must answer.");
-        let frames = ask(&source, "temperature.cores", 1_000_001).expect("The query must answer.");
-        assert!(source.inner.lock().unwrap().sampler.reads_sensors());
-        let cores = ask(&source, "cpu.cores", 1_000_002).unwrap();
+    fn a_query_of_the_temperature_asks_the_collector_for_the_sensors() {
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
+        let first = bench
+            .ask("temperature.cores", 1_000_000)
+            .expect("The query must answer.");
+        assert!(
+            first[0].is_empty(),
+            "The first answer holds no point, because the query takes no sample."
+        );
+        assert!(
+            !bench.sampler.reads_sensors(),
+            "The query must not read the sensors itself."
+        );
+        bench.sample(1_001_000);
+        assert!(
+            bench.sampler.reads_sensors(),
+            "The sample after the query must read the sensors."
+        );
+        let frames = bench
+            .ask("temperature.cores", 1_001_000)
+            .expect("The query must answer.");
+        let cores = bench
+            .ask("cpu.cores", 1_001_000)
+            .expect("The query must answer.");
         let (_, cpu) = cores[0].time_series().unwrap();
         let (times, heat) = frames[0].time_series().unwrap();
         assert_eq!(heat.len(), cpu.len(), "One series for each core.");
@@ -864,7 +1641,8 @@ mod tests {
 
     #[test]
     fn an_unknown_signal_returns_an_error_that_lists_the_signals() {
-        let error = ask(&SysinfoSource::new(), "cheese", 1_000_000)
+        let error = Bench::new()
+            .ask("cheese", 1_000_000)
             .unwrap_err()
             .to_string();
         assert!(error.contains("cheese"), "The message is wrong. {error}");
@@ -880,8 +1658,10 @@ mod tests {
 
     #[test]
     fn a_query_of_the_processes_returns_one_row_for_each_process() {
-        let source = SysinfoSource::new();
-        let frames = ask(&source, " processes ", 1_000_000).expect("The query must answer.");
+        let bench = Bench::new();
+        let frames = bench
+            .ask(" processes ", 1_000_000)
+            .expect("The query must answer.");
         assert_eq!(frames.len(), 1, "The list of processes is one frame.");
         let frame = &frames[0];
         assert!(!frame.is_empty(), "A machine runs at least one process.");
@@ -901,10 +1681,12 @@ mod tests {
     /// pays for no other sample.
     #[test]
     fn a_query_of_the_processes_takes_no_sample_of_the_store() {
-        let source = SysinfoSource::new();
-        ask(&source, "processes", 1_000_000).expect("The query must answer.");
+        let bench = Bench::new();
+        bench
+            .ask("processes", 1_000_000)
+            .expect("The query must answer.");
         assert!(
-            stamps_of(&source, "cpu").is_empty(),
+            stamps_of(&bench.source, "cpu").is_empty(),
             "The query of the processes must take no sample of the processor."
         );
     }
@@ -913,7 +1695,7 @@ mod tests {
     /// that a person moved one hour into the past holds no list of processes.
     #[test]
     fn a_window_in_the_past_returns_no_process() {
-        let source = SysinfoSource::new();
+        let bench = Bench::new();
         let past = TimeRange {
             from: RelativeTime::Absolute(1_000_000 - 3_600_000),
             to: RelativeTime::Absolute(1_000_000 - 3_540_000),
@@ -927,7 +1709,7 @@ mod tests {
             1_000_000,
             200,
         );
-        let frames = block_on(source.query(request)).expect("The query must answer.");
+        let frames = block_on(bench.source.query(request)).expect("The query must answer.");
         assert!(
             frames[0].is_empty(),
             "This data source keeps no list of processes from the past."
@@ -936,25 +1718,29 @@ mod tests {
 
     #[test]
     fn a_query_of_the_processor_returns_a_frame_that_a_panel_can_draw() {
-        let source = SysinfoSource::new();
-        let frames = ask(&source, "cpu", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
+        let frames = bench.ask("cpu", 1_000_000).expect("The query must answer.");
         let frame = &frames[0];
         let (times, numbers) = frame
             .time_series()
             .expect("A panel needs one time column and one number column.");
-        assert_eq!(times.len(), 1, "The first query takes the first sample.");
+        assert_eq!(times.len(), 1, "The store holds one sample.");
         assert_eq!(numbers.len(), 1);
         assert_eq!(numbers[0].config.unit.as_deref(), Some("percent"));
     }
 
     #[test]
     fn the_share_of_the_processor_stays_between_zero_and_one_hundred() {
-        let source = SysinfoSource::new();
+        let mut bench = Bench::new();
         let mut now = 1_000_000;
+        bench.sample(now);
         for _ in 0..4 {
+            // The machine needs time between two reads to measure a share.
             std::thread::sleep(MIN_SAMPLE_GAP);
             now += 300;
-            let frames = ask(&source, "cpu", now).expect("The query must answer.");
+            bench.sample(now);
+            let frames = bench.ask("cpu", now).expect("The query must answer.");
             let (_, numbers) = frames[0].time_series().expect("The frame must hold data.");
             for value in numbers[0].values.as_f64().unwrap().iter().flatten() {
                 assert!(
@@ -966,29 +1752,17 @@ mod tests {
     }
 
     #[test]
-    fn two_queries_close_together_take_one_sample_only() {
-        let source = SysinfoSource::new();
-        for _ in 0..6 {
-            ask(&source, "cpu", 1_000_000).expect("The query must answer.");
-        }
-        let frames = ask(&source, "cpu", 1_000_000).expect("The query must answer.");
-        let (times, _) = frames[0].time_series().expect("The frame must hold data.");
-        assert_eq!(
-            times.len(),
-            1,
-            "A dashboard of six panels must not take six samples."
-        );
-    }
-
-    #[test]
     fn the_cores_signal_returns_one_series_for_each_core() {
-        let source = SysinfoSource::new();
-        let frames = ask(&source, "cpu.cores", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
+        let frames = bench
+            .ask("cpu.cores", 1_000_000)
+            .expect("The query must answer.");
         let count = frames[0].numeric_fields().count();
         assert!(count >= 1, "The machine must report at least one core.");
         assert_eq!(
             count,
-            cores_reported(&source),
+            cores_reported(&bench.source),
             "Each core must have its own series."
         );
     }
@@ -998,8 +1772,11 @@ mod tests {
     /// property here.
     #[test]
     fn each_column_of_the_cores_signal_carries_the_position_of_its_core() {
-        let source = SysinfoSource::new();
-        let frames = ask(&source, "cpu.cores", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
+        let frames = bench
+            .ask("cpu.cores", 1_000_000)
+            .expect("The query must answer.");
         for column in frames[0].numeric_fields() {
             assert_eq!(
                 column.labels.get("core").map(String::as_str),
@@ -1015,8 +1792,11 @@ mod tests {
     /// target that holds no pattern draws the same name as before.
     #[test]
     fn a_column_of_a_core_shows_the_short_name_that_it_showed_before() {
-        let source = SysinfoSource::new();
-        let frames = ask(&source, "cpu.cores", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
+        let frames = bench
+            .ask("cpu.cores", 1_000_000)
+            .expect("The query must answer.");
         for column in frames[0].numeric_fields() {
             assert_eq!(
                 column.display_name(),
@@ -1028,7 +1808,8 @@ mod tests {
 
     #[test]
     fn a_column_of_a_signal_that_returns_one_series_carries_no_label() {
-        let source = SysinfoSource::new();
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
         for expr in [
             "cpu",
             "cpu.user",
@@ -1048,7 +1829,7 @@ mod tests {
             "network.rx",
             "network.tx",
         ] {
-            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let frames = bench.ask(expr, 1_000_000).expect("The query must answer.");
             for column in frames[0].numeric_fields() {
                 assert!(
                     column.labels.is_empty(),
@@ -1065,7 +1846,8 @@ mod tests {
     /// Returns the count of the cores that the machine reported.
     fn cores_reported(source: &SysinfoSource) -> usize {
         source
-            .inner
+            .shared
+            .store
             .lock()
             .unwrap()
             .history
@@ -1075,8 +1857,11 @@ mod tests {
 
     #[test]
     fn the_memory_signal_reports_a_share_and_a_count_of_bytes() {
-        let source = SysinfoSource::new();
-        let share = ask(&source, "memory", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
+        let share = bench
+            .ask("memory", 1_000_000)
+            .expect("The query must answer.");
         let (_, numbers) = share[0].time_series().expect("The frame must hold data.");
         let value = numbers[0].values.as_f64().unwrap()[0].unwrap();
         assert!(
@@ -1084,7 +1869,9 @@ mod tests {
             "The share is outside the range. {value}"
         );
 
-        let bytes = ask(&source, "memory.bytes", 1_000_000).expect("The query must answer.");
+        let bytes = bench
+            .ask("memory.bytes", 1_000_000)
+            .expect("The query must answer.");
         let (_, numbers) = bytes[0].time_series().expect("The frame must hold data.");
         assert_eq!(numbers[0].config.unit.as_deref(), Some("bytes"));
         assert!(numbers[0].values.as_f64().unwrap()[0].unwrap() > 0.0);
@@ -1092,8 +1879,11 @@ mod tests {
 
     #[test]
     fn the_first_sample_of_the_network_reports_no_rate() {
-        let source = SysinfoSource::new();
-        let frames = ask(&source, "network.rx", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
+        let frames = bench
+            .ask("network.rx", 1_000_000)
+            .expect("The query must answer.");
         // One total gives no rate, so the store holds nothing yet. The frame
         // therefore holds a time column and an empty number column.
         assert!(
@@ -1104,10 +1894,12 @@ mod tests {
 
     #[test]
     fn a_later_sample_of_the_network_reports_a_rate_that_is_not_negative() {
-        let source = SysinfoSource::new();
-        ask(&source, "network.rx", 1_000_000).expect("The query must answer.");
-        std::thread::sleep(MIN_SAMPLE_GAP);
-        let frames = ask(&source, "network.rx", 1_000_300).expect("The query must answer.");
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
+        bench.sample(1_000_300);
+        let frames = bench
+            .ask("network.rx", 1_000_300)
+            .expect("The query must answer.");
         let (_, numbers) = frames[0]
             .time_series()
             .expect("The second sample must give a rate.");
@@ -1119,7 +1911,7 @@ mod tests {
 
     #[test]
     fn the_descriptor_states_that_this_source_reduces_the_points_itself() {
-        let descriptor = SysinfoSource::new().descriptor();
+        let descriptor = Bench::new().source.descriptor();
         assert_eq!(descriptor.kind, "sysinfo");
         assert!(descriptor.downsamples);
         assert!(descriptor.supports_label_values);
@@ -1127,7 +1919,7 @@ mod tests {
 
     #[test]
     fn label_values_lists_every_signal() {
-        let names = block_on(SysinfoSource::new().label_values("")).unwrap();
+        let names = block_on(Bench::new().source.label_values("")).unwrap();
         assert!(names.contains(&"cpu".to_string()));
         assert!(names.contains(&"network.tx".to_string()));
         assert!(names.contains(&"network.rx.interfaces".to_string()));
@@ -1138,15 +1930,14 @@ mod tests {
     /// Returns a data source whose store holds made-up samples.
     ///
     /// Each entry holds the name of a series of the store, the moment of a
-    /// sample, and the value. The source takes no sample of its own during a
-    /// test that runs fast, because its last sample is new.
+    /// sample, and the value. The source has no collector, and a query takes
+    /// no sample, so the store holds these samples alone.
     fn source_with_samples(samples: &[(&str, Timestamp, f64)]) -> SysinfoSource {
-        let source = SysinfoSource::new();
+        let source = SysinfoSource::idle(History::new(), Schedule::Query);
         {
-            let mut inner = source.inner.lock().unwrap();
-            inner.last_sample = Some(Instant::now());
+            let mut store = source.shared.store.lock().unwrap();
             for (name, at, value) in samples {
-                inner.history.push(name, *at, *value);
+                store.history.push(name, *at, *value);
             }
         }
         source
@@ -1155,15 +1946,10 @@ mod tests {
     /// Returns a data source whose store holds the samples of made-up
     /// interfaces, and which reads no interface of the machine.
     ///
-    /// [`source_with_samples`] states the form of each entry.
+    /// [`source_with_samples`] states the form of each entry. That source
+    /// takes no sample, so it reads no interface of the machine.
     fn source_with_interfaces(samples: &[(&str, Timestamp, f64)]) -> SysinfoSource {
-        let source = source_with_samples(samples);
-        {
-            let mut inner = source.inner.lock().unwrap();
-            inner.sampler.network_override = Some(Vec::new());
-            inner.sampler.start_interfaces();
-        }
-        source
+        source_with_samples(samples)
     }
 
     /// Returns the moments and the columns of the answer of a query over the
@@ -1288,17 +2074,47 @@ mod tests {
         );
     }
 
+    /// A query takes no sample, so the query of the interfaces asks the
+    /// collector for them. A data source that no panel asks for the interfaces
+    /// records no interface.
     #[test]
-    fn a_query_of_the_interfaces_starts_the_records_of_each_interface() {
-        let source = SysinfoSource::new();
-        source.inner.lock().unwrap().sampler.network_override = Some(Vec::new());
-        ask(&source, "network.rx", 1_000_000).expect("The query must answer.");
+    fn a_query_of_the_interfaces_asks_the_collector_for_each_interface() {
+        let mut bench = Bench::new();
+        bench.sampler.network_override = Some(vec![("eth0".to_string(), 1_000, 500)]);
+        bench.sample(1_000_000);
+        bench
+            .ask("network.rx", 1_000_000)
+            .expect("The query must answer.");
+        bench.sample(1_001_000);
         assert!(
-            !source.inner.lock().unwrap().sampler.records_interfaces(),
+            !bench.sampler.records_interfaces(),
             "A query of the sum must not start the records of each interface."
         );
-        ask(&source, "network.tx.interfaces", 1_000_000).expect("The query must answer.");
-        assert!(source.inner.lock().unwrap().sampler.records_interfaces());
+        assert!(
+            stamps_of(&bench.source, "network.rx.interface.eth0").is_empty(),
+            "A data source that no panel asks for the interfaces must record none."
+        );
+
+        bench
+            .ask("network.tx.interfaces", 1_001_000)
+            .expect("The query must answer.");
+        assert!(
+            !bench.sampler.records_interfaces(),
+            "The query must not touch the sampler, because it takes no sample."
+        );
+        bench.sampler.network_override = Some(vec![("eth0".to_string(), 3_000, 1_500)]);
+        bench.sample(1_002_000);
+        assert!(
+            bench.sampler.records_interfaces(),
+            "The sample after the query must start the records of each interface."
+        );
+        bench.sampler.network_override = Some(vec![("eth0".to_string(), 5_000, 2_500)]);
+        bench.sample(1_003_000);
+        assert_eq!(
+            stamps_of(&bench.source, "network.rx.interface.eth0"),
+            vec![1_003_000],
+            "The second sample after the query gives the first rate of the interface."
+        );
     }
 
     /// The numbers of a made-up machine of 16 Gi of memory.
@@ -1313,17 +2129,16 @@ mod tests {
         }
     }
 
-    /// Makes the sampler of a source report made-up numbers for the memory.
-    fn pretend(source: &SysinfoSource, numbers: MemoryNumbers) {
-        let mut inner = source.inner.lock().unwrap();
-        inner.sampler.memory_override = Some(numbers);
+    /// Makes the sampler of a bench report made-up numbers for the memory.
+    fn pretend(bench: &mut Bench, numbers: MemoryNumbers) {
+        bench.sampler.memory_override = Some(numbers);
         // A test that states the numbers of the memory reads no real counts.
-        inner.sampler.vm_override.get_or_insert(None);
+        bench.sampler.vm_override.get_or_insert(None);
     }
 
-    /// Makes the sampler of a source report made-up counts of macOS.
-    fn pretend_vm(source: &SysinfoSource, counts: Option<crate::vm_counts::VmCounts>) {
-        source.inner.lock().unwrap().sampler.vm_override = Some(counts);
+    /// Makes the sampler of a bench report made-up counts of macOS.
+    fn pretend_vm(bench: &mut Bench, counts: Option<crate::vm_counts::VmCounts>) {
+        bench.sampler.vm_override = Some(counts);
     }
 
     /// Returns made-up counts of a machine with pages of 16 KiB.
@@ -1356,11 +2171,12 @@ mod tests {
 
     #[test]
     fn the_three_layers_of_the_memory_add_up_to_the_total_in_the_answer() {
-        let source = SysinfoSource::new();
-        pretend(&source, machine_with_swap());
+        let mut bench = Bench::new();
+        pretend(&mut bench, machine_with_swap());
+        bench.sample(1_000_000);
         let mut sum = 0.0;
         for expr in ["memory.bytes", "memory.cache", "memory.free"] {
-            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let frames = bench.ask(expr, 1_000_000).expect("The query must answer.");
             let (values, config) = only_series(&frames);
             assert_eq!(config.unit.as_deref(), Some("bytes"), "{expr}");
             sum += values[0].expect("The answer must hold a number.");
@@ -1374,10 +2190,11 @@ mod tests {
 
     #[test]
     fn the_answers_of_the_three_layers_declare_the_total_memory_as_their_max() {
-        let source = SysinfoSource::new();
-        pretend(&source, machine_with_swap());
+        let mut bench = Bench::new();
+        pretend(&mut bench, machine_with_swap());
+        bench.sample(1_000_000);
         for expr in ["memory.bytes", "memory.cache", "memory.free"] {
-            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let frames = bench.ask(expr, 1_000_000).expect("The query must answer.");
             let (_, config) = only_series(&frames);
             assert_eq!(
                 config.max,
@@ -1390,9 +2207,12 @@ mod tests {
 
     #[test]
     fn the_answer_of_the_swap_in_bytes_declares_the_swap_total_as_its_max() {
-        let source = SysinfoSource::new();
-        pretend(&source, machine_with_swap());
-        let frames = ask(&source, "swap.bytes", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        pretend(&mut bench, machine_with_swap());
+        bench.sample(1_000_000);
+        let frames = bench
+            .ask("swap.bytes", 1_000_000)
+            .expect("The query must answer.");
         let (values, config) = only_series(&frames);
         assert_eq!(values, vec![Some((3u64 << 30) as f64)]);
         assert_eq!(config.unit.as_deref(), Some("bytes"));
@@ -1405,17 +2225,19 @@ mod tests {
 
     #[test]
     fn a_machine_with_no_swap_area_answers_an_empty_series_and_no_error() {
-        let source = SysinfoSource::new();
+        let mut bench = Bench::new();
         pretend(
-            &source,
+            &mut bench,
             MemoryNumbers {
                 swap_total: 0,
                 swap_used: 0,
                 ..machine_with_swap()
             },
         );
+        bench.sample(1_000_000);
         for expr in ["swap", "swap.bytes"] {
-            let frames = ask(&source, expr, 1_000_000)
+            let frames = bench
+                .ask(expr, 1_000_000)
                 .unwrap_or_else(|error| panic!("{expr} must not return an error. {error}"));
             assert_eq!(frames.len(), 1, "{expr}");
             assert!(
@@ -1437,11 +2259,12 @@ mod tests {
     /// machine. It holds the rule for each system that runs the test.
     #[test]
     fn on_this_machine_the_layers_add_up_to_the_declared_total() {
-        let source = SysinfoSource::new();
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
         let mut sum = 0.0;
         let mut declared = None;
         for expr in ["memory.bytes", "memory.cache", "memory.free"] {
-            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let frames = bench.ask(expr, 1_000_000).expect("The query must answer.");
             let (values, config) = only_series(&frames);
             sum += values[0].expect("The answer must hold a number.");
             declared = config.max;
@@ -1451,18 +2274,20 @@ mod tests {
 
     #[test]
     fn the_answer_of_a_memory_layer_declares_no_max_for_a_machine_with_no_memory() {
-        let source = SysinfoSource::new();
-        pretend(&source, MemoryNumbers::default());
-        let frames = ask(&source, "memory.cache", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        pretend(&mut bench, MemoryNumbers::default());
+        bench.sample(1_000_000);
+        let frames = bench
+            .ask("memory.cache", 1_000_000)
+            .expect("The query must answer.");
         let (_, config) = only_series(&frames);
         assert_eq!(config.max, None, "A total of 0 is no limit.");
     }
 
-    /// Makes the sampler of a source report made-up numbers of the kernel.
-    fn pretend_kernel(source: &SysinfoSource, numbers: crate::kernel::KernelNumbers) {
-        let mut inner = source.inner.lock().unwrap();
-        inner.sampler.kernel_override = Some(numbers);
-        inner.sampler.vm_override.get_or_insert(None);
+    /// Makes the sampler of a bench report made-up numbers of the kernel.
+    fn pretend_kernel(bench: &mut Bench, numbers: crate::kernel::KernelNumbers) {
+        bench.sampler.kernel_override = Some(numbers);
+        bench.sampler.vm_override.get_or_insert(None);
     }
 
     fn kernel_numbers(
@@ -1481,29 +2306,39 @@ mod tests {
 
     #[test]
     fn the_swap_traffic_needs_two_samples_and_then_answers_in_bytes_for_each_second() {
-        let source = SysinfoSource::new();
-        pretend_kernel(&source, kernel_numbers(100, 10, 1.0));
-        let first = ask(&source, "swap.in", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        pretend_kernel(&mut bench, kernel_numbers(100, 10, 1.0));
+        bench.sample(1_000_000);
+        let first = bench
+            .ask("swap.in", 1_000_000)
+            .expect("The query must answer.");
         assert!(first[0].is_empty(), "One counter gives no rate.");
 
-        std::thread::sleep(MIN_SAMPLE_GAP);
-        pretend_kernel(&source, kernel_numbers(300, 30, 1.0));
+        pretend_kernel(&mut bench, kernel_numbers(300, 30, 1.0));
+        bench.sample(1_002_000);
         let page = crate::kernel::page_size();
-        let rx = ask(&source, "swap.in", 1_002_000).expect("The query must answer.");
+        let rx = bench
+            .ask("swap.in", 1_002_000)
+            .expect("The query must answer.");
         let (values, config) = only_series(&rx);
         assert_eq!(values, vec![Some(200.0 * page as f64 / 2.0)]);
         assert_eq!(config.unit.as_deref(), Some("bytes/s"));
         assert_eq!(config.max, None);
-        let tx = ask(&source, "swap.out", 1_002_000).expect("The query must answer.");
+        let tx = bench
+            .ask("swap.out", 1_002_000)
+            .expect("The query must answer.");
         let (values, _) = only_series(&tx);
         assert_eq!(values, vec![Some(20.0 * page as f64 / 2.0)]);
     }
 
     #[test]
     fn the_pressure_answers_a_percent_from_zero_to_one_hundred() {
-        let source = SysinfoSource::new();
-        pretend_kernel(&source, kernel_numbers(0, 0, 12.5));
-        let frames = ask(&source, "memory.pressure", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        pretend_kernel(&mut bench, kernel_numbers(0, 0, 12.5));
+        bench.sample(1_000_000);
+        let frames = bench
+            .ask("memory.pressure", 1_000_000)
+            .expect("The query must answer.");
         let (values, config) = only_series(&frames);
         assert_eq!(values, vec![Some(12.5)]);
         assert_eq!(config.unit.as_deref(), Some("percent"));
@@ -1512,10 +2347,12 @@ mod tests {
 
     #[test]
     fn a_system_with_no_kernel_numbers_answers_an_empty_series_and_no_error() {
-        let source = SysinfoSource::new();
-        pretend_kernel(&source, crate::kernel::KernelNumbers::default());
+        let mut bench = Bench::new();
+        pretend_kernel(&mut bench, crate::kernel::KernelNumbers::default());
+        bench.sample(1_000_000);
         for expr in ["swap.in", "swap.out", "memory.pressure"] {
-            let frames = ask(&source, expr, 1_000_000)
+            let frames = bench
+                .ask(expr, 1_000_000)
                 .unwrap_or_else(|error| panic!("{expr} must not return an error. {error}"));
             assert_eq!(frames.len(), 1, "{expr}");
             assert!(frames[0].is_empty(), "{expr} must answer no point.");
@@ -1526,9 +2363,11 @@ mod tests {
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     #[test]
     fn a_system_that_is_not_linux_answers_an_empty_series_for_the_kernel_signals() {
-        let source = SysinfoSource::new();
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
         for expr in ["swap.in", "swap.out", "memory.pressure"] {
-            let frames = ask(&source, expr, 1_000_000)
+            let frames = bench
+                .ask(expr, 1_000_000)
                 .unwrap_or_else(|error| panic!("{expr} must not return an error. {error}"));
             assert!(frames[0].is_empty(), "{expr} must answer no point.");
         }
@@ -1536,9 +2375,10 @@ mod tests {
 
     #[test]
     fn the_counts_of_macos_give_the_three_parts_of_the_memory_in_use() {
-        let source = SysinfoSource::new();
-        pretend(&source, machine_with_swap());
-        pretend_vm(&source, Some(made_up_counts(0, 0)));
+        let mut bench = Bench::new();
+        pretend(&mut bench, machine_with_swap());
+        pretend_vm(&mut bench, Some(made_up_counts(0, 0)));
+        bench.sample(1_000_000);
         let page = 16_384.0;
         let expect = [
             ("memory.apps", (30_000.0 - 100.0) * page),
@@ -1546,7 +2386,7 @@ mod tests {
             ("memory.compressed", 8_000.0 * page),
         ];
         for (expr, bytes) in expect {
-            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let frames = bench.ask(expr, 1_000_000).expect("The query must answer.");
             let (values, config) = only_series(&frames);
             assert_eq!(values, vec![Some(bytes)], "{expr}");
             assert_eq!(config.unit.as_deref(), Some("bytes"), "{expr}");
@@ -1556,11 +2396,12 @@ mod tests {
 
     #[test]
     fn the_layers_on_macos_take_the_memory_in_use_and_the_cache_from_the_counts() {
-        let source = SysinfoSource::new();
-        pretend(&source, machine_with_swap());
-        pretend_vm(&source, Some(made_up_counts(0, 0)));
+        let mut bench = Bench::new();
+        pretend(&mut bench, machine_with_swap());
+        pretend_vm(&mut bench, Some(made_up_counts(0, 0)));
+        bench.sample(1_000_000);
         let value = |expr: &str| {
-            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let frames = bench.ask(expr, 1_000_000).expect("The query must answer.");
             only_series(&frames).0[0].expect("The answer must hold a number.")
         };
         let page = 16_384.0;
@@ -1574,16 +2415,17 @@ mod tests {
 
     #[test]
     fn the_meminfo_of_linux_gives_three_parts_that_add_up_to_the_memory_in_use() {
-        let source = SysinfoSource::new();
+        let mut bench = Bench::new();
         pretend(
-            &source,
+            &mut bench,
             machine_with_swap().with_meminfo(crate::memory::Meminfo {
                 anon_pages: 4 << 30,
                 zswap: 1 << 29,
             }),
         );
+        bench.sample(1_000_000);
         let value = |expr: &str| {
-            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let frames = bench.ask(expr, 1_000_000).expect("The query must answer.");
             only_series(&frames).0[0].expect("The answer must hold a number.")
         };
         assert_eq!(value("memory.apps"), (4u64 << 30) as f64);
@@ -1598,11 +2440,13 @@ mod tests {
 
     #[test]
     fn a_system_with_no_counts_answers_an_empty_series_for_the_parts_of_the_memory() {
-        let source = SysinfoSource::new();
-        pretend(&source, machine_with_swap());
-        pretend_vm(&source, None);
+        let mut bench = Bench::new();
+        pretend(&mut bench, machine_with_swap());
+        pretend_vm(&mut bench, None);
+        bench.sample(1_000_000);
         for expr in ["memory.apps", "memory.wired", "memory.compressed"] {
-            let frames = ask(&source, expr, 1_000_000)
+            let frames = bench
+                .ask(expr, 1_000_000)
                 .unwrap_or_else(|error| panic!("{expr} must not return an error. {error}"));
             assert!(frames[0].is_empty(), "{expr} must answer no point.");
         }
@@ -1610,20 +2454,29 @@ mod tests {
 
     #[test]
     fn the_counts_of_macos_give_the_swap_traffic_in_bytes_for_each_second() {
-        let source = SysinfoSource::new();
-        pretend_kernel(&source, crate::kernel::KernelNumbers::default());
-        pretend_vm(&source, Some(made_up_counts(100, 10)));
-        let first = ask(&source, "swap.in", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        pretend_kernel(&mut bench, crate::kernel::KernelNumbers::default());
+        pretend_vm(&mut bench, Some(made_up_counts(100, 10)));
+        bench.sample(1_000_000);
+        let first = bench
+            .ask("swap.in", 1_000_000)
+            .expect("The query must answer.");
         assert!(first[0].is_empty(), "One counter gives no rate.");
 
-        std::thread::sleep(MIN_SAMPLE_GAP);
-        pretend_vm(&source, Some(made_up_counts(300, 30)));
+        pretend_vm(&mut bench, Some(made_up_counts(300, 30)));
+        bench.sample(1_002_000);
         let page = crate::kernel::page_size() as f64;
-        let rx = ask(&source, "swap.in", 1_002_000).expect("The query must answer.");
+        let rx = bench
+            .ask("swap.in", 1_002_000)
+            .expect("The query must answer.");
         assert_eq!(only_series(&rx).0, vec![Some(200.0 * page / 2.0)]);
-        let tx = ask(&source, "swap.out", 1_002_000).expect("The query must answer.");
+        let tx = bench
+            .ask("swap.out", 1_002_000)
+            .expect("The query must answer.");
         assert_eq!(only_series(&tx).0, vec![Some(20.0 * page / 2.0)]);
-        let pressure = ask(&source, "memory.pressure", 1_002_000).expect("The query must answer.");
+        let pressure = bench
+            .ask("memory.pressure", 1_002_000)
+            .expect("The query must answer.");
         assert!(pressure[0].is_empty(), "macOS gives no pressure.");
     }
 
@@ -1632,11 +2485,12 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn on_this_machine_the_parts_answer_and_the_layers_add_up() {
-        let source = SysinfoSource::new();
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
         let mut sum = 0.0;
         let mut declared = None;
         for expr in ["memory.bytes", "memory.cache", "memory.free"] {
-            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let frames = bench.ask(expr, 1_000_000).expect("The query must answer.");
             let (values, config) = only_series(&frames);
             sum += values[0].expect("The answer must hold a number.");
             declared = config.max;
@@ -1645,11 +2499,11 @@ mod tests {
         let parts: f64 = ["memory.apps", "memory.wired", "memory.compressed"]
             .iter()
             .map(|expr| {
-                let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+                let frames = bench.ask(expr, 1_000_000).expect("The query must answer.");
                 only_series(&frames).0[0].expect("The answer must hold a number.")
             })
             .sum();
-        let used = only_series(&ask(&source, "memory.bytes", 1_000_000).unwrap()).0[0].unwrap();
+        let used = only_series(&bench.ask("memory.bytes", 1_000_000).unwrap()).0[0].unwrap();
         assert_eq!(
             parts, used,
             "The three parts must add up to the memory in use."
@@ -1660,17 +2514,19 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_the_real_counters_give_a_swap_rate_that_is_not_negative() {
-        let source = SysinfoSource::new();
-        ask(&source, "swap.in", 1_000_000).expect("The query must answer.");
-        std::thread::sleep(MIN_SAMPLE_GAP);
-        let frames = ask(&source, "swap.in", 1_002_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        bench.sample(1_000_000);
+        bench.sample(1_002_000);
+        let frames = bench
+            .ask("swap.in", 1_002_000)
+            .expect("The query must answer.");
         let (values, _) = only_series(&frames);
         assert!(values[0].expect("The answer must hold a number.") >= 0.0);
     }
 
-    /// Makes the sampler of a source report made-up ticks of the processor.
-    fn pretend_cpu(source: &SysinfoSource, times: Option<crate::cpu_times::CpuTimes>) {
-        source.inner.lock().unwrap().sampler.cpu_override = Some(times);
+    /// Makes the sampler of a bench report made-up ticks of the processor.
+    fn pretend_cpu(bench: &mut Bench, times: Option<crate::cpu_times::CpuTimes>) {
+        bench.sampler.cpu_override = Some(times);
     }
 
     fn cpu_ticks(user: u64, system: u64, total: u64) -> crate::cpu_times::CpuTimes {
@@ -1683,28 +2539,37 @@ mod tests {
 
     #[test]
     fn the_shares_of_the_processor_need_two_samples_and_then_answer_in_percent() {
-        let source = SysinfoSource::new();
-        pretend_cpu(&source, Some(cpu_ticks(100, 50, 1000)));
-        let first = ask(&source, "cpu.user", 1_000_000).expect("The query must answer.");
+        let mut bench = Bench::new();
+        pretend_cpu(&mut bench, Some(cpu_ticks(100, 50, 1000)));
+        bench.sample(1_000_000);
+        let first = bench
+            .ask("cpu.user", 1_000_000)
+            .expect("The query must answer.");
         assert!(first[0].is_empty(), "One read of the ticks gives no share.");
 
-        std::thread::sleep(MIN_SAMPLE_GAP);
-        pretend_cpu(&source, Some(cpu_ticks(130, 60, 1100)));
-        let user = ask(&source, "cpu.user", 1_002_000).expect("The query must answer.");
+        pretend_cpu(&mut bench, Some(cpu_ticks(130, 60, 1100)));
+        bench.sample(1_002_000);
+        let user = bench
+            .ask("cpu.user", 1_002_000)
+            .expect("The query must answer.");
         let (values, config) = only_series(&user);
         assert_eq!(values, vec![Some(30.0)]);
         assert_eq!(config.unit.as_deref(), Some("percent"));
         assert_eq!((config.min, config.max), (Some(0.0), Some(100.0)));
-        let system = ask(&source, "cpu.system", 1_002_000).expect("The query must answer.");
+        let system = bench
+            .ask("cpu.system", 1_002_000)
+            .expect("The query must answer.");
         assert_eq!(only_series(&system).0, vec![Some(10.0)]);
     }
 
     #[test]
     fn a_system_with_no_cpu_times_answers_an_empty_series_and_no_error() {
-        let source = SysinfoSource::new();
-        pretend_cpu(&source, None);
+        let mut bench = Bench::new();
+        pretend_cpu(&mut bench, None);
+        bench.sample(1_000_000);
         for expr in ["cpu.user", "cpu.system"] {
-            let frames = ask(&source, expr, 1_000_000)
+            let frames = bench
+                .ask(expr, 1_000_000)
                 .unwrap_or_else(|error| panic!("{expr} must not return an error. {error}"));
             assert!(frames[0].is_empty(), "{expr} must answer no point.");
         }
@@ -1714,14 +2579,18 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn on_this_machine_the_two_shares_stay_inside_the_range_and_fit_in_one_machine() {
-        let source = SysinfoSource::new();
+        let mut bench = Bench::new();
         let mut now = 1_000_000;
-        ask(&source, "cpu.user", now).expect("The query must answer.");
+        bench.sample(now);
         for _ in 0..3 {
+            // The ticks of the machine need time to grow between two reads.
             std::thread::sleep(MIN_SAMPLE_GAP);
             now += 300;
-            let user = ask(&source, "cpu.user", now).expect("The query must answer.");
-            let system = ask(&source, "cpu.system", now).expect("The query must answer.");
+            bench.sample(now);
+            let user = bench.ask("cpu.user", now).expect("The query must answer.");
+            let system = bench
+                .ask("cpu.system", now)
+                .expect("The query must answer.");
             let user = only_series(&user).0;
             let system = only_series(&system).0;
             let (u, s) = (
@@ -1741,50 +2610,46 @@ mod tests {
 
     #[test]
     fn the_list_of_the_queries_holds_the_new_names_of_the_processor() {
-        let names = block_on(SysinfoSource::new().label_values("")).unwrap();
+        let bench = Bench::new();
+        let names = block_on(bench.source.label_values("")).unwrap();
         for name in ["cpu.user", "cpu.system"] {
             assert!(names.contains(&name.to_string()), "{name} is missing.");
         }
-        let error = ask(&SysinfoSource::new(), "cheese", 1_000_000)
-            .unwrap_err()
-            .to_string();
+        let error = bench.ask("cheese", 1_000_000).unwrap_err().to_string();
         assert!(error.contains("cpu.system"), "{error}");
     }
 
     #[test]
     fn the_list_of_the_queries_holds_the_new_names_of_macos() {
-        let names = block_on(SysinfoSource::new().label_values("")).unwrap();
+        let bench = Bench::new();
+        let names = block_on(bench.source.label_values("")).unwrap();
         for name in ["memory.apps", "memory.wired", "memory.compressed"] {
             assert!(names.contains(&name.to_string()), "{name} is missing.");
         }
-        let error = ask(&SysinfoSource::new(), "cheese", 1_000_000)
-            .unwrap_err()
-            .to_string();
+        let error = bench.ask("cheese", 1_000_000).unwrap_err().to_string();
         assert!(error.contains("memory.compressed"), "{error}");
     }
 
     #[test]
     fn the_list_of_the_queries_holds_the_new_names_of_the_kernel() {
-        let names = block_on(SysinfoSource::new().label_values("")).unwrap();
+        let bench = Bench::new();
+        let names = block_on(bench.source.label_values("")).unwrap();
         for name in ["swap.in", "swap.out", "memory.pressure"] {
             assert!(names.contains(&name.to_string()), "{name} is missing.");
         }
-        let error = ask(&SysinfoSource::new(), "cheese", 1_000_000)
-            .unwrap_err()
-            .to_string();
+        let error = bench.ask("cheese", 1_000_000).unwrap_err().to_string();
         assert!(error.contains("memory.pressure"), "{error}");
     }
 
     #[test]
     fn the_list_of_the_queries_holds_the_new_names_of_the_memory() {
-        let names = block_on(SysinfoSource::new().label_values("")).unwrap();
+        let bench = Bench::new();
+        let names = block_on(bench.source.label_values("")).unwrap();
         for name in ["memory.cache", "memory.free", "swap.bytes"] {
             assert!(names.contains(&name.to_string()), "{name} is missing.");
             Signal::parse(name).expect("The name must parse.");
         }
-        let error = ask(&SysinfoSource::new(), "cheese", 1_000_000)
-            .unwrap_err()
-            .to_string();
+        let error = bench.ask("cheese", 1_000_000).unwrap_err().to_string();
         assert!(error.contains("swap.bytes"), "{error}");
     }
 

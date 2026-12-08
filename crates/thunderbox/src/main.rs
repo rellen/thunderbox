@@ -4909,6 +4909,80 @@ mod tests {
         assert_eq!(label(""), "no refresh");
     }
 
+    /// The built-in dashboard draws new numbers each 2 seconds, and its data
+    /// source collects each second. ADR 0171 in `docs/contributor/adr` records
+    /// both values.
+    #[test]
+    fn the_title_bar_of_the_built_in_dashboard_reads_refresh_2000_ms() {
+        let (_async_runtime, dash) = runtime_of(DEFAULT_DASHBOARD);
+        let refresh = refresh_text(dash.refresh_interval());
+        assert_eq!(refresh, "refresh 2000 ms");
+        let bar = title_bar(
+            "thunderbox",
+            LIVE_RANGE,
+            &refresh,
+            NO_LOAD,
+            CLOCK,
+            110,
+            &TitleBarLine::None,
+        );
+        assert!(
+            bar.text
+                .starts_with("thunderbox  now-2m to now  refresh 2000 ms"),
+            "{}",
+            bar.text
+        );
+    }
+
+    /// Waits until the set of queries that runs now has finished.
+    fn wait_for_the_answer(dash: &DashboardRuntime) {
+        let start = std::time::Instant::now();
+        while dash.is_refreshing() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "The queries did not answer in time."
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A dashboard with no field `refresh` starts no set of queries on a clock.
+    /// Its data source `sysinfo` still takes a sample each second, on a clock
+    /// of its own. The crate of the data source holds the tests of that clock,
+    /// with a clock that a test drives.
+    #[test]
+    fn a_dashboard_with_no_refresh_refreshes_on_no_clock_and_its_sysinfo_source_collects_each_second()
+     {
+        let text = "title = \"t\"\n[source.machine]\nkind = \"sysinfo\"\n\
+                    [[panel]]\ntitle = \"cpu\"\nkind = \"timeseries\"\n\
+                    grid = { x = 0, y = 0, w = 24, h = 8 }\n\
+                    [[panel.target]]\nsource = \"machine\"\nexpr = \"cpu\"\n";
+        let (_async_runtime, mut dash) = runtime_of(text);
+        assert_eq!(dash.refresh_interval(), None);
+        wait_for_the_answer(&dash);
+        assert_eq!(
+            dash.time_until_refresh(),
+            None,
+            "A dashboard with no refresh has no due moment."
+        );
+        assert!(
+            !dash.tick(),
+            "A dashboard with no refresh must start no set of queries on a clock."
+        );
+        let declaration = dash
+            .dashboard()
+            .sources
+            .get("machine")
+            .expect("The dashboard must declare the data source machine.");
+        assert_eq!(
+            sources::sysinfo(declaration)
+                .expect("The declaration must load.")
+                .collect_schedule(),
+            thunderbox_source_sysinfo::Schedule::Every(Duration::from_secs(1)),
+            "The data source must take a sample each second with no refresh."
+        );
+    }
+
     #[test]
     fn the_time_now_names_the_clock_in_utc() {
         assert_eq!(clock_text(BAR_NOW, UTC), "14:03:22 UTC");

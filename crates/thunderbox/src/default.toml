@@ -1,5 +1,9 @@
 title = "thunderbox"
-refresh = "1s"
+# The panels draw new numbers each 2 seconds, so the program sends half the
+# queries of a refresh of 1 second. The data source machine below still takes
+# a sample each second, so each chart holds one point for each second. ADR 0171
+# in docs/contributor/adr records both values.
+refresh = "2s"
 # Each title stands between two round corners of the border: ╭─╮cpu╭───╮.
 title_padding = "corners"
 # The title bar states no line, so it follows title_padding and draws corners.
@@ -9,6 +13,13 @@ from = "now-2m"
 to = "now"
 
 # The table states no option history, so the store keeps the default of 1h.
+# The table states no option collect, so the data source takes a sample each
+# second, which is the default. It takes the samples on its own clock, apart
+# from the refresh above, so the history holds one sample for each second.
+# The table states no option processes either, so a thread takes the list of
+# the processes each 2 seconds, which is the default. One list of about 1,000
+# processes took 13.6 ms on one machine. The query of the panel processes reads
+# the last list, so no query of a refresh waits for that read.
 [source.machine]
 kind = "sysinfo"
 

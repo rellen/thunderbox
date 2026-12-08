@@ -120,6 +120,19 @@ the field.
 - For such a dashboard, thunderbox starts a set of queries when the program
   starts. It also starts one after an event, such as the key `r` or a new time
   range.
+- The field sets the sets of queries and the panels that a set draws. It does
+  not set how often a data source reads the machine. The data source `sysinfo`
+  takes its samples on its own clock, and its option `collect` states the time
+  between two samples. The default is 1 second, with a `refresh` or with none.
+  A refresh of 2 seconds therefore draws two new samples of each series. The
+  option `processes` states the time between two lists of the processes, and
+  its default is 2 seconds. Each option also takes the text `"query"`, which
+  takes a sample when a panel asks, at each refresh. The page
+  [Sysinfo data source](data-sources/sysinfo.md#collector) states the rules.
+- The built-in dashboard states `refresh = "2s"`. Its data source of the kind
+  `sysinfo` takes the defaults: a sample each second, and a list of the
+  processes each 2 seconds. The title bar of that dashboard shows
+  `refresh 2000 ms`.
 
 A dashboard that states `refresh = "0s"` stops the program before it draws:
 
@@ -382,6 +395,11 @@ source by this name.
 - The program makes each data source before it opens the terminal.
 - A data source returns an error for an option that it does not know.
 - The data sources `sysinfo` and `testdata` ignore the field `url`.
+- The data source `sysinfo` reads the options `history`, `collect`, and
+  `processes`. The option `collect` states when the data source takes a sample
+  of the machine. The option `processes` states when it takes a list of the
+  processes. Each takes a duration, which is a clock apart from the field
+  `refresh`, or the text `"query"`, which takes a sample when a panel asks.
 
 The page [The data sources](data-sources/README.md) lists the options of each
 kind.
@@ -943,9 +961,9 @@ of this step. The program rejects each of these faults:
 The reason of a fault of this step starts with `The dashboard is not correct.`
 Two faults of the data source `prometheus` are the exception. They are a
 duration of the wrong form, and a duration that does not fit. The reason of
-each starts with `The time value`. The option `history` of the data source
-`sysinfo` has no such exception. Its error names the option, the value, and
-the range.
+each starts with `The time value`. The options `history`, `collect`, and
+`processes` of the data source `sysinfo` have no such exception. Each error
+names the option, the value, and the values that the option accepts.
 
 The page [The data sources](data-sources/README.md) lists the options of each
 kind, and the text of each error.

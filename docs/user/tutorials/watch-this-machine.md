@@ -53,6 +53,11 @@ the title of the dashboard, the time range that the panels show, and the
 refresh rate in milliseconds. The fourth value is the time now in Coordinated
 Universal Time. The panels start in the second line.
 
+The title bar of this dashboard shows `refresh 2000 ms`. The panels draw new
+numbers each 2 seconds, and the time now changes each second. The data source
+reads your machine each second, apart from the refresh, so each chart holds a
+point for each second.
+
 The built-in dashboard draws a line through the title bar. A round corner stands
 on each side of each value. The corners separate the values, as the corners
 beside the title of a panel do. The picture shows this line.
@@ -98,8 +103,8 @@ The top row holds two panels:
   panel then fills the screen, and the legend shows the whole names and the
   newest share of each band: `■system   5% ■user  12%`. Press `Esc` to
   return. The panel shows
-  `no data` for the first second, because the data source needs two samples to
-  measure a share.
+  `no data` until the second refresh, up to 2 seconds after the start, because
+  the data source needs two samples to measure a share.
 
 ## Step 4: Read the middle row
 
@@ -180,7 +185,9 @@ The third row holds two panels:
   `C0`. Each share takes the colour of its value, with the same three colours
   as the bars of the panel `cores`.
 - The panel `processes` holds one row for each process of the machine. The
-  busiest process comes first.
+  busiest process comes first. The panel shows `no data` for the first 2 to 4
+  seconds, until the data source has taken its first list of the processes.
+  Each share then shows 0 until the second list.
 
 The panel `processes` holds five columns:
 
@@ -189,7 +196,7 @@ The panel `processes` holds five columns:
 | `pid` | The number of the process. The panel writes every digit of it, at the right of the column. |
 | `name` | The name of the program that the process runs. A panel gives this column three quarters of the free room. |
 | `user` | The name of the user who owns the process. A panel gives this column one quarter of the free room, and it ends a name that does not fit with a full stop. A user that the machine does not name shows as a number. |
-| `cpu` | The share of the processor that the process used since the sample before. A value of 100 is one whole core. |
+| `cpu` | The share of the processor that the process used since the list before. The data source takes a new list each 2 seconds, so the share covers 2 seconds. A value of 100 is one whole core. |
 | `MemB` | The memory that the process holds, in bytes. The panel writes the letter of the scale alone, as in `855Mi`. |
 
 A line under the header `cpu` marks the column that gives the order. The bottom
@@ -206,6 +213,10 @@ parts, from the left to the right:
 3. the load, as a whole percent;
 4. a small chart of the temperature of the core;
 5. the temperature, as a whole number of degrees Celsius, such as `49°C`.
+
+The temperature appears at the second refresh. The data source reads the
+sensors only after a panel asks for a temperature, and the first answer comes
+before that read.
 
 The chart of the load takes three quarters of the room of the two charts. The
 chart of the temperature takes the other quarter, and it leaves the cell first

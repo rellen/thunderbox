@@ -552,7 +552,8 @@ pub struct Sampler {
     /// The totals of the last sample, so that the next one can report a rate.
     last: Option<NetworkTotals>,
     /// `true` after a query asked for the series of each interface. The
-    /// sampler records those series only from then on.
+    /// sampler records those series only from then on. The collector sets it
+    /// before its next sample.
     interfaces: bool,
     /// The totals of each interface at the last sample.
     last_each: BTreeMap<String, NetworkTotals>,
@@ -587,6 +588,12 @@ pub struct Sampler {
     /// the bytes received, and the bytes sent, since the machine started.
     #[cfg(test)]
     pub(crate) network_override: Option<Vec<(String, u64, u64)>>,
+    /// A report and a pause that a test puts at the start of each read of the
+    /// machine. The sampler sends one message on the channel, and it then
+    /// waits for the time. A test then knows that a read runs, and for how
+    /// long.
+    #[cfg(test)]
+    pub(crate) during_read: Option<(std::sync::mpsc::Sender<()>, std::time::Duration)>,
 }
 
 /// Returns the bytes received and the bytes sent in each second, from two
@@ -644,6 +651,8 @@ impl Sampler {
             memory_override: None,
             #[cfg(test)]
             network_override: None,
+            #[cfg(test)]
+            during_read: None,
         }
     }
 
@@ -746,8 +755,9 @@ impl Sampler {
     /// when the sampler already recorded them.
     ///
     /// A query of the signal `network.rx.interfaces` or
-    /// `network.tx.interfaces` calls this method. A dashboard that asks for
-    /// neither therefore keeps no series of an interface in the store. One
+    /// `network.tx.interfaces` sets a flag, and the collector then calls this
+    /// method before its next sample. A dashboard that asks for neither
+    /// therefore keeps no series of an interface in the store. One
     /// interface costs two series, of 16 bytes for each sample. The first
     /// sample after this call gives no rate, because one total gives no rate.
     pub fn start_interfaces(&mut self) -> bool {
@@ -766,6 +776,11 @@ impl Sampler {
 
     /// Reads the machine once and adds a sample to each series.
     pub fn sample(&mut self, history: &mut History, at: Timestamp) {
+        #[cfg(test)]
+        if let Some((started, pause)) = &self.during_read {
+            let _ = started.send(());
+            std::thread::sleep(*pause);
+        }
         self.system.refresh_cpu_usage();
         self.system.refresh_memory();
         self.networks.refresh(true);
