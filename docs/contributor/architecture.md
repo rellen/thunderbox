@@ -640,6 +640,22 @@ level. The box of ratatui and every other panel read the first name alone.
 [ADR 0165](adr/0165-a-series-can-state-shorter-forms-of-its-legend-name.md)
 states the rules.
 
+Each value of the legend in the border takes a width that the chart plans
+before the data arrives. Each value of the header of a strip chart does too.
+`TimeSeriesPanel::value_width` passes the range of
+`TimeSeriesPanel::known_values` to `plan_number_width` as `Known::Range`, or the
+format alone when no range is known. The range reads the fields `min` and `max`
+and the limits that the columns declare, and it reads no value of the data.
+`widest_in_range` of `plan.rs` writes a short list of values of the range with
+the real format, and it returns the widest text. `NumberFormat::letters` of
+`value.rs` gives that list the factor of the bits and the size of each letter.
+`fit_number` of `plan.rs` writes each value in its width, with spaces at its
+left, or `MISSING` when the value is wider. `legend_entries` and
+`legend_total` call it, so `forms`, `border_legend`, and `header` measure each
+form at the planned widths. The form therefore stays the same at each refresh.
+[ADR 0166](adr/0166-the-values-of-a-legend-and-of-a-strip-header-take-a-width-that-is-planned-ahead.md)
+states the rules.
+
 A strip panel draws several charts, one above the other, inside one border.
 `crates/thunderbox-widgets/src/strip.rs` holds `StripPanel` and `StripChart`.
 Each chart is a `TimeSeriesPanel` with no border and no legend
@@ -771,7 +787,9 @@ stack of charts starts at one cell with no measure of each frame.
 that the plan can give. The request then covers the plot that the chart draws
 after the first answer.
 [ADR 0161](adr/0161-the-label-column-of-a-chart-takes-a-width-that-is-planned-ahead.md)
-states the rules.
+states the rules. The values of a legend in the border and of a strip header
+also read `plan_number_width`, through the variant `Known::Range`
+([ADR 0166](adr/0166-the-values-of-a-legend-and-of-a-strip-header-take-a-width-that-is-planned-ahead.md)).
 
 A short plot writes fewer labels of the axis of values. ratatui puts the label
 of index `i` of `n` labels at the row `i * (rows - 1) / (n - 1)`. The middle
@@ -1082,6 +1100,7 @@ documents of each feature that exists.
 | the field `below` of a target, and the diverging chart | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [time series panel](../user/reference/panels/timeseries.md#diverging-chart), [how-to](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) | 0096, 0111 |
 | the field `stack_series` of a time series panel, and the stacked chart | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#stacked-chart), [how-to](../user/how-to/stack-the-series-of-a-chart.md) | 0140, 0141 |
 | the field `legend` of a time series panel, which writes the legend in the top border of the panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#field-legend), [how-to](../user/how-to/name-each-series.md#show-the-names-in-the-top-border), [tutorial](../user/tutorials/watch-this-machine.md) | 0159 |
+| the width of each value of the legend in the top border and of the header of a strip chart, which a chart plans before the data arrives | [time series panel](../user/reference/panels/timeseries.md#width-of-each-value), [strip panel](../user/reference/panels/strip.md#header-row), [how-to](../user/how-to/name-each-series.md#show-the-names-in-the-top-border), [tutorial](../user/tutorials/watch-this-machine.md) | 0166 |
 | the list of shorter names in the field `legend` of a target | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [legend patterns](../user/reference/legend-patterns.md#shorter-names), [time series panel](../user/reference/panels/timeseries.md#shorter-names-in-the-border), [strip panel](../user/reference/panels/strip.md#total-in-the-header), [how-to](../user/how-to/name-each-series.md#give-each-name-a-shorter-form), [tutorial](../user/tutorials/watch-this-machine.md) | 0165 |
 | the strip panel, which draws several charts in one border with one column for each value axis, and its field `empty_chart` | [reference](../user/reference/panels/strip.md), [how-to](../user/how-to/show-several-charts-in-one-panel.md), [reference of the dashboard file](../user/reference/dashboard-file.md#table-panelchart) | 0149 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |

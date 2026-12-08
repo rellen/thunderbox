@@ -6,7 +6,7 @@
 //! both places. ADR 0159 in `docs/contributor/adr` records the rules of the legend
 //! in the border. ADR 0149 and ADR 0154 record the rules of the header row.
 //! ADR 0165 records the shorter names that both places take before they drop
-//! the names.
+//! the names. ADR 0166 records the planned width of each value.
 
 use ratatui_core::style::Style;
 use ratatui_core::text::{Line, Span};
@@ -120,6 +120,10 @@ pub(crate) fn entry_spans(
 /// - The legend takes the first form of [`forms`] that fits: each level of
 ///   the names with the values, and then each level without the values. When
 ///   no form fits, the border draws no legend.
+/// - Each value of `entries` holds the width that the chart plans for its
+///   values ([`crate::plan::fit_number`]). The width of each form therefore
+///   does not change with the data. A panel of one width takes the same form
+///   at each refresh (ADR 0166 in `docs/contributor/adr`).
 /// - The legend never drops one entry alone, never cuts a name, and never
 ///   draws a mark with no name.
 pub(crate) fn border_legend(

@@ -37,15 +37,21 @@ expr = "cpu"
 #
 # A panel of 7 rows is too small for the box of a legend. The panel therefore
 # writes its legend at the right end of its top border:
-# ╭─╮user+system╭──╮■system 5% ■user 12%╭─╮. The legend names the top band
+# ╭─╮user+system╭──╮■system   5% ■user  12%╭─╮. The legend names the top band
 # first, and it shows the newest value of each band. ADR 0159 in
 # docs/contributor/adr records the rules.
 #
 # Each target states its name and two shorter forms of it. A legend that does
-# not fit takes the next form of every name at once: ■sys 5% ■usr 12%, then
-# ■s 5% ■u 12%. It drops the values after the last form, and it takes the
-# forms again from the longest: ■sys ■usr, then ■s ■u. A terminal of 80
-# columns shows ■s ■u. ADR 0165 in docs/contributor/adr records the rules.
+# not fit takes the next form of every name at once: ■sys   5% ■usr  12%, then
+# ■s   5% ■u  12%. It drops the values after the last form, and it takes the
+# forms again from the longest: ■system ■user, ■sys ■usr, and then ■s ■u. A
+# terminal of 110 columns shows ■s   5% ■u  12%, and a terminal of 80 columns
+# shows ■s ■u. ADR 0165 in docs/contributor/adr records the rules.
+#
+# The fields min and max give each value the 4 cells of 100%, the widest text
+# from 0 to 100 percent. A shorter value takes spaces at its left, so the
+# legend keeps its form and its marks at each refresh. ADR 0166 in
+# docs/contributor/adr records the rule.
 [[panel]]
 title = "user+system"
 kind = "timeseries"
@@ -85,8 +91,10 @@ legend = ["system", "sys", "s"]
 # The header of each chart takes the names of the targets as they are. The
 # names state no shorter form: compressed and cache start with the same
 # letter, and a header takes a shorter form before the total. A narrow panel
-# therefore keeps the form ram 11Gi of 16Gi. ADR 0165 in docs/contributor/adr
-# records the decision.
+# therefore keeps the form ram   11Gi of 16Gi. ADR 0165 in docs/contributor/adr
+# records the decision. The total takes the 6 cells of 15.9Gi, the widest text
+# from 0 to the total memory of 16Gi, so the form keeps its cells at each
+# refresh. ADR 0166 in docs/contributor/adr records that rule.
 #
 # The panel of 6 rows of the grid shows the chart ram, and a note on its
 # bottom border counts the other charts. The key z shows every chart. A chart
@@ -227,6 +235,11 @@ gradient = true
 # and out below it. A legend that does not fit takes the triangles with the
 # values, then ■in ■out, then ■▼ ■▲. ADR 0165 in docs/contributor/adr records
 # the decision.
+#
+# The data source declares no largest rate, so each value takes the 9 cells of
+# 999.9Mi/s, the widest text of the format. A terminal of 110 columns then
+# shows ■in ■out, and the key z shows the values. ADR 0166 in
+# docs/contributor/adr records the rule.
 [[panel]]
 title = "network"
 kind = "timeseries"

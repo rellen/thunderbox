@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::MISSING;
+use crate::NumberFormat;
 use crate::legend::MARK;
 use ratatui_core::layout::Position;
 use ratatui_core::style::Color;
@@ -650,7 +651,9 @@ fn a_header_with_no_title_starts_with_the_names_or_the_total() {
 }
 
 /// Returns the entries of a stacked chart of the share of the processor, top
-/// band first, with the shorter names of the built-in dashboard.
+/// band first, with the shorter names of the built-in dashboard. Each value
+/// holds the 4 cells of `100%`, as a chart of a share from 0 to 100 percent
+/// writes it (ADR 0166 in docs/contributor/adr).
 fn short_bands() -> [LegendEntry; 2] {
     let band = |names: [&str; 3], color: Color, value: &str| LegendEntry {
         name: names[0].into(),
@@ -659,8 +662,8 @@ fn short_bands() -> [LegendEntry; 2] {
         value: value.into(),
     };
     [
-        band(["system", "sys", "s"], Color::Magenta, "5%"),
-        band(["user", "usr", "u"], Color::Cyan, "12%"),
+        band(["system", "sys", "s"], Color::Magenta, "  5%"),
+        band(["user", "usr", "u"], Color::Cyan, " 12%"),
     ]
 }
 
@@ -668,23 +671,24 @@ fn short_bands() -> [LegendEntry; 2] {
 fn a_header_takes_the_shorter_names_before_it_drops_the_names() {
     let theme = Theme::default();
     let entries = short_bands();
-    let total = total_of("17%", Some("100%"));
+    let total = total_of(" 17%", Some("100%"));
     let text = |width| header("cpu", &entries, Some(&total), width, &theme).to_string();
-    assert_eq!(text(40), "cpu ■system 5% ■user 12%");
-    assert_eq!(text(24), "cpu ■system 5% ■user 12%");
-    assert_eq!(text(23), "cpu ■sys 5% ■usr 12%");
-    assert_eq!(text(20), "cpu ■sys 5% ■usr 12%");
-    assert_eq!(text(19), "cpu ■s 5% ■u 12%");
-    assert_eq!(text(16), "cpu ■s 5% ■u 12%");
-    // The form of the total "cpu 17% of 100%" holds 15 cells. The names come
+    assert_eq!(text(40), "cpu ■system   5% ■user  12%");
+    assert_eq!(text(27), "cpu ■system   5% ■user  12%");
+    assert_eq!(text(26), "cpu ■sys   5% ■usr  12%");
+    assert_eq!(text(23), "cpu ■sys   5% ■usr  12%");
+    assert_eq!(text(22), "cpu ■s   5% ■u  12%");
+    assert_eq!(text(19), "cpu ■s   5% ■u  12%");
+    assert_eq!(text(18), "cpu ■system ■user");
+    assert_eq!(text(17), "cpu ■system ■user");
+    // The form of the total "cpu  17% of 100%" holds 16 cells. The names come
     // first while a level of them fits.
-    assert_eq!(text(15), "cpu ■sys ■usr");
+    assert_eq!(text(16), "cpu ■sys ■usr");
     assert_eq!(text(13), "cpu ■sys ■usr");
     assert_eq!(text(12), "cpu ■s ■u");
     assert_eq!(text(9), "cpu ■s ■u");
-    assert_eq!(text(8), "cpu 17%");
-    assert_eq!(text(7), "cpu 17%");
-    assert_eq!(text(6), "cpu");
+    assert_eq!(text(8), "cpu  17%");
+    assert_eq!(text(7), "cpu");
 }
 
 #[test]
@@ -702,8 +706,8 @@ fn the_header_of_a_strip_chart_draws_the_shorter_names_of_its_series() {
         .options(short())
         .stack_series(true)];
     let forms = [
-        "ram ■cache 9.1Gi ■compressed 1.5Gi ■apps 20.3Gi",
-        "ram ■cache 9.1Gi ■comp 1.5Gi ■apps 20.3Gi",
+        "ram ■cache  9.1Gi ■compressed  1.5Gi ■apps 20.3Gi",
+        "ram ■cache  9.1Gi ■comp  1.5Gi ■apps 20.3Gi",
         "ram ■cache ■compressed ■apps",
         "ram ■cache ■comp ■apps",
         "ram 30.9Gi of 64Gi",
@@ -795,8 +799,10 @@ fn the_header_of_a_stacked_chart_with_a_declared_top_shows_the_title_and_the_tot
     let charts = [StripChart::new("ram", &["apps", "wired", "cache"])
         .options(short())
         .stack_series(true)];
+    // The stack starts at 0, and the columns declare 64Gi. Each value and
+    // the total take the 6 cells of `63.9Gi` (ADR 0166 in docs/contributor/adr).
     let forms = [
-        "ram ■cache 9.1Gi ■wired 5.5Gi ■apps 20.3Gi",
+        "ram ■cache  9.1Gi ■wired  5.5Gi ■apps 20.3Gi",
         "ram ■cache ■wired ■apps",
         "ram 34.9Gi of 64Gi",
         "ram 34.9Gi",
@@ -818,10 +824,12 @@ fn the_header_of_a_stacked_chart_with_no_declared_top_shows_no_top() {
     let charts = [StripChart::new("ram", &["apps", "wired", "cache"])
         .options(short())
         .stack_series(true)];
+    // No column declares a top, so each value and the total take the 7
+    // cells of `999.9Gi`, the widest text of the format.
     let forms = [
-        "ram ■cache 9.1Gi ■wired 5.5Gi ■apps 20.3Gi",
+        "ram ■cache   9.1Gi ■wired   5.5Gi ■apps  20.3Gi",
         "ram ■cache ■wired ■apps",
-        "ram 34.9Gi",
+        "ram  34.9Gi",
         "ram",
     ];
     let seen = check_forms(&memory, &charts, "ram", &forms);
@@ -858,20 +866,32 @@ fn the_top_comes_from_the_max_of_the_chart_before_the_max_of_the_columns() {
     assert_eq!(top_of(max), "ram 29.4Gi of 64Gi");
 }
 
-#[test]
-fn the_header_of_a_chart_that_does_not_stack_shows_the_first_series_as_the_total() {
-    let memory = flat(&[
+/// Returns the frames of a chart `disk` of three series: `reads`, `writes`,
+/// and `trims`. The columns declare 64Gi and no smallest value, so each value
+/// and the total take the 7 cells of `999.9Gi`. The third series makes the
+/// form of the names wider than the form of the total and the top.
+fn disk() -> [(&'static str, FieldConfig, f64); 3] {
+    [
         ("reads", unit_max("bytes", 64.0 * GI), 10.0),
         ("writes", unit_max("bytes", 64.0 * GI), 3.0),
-    ]);
-    let charts = [StripChart::new("disk", &["reads", "writes"]).options(short())];
-    let forms = [
-        "disk ■reads 10Gi ■writes 3Gi",
-        "disk ■reads ■writes",
-        "disk 10Gi of 64Gi",
-        "disk 10Gi",
-        "disk",
-    ];
+        ("trims", unit_max("bytes", 64.0 * GI), 1.0),
+    ]
+}
+
+/// The forms of the header of the chart `disk` of [`disk`].
+const FORMS_OF_DISK: [&str; 5] = [
+    "disk ■reads    10Gi ■writes     3Gi ■trims     1Gi",
+    "disk ■reads ■writes ■trims",
+    "disk    10Gi of 64Gi",
+    "disk    10Gi",
+    "disk",
+];
+
+#[test]
+fn the_header_of_a_chart_that_does_not_stack_shows_the_first_series_as_the_total() {
+    let memory = flat(&disk());
+    let charts = [StripChart::new("disk", &["reads", "writes", "trims"]).options(short())];
+    let forms = FORMS_OF_DISK;
     let seen = check_forms(&memory, &charts, "disk", &forms);
     for form in forms {
         assert!(seen.contains(form), "No width drew {form:?}. {seen:#?}");
@@ -890,11 +910,13 @@ fn the_header_of_a_diverging_chart_shows_the_first_series_above_the_zero_line() 
     let charts = [StripChart::new("net", &["outgoing", "incoming"])
         .options(short())
         .diverging(true)];
+    // Each side starts at 0, and the larger end is 12Gi. Each value and the
+    // total take the 6 cells of `11.9Gi`.
     let forms = [
-        "net ■outgoing 2Gi ■incoming 6Gi",
+        "net ■outgoing    2Gi ■incoming    6Gi",
         "net ■outgoing ■incoming",
-        "net 6Gi of 8Gi",
-        "net 6Gi",
+        "net    6Gi of 8Gi",
+        "net    6Gi",
         "net",
     ];
     let seen = check_forms(&memory, &charts, "net", &forms);
@@ -905,32 +927,26 @@ fn the_header_of_a_diverging_chart_shows_the_first_series_above_the_zero_line() 
 
 #[test]
 fn the_header_of_each_chart_of_the_panel_follows_the_rules_of_the_forms() {
-    let memory = flat(&[
+    let mut list = vec![
         ("programs", unit_max("bytes", 64.0 * GI), 20.3),
         ("filecache", unit_max("bytes", 64.0 * GI), 9.1),
-        ("reads", unit_max("bytes", 64.0 * GI), 10.0),
-        ("writes", unit_max("bytes", 64.0 * GI), 3.0),
-    ]);
+    ];
+    list.extend(disk());
+    let memory = flat(&list);
     let charts = [
         StripChart::new("ram", &["programs", "filecache"])
             .options(short())
             .stack_series(true),
-        StripChart::new("disk", &["reads", "writes"]).options(short()),
+        StripChart::new("disk", &["reads", "writes", "trims"]).options(short()),
     ];
     let forms_of_ram = [
-        "ram ■filecache 9.1Gi ■programs 20.3Gi",
+        "ram ■filecache  9.1Gi ■programs 20.3Gi",
         "ram ■filecache ■programs",
         "ram 29.4Gi of 64Gi",
         "ram 29.4Gi",
         "ram",
     ];
-    let forms_of_disk = [
-        "disk ■reads 10Gi ■writes 3Gi",
-        "disk ■reads ■writes",
-        "disk 10Gi of 64Gi",
-        "disk 10Gi",
-        "disk",
-    ];
+    let forms_of_disk = FORMS_OF_DISK;
     for (title, forms) in [("ram", &forms_of_ram[..]), ("disk", &forms_of_disk[..])] {
         let seen = check_forms(&memory, &charts, title, forms);
         for form in forms {
@@ -958,12 +974,14 @@ fn the_total_takes_the_number_format_of_the_chart() {
         total(PanelOptions::default()),
         Some(total_of("29.4GiB", Some("64GiB")))
     );
+    // Two stated places let the range write `999.99Mi`, so the total takes 8
+    // cells.
     assert_eq!(
         total(PanelOptions {
             decimals: Some(2),
             ..short()
         }),
-        Some(total_of("29.40Gi", Some("64.00Gi")))
+        Some(total_of(" 29.40Gi", Some("64.00Gi")))
     );
     let si = PanelOptions {
         scale: Some(thunderbox_core::Scale::Si),
@@ -993,14 +1011,16 @@ fn a_stacked_chart_with_a_hole_in_the_newest_column_adds_the_newest_value_of_eac
         .into_iter()
         .map(|entry| (entry.name, entry.value))
         .collect();
+    // No column declares a top, so each value and the total take the 7 cells
+    // of `999.9Gi`.
     assert_eq!(
         names,
         [
-            ("cache".into(), "9.1Gi".into()),
-            ("apps".into(), "20.3Gi".into())
+            ("cache".into(), "  9.1Gi".into()),
+            ("apps".into(), " 20.3Gi".into())
         ]
     );
-    assert_eq!(chart.legend_total(), Some(total_of("29.4Gi", None)));
+    assert_eq!(chart.legend_total(), Some(total_of(" 29.4Gi", None)));
 }
 
 #[test]
@@ -1013,7 +1033,7 @@ fn a_stacked_chart_adds_a_value_below_zero_as_zero() {
     let chart = TimeSeriesPanel::new("ram", PanelData::Frames(&memory.frames), &theme)
         .options(short())
         .stack_series(true);
-    assert_eq!(chart.legend_total(), Some(total_of("20.3Gi", None)));
+    assert_eq!(chart.legend_total(), Some(total_of(" 20.3Gi", None)));
 }
 
 #[test]
@@ -1807,7 +1827,9 @@ fn the_header_writes_the_newest_value_of_each_series() {
         .window(window_at(T))
         .render(area, &mut buf);
     let rows = rows_of(&buf);
-    assert!(rows[1].contains("rise ■share 60%"), "{rows:#?}");
+    // The column declares no smallest value, so the value takes the 4 cells
+    // of `100%`, the widest text of a share.
+    assert!(rows[1].contains("rise ■share  60%"), "{rows:#?}");
 }
 
 /// The time labels in the line take 1 row, so the plots take the other row.
@@ -2026,4 +2048,146 @@ fn a_shown_chart_with_no_series_keeps_the_line_of_its_axis_in_one_column() {
     let rows = rows_of(&buf);
     assert!(rows.iter().any(|row| row.contains("no data")), "{rows:#?}");
     assert_eq!(one_column(&buf, "a chart with no series"), 3, "{rows:#?}");
+}
+
+/// The newest values of the four bands of the chart `ram` at each of 20
+/// refreshes, in gibibytes: the memory of programs, the wired memory, the
+/// compressed memory, and the cache. The texts of the values and of their sum
+/// hold 3 to 6 cells.
+const RAM: [[f64; 4]; 20] = [
+    [0.09, 0.5, 0.0, 1.0],
+    [1.0, 1.0, 1.0, 1.0],
+    [9.9, 2.0, 0.5, 3.5],
+    [10.5, 0.95, 0.25, 0.3],
+    [0.5, 0.09, 0.01, 0.4],
+    [2.25, 1.5, 0.75, 4.0],
+    [6.5, 2.5, 1.0, 5.0],
+    [12.3, 1.2, 0.3, 0.1],
+    [4.0, 4.0, 4.0, 3.9],
+    [0.2, 0.1, 0.05, 0.05],
+    [7.7, 3.3, 1.1, 2.2],
+    [15.0, 0.5, 0.2, 0.2],
+    [3.0, 0.98, 0.02, 9.0],
+    [8.0, 2.0, 1.0, 0.5],
+    [1.5, 1.5, 1.5, 1.5],
+    [11.0, 1.0, 1.0, 1.0],
+    [0.75, 0.25, 0.125, 0.0625],
+    [5.5, 2.75, 1.375, 6.0],
+    [9.99, 1.01, 0.5, 0.5],
+    [0.0, 0.0, 0.0, 0.0],
+];
+
+/// Returns the frames of the chart `ram` of the built-in dashboard for one
+/// refresh. Each column declares the smallest value 0 and the total memory
+/// of 16 gibibytes, as the data source sysinfo does.
+fn ram_at(values: [f64; 4]) -> Memory {
+    let config = FieldConfig {
+        min: Some(0.0),
+        ..unit_max("bytes", 16.0 * GI)
+    };
+    let names = ["apps", "wired", "compressed", "cache"];
+    flat(&[
+        (names[0], config.clone(), values[0]),
+        (names[1], config.clone(), values[1]),
+        (names[2], config.clone(), values[2]),
+        (names[3], config, values[3]),
+    ])
+}
+
+/// Returns the chart `ram` of the built-in dashboard: four bands of bytes in
+/// the short form, in a stack.
+fn ram_chart() -> [StripChart<'static>; 1] {
+    [
+        StripChart::new("ram", &["apps", "wired", "compressed", "cache"])
+            .options(short())
+            .stack_series(true),
+    ]
+}
+
+/// Returns the cell of each mark of the header of the chart `title`, and the
+/// cell where the text ` of ` starts, if any.
+fn header_cells(buf: &Buffer, title: &str) -> (Vec<u16>, Option<usize>) {
+    let y = (buf.area.top()..buf.area.bottom())
+        .find(|&y| {
+            rows_of(buf)[usize::from(y)]
+                .split('│')
+                .nth(2)
+                .is_some_and(|part| part.starts_with(title))
+        })
+        .unwrap_or_else(|| panic!("The panel draws no header of {title:?}."));
+    let marks = (buf.area.left()..buf.area.right())
+        .filter(|&x| buf[(x, y)].symbol() == MARK)
+        .collect();
+    let cells: Vec<&str> = (buf.area.left()..buf.area.right())
+        .map(|x| buf[(x, y)].symbol())
+        .collect();
+    let of = cells.windows(4).position(|w| w == [" ", "o", "f", " "]);
+    (marks, of)
+}
+
+/// Each value and the sum of the header of the chart `ram` take the 6 cells
+/// of `15.9Gi`, the widest text from 0 to 16 gibibytes. The header therefore
+/// keeps one form at each refresh: the total form in the panel of the scene
+/// `app`, and the full form on the whole screen. Each mark and the text
+/// ` of ` keep their cells. ADR 0166 in `docs/contributor/adr` records the
+/// rule.
+#[test]
+fn the_header_of_the_chart_ram_keeps_its_form_while_its_values_change_width() {
+    let format = NumberFormat {
+        unit: Some("bytes"),
+        short: true,
+        ..NumberFormat::default()
+    };
+    let text = |gibibytes: f64| format!("{:>6}", format.text(gibibytes * GI));
+    for values in RAM {
+        let memory = ram_at(values);
+        let sum: f64 = values.iter().sum();
+        // The panel `memory` of the scene `app` is 36 cells wide.
+        let buf = draw_with(&memory, &ram_chart(), 36, 12, |panel| panel);
+        let (header, _) = header_of(&buf, "ram");
+        assert_eq!(header, format!("ram {} of 16Gi", text(sum)), "{values:?}");
+        assert_eq!(header_cells(&buf, "ram"), (vec![], Some(16)), "{values:?}");
+        // The whole screen of the scene `app` gives the panel 110 cells.
+        let buf = draw_with(&memory, &ram_chart(), 110, 30, |panel| panel);
+        let (header, _) = header_of(&buf, "ram");
+        assert_eq!(
+            header,
+            format!(
+                "ram ■cache {} ■compressed {} ■wired {} ■apps {}",
+                text(values[3]),
+                text(values[2]),
+                text(values[1]),
+                text(values[0])
+            ),
+            "{values:?}"
+        );
+        assert_eq!(
+            header_cells(&buf, "ram"),
+            (vec![10, 24, 43, 57], None),
+            "{values:?}"
+        );
+    }
+}
+
+/// A header that does not hold the full form at every value never takes it.
+/// The width of a form comes from the planned widths, and not from the
+/// values now.
+#[test]
+fn a_header_takes_the_same_form_for_a_short_value_and_for_a_long_value() {
+    // The full form of one band needs `ram ■apps ` and 6 cells: 16 cells.
+    let charts = [StripChart::new("ram", &["apps"]).options(short())];
+    let config = FieldConfig {
+        min: Some(0.0),
+        ..unit_max("bytes", 16.0 * GI)
+    };
+    for gibibytes in [0.5, 10.5, 1.0, 15.9] {
+        let memory = flat(&[("apps", config.clone(), gibibytes)]);
+        // The header of a panel of 22 cells holds 15 cells.
+        let buf = draw_with(&memory, &charts, 22, 10, |panel| panel);
+        assert_eq!(
+            header_of(&buf, "ram"),
+            ("ram ■apps".into(), 15),
+            "{gibibytes}"
+        );
+    }
 }

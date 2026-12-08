@@ -27,7 +27,7 @@ use crate::legend::border_legend;
 use crate::linemarker::{Level, draw_line, levels, line_set};
 use crate::marker::MarkerDraw;
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
-use crate::plan::{Known, plan_number_width};
+use crate::plan::{Known, fit_number, plan_number_width};
 use crate::theme::terminal_color;
 use crate::timecolumns::{TimeColumns, run_on_columns};
 use crate::{
@@ -101,7 +101,10 @@ pub(crate) struct LegendEntry {
     /// The colour of the series.
     pub(crate) color: Color,
     /// The text of the newest value of the series, in the format of the axis
-    /// of values of the chart.
+    /// of values of the chart. The text holds the planned width of the values
+    /// of the chart, with spaces at its left
+    /// ([`TimeSeriesPanel::value_width`]). A series with no number holds that
+    /// width in spaces.
     pub(crate) value: String,
 }
 
@@ -129,7 +132,9 @@ impl LegendEntry {
 /// names of its series (ADR 0154 in `docs/contributor/adr`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LegendTotal {
-    /// The text of the total, in the format of the axis of values.
+    /// The text of the total, in the format of the axis of values. The text
+    /// holds the planned width of the values of the chart, with spaces at its
+    /// left ([`TimeSeriesPanel::value_width`]).
     pub(crate) sum: String,
     /// The text of the top of the axis, or `None` when no limit states it.
     pub(crate) top: Option<String>,
@@ -193,6 +198,11 @@ impl<'a> TimeSeriesPanel<'a> {
     /// `docs/contributor/adr`). Each value takes the format of the labels of
     /// the axis of values. The newest value is the value of the latest moment
     /// of the series.
+    ///
+    /// Each value takes the width of [`TimeSeriesPanel::value_width`], and
+    /// [`fit_number`] writes it in that width. The width of each entry
+    /// therefore does not change with the data (ADR 0166 in
+    /// `docs/contributor/adr`).
     pub(crate) fn legend_entries(&self) -> Vec<LegendEntry> {
         let PanelData::Frames(frames) = self.data else {
             return Vec::new();
@@ -201,6 +211,7 @@ impl<'a> TimeSeriesPanel<'a> {
             return Vec::new();
         };
         let format = self.options.format_for(&plot.config);
+        let width = self.value_width(&plot);
         let entries = plot
             .series
             .iter()
@@ -209,9 +220,12 @@ impl<'a> TimeSeriesPanel<'a> {
                 name: series.name.clone(),
                 shorter: series.shorter.clone(),
                 color: self.theme.series_color(i),
-                value: newest(series)
-                    .map(|value| format.text(value))
-                    .unwrap_or_default(),
+                value: fit_number(
+                    &newest(series)
+                        .map(|value| format.text(value))
+                        .unwrap_or_default(),
+                    width,
+                ),
             });
         if self.stack_series && !self.diverges(&plot) {
             entries.rev().collect()
@@ -276,6 +290,12 @@ impl<'a> TimeSeriesPanel<'a> {
     /// of either kind is `None`. The round end of the data is not a fact of
     /// the machine. The total and the top take the format of the axis
     /// of values.
+    ///
+    /// The total takes the width of [`TimeSeriesPanel::value_width`], as each
+    /// value of [`TimeSeriesPanel::legend_entries`] does. The top is one
+    /// number that a limit states, so it takes the width of its own text
+    /// ([`Known::Numbers`]). Neither width changes with the data (ADR 0166 in
+    /// `docs/contributor/adr`).
     pub(crate) fn legend_total(&self) -> Option<LegendTotal> {
         let PanelData::Frames(frames) = self.data else {
             return None;
@@ -305,11 +325,84 @@ impl<'a> TimeSeriesPanel<'a> {
         let top = stated
             .or(declared)
             .filter(|value| value.is_finite())
-            .map(|value| format.text(value));
+            .map(|value| {
+                let width = plan_number_width(&format, Known::Numbers(&[value]));
+                fit_number(&format.text(value), width)
+            });
         Some(LegendTotal {
-            sum: format.text(sum),
+            sum: fit_number(&format.text(sum), self.value_width(&plot)),
             top,
         })
+    }
+
+    /// Returns the planned width in cells of each value of the legend and of
+    /// the header of a strip chart.
+    ///
+    /// The legend stands in the top border of the panel. The chart plans the
+    /// width before the data arrives.
+    ///
+    /// The first rule of this list that applies gives the width:
+    ///
+    /// 1. The widest text that the format writes for any value of the range
+    ///    of [`TimeSeriesPanel::known_values`] ([`Known::Range`]).
+    /// 2. The widest text that the format of the unit can write
+    ///    ([`Known::Format`]).
+    ///
+    /// No field of the file states this width. The field `label_width` states
+    /// the width of the label column. A strip panel and a stack give each chart
+    /// one such width, so that the plots start at one cell. A value of a
+    /// range can need more cells than the three labels of the axis: `15.9Gi`
+    /// takes 6 cells, and `16Gi` takes 4. ADR 0166 in `docs/contributor/adr`
+    /// records the rule.
+    fn value_width(&self, plot: &Plot) -> u16 {
+        let format = self.options.format_for(&plot.config);
+        match self.known_values(plot) {
+            Some((low, high)) => plan_number_width(&format, Known::Range(low, high)),
+            None => plan_number_width(&format, Known::Format),
+        }
+    }
+
+    /// Returns the two ends of the range of the values of the series, when
+    /// both ends are known before the data arrives. The method returns `None`
+    /// when an end follows the data.
+    ///
+    /// The method reads the fields of the panel and the limits that the
+    /// columns declare. It reads no value of the data. ADR 0166 in
+    /// `docs/contributor/adr` states the rules:
+    ///
+    /// - A chart that does not diverge takes the facts of
+    ///   [`TimeSeriesPanel::known_labels`]. The top is the stated `max`, or
+    ///   else the largest value that a column declares. The bottom is the
+    ///   stated `min`, or else a declared smallest value of 0, or else 0 for
+    ///   a stacked chart. The top must lie above the bottom.
+    /// - A diverging chart starts each side at 0. Each side that holds a
+    ///   series needs its end: the stated `max`, or else the largest value that
+    ///   the series of that side declare. The range runs from 0 to the larger
+    ///   end.
+    /// - A top that follows a percentile ([`TimeSeriesPanel::max_percentile`])
+    ///   does not matter here. The percentile moves the top of the axis, and
+    ///   the values still lie between the limits that the columns declare.
+    fn known_values(&self, plot: &Plot) -> Option<(f64, f64)> {
+        let (min, max) = self.options.limits_of_panel(&plot.config);
+        let max = max.filter(|value| value.is_finite());
+        if self.diverges(plot) {
+            let stated = max.filter(|value| *value > 0.0);
+            let end = |below: bool| -> Option<f64> {
+                let mut side = plot.series.iter().filter(|s| s.below == below).peekable();
+                if side.peek().is_none() {
+                    return Some(0.0);
+                }
+                stated.or_else(|| side.filter_map(|s| s.declared_max).reduce(f64::max))
+            };
+            let top = end(false)?.max(end(true)?);
+            return (top > 0.0).then_some((0.0, top));
+        }
+        let top = max.or(plot.declared_y[1])?;
+        let bottom = min
+            .filter(|value| value.is_finite())
+            .or_else(|| plot.declared_y[0].filter(|low| *low == 0.0))
+            .or_else(|| self.stack_series.then_some(0.0))?;
+        (top > bottom).then_some((bottom, top))
     }
 
     /// Returns the points to draw and the present moment, or the empty plot

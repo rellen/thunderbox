@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted. [ADR 0165](0165-a-series-can-state-shorter-forms-of-its-legend-name.md) replaces the rule for the forms with the names of the series. |
+| Status | Accepted. [ADR 0165](0165-a-series-can-state-shorter-forms-of-its-legend-name.md) replaces the rule for the forms with the names of the series. [ADR 0166](0166-the-values-of-a-legend-and-of-a-strip-header-take-a-width-that-is-planned-ahead.md) replaces the rule for the width of the total. |
 | Recorded | 2026-12-04 |
 | Source | The owner of the project answered "Title and the total" on 2026-12-03. |
 | Code | `header` in `crates/thunderbox-widgets/src/strip.rs`; `TimeSeriesPanel::legend_total` and `LegendTotal` in `crates/thunderbox-widgets/src/timeseries.rs` |

@@ -590,6 +590,12 @@ pub(crate) fn columns(inner: Rect, width: u16, axis: ChartAxis) -> (u16, Option<
 /// A header never draws the marks with no names, because colours with no
 /// names tell a reader nothing. A title that does not fit alone takes the
 /// cut of [`clip`]. A chart with no total skips the forms 3 and 4.
+///
+/// Each value of `entries` holds the width that the chart plans for its
+/// values, and so does the total of `total`. The top holds the width of its
+/// own text. The width of each form therefore does not change with the data.
+/// A header of one width takes the same form at each refresh (ADR 0166 in
+/// `docs/contributor/adr`).
 pub(crate) fn header(
     title: &str,
     entries: &[LegendEntry],

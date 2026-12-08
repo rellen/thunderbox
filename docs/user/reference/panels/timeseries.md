@@ -856,9 +856,11 @@ drawn.
 The sketch below shows the panel `network` of the built-in dashboard in the
 `app` scene, with made-up data. Its plot holds 5 rows, and the upper side
 holds 3 of them. The axis takes the third row, so each side shows 2 rows.
+The made-up data declares no largest rate, so the legend in the border shows
+the names alone.
 
 ```text
-╭─╮network╭───╮■in 50/s ■out 610/s╭─╮
+╭─╮network╭──────────────╮■in ■out╭─╮
 │4Ki/s   ⣀⣤⣶⡇       ⢀⣠⣴⣾        ⣀⣠⣶⣾│
 │   ⢀⣠⣴⣾⣿⣿⣿⣿⣧   ⣀⣤⣶⣾⣿⣿⣿⣿⡄  ⢀⣀⣤⣶⣿⣿⣿⣿⣿│
 │-2m ─────────── -1m ─────────── now│
@@ -1032,8 +1034,11 @@ A panel of 46 cells in a dashboard that states `title_padding = "corners"`
 draws this top border:
 
 ```
-╭─╮user+system╭───────╮■system 5% ■user 12%╭─╮
+╭─╮user+system╭────╮■system   5% ■user  12%╭─╮
 ```
+
+Each value takes 4 cells, the width of `100%`, so `5%` takes two spaces at its
+left. The section [Width of each value](#width-of-each-value) states the rule.
 
 These rules apply to the legend in the border:
 
@@ -1048,10 +1053,12 @@ These rules apply to the legend in the border:
   between the title and the legend.
 - The legend takes the padding of the title. The field `title_padding` of the
   dashboard states that padding. On a panel of 46 cells, the form `"none"`
-  gives `╭user+system─────────────■system 5% ■user 12%╮`, and the form
+  gives `╭user+system──────────■system   5% ■user  12%╮`, and the form
   `"corners"` gives the border above.
 - A border that is too narrow for the values shows the names alone, as in
   `■system ■user`. A border that is too narrow for the names shows no legend.
+  The legend measures each value at its planned width, so it shows the same
+  form at each refresh.
   The legend never shows a part of its entries, and it never shows a mark with
   no name.
 - A target can state shorter forms of its name, as
@@ -1096,18 +1103,17 @@ padding `"corners"`:
 
 | width of the panel | top border |
 |---|---|
-| 40 cells or more | `╭─╮user+system╭─╮■system 5% ■user 12%╭─╮` |
-| 36 to 39 cells | `╭─╮user+system╭─╮■sys 5% ■usr 12%╭─╮` |
-| 32 to 35 cells | `╭─╮user+system╭─╮■s 5% ■u 12%╭─╮` |
-| 29 to 31 cells | `╭─╮user+system╭─╮■sys ■usr╭─╮` |
+| 43 cells or more | `╭─╮user+system╭─╮■system   5% ■user  12%╭─╮` |
+| 39 to 42 cells | `╭─╮user+system╭─╮■sys   5% ■usr  12%╭─╮` |
+| 35 to 38 cells | `╭─╮user+system╭─╮■s   5% ■u  12%╭─╮` |
+| 33 to 34 cells | `╭─╮user+system╭─╮■system ■user╭─╮` |
+| 29 to 32 cells | `╭─╮user+system╭─╮■sys ■usr╭─╮` |
 | 25 to 28 cells | `╭─╮user+system╭─╮■s ■u╭─╮` |
 | 24 cells or fewer | `╭─╮user+system╭────────╮` |
 
 Each row shows the border at the smallest width of its form. A wider panel puts
-more cells of the line between the title and the legend. The form `■system ■user` does not
-appear in this table. It holds 13 cells, and the form `■s 5% ■u 12%` holds 12
-cells, so the narrower form with the values comes first at each width. A wider
-value, such as `100%`, can let the form `■system ■user` show.
+more cells of the line between the title and the legend. Each value takes 4
+cells, so the table holds for each pair of values from `0%` to `100%`.
 
 The panel `network` states `legend = ["in", "▼"]` and `legend = ["out", "▲"]`.
 The triangle `▼` points down for the download, and `▲` points up for the
@@ -1115,13 +1121,59 @@ upload. A triangle takes one cell. On a panel of 24 cells, the top border
 reads `╭─╮network╭─╮■in ■out╭─╮`. On a panel of 21 cells, it reads
 `╭─╮network╭─╮■▼ ■▲╭─╮`.
 
-A value can change its width from one refresh to the next, as from `5%` to
-`12%`. The legend then can change its form at that refresh.
-
 The picture below shows the two panels at five widths. Each legend takes the
 first form that fits its border.
 
-![Five panels on a terminal of 79 columns. The top row holds the panel user+system with the legend ■sys 15% ■usr 14% and the panel network with the legend ■in 0/s ■out 50/s. The bottom row holds the panel user+system with the legend ■s ■u, and a narrow panel network with the legend ■▼ ■▲. A wider panel network at its right shows the legend ■▼ 0/s ■▲ 50/s.](../../../media/short_names.gif)
+![Five panels on a terminal of 79 columns. The top row holds the panel user+system with the legend ■sys  15% ■usr  14% and the panel network with the legend ■in   0/s ■out  50/s. The bottom row holds the panel user+system with the legend ■s ■u and a narrow panel network with the legend ■▼ ■▲. A wider panel network at its right shows the legend ■in ■out.](../../../media/short_names.gif)
+
+### Width of each value
+
+The panel plans the width of each value before the data arrives, and the width
+never comes from the value now. The entries and the marks therefore never move
+when a value changes, and the legend keeps one form at each refresh. All the
+values of one legend take one width. The first rule of this list that applies
+gives it:
+
+1. **A known range.** The panel knows both ends of the range of its values. The
+   width is then the width of the widest text that the format writes for a
+   value of the range. That value can lie anywhere in the range.
+2. **The format.** The width is the widest text that the format of the unit
+   can write: 4 cells for `100%`, and 9 cells for `999.9Mi/s`.
+
+The panel knows the range of its values in these cases:
+
+- The top is the field `max` of the panel, or else the largest value that the
+  data source declares for a column.
+- The bottom is the field `min` of the panel. The data source can also
+  declare 0 as the smallest value, and a stacked chart starts at 0.
+- A diverging chart starts each side at 0. Each side needs its end: the field
+  `max`, or else the largest value that the data source declares for the
+  series of that side.
+
+The field `max_percentile` moves the top of the axis, and it does not change
+the range of the values. A declared largest value still gives the range.
+
+These examples show the widest text of a range:
+
+| unit and form | range | widest text | cells |
+|---|---|---|---|
+| `percent` | 0 to 100 | `100%` | 4 |
+| `bytes`, `short = true` | 0 to 16 Gi | `15.9Gi` or `99.9Mi` | 6 |
+| `bytes/s`, `short = true` | 0 to 100 | `100/s` | 5 |
+| `bytes/s`, `short = true` | no known range | `999.9Mi/s` | 9 |
+
+A value that is shorter than its width takes spaces at its left. A value that
+is wider than its width shows the symbol `—`, because no panel cuts a number. A
+value can be wider when it lies outside the known range, as `1234%` in a range
+from 0 to 100 does. Before the first answer the panel shows `loading…` and no
+legend, because the names and the declared limits arrive with the answer. The
+first legend that the panel draws therefore already takes the width of its
+range.
+
+The field `label_width` states the width of the label column, and the legend
+does not read it. The labels of an axis write three known numbers, as `16Gi`
+does. A value of the same range can need more cells, as `15.9Gi` does. No
+field states the width of a legend value.
 
 ## The point limit
 

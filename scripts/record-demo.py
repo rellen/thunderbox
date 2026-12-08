@@ -943,8 +943,9 @@ below = true
 # network of the built-in dashboard at five widths, over the data source
 # testdata. Each target states the shorter names of the built-in dashboard
 # (ADR 0165). The legend of each panel takes the first form that fits its
-# border. On 79 columns the top row reads ■sys 15% ■usr 14% and
-# ■in 0/s ■out 50/s. The bottom row reads ■s ■u, ■▼ ■▲, and ■▼ 0/s ■▲ 50/s.
+# border. On 79 columns the top row reads ■sys  15% ■usr  14% and
+# ■in   0/s ■out  50/s. The bottom row reads ■s ■u, ■▼ ■▲, and ■in ■out. Each
+# value takes the width of the widest text of its range (ADR 0166).
 # The window stands still, so each run draws the same numbers.
 SHORT_NAMES_DASHBOARD = (
     """

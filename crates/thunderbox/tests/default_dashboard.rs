@@ -1048,12 +1048,14 @@ fn rows_of_the_panel_network(full_screen: bool) -> Vec<String> {
 /// row in the middle, so the axis takes that row, and each side shows 2 rows.
 /// Each row of this test except the third row is the row that the panel drew
 /// with `time_labels = "none"`. ADR 0168 in `docs/contributor/adr` records the
-/// decision.
+/// decision. The frames of this test declare no largest rate. Each value of the
+/// legend therefore plans the width of the format, and the border shows the
+/// names alone (ADR 0166).
 #[test]
 fn the_panel_network_draws_its_time_axis_on_its_zero_line_at_the_size_of_the_scene_app() {
     let rows = rows_of_the_panel_network(false);
     let want = [
-        "╭─╮network╭───╮■in 50/s ■out 610/s╭─╮",
+        "╭─╮network╭──────────────╮■in ■out╭─╮",
         "│4Ki/s   ⣀⣤⣶⡇       ⢀⣠⣴⣾        ⣀⣠⣶⣾│",
         "│   ⢀⣠⣴⣾⣿⣿⣿⣿⣧   ⣀⣤⣶⣾⣿⣿⣿⣿⡄  ⢀⣀⣤⣶⣿⣿⣿⣿⣿│",
         "│-2m ─────────── -1m ─────────── now│",
@@ -1486,20 +1488,45 @@ async fn draw_the_built_in_dashboard_with(
     series: usize,
     width: u16,
 ) -> Vec<String> {
+    draw_the_text_of_a_dashboard(
+        &over_testdata(DEFAULT_DASHBOARD),
+        full,
+        theme,
+        series,
+        width,
+    )
+    .await
+}
+
+/// Returns the text of a dashboard with the data source testdata in place of
+/// sysinfo. The queries that testdata does not know take a signal of
+/// testdata: `cpu` takes `random_walk`, `network.rx` takes `ramp`, and
+/// `network.tx` takes `sine`.
+fn over_testdata(text: &str) -> String {
+    text.replace(
+        "[source.machine]\nkind = \"sysinfo\"",
+        "[source.machine]\nkind = \"testdata\"",
+    )
+    .replace("expr = \"cpu\"", "expr = \"random_walk\"")
+    .replace("expr = \"network.rx\"", "expr = \"ramp\"")
+    .replace("expr = \"network.tx\"", "expr = \"sine\"")
+}
+
+/// Draws the dashboard of the text `text` as
+/// [`draw_the_built_in_dashboard_with`] does.
+async fn draw_the_text_of_a_dashboard(
+    text: &str,
+    full: Option<&str>,
+    theme: thunderbox_widgets::Theme,
+    series: usize,
+    width: u16,
+) -> Vec<String> {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use thunderbox_dashboard::DashboardView;
     use thunderbox_source_testdata::TestData;
 
-    let text = DEFAULT_DASHBOARD
-        .replace(
-            "[source.machine]\nkind = \"sysinfo\"",
-            "[source.machine]\nkind = \"testdata\"",
-        )
-        .replace("expr = \"cpu\"", "expr = \"random_walk\"")
-        .replace("expr = \"network.rx\"", "expr = \"ramp\"")
-        .replace("expr = \"network.tx\"", "expr = \"sine\"");
-    let dashboard = Dashboard::from_toml(&text).expect("The dashboard must be correct.");
+    let dashboard = Dashboard::from_toml(text).expect("The dashboard must be correct.");
     let sources = Registry::new().with("machine", Arc::new(TestData::new().with_series(series)));
     let mut runtime = DashboardRuntime::new(
         dashboard.clone(),
@@ -1586,7 +1613,8 @@ async fn the_panel_memory_shows_the_charts_ram_and_swap_and_a_note_for_the_other
     let dump = rows.join("\n");
     // The panel is 36 cells wide. The names of four bands do not fit in the
     // header, so the header shows the title, the total, and the top. The data
-    // source testdata declares 16 Gi as the total memory (ADR 0154).
+    // source testdata declares 16 Gi as the total memory (ADR 0154). The
+    // total takes the 6 cells of `15.9Gi`, with spaces at its left (ADR 0166).
     let header = rows[1].split('│').nth(2).unwrap_or_default().trim_end();
     let total = header
         .strip_prefix("ram ")
@@ -1594,6 +1622,7 @@ async fn the_panel_memory_shows_the_charts_ram_and_swap_and_a_note_for_the_other
         .unwrap_or_else(|| panic!("The header must hold the total and the top. {dump}"));
     assert!(
         total
+            .trim_start()
             .parse::<f64>()
             .is_ok_and(|value| (0.0..=16.0).contains(&value)),
         "The total must be a number of gibibytes under 16. {header:?}"
@@ -1752,8 +1781,9 @@ fn only_the_panels_user_and_system_and_network_write_their_legend_in_the_border(
 /// - one cell of the line or more;
 /// - the corner `╮`, the entries, the text `╭─`, and the right corner.
 ///
-/// Each value of an entry must end with `unit`. The function returns the
-/// names.
+/// Each value of an entry must end with `unit`. A value can take spaces at its
+/// left, up to its planned width (ADR 0166 in `docs/contributor/adr`). The
+/// function returns the names.
 fn legend_names(border: &str, title: &str, unit: &str) -> Vec<String> {
     let rest = border
         .strip_prefix(&format!("╭{title}─"))
@@ -1764,7 +1794,7 @@ fn legend_names(border: &str, title: &str, unit: &str) -> Vec<String> {
         .and_then(|rest| rest.strip_suffix("╭─╮"))
         .unwrap_or_else(|| panic!("The legend stands at the right end. {border}"));
     let mut names = Vec::new();
-    for word in entries.split(' ') {
+    for word in entries.split_whitespace() {
         match word.strip_prefix('■') {
             Some(name) => names.push(name.to_string()),
             None => assert!(word.ends_with(unit), "The value {word:?}. {border}"),
@@ -1779,8 +1809,10 @@ fn legend_names(border: &str, title: &str, unit: &str) -> Vec<String> {
 /// of their top border, after the title and its round corners. The stacked
 /// chart names the top band first, and the diverging chart names the series
 /// above the zero line first. The panel `user+system` is 37 cells wide there.
-/// Its legend holds 17 cells, so it takes the shorter names `sys` and `usr`
-/// with their values (ADR 0165 in `docs/contributor/adr`).
+/// Each value takes the 4 cells of `100%`. The level `sys` and `usr` with the
+/// values then needs 19 cells, and the border holds 18 cells for the legend.
+/// The legend takes the shorter names `s` and `u` with their values (ADR 0165
+/// and ADR 0166 in `docs/contributor/adr`).
 #[tokio::test]
 async fn the_panels_user_and_system_and_network_write_their_legend_in_the_top_border() {
     let theme = thunderbox_widgets::Theme {
@@ -1790,7 +1822,7 @@ async fn the_panels_user_and_system_and_network_write_their_legend_in_the_top_bo
     let screen = draw_the_built_in_dashboard_with(None, theme, 1, 110).await;
     let dump = screen.join("\n");
     for (title, unit, expected) in [
-        ("user+system", "%", ["sys", "usr"]),
+        ("user+system", "%", ["s", "u"]),
         ("network", "/s", ["in", "out"]),
     ] {
         let part = format!("─╮{title}╭");
@@ -1835,7 +1867,7 @@ fn top_border<'a>(screen: &'a [String], title: &str) -> &'a str {
 /// and only `■s ■u` fits. The panel `network` keeps `■in ■out` on that
 /// terminal, and a terminal of 66 columns gives it 22 cells and `■▼ ■▲`. A
 /// terminal of 110 columns gives the panel `user+system` 37 cells, and the
-/// legend holds `sys` and `usr` with the values. The tutorial
+/// legend holds `s` and `u` with the values. The tutorial
 /// `watch-this-machine.md` and ADR 0165 in `docs/contributor/adr` state these
 /// facts.
 #[tokio::test]
@@ -1867,7 +1899,7 @@ async fn each_legend_in_a_border_takes_a_shorter_level_of_names_on_a_narrow_term
     let dump = screen.join("\n");
     assert_eq!(
         legend_names(top_border(&screen, "user+system"), "─╮user+system╭", "%"),
-        ["sys", "usr"],
+        ["s", "u"],
         "{dump}"
     );
 }
@@ -1986,4 +2018,91 @@ async fn the_label_column_of_the_panel_memory_holds_its_widest_label_when_every_
     want.extend([blank, "│ 4Gi│", blank, "│ 2Gi│", blank, "│   0│"]);
     want.extend([blank, "│100%│", blank, "│ 50%│", blank, "│  0%│", "│    └"]);
     assert_eq!(label_column(&rows), want, "{dump}");
+}
+
+/// Returns the text of the built-in dashboard over the data source testdata,
+/// with a window of 2 minutes that ends at `moment` and stands still. Each
+/// moment gives other values.
+fn held_at(moment: i64) -> String {
+    let text = over_testdata(DEFAULT_DASHBOARD);
+    let held = text.replace(
+        "[time]\nfrom = \"now-2m\"\nto = \"now\"",
+        &format!("[time]\nfrom = \"{}\"\nto = \"{moment}\"", moment - 120_000),
+    );
+    assert_ne!(
+        held, text,
+        "The built-in dashboard must state the window now-2m."
+    );
+    held
+}
+
+/// Returns the cell of each character `mark` of the text, counted from 0.
+fn cells_of(text: &str, mark: char) -> Vec<usize> {
+    text.chars()
+        .enumerate()
+        .filter(|(_, c)| *c == mark)
+        .map(|(cell, _)| cell)
+        .collect()
+}
+
+/// Returns the row of the screen that starts the header of the chart `ram`,
+/// from its first cell to the next line of a border.
+fn ram_header(screen: &[String]) -> String {
+    screen
+        .iter()
+        .find_map(|row| {
+            let start = row.find("│ram ")?;
+            let rest = &row[start + '│'.len_utf8()..];
+            Some(rest.split('│').next().unwrap_or_default().to_string())
+        })
+        .unwrap_or_else(|| panic!("The screen shows the chart ram.\n{}", screen.join("\n")))
+}
+
+/// The scene `app` draws the built-in dashboard on 110 columns, and each
+/// refresh brings other values. The legends of the panels `user+system` and
+/// `network`, and the header of the chart `ram`, keep one form at each
+/// moment. Each mark and the text ` of ` keep their cells, on the screen of
+/// the scene and on the whole screen of the panel `memory`. ADR 0166 in
+/// `docs/contributor/adr` records the rule.
+#[tokio::test]
+async fn the_legends_and_the_header_of_ram_keep_their_form_at_each_moment_of_the_scene_app() {
+    let theme = || thunderbox_widgets::Theme {
+        title_padding: thunderbox_core::TitlePadding::Corners,
+        ..thunderbox_widgets::Theme::default()
+    };
+    let mut widths = std::collections::BTreeSet::new();
+    for step in 0..20 {
+        let moment = 1_764_500_000_000 + step * 433_000;
+        let text = held_at(moment);
+        let screen = draw_the_text_of_a_dashboard(&text, None, theme(), 1, 110).await;
+        let dump = screen.join("\n");
+        let user = top_border(&screen, "user+system");
+        assert!(
+            user.starts_with("╭─╮user+system╭───╮■s ") && user.ends_with("%╭─╮"),
+            "{dump}"
+        );
+        assert_eq!(cells_of(user, '■'), [19, 27], "{dump}");
+        assert_eq!(user.chars().count(), 37, "{dump}");
+        let network = top_border(&screen, "network");
+        assert!(
+            network.starts_with("╭─╮network╭──╮■in ") && network.ends_with("/s╭─╮"),
+            "{dump}"
+        );
+        assert_eq!(cells_of(network, '■'), [14, 24], "{dump}");
+        let header = ram_header(&screen);
+        let sum = header
+            .strip_prefix("ram ")
+            .and_then(|rest| rest.trim_end().strip_suffix(" of 16Gi"))
+            .unwrap_or_else(|| panic!("The header holds the total and the top. {header:?}"));
+        assert_eq!(sum.chars().count(), 6, "{header:?}");
+        widths.insert(sum.trim_start().chars().count());
+        let full = draw_the_text_of_a_dashboard(&text, Some("memory"), theme(), 1, 110).await;
+        let header = ram_header(&full);
+        assert!(header.starts_with("ram ■cache "), "{header:?}");
+        assert_eq!(cells_of(&header, '■'), [4, 18, 37, 51], "{header:?}");
+    }
+    assert!(
+        widths.len() >= 2,
+        "The sums must write texts of two widths or more, so that the test reads a change. {widths:?}"
+    );
 }

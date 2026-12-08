@@ -122,7 +122,7 @@ For each series it then holds a mark `■` in the colour of the series, the name
 of the series, and its newest value:
 
 ```
-│      │ram ■used 9.6Gi ■cache 3.7Gi
+│      │ram ■used  9.6Gi ■cache  3.7Gi
 ```
 
 - The label column of the row stays blank, and the line of the value axis
@@ -132,6 +132,12 @@ of the series, and its newest value:
   the plot starts the text at the first column inside the border.
 - The value takes the unit and the format of the labels of the axis of values
   of the chart.
+- Each value and the total take one width, which the chart plans before the
+  data arrives. A value that is shorter takes spaces at its left. The example
+  above declares 64 Gi as the total, so each value takes the 6 cells of
+  `63.9Gi`. The names and the marks therefore never move when a value changes,
+  and the header keeps one form at each refresh. The page
+  [Time series panel](timeseries.md#width-of-each-value) states the rule.
 - A stacked chart names the top band first.
 - A header that does not fit takes the shorter names that the targets state,
   first with the values and then without them. It then drops the names, then
@@ -158,8 +164,8 @@ total. The header takes the first of these forms that fits its row:
 
 | form | example |
 |---|---|
-| The title, and for each series its mark, its name, and its value. | `ram ■cache 9.1Gi ■wired 5.5Gi ■apps 20.3Gi` |
-| The title, and for each series its mark, each shorter level of its name, and its value. | `ram ■cache 9.1Gi ■w 5.5Gi ■apps 20.3Gi` |
+| The title, and for each series its mark, its name, and its value. | `ram ■cache  9.1Gi ■wired  5.5Gi ■apps 20.3Gi` |
+| The title, and for each series its mark, each shorter level of its name, and its value. | `ram ■cache  9.1Gi ■w  5.5Gi ■apps 20.3Gi` |
 | The title, and for each series its mark and its name. | `ram ■cache ■wired ■apps` |
 | The title, and for each series its mark and each shorter level of its name. | `ram ■cache ■w ■apps` |
 | The title, the total, and the top of the axis. | `ram 34.9Gi of 64Gi` |
@@ -181,8 +187,8 @@ A header never draws the marks with no names. The rules of the total:
   shows that value beside the name of the series.
 - The total of a chart that does not stack is the newest value of its first
   series. A diverging chart takes the first series above the zero line.
-- A chart that holds no value shows no total. Its header then skips the third
-  form and the fourth form.
+- A chart that holds no value shows no total. Its header then skips the two
+  forms with the total.
 - The top is the `max` that the chart states, or else the `max` of the panel.
   When neither states a `max`, the top is the `max` that the columns of the
   data source declare. A diverging chart reads the columns above the zero
@@ -193,6 +199,10 @@ A header never draws the marks with no names. The rules of the total:
 - The total and the top take the unit and the format of the labels of the axis
   of values of the chart. The header of every chart of the panel follows these
   rules.
+- The total takes the planned width of the values of the chart, as each value
+  does. The top is one number that a limit states, so it takes the width of
+  its own text. Each form therefore takes the same width at each refresh, and
+  the header measures that width before it selects a form.
 
 ## Label column
 

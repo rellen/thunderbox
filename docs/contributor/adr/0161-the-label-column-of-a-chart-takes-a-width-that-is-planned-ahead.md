@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0166](0166-the-values-of-a-legend-and-of-a-strip-header-take-a-width-that-is-planned-ahead.md) replaces the rule for the values of a legend and of a strip header in the list of the places that do not follow the principle yet. |
 | Recorded | 2026-12-08 |
 | Source | The owner of the project wrote "I feel like we need to always plan ahead and specify a fixed width for numbers" and then "yes, rework the label column with fixed widths" on 2026-12-08. |
 | Code | `plan_number_width` and `Known` in `crates/thunderbox-widgets/src/plan.rs`; `TimeSeriesPanel::planned_width`, `TimeSeriesPanel::known_labels`, `TimeSeriesPanel::counts_the_first_time_label`, `TimeSeriesPanel::measure`, `parts_with_labels`, `fit_labels`, and `value_labels_for_rows` in `crates/thunderbox-widgets/src/timeseries.rs`; `StripPanel::layout`, `StripPanel::measure_label_width_in`, `StripPanel::chart`, `widest_in`, and the method `render` in `crates/thunderbox-widgets/src/strip.rs`; the field `Panel::label_width`, `MAX_LABEL_WIDTH`, and `Dashboard::validate` in `crates/thunderbox-core/src/dashboard.rs`; `DashboardView::time_series` and `DashboardView::strip` in `crates/thunderbox-dashboard/src/view.rs`; `DashboardRuntime::plot_dots_of` in `crates/thunderbox-dashboard/src/runtime.rs` |

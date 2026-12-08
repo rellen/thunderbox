@@ -247,6 +247,7 @@
   - [ADR 0163: The time column of the table of the built-in dashboard keeps 8 cells](contributor/adr/0163-the-time-column-of-the-table-of-the-built-in-dashboard-keeps-8-cells.md)
   - [ADR 0164: The field axis sets the value axis alone, and the field time_labels sets the time axis](contributor/adr/0164-the-field-axis-sets-the-value-axis-alone-and-the-field-time-labels-sets-the-time-axis.md)
   - [ADR 0165: A series can state shorter forms of its legend name](contributor/adr/0165-a-series-can-state-shorter-forms-of-its-legend-name.md)
+  - [ADR 0166: The values of a legend and of a strip header take a width that is planned ahead](contributor/adr/0166-the-values-of-a-legend-and-of-a-strip-header-take-a-width-that-is-planned-ahead.md)
   - [ADR 0168: The time axis can stand inside the plot, on the zero line of a diverging chart](contributor/adr/0168-the-time-axis-can-stand-inside-the-plot-on-the-zero-line-of-a-diverging-chart.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)

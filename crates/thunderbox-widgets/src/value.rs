@@ -218,6 +218,41 @@ impl NumberFormat<'_> {
         }
     }
 
+    /// Returns the factor of the format and the size of each letter that the
+    /// format can write.
+    ///
+    /// The format multiplies a value by the factor before it writes the value.
+    ///
+    /// A count of bytes that the format shows in bits gives the factor
+    /// [`BITS_IN_A_BYTE`]. Each other format gives the factor 1. The sizes
+    /// start at the letter of no size, which is 1, and they follow the scale
+    /// of [`NumberFormat::parts`]. A unit that writes no letter, such as
+    /// `percent`, gives the one size 1.
+    ///
+    /// The plan of a range reads these facts to find the widest text between
+    /// two numbers (ADR 0166 in `docs/contributor/adr`). This method and
+    /// [`NumberFormat::parts`] state the same rule of the unit.
+    pub(crate) fn letters(&self) -> (f64, Vec<f64>) {
+        let sizes = |scale: Scale| -> Vec<f64> {
+            let mut size = 1.0;
+            (0..SI_LETTERS.len())
+                .map(|_| {
+                    let this = size;
+                    size *= scale.step();
+                    this
+                })
+                .collect()
+        };
+        match self.unit {
+            Some("percent" | "seconds" | "celsius") => (1.0, vec![1.0]),
+            Some("bytes" | "bytes/s") => {
+                let factor = if self.bits { BITS_IN_A_BYTE } else { 1.0 };
+                (factor, sizes(self.scale))
+            }
+            _ => (1.0, sizes(Scale::Si)),
+        }
+    }
+
     /// Returns the number and the unit of a count of bytes, in bytes or in
     /// bits.
     ///
@@ -509,6 +544,14 @@ fn units(count: i64, name: &str) -> String {
     }
 }
 
+/// The letters of the SI scale, from the letter of no size. Each letter
+/// stands for 1000 times the letter before it.
+const SI_LETTERS: [&str; 6] = ["", "K", "M", "G", "T", "P"];
+
+/// The letters of the IEC scale, from the letter of no size. Each letter
+/// stands for 1024 times the letter before it.
+const IEC_LETTERS: [&str; 6] = ["", "Ki", "Mi", "Gi", "Ti", "Pi"];
+
 /// Returns the text of a number and the letter of its scale.
 ///
 /// The SI scale holds the letters `K`, `M`, `G`, `T`, and `P`. Each letter is
@@ -525,11 +568,9 @@ fn units(count: i64, name: &str) -> String {
 /// and writes `1K`. The letter `P` is the one exception, because no larger
 /// letter exists.
 fn with_letter(v: f64, decimals: Option<u8>, scale: Scale) -> (String, &'static str) {
-    const SI: [&str; 6] = ["", "K", "M", "G", "T", "P"];
-    const IEC: [&str; 6] = ["", "Ki", "Mi", "Gi", "Ti", "Pi"];
     let letters = match scale {
-        Scale::Si => SI,
-        Scale::Iec => IEC,
+        Scale::Si => SI_LETTERS,
+        Scale::Iec => IEC_LETTERS,
     };
     let step = scale.step();
     let sign = if v < 0.0 { "-" } else { "" };

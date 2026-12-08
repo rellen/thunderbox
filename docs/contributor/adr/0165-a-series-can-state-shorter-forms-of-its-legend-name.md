@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0166](0166-the-values-of-a-legend-and-of-a-strip-header-take-a-width-that-is-planned-ahead.md) replaces the rule for the width of a value in the choice of a form. |
 | Recorded | 2026-12-08 |
 | Source | The owner of the project saw the legend in the top border of the panels `user+system` and `network`, and wrote: "we can do abbreviations of the words (again this should be a generic feature) - system -> sys -> s, user -> usr -> u, in/rx -> 🔽 , out/tx -> 🔼 (don;t use emoji, use ansi triangles)". |
 | Code | `Target::legend`, `read_legend_names`, `write_legend_names`, `check_legend_names`, and `Dashboard::validate` in `crates/thunderbox-core/src/dashboard.rs`; `apply_names` in `crates/thunderbox-core/src/legend.rs`; `FieldConfig::short_names` in `crates/thunderbox-core/src/frame.rs`; `run_panel` in `crates/thunderbox-dashboard/src/query.rs`; `Form`, `forms`, `entry_spans`, and `border_legend` in `crates/thunderbox-widgets/src/legend.rs`; `LegendEntry::shorter`, `LegendEntry::name_at`, `Series::shorter`, `collect`, and `TimeSeriesPanel::legend_entries` in `crates/thunderbox-widgets/src/timeseries.rs`; `header` in `crates/thunderbox-widgets/src/strip.rs`; the panels `user+system` and `network` of `crates/thunderbox/src/default.toml` |

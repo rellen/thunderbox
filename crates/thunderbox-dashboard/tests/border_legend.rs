@@ -183,7 +183,7 @@ async fn a_file_that_states_legend_border_draws_the_legend_in_the_top_border() {
     let buf = screen(&cpu("legend = \"border\"")).await;
     assert_eq!(
         row(&buf, 0),
-        format!("╭cpu{}■system 5% ■user 12%╮", "─".repeat(35)),
+        format!("╭cpu{}■system   5% ■user  12%╮", "─".repeat(32)),
         "{}",
         text(&buf)
     );
@@ -198,7 +198,7 @@ async fn the_legend_in_the_border_takes_the_title_padding_of_the_view() {
     let buf = screen_with(&cpu("legend = \"border\""), theme).await;
     assert_eq!(
         row(&buf, 0),
-        format!("╭─╮cpu╭{}╮■system 5% ■user 12%╭─╮", "─".repeat(29)),
+        format!("╭─╮cpu╭{}╮■system   5% ■user  12%╭─╮", "─".repeat(26)),
         "{}",
         text(&buf)
     );
@@ -209,7 +209,7 @@ async fn a_diverging_chart_of_a_file_names_the_series_above_the_zero_line_first(
     let buf = screen(&network("legend = \"border\"")).await;
     assert_eq!(
         row(&buf, 0),
-        format!("╭network{}■in 1.5Mi/s ■out 30Ki/s╮", "─".repeat(28)),
+        format!("╭network{}■in   1.5Mi/s ■out    30Ki/s╮", "─".repeat(23)),
         "{}",
         text(&buf)
     );
@@ -283,11 +283,14 @@ async fn a_file_that_states_shorter_legend_names_draws_each_level_in_a_narrower_
         ..Theme::default()
     };
     let toml = with_short_names(&cpu("legend = \"border\""));
+    // The file states the range from 0 to 100 percent, so each value takes
+    // the 4 cells of `100%` (ADR 0166 in docs/contributor/adr).
     for (width, line, legend) in [
-        (60, 29, "■system 5% ■user 12%"),
-        (30, 3, "■sys 5% ■usr 12%"),
-        (25, 2, "■s 5% ■u 12%"),
-        (21, 1, "■sys ■usr"),
+        (60, 26, "■system   5% ■user  12%"),
+        (34, 4, "■sys   5% ■usr  12%"),
+        (30, 4, "■s   5% ■u  12%"),
+        (26, 2, "■system ■user"),
+        (22, 2, "■sys ■usr"),
         (20, 4, "■s ■u"),
     ] {
         let buf = screen_at(&toml, theme.clone(), width).await;
@@ -303,9 +306,11 @@ async fn a_file_that_states_shorter_legend_names_draws_each_level_in_a_narrower_
 #[tokio::test]
 async fn a_file_that_states_the_triangles_draws_them_after_the_names_in_and_out() {
     let toml = with_short_names(&network("legend = \"border\""));
+    // A rate states no range, so each value takes the 9 cells of
+    // `999.9Mi/s`, the widest text of the format.
     for (width, line, legend) in [
-        (60, 28, "■in 1.5Mi/s ■out 30Ki/s"),
-        (31, 2, "■▼ 1.5Mi/s ■▲ 30Ki/s"),
+        (60, 23, "■in   1.5Mi/s ■out    30Ki/s"),
+        (36, 2, "■▼   1.5Mi/s ■▲    30Ki/s"),
         (20, 3, "■in ■out"),
         (16, 2, "■▼ ■▲"),
     ] {

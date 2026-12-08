@@ -97,9 +97,13 @@ below = true
 ```
 
 The top border of the panel then ends with a text such as
-`■in 1.2Mi/s ■out 40Ki/s╮`. Each mark `■` has the colour of its series, and
+`■in   1.2Mi/s ■out    40Ki/s╮`. Each mark `■` has the colour of its series, and
 each number is the newest value of that series.
 
+- Each value takes 9 cells, the width of `999.9Mi/s`. The data source states
+  no largest rate, so the panel plans the widest text of the format. A value
+  that is shorter takes spaces at its left, so the marks and the names never
+  move when a value changes.
 - The legend never cuts the title of the panel.
 - A border that is too narrow for the values shows the names alone, as in
   `■in ■out`. A border that is too narrow for the names shows no legend.
@@ -133,8 +137,8 @@ values or the names.
 
 The legend now takes the first of these forms that fits the border:
 
-1. `■in 1.2Mi/s ■out 40Ki/s`, the names and the values;
-2. `■▼ 1.2Mi/s ■▲ 40Ki/s`, the shorter forms and the values;
+1. `■in   1.2Mi/s ■out    40Ki/s`, the names and the values;
+2. `■▼   1.2Mi/s ■▲    40Ki/s`, the shorter forms and the values;
 3. `■in ■out`, the names alone;
 4. `■▼ ■▲`, the shorter forms alone;
 5. no legend.
