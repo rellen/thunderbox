@@ -134,7 +134,9 @@ Half block, block, line, and heavy line hold 1.
 - A chart of one series moves by one column of dots. Two series on one side of
   a plot can draw in one cell. A chart that holds two such series or more
   therefore moves by whole cells. A diverging chart with one series on each
-  side moves by one column of dots.
+  side moves by one column of dots. A strip panel gives the coarsest step to every
+  chart of the strip. The page [Strip panel](strip.md#grid-of-time) states
+  the rule.
 - A plot of one row with a gradient colours each cell by the value of its
   points. It therefore also moves by whole cells, so each cell keeps its colour
   while the window moves.

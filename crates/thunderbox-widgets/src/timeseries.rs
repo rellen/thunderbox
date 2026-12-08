@@ -70,6 +70,7 @@ pub struct TimeSeriesPanel<'a> {
     legend: ChartLegend,
     window: Option<TimeWindow>,
     label_width: Option<u16>,
+    whole_cells: bool,
     value_labels: LabelAlign,
     axis: ChartAxis,
     time_labels: TimeLabels,
@@ -154,6 +155,7 @@ impl<'a> TimeSeriesPanel<'a> {
             legend: ChartLegend::Box,
             window: None,
             label_width: None,
+            whole_cells: false,
             value_labels: LabelAlign::default(),
             axis: ChartAxis::default(),
             time_labels: TimeLabels::default(),
@@ -911,6 +913,85 @@ impl<'a> TimeSeriesPanel<'a> {
         self
     }
 
+    /// Makes the chart move by whole cells, whatever its series hold.
+    ///
+    /// A strip panel gives this rule to every chart that it draws, when one of
+    /// them moves by whole cells. The charts then share one grid of time
+    /// (ADR 0170 in `docs/contributor/adr`). A chart that has the rule moves
+    /// as a chart of two series does, and [`TimeSeriesPanel::place`] states
+    /// the grid.
+    pub(crate) fn whole_cells(mut self, whole_cells: bool) -> Self {
+        self.whole_cells = whole_cells;
+        self
+    }
+
+    /// Returns `true` when this chart moves by whole cells in `area`, by its
+    /// own series.
+    ///
+    /// The result follows the rule of [`TimeSeriesPanel::settle`], with no
+    /// regard to [`TimeSeriesPanel::whole_cells`]:
+    ///
+    /// - a chart of two series on one side of the zero line moves by whole
+    ///   cells;
+    /// - a plot of one row with a gradient moves by whole cells (ADR 0158 in
+    ///   `docs/contributor/adr`);
+    /// - each other chart moves by one column of dots.
+    ///
+    /// A chart that has no window, and a chart that has no series, move by one
+    /// column of dots.
+    pub(crate) fn moves_by_cells_in(&self, area: Rect) -> bool {
+        let Some(window) = self.window else {
+            return false;
+        };
+        // The panel draws a chart with the labels in the line one row taller
+        // than its area ([`TimeSeriesPanel::render_with_a_row_below`]).
+        let tall = Rect {
+            height: area.height.saturating_add(1),
+            ..area
+        };
+        let area = if !area.is_empty()
+            && !self.border
+            && self.labels_in_the_line()
+            && tall.bottom() != area.bottom()
+            && self.plot_or_axes().is_some()
+        {
+            tall
+        } else {
+            area
+        };
+        if !self.fits(area) {
+            return false;
+        }
+        let Some((mut plot, now)) = self.plot() else {
+            return false;
+        };
+        if plot.series.is_empty() {
+            return false;
+        }
+        let diverges = self.diverges(&plot);
+        let below = plot.series.iter().filter(|series| series.below).count();
+        let shares_cells = if diverges {
+            below >= 2 || plot.series.len() - below >= 2
+        } else {
+            plot.series.len() >= 2
+        };
+        if shares_cells {
+            return true;
+        }
+        if self.gradient_of(&plot).is_none() {
+            return false;
+        }
+        plot.label_bounds = window_labels(window);
+        let labels = if diverges {
+            let (upper, zero, lower) = self.side_labels(&plot, &self.ends_of(&plot));
+            self.diverging_labels(3, upper, zero, lower)
+        } else {
+            self.value_axis_labels(&plot)
+        };
+        let parts = self.parts_with_labels(&plot, now, area, self.block(area), labels);
+        matches!(plot_cells(&parts, &plot, area), Some((_, rows)) if rows.len() == 1)
+    }
+
     /// Returns the width that the labels of this panel need at the left edge.
     ///
     /// The width is the planned width of the labels of the axis of values
@@ -1457,7 +1538,9 @@ impl<'a> TimeSeriesPanel<'a> {
     /// The `shares_cells` argument states whether two series of the chart can
     /// draw in one cell. Such a chart moves by whole cells. A plot of one row
     /// with a gradient also moves by whole cells ([`TimeSeriesPanel::place`]).
-    /// Each other chart moves by one column of dots.
+    /// A chart that a strip panel asks to move by whole cells does so too
+    /// ([`TimeSeriesPanel::whole_cells`]). Each other chart moves by one column
+    /// of dots.
     ///
     /// The `labels` argument returns the labels of the axis of values of a
     /// plot.
@@ -1538,7 +1621,7 @@ impl<'a> TimeSeriesPanel<'a> {
             // value of its points (ADR 0117). It moves by whole cells, so a
             // cell holds the same moments in each frame (ADR 0158).
             let by_value = rows.len() == 1 && self.gradient_of(plot).is_some();
-            let group = if shares_cells || by_value {
+            let group = if shares_cells || by_value || self.whole_cells {
                 per_cell
             } else {
                 1

@@ -343,18 +343,54 @@ impl<'a> StripPanel<'a> {
         let block = panel_block(self.title, self.theme, self.focused, area.width);
         let inner = block.inner(area);
         let frames = self.frames_of_charts();
-        let charts = self.charts_of(&frames);
-        self.layout(&charts, inner)
-            .map_or(0, |layout| widest_in(&charts, layout.shown(), inner))
+        let (charts, layout, _) = self.charts_on_one_grid(&frames, inner);
+        layout.map_or(0, |layout| widest_in(&charts, layout.shown(), inner))
     }
 
     /// Returns the time series panel of each chart, in the order of the panel.
-    fn charts_of<'p>(&'p self, frames: &'p [Vec<Frame>]) -> Vec<TimeSeriesPanel<'p>> {
+    /// The argument `whole_cells` states whether each chart moves by whole
+    /// cells ([`TimeSeriesPanel::moves_by_cells_in`] states the rule).
+    fn charts_of<'p>(
+        &'p self,
+        frames: &'p [Vec<Frame>],
+        whole_cells: bool,
+    ) -> Vec<TimeSeriesPanel<'p>> {
         self.charts
             .iter()
             .zip(frames)
-            .map(|(chart, frames)| self.chart(chart, frames))
+            .map(|(chart, frames)| self.chart(chart, frames, whole_cells))
             .collect()
+    }
+
+    /// Returns the charts of the panel, the layout of the area `inner`, and
+    /// the rule of the grid of time.
+    ///
+    /// The charts of a strip panel share one axis of time, so they share one
+    /// grid of time. Suppose that one chart that the panel draws moves by
+    /// whole cells. Then each chart that the panel draws moves by whole cells,
+    /// and the third result is `true`. Each chart then puts one moment in one
+    /// column of dots, and the charts move at the same moments. When no chart moves by
+    /// whole cells, each chart moves by one column of dots. ADR 0170 in
+    /// `docs/contributor/adr` records the rule.
+    ///
+    /// The layout is `None` when no chart holds a series.
+    fn charts_on_one_grid<'p>(
+        &'p self,
+        frames: &'p [Vec<Frame>],
+        inner: Rect,
+    ) -> (Vec<TimeSeriesPanel<'p>>, Option<Layout>, bool) {
+        let charts = self.charts_of(frames, false);
+        let Some(layout) = self.layout(&charts, inner) else {
+            return (charts, None, false);
+        };
+        let whole = chart_areas(&layout, inner)
+            .iter()
+            .zip(layout.shown())
+            .any(|(area, &k)| charts[k].moves_by_cells_in(*area));
+        if !whole {
+            return (charts, Some(layout), false);
+        }
+        (self.charts_of(frames, true), Some(layout), true)
     }
 
     /// Returns the charts that the panel draws in the area `inner`, and the
@@ -402,7 +438,12 @@ impl<'a> StripPanel<'a> {
 
     /// Returns the time series panel that draws one chart, with no border,
     /// no legend, and an axis of time.
-    fn chart<'p>(&'p self, chart: &'p StripChart<'p>, frames: &'p [Frame]) -> TimeSeriesPanel<'p> {
+    fn chart<'p>(
+        &'p self,
+        chart: &'p StripChart<'p>,
+        frames: &'p [Frame],
+        whole_cells: bool,
+    ) -> TimeSeriesPanel<'p> {
         let panel = TimeSeriesPanel::new(chart.title, PanelData::Frames(frames), self.theme)
             .border(false)
             .show_legend(false)
@@ -417,7 +458,8 @@ impl<'a> StripPanel<'a> {
             .time_labels(self.time_labels)
             .time_label_place(self.time_label_place)
             .clock(self.clock)
-            .step(self.step);
+            .step(self.step)
+            .whole_cells(whole_cells);
         // A width that the panel states replaces the width that each chart
         // plans (ADR 0161 in docs/contributor/adr).
         let panel = match self.label_width {
@@ -458,6 +500,34 @@ impl Layout {
     fn shown(&self) -> &[usize] {
         &self.present[..self.rows.plots.len()]
     }
+}
+
+/// Returns the area of each chart that the panel draws, in the order of the
+/// panel.
+///
+/// The argument `inner` holds the area inside the border. Each chart takes one
+/// header row, and then the rows of its plot. The last chart also takes the
+/// rows of the axis of time. The area of a chart with no plot is empty.
+fn chart_areas(layout: &Layout, inner: Rect) -> Vec<Rect> {
+    let shown = layout.rows.plots.len();
+    let mut y = inner.y;
+    layout
+        .rows
+        .plots
+        .iter()
+        .enumerate()
+        .map(|(place, &plot)| {
+            let height = plot
+                + if place + 1 == shown {
+                    layout.rows.time
+                } else {
+                    0
+                };
+            let area = Rect::new(inner.x, y + 1, inner.width, height);
+            y += 1 + height;
+            area
+        })
+        .collect()
 }
 
 /// Returns the widest measurement of the label column of the charts `shown`.
@@ -669,9 +739,9 @@ impl Widget for &StripPanel<'_> {
             return render_message(block, message, style, area, buf);
         }
         let frames = self.frames_of_charts();
-        let charts = self.charts_of(&frames);
         let inner = block.inner(area);
-        let Some(layout) = self.layout(&charts, inner) else {
+        let (charts, layout, whole_cells) = self.charts_on_one_grid(&frames, inner);
+        let Some(layout) = layout else {
             return render_message(block, NO_DATA, self.theme.muted, area, buf);
         };
         // The panel takes the widest planned width of the charts that it
@@ -679,37 +749,34 @@ impl Widget for &StripPanel<'_> {
         // `StripPanel::chart`. Each chart still adds the room of its first
         // time label below the line (ADR 0161 in docs/contributor/adr).
         let width = widest_in(&charts, layout.shown(), inner);
+        let areas = chart_areas(&layout, inner);
         let Layout { present, rows } = layout;
         let shown = rows.plots.len();
         block.render(area, buf);
         let (start, line) = columns(inner, width, self.axis);
-        let mut y = inner.y;
-        for (place, (&k, &plot)) in present.iter().zip(&rows.plots).enumerate() {
+        for (place, (&k, &chart)) in present.iter().zip(&areas).enumerate() {
             let last = place + 1 == shown;
+            // The header row stands above the area of the chart.
             self.draw_header(
                 &charts[k],
                 self.charts[k].title,
-                y,
+                chart.y - 1,
                 inner,
                 (start, line),
                 buf,
             );
-            y += 1;
-            let height = plot + if last { rows.time } else { 0 };
-            if height == 0 {
+            if chart.height == 0 {
                 continue;
             }
-            let chart = Rect::new(inner.x, y, inner.width, height);
             // The panel builds the chart again, because the builder takes the
             // value. The chart borrows its frames, and it copies nothing.
             // The axis inside the plot takes no row, so the last chart draws
             // it whenever that chart shows.
             let inside = self.time_label_place == TimeLabelPlace::Inside;
-            self.chart(&self.charts[k], &frames[k])
+            self.chart(&self.charts[k], &frames[k], whole_cells)
                 .label_width(width)
                 .time_axis(last && (rows.time > 0 || inside))
                 .render(chart, buf);
-            y += height;
         }
         let hidden = present.len() - shown;
         if hidden > 0 {

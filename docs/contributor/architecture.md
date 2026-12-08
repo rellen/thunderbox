@@ -62,7 +62,9 @@ does not move with a window. Step `k` covers the time from `k * step` to
 moment with whole numbers, and it reduces points to the largest sample of each
 step. The data sources `sysinfo` and `testdata` use the type to reduce their
 points. The time series panel uses it to put each point on a column of its
-plot.
+plot. The charts of a strip panel share one rule for the move of that grid:
+when one chart moves by whole cells, every chart does
+([ADR 0170](adr/0170-the-charts-of-a-strip-panel-move-on-one-grid-of-time.md)).
 [ADR 0113](adr/0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md)
 records the decision.
 

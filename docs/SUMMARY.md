@@ -249,6 +249,7 @@
   - [ADR 0165: A series can state shorter forms of its legend name](contributor/adr/0165-a-series-can-state-shorter-forms-of-its-legend-name.md)
   - [ADR 0166: The values of a legend and of a strip header take a width that is planned ahead](contributor/adr/0166-the-values-of-a-legend-and-of-a-strip-header-take-a-width-that-is-planned-ahead.md)
   - [ADR 0168: The time axis can stand inside the plot, on the zero line of a diverging chart](contributor/adr/0168-the-time-axis-can-stand-inside-the-plot-on-the-zero-line-of-a-diverging-chart.md)
+  - [ADR 0170: The charts of a strip panel move on one grid of time](contributor/adr/0170-the-charts-of-a-strip-panel-move-on-one-grid-of-time.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

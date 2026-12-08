@@ -303,11 +303,29 @@ value. The field `empty_chart` of the panel states what such a chart does:
 A panel in which no chart holds a series writes `no data` in its middle, in
 both forms.
 
+## Grid of time
+
+The charts of a strip panel share one axis of time, so they share one grid of
+time. Each chart puts a moment in the same column of dots in every frame, and
+the charts move at the same moments.
+
+- A chart of two series or more moves by whole cells. A plot of one row with a
+  gradient also moves by whole cells. A chart of one series moves by one column
+  of dots.
+- When one chart of the panel moves by whole cells, every chart that the panel
+  draws moves by whole cells. The newest point of each chart then stands in the
+  same column of dots.
+- A panel whose charts all move by one column of dots keeps that step.
+- A chart that leaves for lack of rows does not change the step of the others.
+
+[Architecture decision record 0170](../../../contributor/adr/0170-the-charts-of-a-strip-panel-move-on-one-grid-of-time.md)
+states the rule.
+
 ## Rules that each chart keeps
 
 Each chart is a time series chart, so each rule of that chart applies:
 
-- the grid of time, so one moment stands in the same column of every chart;
+- the grid of time, so one moment stands in the same column of every chart. The section [Grid of time](#grid-of-time) states the move;
 - the round step of the field `step`;
 - the field `gradient` for a chart of one series;
 - the stacked chart of the field `stack_series`;

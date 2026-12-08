@@ -2191,3 +2191,268 @@ fn a_header_takes_the_same_form_for_a_short_value_and_for_a_long_value() {
         );
     }
 }
+
+/// Returns one frame of one series with a point in each second, from 130
+/// seconds before [`T`] to `until` seconds after it. The newest point stands
+/// at the end of the window, as the point of a live source does. The value of
+/// a point depends on its moment alone, so a window that moves shows the same
+/// points.
+fn long_series(name: &str, config: FieldConfig, until: i64) -> Frame {
+    let stamps: Vec<i64> = (-130..=until).map(|s| T + s * 1000).collect();
+    let values = (-130..=until)
+        .map(|s| Some(2.0 + (s as f64 / 7.0).sin()))
+        .collect();
+    Frame::new(vec![
+        Field::time("time", stamps),
+        Field::f64(name, values).with_config(config),
+    ])
+}
+
+/// Returns the column of dots in which the newest dot of a plot stands. Each
+/// cell holds 2 columns of dots. The plot is the rows `rows` of the buffer.
+fn newest_dot_column(buf: &Buffer, rows: std::ops::Range<u16>) -> u16 {
+    let right = |symbol: &str| {
+        let bits = symbol
+            .chars()
+            .next()
+            .and_then(|c| (c as u32).checked_sub(0x2800))
+            .unwrap_or(0);
+        bits & 0b1011_1000 != 0
+    };
+    let cell = (11..buf.area.width - 1)
+        .rev()
+        .find(|&x| rows.clone().any(|y| buf[(x, y)].symbol() != " "))
+        .expect("The plot must hold a dot.");
+    let on_right = rows.clone().any(|y| right(buf[(cell, y)].symbol()));
+    cell * 2 + u16::from(on_right)
+}
+
+/// Draws a strip panel of the charts into a buffer of `w` by `h` cells, at
+/// the window that ends `ms` milliseconds after [`T`]. The function returns
+/// the buffer and the newest column of dots of each plot.
+fn draw_newest(
+    charts: &[StripChart<'_>],
+    frames: &[Frame],
+    targets: &[Option<&str>],
+    (w, h): (u16, u16),
+    ms: i64,
+) -> (Buffer, Vec<u16>) {
+    let theme = Theme::default();
+    let area = Rect::new(0, 0, w, h);
+    let mut buf = Buffer::empty(area);
+    StripPanel::new("memory", PanelData::Frames(frames), &theme)
+        .charts(charts)
+        .targets(targets)
+        .marker(Marker::Braille)
+        .window(window_at(T + ms))
+        .render(area, &mut buf);
+    let weights: Vec<u16> = charts.iter().map(|chart| chart.weight).collect();
+    let layout = rows(h - 2, &weights, 2);
+    // Each chart takes one header row above its plot. The first header row
+    // stands under the border.
+    let mut y = 2;
+    let columns = layout
+        .plots
+        .iter()
+        .map(|&plot| {
+            let column = newest_dot_column(&buf, y..y + plot);
+            y += plot + 1;
+            column
+        })
+        .collect();
+    (buf, columns)
+}
+
+/// The charts of the grid tests: `ram` stacks two series, and `swap` holds
+/// one series.
+fn stack_and_one() -> (Vec<StripChart<'static>>, Vec<Option<&'static str>>) {
+    let charts = vec![
+        StripChart::new("ram", &["used", "cache"]).stack_series(true),
+        StripChart::new("swap", &["swap"]),
+    ];
+    (charts, vec![Some("used"), Some("cache"), Some("swap")])
+}
+
+/// Returns the frames of [`stack_and_one`] for a live source at the window
+/// that ends `ms` milliseconds after [`T`].
+fn frames_until(ms: i64) -> Vec<Frame> {
+    let until = ms / 1000;
+    vec![
+        long_series("used", unit("bytes"), until),
+        long_series("cache", unit("bytes"), until),
+        long_series("swap", unit("bytes"), until),
+    ]
+}
+
+/// The window moves by 1 second in each frame. A chart of two series moves by
+/// whole cells. A chart of one series moved by one column of dots. The newest
+/// column of dots of the two charts then differed in half of the frames.
+/// ADR 0170 in `docs/contributor/adr` gives the two charts one grid of time.
+#[test]
+fn a_stack_and_a_chart_of_one_series_end_in_the_same_column_of_dots_in_every_frame() {
+    let (charts, targets) = stack_and_one();
+    for k in 0..20 {
+        let ms = k * 1000;
+        let (buf, columns) = draw_newest(&charts, &frames_until(ms), &targets, (80, 16), ms);
+        assert_eq!(
+            columns[0],
+            columns[1],
+            "The two charts must end in one column of dots at frame {k}. {columns:?}\n{}",
+            rows_of(&buf).join("\n")
+        );
+    }
+}
+
+/// Returns the text of the frames of `ms` milliseconds for a strip panel of
+/// two charts that hold one series each. A blank line separates the frames.
+fn two_charts_of_one_series(ms: &[i64]) -> String {
+    let charts = vec![
+        StripChart::new("ram", &["used"]),
+        StripChart::new("swap", &["swap"]),
+    ];
+    let targets = [Some("used"), Some("swap")];
+    ms.iter()
+        .map(|&ms| {
+            let frames = vec![
+                long_series("used", unit("bytes"), ms / 1000),
+                long_series("swap", unit("bytes"), ms / 1000),
+            ];
+            let (buf, _) = draw_newest(&charts, &frames, &targets, (44, 10), ms);
+            rows_of(&buf).join("\n")
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// Returns the text of the frames of `ms` milliseconds, joined by a blank
+/// line, for a time series panel of one series that stands alone.
+fn one_time_series(ms: &[i64]) -> String {
+    let theme = Theme::default();
+    ms.iter()
+        .map(|&ms| {
+            let frames = vec![long_series("used", unit("bytes"), ms / 1000)];
+            let area = Rect::new(0, 0, 44, 8);
+            let mut buf = Buffer::empty(area);
+            TimeSeriesPanel::new("swap", PanelData::Frames(&frames), &theme)
+                .marker(Marker::Braille)
+                .window(window_at(T + ms))
+                .render(area, &mut buf);
+            rows_of(&buf).join("\n")
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// A strip panel whose charts hold one series each moves by one column of
+/// dots, as it did before ADR 0170 in `docs/contributor/adr`. The test holds
+/// the buffer of three frames that the code drew before that record. The
+/// header rows hold the planned widths of the values (ADR 0166).
+#[test]
+fn a_strip_of_charts_of_one_series_keeps_its_buffer() {
+    assert_eq!(
+        two_charts_of_one_series(&[0, 1000, 2000]),
+        STRIP_OF_ONE_SERIES
+    );
+}
+
+/// A time series panel that stands alone moves by one column of dots when it
+/// holds one series, as it did before ADR 0170. The test holds the buffer of
+/// three frames that the code drew before that record.
+#[test]
+fn a_time_series_panel_that_stands_alone_keeps_its_buffer() {
+    assert_eq!(one_time_series(&[0, 1000, 2000]), ALONE_OF_ONE_SERIES);
+}
+
+const STRIP_OF_ONE_SERIES: &str = r#"╭memory────────────────────────────────────╮
+│        │ram ■used       2B               │
+│      4B│⣤⣄⡀      ⣀⣤⣤⣤⣄⡀      ⣀⣠⣤⣤⣄⡀      │
+│      0B│⣿⣿⣿⣶⣦⣤⣤⣶⣿⣿⣿⣿⣿⣿⣿⣷⣦⣤⣤⣶⣾⣿⣿⣿⣿⣿⣿⣷⣦⣤⣤⣴⣾│
+│        │swap ■swap       2B              │
+│      4B│⣤⣄⡀      ⣀⣤⣤⣤⣄⡀      ⣀⣠⣤⣤⣄⡀      │
+│      0B│⣿⣿⣿⣶⣦⣤⣤⣶⣿⣿⣿⣿⣿⣿⣿⣷⣦⣤⣤⣶⣾⣿⣿⣿⣿⣿⣿⣷⣦⣤⣤⣴⣾│
+│        └─────────────────────────────────│
+│      -2m               -1m            now│
+╰──────────────────────────────────────────╯
+
+╭memory────────────────────────────────────╮
+│        │ram ■used       2B               │
+│      4B│⣤⣀      ⢀⣠⣤⣤⣤⣀      ⢀⣀⣤⣤⣤⣀       │
+│      0B│⣿⣿⣷⣶⣤⣤⣴⣾⣿⣿⣿⣿⣿⣿⣿⣶⣤⣤⣴⣶⣿⣿⣿⣿⣿⣿⣿⣶⣤⣤⣤⣶⣿│
+│        │swap ■swap       2B              │
+│      4B│⣤⣀      ⢀⣠⣤⣤⣤⣀      ⢀⣀⣤⣤⣤⣀       │
+│      0B│⣿⣿⣷⣶⣤⣤⣴⣾⣿⣿⣿⣿⣿⣿⣿⣶⣤⣤⣴⣶⣿⣿⣿⣿⣿⣿⣿⣶⣤⣤⣤⣶⣿│
+│        └─────────────────────────────────│
+│      -2m               -1m            now│
+╰──────────────────────────────────────────╯
+
+╭memory────────────────────────────────────╮
+│        │ram ■used       2B               │
+│      4B│⣄⡀      ⣀⣤⣤⣤⣄⡀      ⣀⣠⣤⣤⣄⡀      ⢀│
+│      0B│⣿⣿⣶⣦⣤⣤⣶⣿⣿⣿⣿⣿⣿⣿⣷⣦⣤⣤⣶⣾⣿⣿⣿⣿⣿⣿⣷⣦⣤⣤⣴⣾⣿│
+│        │swap ■swap       2B              │
+│      4B│⣄⡀      ⣀⣤⣤⣤⣄⡀      ⣀⣠⣤⣤⣄⡀      ⢀│
+│      0B│⣿⣿⣶⣦⣤⣤⣶⣿⣿⣿⣿⣿⣿⣿⣷⣦⣤⣤⣶⣾⣿⣿⣿⣿⣿⣿⣷⣦⣤⣤⣴⣾⣿│
+│        └─────────────────────────────────│
+│      -2m               -1m            now│
+╰──────────────────────────────────────────╯"#;
+
+const ALONE_OF_ONE_SERIES: &str = r#"╭swap──────────────────────────────────────╮
+│      4B│                                 │
+│        │⣷⣦⡀      ⣠⣶⣿⣷⣦⡀      ⣠⣴⣿⣷⣦⡀      │
+│      2B│⣿⣿⣷⣤⡀  ⣠⣶⣿⣿⣿⣿⣿⣿⣦⡀  ⣀⣴⣿⣿⣿⣿⣿⣿⣦⡀  ⢀⣴│
+│      0B│⣿⣿⣿⣿⣿⣶⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣾⣿⣿│
+│        └─────────────────────────────────│
+│      -2m               -1m            now│
+╰──────────────────────────────────────────╯
+
+╭swap──────────────────────────────────────╮
+│      4B│                                 │
+│        │⣶⣄      ⢀⣴⣾⣿⣶⣄      ⢀⣤⣾⣿⣶⣄       │
+│      2B│⣿⣿⣦⣄  ⢀⣴⣾⣿⣿⣿⣿⣿⣷⣄  ⢀⣠⣾⣿⣿⣿⣿⣿⣷⣄   ⣠⣾│
+│      0B│⣿⣿⣿⣿⣷⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣿⣿⣿│
+│        └─────────────────────────────────│
+│      -2m               -1m            now│
+╰──────────────────────────────────────────╯
+
+╭swap──────────────────────────────────────╮
+│      4B│                                 │
+│        │⣦⡀      ⣠⣶⣿⣷⣦⡀      ⣠⣴⣿⣷⣦⡀      ⢀│
+│      2B│⣿⣷⣤⡀  ⣠⣶⣿⣿⣿⣿⣿⣿⣦⡀  ⣀⣴⣿⣿⣿⣿⣿⣿⣦⡀  ⢀⣴⣿│
+│      0B│⣿⣿⣿⣿⣶⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣾⣿⣿⣿│
+│        └─────────────────────────────────│
+│      -2m               -1m            now│
+╰──────────────────────────────────────────╯"#;
+
+/// A chart of one row with a gradient moves by whole cells (ADR 0158 in
+/// `docs/contributor/adr`). A chart of one series beside it moved by one
+/// column of dots, so the two charts ended in two columns of dots. The strip
+/// takes the coarsest group of its charts (ADR 0170).
+#[test]
+fn a_chart_of_one_row_with_a_gradient_and_a_chart_of_one_series_end_in_the_same_column() {
+    let gradient = Gradient::default();
+    let charts = [
+        StripChart::new("pressure", &["share"]).options(PanelOptions {
+            gradient: Some(&gradient),
+            min: Some(0.0),
+            max: Some(100.0),
+            ..PanelOptions::default()
+        }),
+        StripChart::new("swap", &["swap"]),
+    ];
+    let targets = [Some("share"), Some("swap")];
+    for k in 0..20 {
+        let ms = k * 1000;
+        let until = ms / 1000;
+        let frames = vec![
+            long_series("share", unit("percent"), until),
+            long_series("swap", unit("bytes"), until),
+        ];
+        let (buf, columns) = draw_newest(&charts, &frames, &targets, (44, 8), ms);
+        assert_eq!(
+            columns[0],
+            columns[1],
+            "The two charts must end in one column of dots at frame {k}. {columns:?}\n{}",
+            rows_of(&buf).join("\n")
+        );
+    }
+}
