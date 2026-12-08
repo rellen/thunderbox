@@ -338,13 +338,29 @@ fn moments_of<'a>(series: impl Iterator<Item = &'a [(Timestamp, f64)]>) -> Vec<T
 ///
 /// The store holds a core that has no temperature as `f64::NAN`. Both lists
 /// are in the order of time.
+///
+/// A series can hold several samples at one moment. The first query of
+/// `temperature.cores` gives such a moment, because it takes a sample at
+/// once. The moment then takes the largest of its samples, as a step of the
+/// grid of time does (ADR 0113 in `docs/contributor/adr`). A hole never wins
+/// over a number.
+///
+/// The function reads the samples in the order of time. For each moment, it
+/// reads each sample at or before that moment, so no sample can make it stop
+/// early. A sample at a moment that `times` does not hold gives no value.
+/// ADR 0172 in `docs/contributor/adr` records the rule.
 fn values_at(times: &[Timestamp], points: &[(Timestamp, f64)]) -> Vec<Option<f64>> {
     let mut points = points.iter().peekable();
     times
         .iter()
         .map(|at| {
-            let point = points.next_if(|(moment, _)| moment == at)?;
-            (!point.1.is_nan()).then_some(point.1)
+            let mut largest: Option<f64> = None;
+            while let Some(&(moment, value)) = points.next_if(|(moment, _)| moment <= at) {
+                if moment == *at && !value.is_nan() {
+                    largest = Some(largest.map_or(value, |kept| kept.max(value)));
+                }
+            }
+            largest
         })
         .collect()
 }
@@ -789,6 +805,63 @@ mod tests {
         );
     }
 
+    /// The first query of `temperature.cores` takes a sample at once. The
+    /// program sends that query in its first set of queries, and another query
+    /// of that set already took a sample at the same moment. Each series that
+    /// the second sample writes then holds two samples at one moment. ADR 0172
+    /// in `docs/contributor/adr` records the fault that this test holds.
+    #[test]
+    fn two_samples_at_one_moment_keep_each_later_value_of_the_answer() {
+        let points = [(1_000, 5.0), (1_000, 5.0), (2_000, 7.0), (3_000, 8.0)];
+        assert_eq!(
+            values_at(&[1_000, 2_000, 3_000], &points),
+            vec![Some(5.0), Some(7.0), Some(8.0)],
+            "Each moment after the two samples must keep its value."
+        );
+    }
+
+    /// A moment that holds several samples gives the largest of them, as a
+    /// step of the grid of time does.
+    #[test]
+    fn a_moment_with_two_samples_gives_the_larger_sample() {
+        for points in [[(1_000, 5.0), (1_000, 6.0)], [(1_000, 6.0), (1_000, 5.0)]] {
+            assert_eq!(
+                values_at(&[1_000], &points),
+                vec![Some(6.0)],
+                "The moment must give the larger sample. {points:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hole_at_a_moment_with_two_samples_never_wins_over_a_number() {
+        for points in [
+            [(1_000, f64::NAN), (1_000, 5.0)],
+            [(1_000, 5.0), (1_000, f64::NAN)],
+        ] {
+            assert_eq!(
+                values_at(&[1_000], &points),
+                vec![Some(5.0)],
+                "The number must win over the hole. {points:?}"
+            );
+        }
+        assert_eq!(
+            values_at(&[1_000], &[(1_000, f64::NAN), (1_000, f64::NAN)]),
+            vec![None],
+            "A moment that holds holes alone must stay a hole."
+        );
+    }
+
+    #[test]
+    fn a_sample_at_a_moment_that_the_answer_does_not_hold_stops_no_later_value() {
+        let points = [(1_000, 1.0), (2_000, 2.0), (3_000, 3.0)];
+        assert_eq!(
+            values_at(&[2_000, 3_000], &points),
+            vec![Some(2.0), Some(3.0)],
+            "The sample at 1 second must not hide the later samples."
+        );
+    }
+
     #[test]
     fn an_unknown_signal_returns_an_error_that_lists_the_signals() {
         let error = ask(&SysinfoSource::new(), "cheese", 1_000_000)
@@ -1062,24 +1135,98 @@ mod tests {
         assert!(names.contains(&"processes".to_string()));
     }
 
-    /// Returns a data source whose store holds the samples of made-up
-    /// interfaces, and which reads no interface of the machine.
+    /// Returns a data source whose store holds made-up samples.
     ///
     /// Each entry holds the name of a series of the store, the moment of a
     /// sample, and the value. The source takes no sample of its own during a
     /// test that runs fast, because its last sample is new.
-    fn source_with_interfaces(samples: &[(&str, Timestamp, f64)]) -> SysinfoSource {
+    fn source_with_samples(samples: &[(&str, Timestamp, f64)]) -> SysinfoSource {
         let source = SysinfoSource::new();
         {
             let mut inner = source.inner.lock().unwrap();
-            inner.sampler.network_override = Some(Vec::new());
-            inner.sampler.start_interfaces();
             inner.last_sample = Some(Instant::now());
             for (name, at, value) in samples {
                 inner.history.push(name, *at, *value);
             }
         }
         source
+    }
+
+    /// Returns a data source whose store holds the samples of made-up
+    /// interfaces, and which reads no interface of the machine.
+    ///
+    /// [`source_with_samples`] states the form of each entry.
+    fn source_with_interfaces(samples: &[(&str, Timestamp, f64)]) -> SysinfoSource {
+        let source = source_with_samples(samples);
+        {
+            let mut inner = source.inner.lock().unwrap();
+            inner.sampler.network_override = Some(Vec::new());
+            inner.sampler.start_interfaces();
+        }
+        source
+    }
+
+    /// Returns the moments and the columns of the answer of a query over the
+    /// window from 0 to 10 seconds.
+    ///
+    /// The present moment of the query lies far after that window. A slow test
+    /// can take a sample of the machine, and that sample then stays outside
+    /// the answer.
+    fn early_answer(source: &SysinfoSource, expr: &str) -> (Vec<Timestamp>, Vec<Vec<Option<f64>>>) {
+        let window = TimeRange {
+            from: RelativeTime::Absolute(0),
+            to: RelativeTime::Absolute(10_000),
+        };
+        let request = QueryRequest::new(
+            Query {
+                source: "machine".into(),
+                expr: expr.into(),
+            },
+            &window,
+            1_000_000,
+            200,
+        );
+        let frames = block_on(source.query(request)).expect("The query must answer.");
+        let (times, series) = frames[0].time_series().expect("The frame must hold data.");
+        let columns = series
+            .iter()
+            .map(|field| field.values.as_f64().unwrap().to_vec())
+            .collect();
+        (times.to_vec(), columns)
+    }
+
+    /// The built-in dashboard asks for `cpu`, `cpu.cores`, and
+    /// `temperature.cores` in one set of queries. The first query of
+    /// `temperature.cores` takes a sample at once, at the moment of the sample
+    /// of that set. Each series of the processor then holds two samples at its
+    /// first moment. The panels drew the first sample, and no later sample,
+    /// until that moment left the window. ADR 0172 in `docs/contributor/adr`
+    /// records the fault.
+    #[test]
+    fn a_signal_with_two_samples_at_its_first_moment_answers_each_later_sample() {
+        let mut samples = Vec::new();
+        for name in ["cpu", "cpu.core.0", "cpu.core.1"] {
+            samples.push((name, 1_000, 40.0));
+            samples.push((name, 1_000, 40.0));
+            for second in 2..=5 {
+                samples.push((name, second * 1_000, second as f64 * 10.0));
+            }
+        }
+        let source = source_with_samples(&samples);
+        let expected = vec![Some(40.0), Some(20.0), Some(30.0), Some(40.0), Some(50.0)];
+        for (expr, count) in [("cpu", 1), ("cpu.cores", 2)] {
+            let (times, columns) = early_answer(&source, expr);
+            assert_eq!(
+                times,
+                vec![1_000, 2_000, 3_000, 4_000, 5_000],
+                "The answer of {expr} must hold each moment one time."
+            );
+            assert_eq!(
+                columns,
+                vec![expected.clone(); count],
+                "The answer of {expr} must hold each sample after the first moment."
+            );
+        }
     }
 
     /// The interface `eth0` started after the interface `wlan0`, so it has no

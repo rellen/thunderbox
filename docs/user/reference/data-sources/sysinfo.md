@@ -99,6 +99,9 @@ frame:
 
 - The name of the frame is the text of the query.
 - The first column holds the time of each sample, and its name is `time`.
+  Each moment stands in one row. The section
+  [Store of samples](#store-of-samples) states the value of a moment that holds
+  two samples.
 - Each other column holds one series. The name of the column is the name of the
   signal. The signal `cpu.cores` is the one exception.
 - The signal `cpu.cores` names each column after the position of its core: `0`,
@@ -423,6 +426,13 @@ so this data source keeps a store of samples.
   window belong to it. A step that holds no sample gives no point.
 - A window can hold no more samples than the point limit. The query then
   returns each sample with its own time.
+- A series can hold two samples at one moment. The first query of
+  `temperature.cores` gives such a moment, because it takes a sample at once.
+  The answer holds one row for that moment, and the row holds the largest of
+  the samples, as a step does. A hole never wins over a number. Each later row
+  keeps its own value.
+  [ADR 0172](../../../contributor/adr/0172-a-moment-of-the-data-source-sysinfo-that-holds-several-samples-gives-the-largest-of-them.md)
+  records the rule.
 
 ### Memory of the store
 
