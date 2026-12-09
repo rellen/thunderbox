@@ -1,191 +1,35 @@
-//! The panel that draws a list of rows in order by one column, with the
-//! largest value first.
+//! The row rule that puts the rows in order by one column, with the largest
+//! value first.
 //!
-//! The program `top` shows the processes of a machine in this form. This panel
+//! The program `top` shows the processes of a machine in this form. The rule
 //! knows nothing of a process. A data source returns a frame in which each row
-//! describes one thing, and the panel puts those rows in order. A process, a
+//! describes one thing, and the rule puts those rows in order. A process, a
 //! disk, and a container are three examples of such a thing.
 //!
-//! The panel differs from the table panel in three ways:
+//! The top panel is the sheet panel with this rule. It differs from the table
+//! panel in three ways:
 //!
 //! - The table panel keeps the order of the data, and it shows the last rows
-//!   that fit. This panel puts the rows in order by one column, and it shows
+//!   that fit. The top panel puts the rows in order by one column, and it shows
 //!   the first rows that fit.
-//! - The table panel puts the columns of two frames side by side. This panel
-//!   puts the rows of every frame into one list. A column of one frame joins
-//!   the column of another frame that shows the same header.
+//! - The table panel puts the columns of two frames side by side. The top
+//!   panel puts the rows of every frame into one list. A column of one frame
+//!   joins the column of another frame that shows the same header.
 //! - The settings of the panel describe the column that gives the order. Every
 //!   other column keeps the settings that its data source states. A list of
 //!   processes holds a share of the processor beside a count of bytes, and one
 //!   unit cannot describe both.
 //!
 //! The two panels draw a sheet with one function, so they share one layout.
+//! The module `sheet_panel` holds the struct of both panels.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
 
-use ratatui_core::buffer::Buffer;
-use ratatui_core::layout::{Alignment, Rect};
-use ratatui_core::text::{Line, Span};
-use ratatui_core::widgets::Widget;
 use thunderbox_core::{Field, Frame, Values};
 
-use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
-use crate::table::{
-    Column, Counted, Sheet, draw_sheet, dropped_text, entry, missing_entry, plain, weight_of,
-};
-use crate::{ClockZone, PanelData, PanelOptions, Theme, draws_a_panel};
-
-/// A panel that draws a list of rows in order by one column, with the largest
-/// value first.
-///
-/// The panel takes frames. It does not take a data source. A program that
-/// already holds its own data can therefore draw this panel, and needs no part
-/// of thunderbox that runs a query.
-///
-/// # Examples
-///
-/// ```
-/// use ratatui_core::buffer::Buffer;
-/// use ratatui_core::layout::Rect;
-/// use ratatui_core::widgets::Widget;
-/// use thunderbox_core::{Field, Frame, Values};
-/// use thunderbox_widgets::{PanelData, Theme, TopPanel};
-///
-/// let frames = vec![Frame::new(vec![
-///     Field {
-///         name: "name".into(),
-///         values: Values::Str(vec![Some("idle".into()), Some("busy".into())]),
-///         ..Default::default()
-///     },
-///     Field::f64("cpu", vec![Some(1.0), Some(90.0)]),
-/// ])];
-/// let theme = Theme::default();
-/// let area = Rect::new(0, 0, 20, 5);
-/// let mut buf = Buffer::empty(area);
-/// TopPanel::new("processes", PanelData::Frames(&frames), &theme)
-///     .sort_by("cpu")
-///     .render(area, &mut buf);
-/// // The border takes the first row, and the header takes the second row.
-/// let first: String = (0..20).map(|x| buf[(x, 2)].symbol().to_string()).collect();
-/// assert!(first.contains("busy"));
-/// ```
-pub struct TopPanel<'a> {
-    /// The title that the border shows.
-    title: &'a str,
-    /// The data that the panel draws at this moment.
-    data: PanelData<'a>,
-    /// The colours that the panel uses.
-    theme: &'a Theme,
-    /// The settings that the panel uses to show the column that gives the
-    /// order.
-    options: PanelOptions<'a>,
-    /// The header of the column that gives the order. The panel takes its
-    /// first column of numbers when this field holds `None`.
-    sort: Option<&'a str>,
-    /// The headers of the columns that stand at the left.
-    left: &'a [String],
-    /// The number of cells of each column that the dashboard file names.
-    widths: Option<&'a BTreeMap<String, u16>>,
-    /// The border changes colour when a person selects the panel.
-    focused: bool,
-    /// The clock that writes each cell of a time column.
-    clock: ClockZone<'a>,
-}
-
-impl<'a> TopPanel<'a> {
-    /// Returns a panel that puts its rows in order by its first column of
-    /// numbers.
-    pub fn new(title: &'a str, data: PanelData<'a>, theme: &'a Theme) -> Self {
-        Self {
-            title,
-            data,
-            theme,
-            options: PanelOptions::default(),
-            sort: None,
-            left: &[],
-            widths: None,
-            focused: false,
-            clock: ClockZone::Utc,
-        }
-    }
-
-    /// Sets the clock that writes each cell of a time column.
-    ///
-    /// The default is [`ClockZone::Utc`]. The table panel holds the same
-    /// method, and it states the form of a cell. ADR 0137 in
-    /// `docs/contributor/adr` records the rule.
-    pub fn clock(mut self, clock: ClockZone<'a>) -> Self {
-        self.clock = clock;
-        self
-    }
-
-    /// Sets the column that puts the rows in order.
-    ///
-    /// The name is the text that the header of the column shows. The panel
-    /// puts the row that holds the largest number of that column first. Two
-    /// rows that hold the same number keep the order of the data. A row that
-    /// holds no number in that column comes last.
-    ///
-    /// The panel draws an error in place of the rows when no column of numbers
-    /// shows this header.
-    pub fn sort_by(mut self, column: &'a str) -> Self {
-        self.sort = Some(column);
-        self
-    }
-
-    /// Gives the columns of these headers a fixed width.
-    ///
-    /// Each key is the text that the header of a column shows. Each value is
-    /// the number of cells that the column takes. An entry here replaces the
-    /// `width` that the data source states for the column. The panel takes the
-    /// first field of a header, as it does for the other settings of a column.
-    /// The columns that have no width share the rest of the panel in equal
-    /// shares. A name that matches no header has no effect.
-    pub fn widths(mut self, widths: &'a BTreeMap<String, u16>) -> Self {
-        self.widths = Some(widths);
-        self
-    }
-
-    /// Keeps the columns of these headers at the left.
-    ///
-    /// The panel stands a column of numbers at the right, header and cells.
-    /// Each name is the text that the header of a column shows. The panel
-    /// stands such a column at the left, even when it holds numbers. A name
-    /// that matches no header has no effect.
-    pub fn left(mut self, headers: &'a [String]) -> Self {
-        self.left = headers;
-        self
-    }
-
-    /// Sets the unit, the number of decimal places, and the thresholds or the
-    /// gradient of the column that gives the order.
-    ///
-    /// The `min` and the `max` give the range of that gradient. Every other
-    /// column keeps the settings that its data source states. The
-    /// panel reads no step from these settings, and it turns no column into one
-    /// number.
-    pub fn options(mut self, options: PanelOptions<'a>) -> Self {
-        self.options = options;
-        self
-    }
-
-    /// States whether a person has selected this panel. The border changes
-    /// colour when a person selects a panel.
-    pub fn focused(mut self, focused: bool) -> Self {
-        self.focused = focused;
-        self
-    }
-}
-
-/// The rows that the panel draws, and the count of the rows that it drops.
-#[derive(Debug, Clone)]
-struct Ranked {
-    /// The rows that fit, in order.
-    sheet: Sheet,
-    /// The count of the rows that do not fit.
-    dropped: usize,
-}
+use crate::sheet_panel::Selected;
+use crate::table::{Column, Sheet, entry, missing_entry, plain, weight_of};
+use crate::{ClockZone, PanelOptions, Theme};
 
 /// Returns the number that one row holds in one column.
 ///
@@ -233,14 +77,14 @@ fn largest_first(a: Option<f64>, b: Option<f64>) -> Ordering {
 ///
 /// The function returns the text of an error when `sort` names a header that
 /// no column of numbers shows.
-fn rank(
+pub(crate) fn rank(
     frames: &[Frame],
     sort: Option<&str>,
     options: &PanelOptions<'_>,
     theme: &Theme,
     limit: usize,
     clock: ClockZone<'_>,
-) -> Result<Option<Ranked>, String> {
+) -> Result<Option<Selected>, String> {
     let total: usize = frames.iter().map(Frame::len).sum();
     if total == 0 {
         return Ok(None);
@@ -349,7 +193,7 @@ fn rank(
             }
         })
         .collect();
-    Ok(Some(Ranked {
+    Ok(Some(Selected {
         sheet: Sheet {
             columns,
             rows: shown,
@@ -358,73 +202,15 @@ fn rank(
     }))
 }
 
-impl Widget for TopPanel<'_> {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        (&self).render(area, buf);
-    }
-}
-
-impl Widget for &TopPanel<'_> {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        // The panel draws inside the buffer only. ADR 0070 in docs/contributor/adr
-        // states this rule for each panel.
-        let area = area.intersection(buf.area);
-        if !draws_a_panel(area.as_size()) {
-            return;
-        }
-
-        let block = panel_block(self.title, self.theme, self.focused, area.width);
-        let frames = match frames_or_message(self.data, self.theme) {
-            Ok(frames) => frames,
-            Err((message, style)) => return render_message(block, message, style, area, buf),
-        };
-
-        let inner = block.inner(area);
-        // The header takes one row. The data takes every other row.
-        let limit = usize::from(inner.height).saturating_sub(1);
-        let ranked = match rank(
-            frames,
-            self.sort,
-            &self.options,
-            self.theme,
-            limit,
-            self.clock,
-        ) {
-            Ok(Some(ranked)) => ranked,
-            Ok(None) => return render_message(block, NO_DATA, self.theme.muted, area, buf),
-            Err(text) => return render_message(block, &text, self.theme.error, area, buf),
-        };
-        let mut sheet = ranked.sheet;
-        sheet.keep_left(self.left);
-        if let Some(widths) = self.widths {
-            sheet.fix_widths(widths);
-        }
-        draw_sheet(&sheet, block, self.theme, area, buf);
-
-        if ranked.dropped > 0 {
-            // The note sits at the right of the bottom border. It leaves the
-            // two corners of the border as they are.
-            let room = area.width.saturating_sub(2);
-            let note = dropped_text(ranked.dropped, usize::from(room), Counted::Row);
-            Line::from(Span::styled(note, self.theme.muted))
-                .alignment(Alignment::Right)
-                .render(
-                    Rect {
-                        x: area.x + 1,
-                        y: area.bottom() - 1,
-                        width: room,
-                        height: 1,
-                    },
-                    buf,
-                );
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{PanelData, TopPanel};
+    use ratatui_core::buffer::Buffer;
+    use ratatui_core::layout::Rect;
     use ratatui_core::style::{Color, Modifier};
+    use ratatui_core::widgets::Widget;
+    use std::collections::BTreeMap;
     use thunderbox_core::{FieldConfig, Threshold, Values};
 
     use crate::MISSING;
@@ -700,6 +486,60 @@ mod tests {
         let p = TopPanel::new("processes", PanelData::Frames(&f), &theme).sort_by("cpu");
         let buf = render(&p, 12, 5);
         assert!(line(&buf, 4).contains("+2"), "{}", text(&buf));
+    }
+
+    /// Checks each cell of the bottom row of a panel that drops rows.
+    ///
+    /// A panel of the same width that drops no row gives the border. The note
+    /// must stand at the right end of the inner width. It must take the
+    /// symbol and the muted colour of the note, over the style of the border.
+    /// Every other cell must stay as the border draws it, and that includes
+    /// the two corners.
+    fn check_the_note_cells(width: u16, note: &str, focused: bool) {
+        let theme = Theme::default();
+        let f = processes();
+        let panel = |h: u16| {
+            let p = TopPanel::new("processes", PanelData::Frames(&f), &theme)
+                .sort_by("cpu")
+                .focused(focused);
+            render(&p, width, h)
+        };
+        let with_note = panel(5);
+        let border = panel(8);
+        let length = u16::try_from(note.chars().count()).expect("The note is short.");
+        let start = width - 1 - length;
+        let mut note_chars = note.chars();
+        for x in 0..width {
+            let found = &with_note[(x, 4)];
+            let base = &border[(x, 7)];
+            if x >= start && x < start + length {
+                let expected = note_chars.next().expect("The note holds this cell.");
+                assert_eq!(found.symbol(), expected.to_string(), "The cell {x}.");
+                assert_eq!(
+                    found.style(),
+                    base.style().patch(theme.muted),
+                    "The cell {x} takes the muted style over the border."
+                );
+            } else {
+                assert_eq!(found.symbol(), base.symbol(), "The cell {x}.");
+                assert_eq!(found.style(), base.style(), "The cell {x}.");
+            }
+        }
+    }
+
+    #[test]
+    fn the_note_stands_at_the_right_end_of_the_bottom_border_in_the_muted_style() {
+        check_the_note_cells(40, "2 rows do not fit.", false);
+    }
+
+    #[test]
+    fn the_short_note_stands_at_the_right_end_of_the_bottom_border_in_the_muted_style() {
+        check_the_note_cells(12, "+2", false);
+    }
+
+    #[test]
+    fn the_note_of_a_selected_panel_keeps_the_focused_border_around_it() {
+        check_the_note_cells(40, "2 rows do not fit.", true);
     }
 
     #[test]

@@ -1,8 +1,11 @@
-//! The panel that draws every value of the frames, as a table of rows and
-//! columns.
+//! The sheet, its layout, and the row rule of the table panel.
 //!
-//! The panel shows the values themselves. It does not turn a column of numbers
-//! into one number, so it ignores the step in the panel settings.
+//! The module `sheet_panel` holds the struct of the panel. The table panel and
+//! the top panel both call [`draw_sheet`], so they share one layout.
+//!
+//! The table panel draws every value of the frames, as a table of rows and
+//! columns. It shows the values themselves. It does not turn a column of
+//! numbers into one number, so it ignores the step in the panel settings.
 //!
 //! A time series holds more rows than a panel can show. A person wants the most
 //! recent rows. The panel therefore shows the last rows that fit. It keeps them
@@ -25,9 +28,9 @@ use ratatui_widgets::block::Block;
 use ratatui_widgets::table::{Cell, Row, Table};
 use thunderbox_core::{Field, Frame, Values};
 
-use crate::panel::{NO_DATA, clip, frames_or_message, panel_block, render_message};
+use crate::panel::clip;
 use crate::smallchart::bounds_of;
-use crate::{ClockZone, MISSING, NumberFormat, PanelData, PanelOptions, Theme, draws_a_panel};
+use crate::{ClockZone, MISSING, NumberFormat, PanelOptions, Theme};
 
 /// The smallest width that the panel gives to a column.
 ///
@@ -39,99 +42,6 @@ pub(crate) const MIN_COLUMN: usize = 4;
 
 /// The number of cells that the panel leaves between two columns.
 pub(crate) const COLUMN_GAP: usize = 1;
-
-/// A panel that draws every value of the frames, as a table of rows and
-/// columns.
-///
-/// The panel takes frames. It does not take a data source. A program that
-/// already holds its own data can therefore draw this panel, and needs no part
-/// of thunderbox that runs a query.
-pub struct TablePanel<'a> {
-    /// The title that the border shows.
-    title: &'a str,
-    /// The data that the panel draws at this moment.
-    data: PanelData<'a>,
-    /// The colours that the panel uses.
-    theme: &'a Theme,
-    /// The settings that the panel uses to show a number.
-    options: PanelOptions<'a>,
-    /// The headers of the columns that stand at the left.
-    left: &'a [String],
-    /// The number of cells of each column that the dashboard file names.
-    widths: Option<&'a BTreeMap<String, u16>>,
-    /// The border changes colour when a person selects the panel.
-    focused: bool,
-    /// The clock that writes each cell of a time column.
-    clock: ClockZone<'a>,
-}
-
-impl<'a> TablePanel<'a> {
-    /// Returns a panel that uses the default settings.
-    pub fn new(title: &'a str, data: PanelData<'a>, theme: &'a Theme) -> Self {
-        Self {
-            title,
-            data,
-            theme,
-            options: PanelOptions::default(),
-            left: &[],
-            widths: None,
-            focused: false,
-            clock: ClockZone::Utc,
-        }
-    }
-
-    /// Sets the clock that writes each cell of a time column.
-    ///
-    /// The default is [`ClockZone::Utc`]. A cell holds the form `HH:MM:SS`
-    /// on each clock, and the panel writes no name of the clock. ADR 0137 in
-    /// `docs/contributor/adr` records the rule.
-    pub fn clock(mut self, clock: ClockZone<'a>) -> Self {
-        self.clock = clock;
-        self
-    }
-
-    /// Gives the columns of these headers a fixed width.
-    ///
-    /// Each key is the text that the header of a column shows, as for
-    /// [`TablePanel::left`]. Each value is the number of cells that the column
-    /// takes. An entry here replaces the `width` that the data source states
-    /// for the column. The columns that have no width share the rest of the
-    /// panel in equal shares. A name that matches no header has no effect.
-    pub fn widths(mut self, widths: &'a BTreeMap<String, u16>) -> Self {
-        self.widths = Some(widths);
-        self
-    }
-
-    /// Keeps the columns of these headers at the left.
-    ///
-    /// The panel stands a column of numbers at the right, header and cells.
-    /// Each name is the text that the header of a column shows. That text
-    /// starts with the name of the frame and a full stop when more than one
-    /// frame holds a column. The panel stands such a column at the left, even
-    /// when it holds numbers. A name that matches no header has no effect.
-    pub fn left(mut self, headers: &'a [String]) -> Self {
-        self.left = headers;
-        self
-    }
-
-    /// Sets the unit, the number of decimal places, and the thresholds or the
-    /// gradient.
-    ///
-    /// The panel reads no step from these settings. It shows every value, and
-    /// it turns no column into one number. It reads the `min` and the `max`
-    /// for the range of a gradient alone.
-    pub fn options(mut self, options: PanelOptions<'a>) -> Self {
-        self.options = options;
-        self
-    }
-
-    /// States whether a person has selected this panel. The border changes
-    /// colour when a person selects a panel.
-    pub fn focused(mut self, focused: bool) -> Self {
-        self.focused = focused;
-        self
-    }
-}
 
 /// One cell of the table, and the style that the panel draws it with.
 #[derive(Debug, Clone)]
@@ -465,7 +375,7 @@ pub(crate) fn entry(
 ///
 /// The function returns `None` when the frames hold no column, or when every
 /// column holds no row. The panel then reports that it holds no data.
-fn collect(
+pub(crate) fn collect(
     frames: &[Frame],
     options: &PanelOptions<'_>,
     theme: &Theme,
@@ -888,42 +798,6 @@ fn plan_weighted(
     (Vec::new(), String::new())
 }
 
-impl Widget for TablePanel<'_> {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        (&self).render(area, buf);
-    }
-}
-
-impl Widget for &TablePanel<'_> {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        // The panel draws inside the buffer only. ADR 0070 in docs/contributor/adr
-        // states this rule for each panel.
-        let area = area.intersection(buf.area);
-        if !draws_a_panel(area.as_size()) {
-            return;
-        }
-
-        let block = panel_block(self.title, self.theme, self.focused, area.width);
-        let frames = match frames_or_message(self.data, self.theme) {
-            Ok(frames) => frames,
-            Err((message, style)) => return render_message(block, message, style, area, buf),
-        };
-
-        let inner = block.inner(area);
-        // The header takes one row. The data takes every other row.
-        let limit = usize::from(inner.height).saturating_sub(1);
-        let Some(mut sheet) = collect(frames, &self.options, self.theme, limit, self.clock) else {
-            return render_message(block, NO_DATA, self.theme.muted, area, buf);
-        };
-        sheet.keep_left(self.left);
-        if let Some(widths) = self.widths {
-            sheet.fix_widths(widths);
-        }
-
-        draw_sheet(&sheet, block, self.theme, area, buf);
-    }
-}
-
 /// Draws a sheet inside the border of a panel.
 ///
 /// The function gives each column a width, and it drops the columns at the
@@ -1030,6 +904,7 @@ pub(crate) fn draw_sheet(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{PanelData, TablePanel};
     use thunderbox_core::{FieldConfig, Scale, Threshold};
 
     /// Returns a list that holds one frame. The frame holds a time column and

@@ -31,10 +31,12 @@
 //! - [`StripPanel`] draws several charts of values against time, one above the
 //!   other, inside one border. The line of the value axis of every chart
 //!   stands in one column.
-//! - [`TablePanel`] draws the columns of the frames, as rows and columns.
-//! - [`TopPanel`] draws a list of rows in order by one column, with the largest
-//!   value first. The program `top` shows the processes of a machine in this
-//!   form.
+//! - [`SheetPanel`] draws a sheet of rows and columns. It has two row rules,
+//!   and each rule has its own name:
+//!   - [`TablePanel`] draws the columns of the frames, as rows and columns.
+//!   - [`TopPanel`] draws a list of rows in order by one column, with the
+//!     largest value first. The program `top` shows the processes of a
+//!     machine in this form.
 //!
 //! [`RowPanel`] draws the line of a row panel. A row panel shows no data, so
 //! that renderer takes a title and a theme alone.
@@ -76,6 +78,7 @@ mod menu;
 mod panel;
 mod plan;
 mod row;
+mod sheet_panel;
 mod smallchart;
 mod stat;
 mod strip;
@@ -96,12 +99,11 @@ pub use marker::Marker;
 pub use menu::{GroupMenu, group_title};
 pub use panel::{LOADING, NO_DATA, PanelOptions, draws_a_panel};
 pub use row::RowPanel;
+pub use sheet_panel::{Ranked, Recent, SheetPanel, TablePanel, TopPanel};
 pub use stat::StatPanel;
 pub use strip::{EmptyChart, StripChart, StripPanel};
-pub use table::TablePanel;
 pub use theme::Theme;
 pub use timeseries::{KeptEnds, TimeLabels, TimeSeriesPanel, last_value};
-pub use top::TopPanel;
 pub use value::{
     MISSING, NumberFormat, format_clock, format_from_now, format_held_window,
     format_held_window_short, format_time, format_value, format_window,

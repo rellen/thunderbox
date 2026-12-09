@@ -1159,6 +1159,49 @@ fn a_note_on_the_bottom_border_counts_the_charts_that_do_not_fit() {
     assert!(all[15].ends_with("──╯"), "{all:#?}");
 }
 
+/// Checks each cell of the bottom row of a strip panel that drops charts.
+///
+/// A panel of the same width that drops no chart gives the border. The note
+/// must stand at the right end of the inner width. It must take the symbol and
+/// the muted colour of the note, over the style of the border. Every other cell
+/// of the row must stay as the border draws it, and that includes the two
+/// corners.
+fn check_the_note_cells(width: u16, height: u16, note: &str) {
+    let theme = Theme::default();
+    let with_note = draw(&memory_charts(), width, height);
+    let border = draw(&memory_charts(), width, 16);
+    let length = u16::try_from(note.chars().count()).expect("The note is short.");
+    let start = width - 1 - length;
+    let mut note_chars = note.chars();
+    for x in 0..width {
+        let found = &with_note[(x, height - 1)];
+        let base = &border[(x, 15)];
+        if x >= start && x < start + length {
+            let expected = note_chars.next().expect("The note holds this cell.");
+            assert_eq!(found.symbol(), expected.to_string(), "The cell {x}.");
+            assert_eq!(
+                found.style(),
+                base.style().patch(theme.muted),
+                "The cell {x} takes the muted style over the border."
+            );
+        } else {
+            assert_eq!(found.symbol(), base.symbol(), "The cell {x}.");
+            assert_eq!(found.style(), base.style(), "The cell {x}.");
+        }
+    }
+}
+
+#[test]
+fn the_note_of_the_charts_stands_at_the_right_end_of_the_bottom_border_in_the_muted_style() {
+    check_the_note_cells(60, 7, "2 charts do not fit.");
+    check_the_note_cells(60, 9, "1 chart does not fit.");
+}
+
+#[test]
+fn the_short_note_of_the_charts_stands_at_the_right_end_of_the_bottom_border_in_the_muted_style() {
+    check_the_note_cells(20, 7, "+2");
+}
+
 #[test]
 fn a_panel_of_one_row_inside_the_border_shows_the_header_of_the_first_chart() {
     let rows = rows_of(&draw(&three_widths(), 40, 3));

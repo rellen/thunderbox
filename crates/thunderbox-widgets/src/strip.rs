@@ -13,7 +13,7 @@
 //! this panel.
 
 use ratatui_core::buffer::Buffer;
-use ratatui_core::layout::{Alignment, Rect};
+use ratatui_core::layout::Rect;
 use ratatui_core::symbols::line;
 use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
@@ -786,6 +786,19 @@ impl Widget for &StripPanel<'_> {
         let areas = chart_areas(&layout, inner);
         let Layout { present, rows } = layout;
         let shown = rows.plots.len();
+        // The note sits at the right of the bottom border, as a bottom title.
+        // It leaves the two corners of the border as they are.
+        let hidden = present.len() - shown;
+        let note = dropped_text(
+            hidden,
+            usize::from(area.width.saturating_sub(2)),
+            Counted::Chart,
+        );
+        let block = if hidden > 0 && !note.is_empty() {
+            block.title_bottom(Line::from(Span::styled(note, self.theme.muted)).right_aligned())
+        } else {
+            block
+        };
         block.render(area, buf);
         let (start, line) = columns(inner, width, self.axis);
         for (place, (&k, &chart)) in present.iter().zip(&areas).enumerate() {
@@ -811,16 +824,6 @@ impl Widget for &StripPanel<'_> {
                 .label_width(width)
                 .time_axis(last && (rows.time > 0 || inside))
                 .render(chart, buf);
-        }
-        let hidden = present.len() - shown;
-        if hidden > 0 {
-            // The note sits at the right of the bottom border. It leaves the
-            // two corners of the border as they are.
-            let room = area.width.saturating_sub(2);
-            let note = dropped_text(hidden, usize::from(room), Counted::Chart);
-            Line::from(Span::styled(note, self.theme.muted))
-                .alignment(Alignment::Right)
-                .render(Rect::new(area.x + 1, area.bottom() - 1, room, 1), buf);
         }
     }
 }

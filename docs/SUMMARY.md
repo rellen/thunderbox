@@ -256,6 +256,7 @@
   - [ADR 0171: The data source sysinfo collects on its own clock, apart from the refresh](contributor/adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md)
   - [ADR 0172: A moment of the data source sysinfo that holds several samples gives the largest of them](contributor/adr/0172-a-moment-of-the-data-source-sysinfo-that-holds-several-samples-gives-the-largest-of-them.md)
   - [ADR 0173: A panel can write its legend values as whole numbers of at most three digits](contributor/adr/0173-a-panel-can-write-its-legend-values-as-whole-numbers-of-at-most-three-digits.md)
+  - [ADR 0174: One sheet panel draws the table panel and the top panel, and its border holds the note of the hidden rows](contributor/adr/0174-one-sheet-panel-draws-the-table-panel-and-the-top-panel-and-its-border-holds-the-note-of-the-hidden-rows.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

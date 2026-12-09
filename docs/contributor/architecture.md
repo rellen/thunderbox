@@ -413,8 +413,8 @@ start of the program.
 | `stat` | `StatPanel` | one large number for each series |
 | `gauge` | `GaugePanel` | a meter, with the range written out |
 | `bargauge` | `BarGaugePanel` | one named bar for each series |
-| `table` | `TablePanel` | the columns of the frames |
-| `top` | `TopPanel` | the rows of the frames, in order by one column |
+| `table` | `TablePanel`, which is a `SheetPanel` with the row rule `Recent` | the columns of the frames |
+| `top` | `TopPanel`, which is a `SheetPanel` with the row rule `Ranked` | the rows of the frames, in order by one column |
 | `grid` | `GridPanel` | one cell of small parts for each value of a label |
 | `strip` | `StripPanel` | several charts against time, one above the other, with one column for each value axis |
 | `row` | `RowPanel` | the line of a row panel, which shows no data |
@@ -444,6 +444,13 @@ panel. The form `Square` takes its characters from a plain border
 `crates/thunderbox-widgets/src/panel.rs` holds the parts
 that those renderers share: the border, the three states that a panel reports,
 the step that reduces a column, and the step that cuts a name to a width.
+`crates/thunderbox-widgets/src/sheet_panel.rs` holds the struct `SheetPanel`,
+which is the one widget of the table panel and of the top panel. `TablePanel`
+and `TopPanel` are two names of that struct with two row rules. The rule of the
+table panel is `collect` in `table.rs`, and the rule of the top panel is `rank`
+in `top.rs`. One `render` calls the rule, and it adds the note of the hidden
+rows to the border as a bottom title
+([ADR 0174](adr/0174-one-sheet-panel-draws-the-table-panel-and-the-top-panel-and-its-border-holds-the-note-of-the-hidden-rows.md)).
 `crates/thunderbox-widgets/src/table.rs` holds the layout of a sheet, which the
 table panel and the top panel share. Each column of that sheet takes an equal
 share of the width of the panel, and the text of a cell never changes a width.

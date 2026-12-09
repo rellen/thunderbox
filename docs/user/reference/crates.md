@@ -62,8 +62,9 @@ on `thunderbox-core`.
 | `GaugePanel` | The panel of the kind `gauge`. |
 | `BarGaugePanel` | The panel of the kind `bargauge`. |
 | `GridPanel` | The panel that draws one cell of small parts for each value of a label. A program that embeds it lists the parts with `GridPart`, which states the `width`, the `flex`, and the `min_width` of each part. Its variant `Bar` draws a bar of one row for the last number of a series, in the form that its field `height` holds. It states the order with `GridOrder`, and the limits of the columns and of the rows with `GridLimit`. `GridPart::from_part` reads a `Part` of a dashboard, and the field `target` of each frame gives the name of its target. |
-| `TablePanel` | The panel of the kind `table`. |
-| `TopPanel` | The panel of the kind `top`. |
+| `SheetPanel` | The one panel type of the kinds `table` and `top`. Its type parameter is the row rule, `Recent` or `Ranked`. |
+| `TablePanel` | The panel of the kind `table`. It is a `SheetPanel` with the row rule `Recent`. |
+| `TopPanel` | The panel of the kind `top`. It is a `SheetPanel` with the row rule `Ranked`, and it alone holds the method `sort_by`. |
 | `RowPanel` | The line of a row panel. |
 | `PanelData` | The data that a panel shows: `Loading`, `Frames`, or `Error`. |
 | `PanelOptions` | The unit, the decimal places, the scale, the short form, the form in bits, the range, the step of `reduce`, the thresholds, and the gradient of a panel. |

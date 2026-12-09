@@ -9,8 +9,8 @@ use ratatui_core::widgets::Widget;
 use thunderbox_core::{Align, Clock, Dashboard, Frame, GridPos, Panel, PanelKind, group};
 use thunderbox_widgets::{
     BarGaugePanel, ClockZone, GaugePanel, GridPanel, GridPart, GroupMenu, Marker, PanelData,
-    PanelOptions, RowPanel, StatPanel, StripChart, StripPanel, TablePanel, Theme, TimeLabels,
-    TimeSeriesPanel, TopPanel, Zone, draws_a_panel, group_title,
+    PanelOptions, RowPanel, SheetPanel, StatPanel, StripChart, StripPanel, TablePanel, Theme,
+    TimeLabels, TimeSeriesPanel, TopPanel, Zone, draws_a_panel, group_title,
 };
 
 use crate::grid::{hidden, owners, places_of_screen};
@@ -852,24 +852,22 @@ impl DashboardView {
                 .bar(panel.bar.unwrap_or_default())
                 .focused(selected)
                 .render(area, buf),
-            PanelKind::Table => TablePanel::new(title, data, &self.theme)
-                .options(options)
-                .clock(clock)
-                .left(&panel.left)
-                .widths(&panel.widths)
-                .focused(selected)
-                .render(area, buf),
+            PanelKind::Table => {
+                sheet(
+                    TablePanel::new(title, data, &self.theme),
+                    panel,
+                    options,
+                    clock,
+                    selected,
+                )
+                .render(area, buf);
+            }
             PanelKind::Top => {
-                let mut top = TopPanel::new(title, data, &self.theme)
-                    .options(options)
-                    .clock(clock)
-                    .left(&panel.left)
-                    .widths(&panel.widths)
-                    .focused(selected);
+                let mut top = TopPanel::new(title, data, &self.theme);
                 if let Some(column) = panel.sort.as_deref() {
                     top = top.sort_by(column);
                 }
-                top.render(area, buf);
+                sheet(top, panel, options, clock, selected).render(area, buf);
             }
             PanelKind::Grid => {
                 let parts: Vec<GridPart> = panel.parts.iter().map(GridPart::from_part).collect();
@@ -969,6 +967,25 @@ pub enum Key {
     Char(char),
     /// A key that thunderbox does not name.
     Other,
+}
+
+/// Sets the builder methods that the table panel and the top panel share.
+///
+/// The two panels are one struct, so one chain of calls serves both. The
+/// widths and the left columns come from the panel of the dashboard file.
+fn sheet<'p, K>(
+    sheet: SheetPanel<'p, K>,
+    panel: &'p Panel,
+    options: PanelOptions<'p>,
+    clock: ClockZone<'p>,
+    selected: bool,
+) -> SheetPanel<'p, K> {
+    sheet
+        .options(options)
+        .clock(clock)
+        .left(&panel.left)
+        .widths(&panel.widths)
+        .focused(selected)
 }
 
 /// Returns the name of the target of each frame of the data.
