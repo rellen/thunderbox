@@ -285,8 +285,8 @@ it. The test counts three frames:
 
 | frame | area of the panels | allocations | bytes, release 1.100.1 | bytes, release 1.88.0 |
 |---|---|---|---|---|
-| the scene `app` on 110 by 32 cells | 110 by 30 cells | 8,481 | 1,624,375 | 1,624,447 |
-| the scene `app` on 200 by 60 cells | 200 by 58 cells | 15,406 | 4,107,971 | 4,108,043 |
+| the scene `app` on 110 by 32 cells | 110 by 30 cells | 8,174 | 1,610,394 | 1,610,466 |
+| the scene `app` on 200 by 60 cells | 200 by 58 cells | 14,686 | 4,075,482 | 4,075,554 |
 | a panel of each kind on 110 by 32 cells | 110 by 30 cells | 3,521 | 631,059 | 634,299 |
 
 The method of the test:
@@ -314,13 +314,16 @@ the test holds no budget of bytes.
 
 The counts of the table come from macOS arm64. A debug build and a release
 build gave the same counts, and so did the two releases. The bytes of the
-table come from the debug build. The workflow run 49656995251 then passed the
-same three budgets on Linux x86_64 and on macOS, with both releases. The plain view of `DashboardView::new` has no
-title padding and no marker. On the same Mac, it makes 8,240 and 15,189
-allocations for the two frames of the scene `app`. The author of the request measured
-the same two counts on Linux x86_64.
+table come from the debug build. The workflow run 49656995251 passed the
+first budgets on Linux x86_64 and on macOS, with both releases. Those budgets
+were 8,481 and 15,406 for the scene `app`. The plain view of
+`DashboardView::new` has no title padding and no marker. On the same Mac, it
+made 8,240 and 15,189 allocations for the two frames of the scene `app` of that
+time. The author of the request measured the same two counts on Linux x86_64.
 [ADR 0176](adr/0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md)
-states the decision.
+states the decision. The table of the cores then left the built-in dashboard,
+and the two counts of the scene `app` fell to 8,174 and 14,686
+([ADR 0177](adr/0177-the-built-in-dashboard-shows-no-table-of-the-cores.md)).
 
 Each frame lies between the start and the end of a synchronized update. This
 is a mode of a terminal. The sequence `ESC [?2026h` starts it, and
@@ -1053,7 +1056,9 @@ The program that runs alone is a dashboard over the data source `sysinfo`.
 [ADR 0010](adr/0010-the-program-that-runs-alone-is-a-dashboard-over-sysinfo.md)
 records that decision. `crates/thunderbox/src/default.toml` holds its
 dashboard, and `crates/thunderbox/src/main.rs` holds the loop. That dashboard
-holds eight panels. The panel `user+system` is a stacked chart of the user share
+holds seven panels. It holds no table panel, because the grid `core charts`
+shows the load of each core
+([ADR 0177](adr/0177-the-built-in-dashboard-shows-no-table-of-the-cores.md)). The panel `user+system` is a stacked chart of the user share
 and the system share of the processor ([ADR 0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md)).
 The panels `user+system` and `network` write their legend in their top border
 ([ADR 0159](adr/0159-a-chart-can-write-its-legend-in-the-top-border-of-its-panel.md)).

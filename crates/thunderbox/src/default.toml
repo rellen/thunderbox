@@ -299,24 +299,6 @@ expr = "network.tx.interfaces"
 legend = ["out", "▲"]
 below = true
 
-# The gradient colours each number of the table by its value. The fields min
-# and max give the range of the gradient, as they do for the bar gauge above.
-[[panel]]
-title = "the most recent rows for each core"
-kind = "table"
-unit = "percent"
-decimals = 0
-min = 0.0
-max = 100.0
-gradient = true
-grid = { x = 0, y = 13, w = 10, h = 6 }
-# The column time keeps 8 cells, so a table of many cores never cuts the time.
-widths = { time = 8 }
-[[panel.target]]
-source = "machine"
-expr = "cpu.cores"
-legend = "C{{core}}"
-
 # The unit and the decimal places of a top panel describe the column that puts
 # the rows in order. The other columns keep the hints that the data source
 # states. The column MemB holds bytes in the short form, so it reads `855Mi`.
@@ -326,7 +308,7 @@ legend = "C{{core}}"
 title = "processes"
 kind = "top"
 sort = "cpu"
-grid = { x = 10, y = 13, w = 14, h = 6 }
+grid = { x = 0, y = 13, w = 24, h = 6 }
 [[panel.threshold]]
 value = 60.0
 color = "warning"

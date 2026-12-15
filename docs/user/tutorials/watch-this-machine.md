@@ -35,7 +35,7 @@ this copy too.
    ```
 
 Cargo builds the program first, and the first build takes a few minutes. The
-program then fills the terminal with eight panels.
+program then fills the terminal with seven panels.
 
 The file `rust-toolchain.toml` of the copy names one release of Rust. The
 command can report that your machine does not hold that release. When it does,
@@ -173,21 +173,13 @@ The middle row holds three panels:
   [Show one network interface at a time](../how-to/show-one-network-interface-at-a-time.md)
   states each rule.
 
-## Step 5: Read the row of the table
+## Step 5: Read the list of the processes
 
-The third row holds two panels:
-
-- The panel `the most recent rows for each core` is a table. Each row holds one
-  sample, and the newest row is at the bottom. The first column holds the time
-  of the sample, in Coordinated Universal Time. The column keeps 8 cells, so a
-  machine with many cores never cuts the time. Each other column holds the
-  share of one core, as a whole percent, under the name of that core, such as
-  `C0`. Each share takes the colour of its value, with the same three colours
-  as the bars of the panel `cores`.
-- The panel `processes` holds one row for each process of the machine. The
-  busiest process comes first. The panel shows `no data` for the first 2 to 4
-  seconds, until the data source has taken its first list of the processes.
-  Each share then shows 0 until the second list.
+The panel `processes` is the third row, and it holds the whole width of the
+screen. It holds one row for each process of the machine. The busiest process
+comes first. The panel shows `no data` for the first 2 to 4 seconds, until the
+data source has taken its first list of the processes. Each share then shows 0
+until the second list.
 
 The panel `processes` holds five columns:
 

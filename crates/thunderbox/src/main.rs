@@ -2465,7 +2465,7 @@ mod tests {
     fn the_dashboard_inside_the_program_is_correct() {
         let dash = load_dashboard(None).expect("The default dashboard must be correct.");
         assert_eq!(dash.title, "thunderbox");
-        assert_eq!(dash.panels.len(), 8);
+        assert_eq!(dash.panels.len(), 7);
     }
 
     #[test]
@@ -2510,13 +2510,20 @@ mod tests {
     /// default dashboard, and the strip panel `memory` took its place (ADR 0152
     /// in `docs/contributor/adr`). The reference page of the gauge panel and
     /// `dashboards/` demonstrate the gauge panel instead.
+    ///
+    /// The list also leaves out the table panel. The table `the most recent
+    /// rows for each core` left the default dashboard, because the grid `core
+    /// charts` shows the same numbers as a chart for each core (ADR 0177 in
+    /// `docs/contributor/adr`). The top panel `processes` draws the same sheet
+    /// as a table panel (ADR 0174). The reference page of the table panel
+    /// demonstrates the table panel instead. No file of `dashboards/` holds a
+    /// table panel.
     #[test]
     fn the_dashboard_inside_the_program_shows_every_type_of_panel() {
         let dash = load_dashboard(None).expect("The default dashboard must be correct.");
         for kind in [
             PanelKind::TimeSeries,
             PanelKind::Strip,
-            PanelKind::Table,
             PanelKind::Top,
             PanelKind::Grid,
         ] {
@@ -2532,6 +2539,10 @@ mod tests {
         assert!(
             dash.panels.iter().all(|p| p.kind != PanelKind::Gauge),
             "The gauge memory left the default dashboard."
+        );
+        assert!(
+            dash.panels.iter().all(|p| p.kind != PanelKind::Table),
+            "The table of the cores left the default dashboard."
         );
     }
 

@@ -13,9 +13,8 @@
 # the dashboard. ADR 0176 in docs/contributor/adr records the decision.
 #
 # The changes put the data source testdata in place of sysinfo, so the scene
-# shows no data of the machine that records it. The source `cores` holds four
-# series, so the table of the cores shows four rows. The source `grid` holds
-# eight series. The grid `core charts` and the grid `cores` both name their
+# shows no data of the machine that records it. The source `grid` holds eight
+# series. The grid `core charts` and the grid `cores` both name their
 # target `load`, so both read that source and show two columns. A grid takes
 # the fewest columns that show every cell, and four cells would stand in one
 # column. testdata answers the queries `cpu.cores` and `temperature.cores` with
@@ -27,7 +26,7 @@
 
 [[replace]]
 from = "[source.machine]\nkind = \"sysinfo\""
-to = "[source.machine]\nkind = \"testdata\"\n\n[source.cores]\nkind = \"testdata\"\nseed = 7\nseries = 4\n\n[source.grid]\nkind = \"testdata\"\nseed = 7\nseries = 8"
+to = "[source.machine]\nkind = \"testdata\"\n\n[source.grid]\nkind = \"testdata\"\nseed = 7\nseries = 8"
 
 [[replace]]
 from = "name = \"load\"\nsource = \"machine\""
@@ -36,10 +35,6 @@ to = "name = \"load\"\nsource = \"grid\""
 [[replace]]
 from = "name = \"heat\"\nsource = \"machine\""
 to = "name = \"heat\"\nsource = \"grid\""
-
-[[replace]]
-from = "source = \"machine\"\nexpr = \"cpu.cores\""
-to = "source = \"cores\"\nexpr = \"cpu.cores\""
 
 [[replace]]
 from = "expr = \"cpu\""
