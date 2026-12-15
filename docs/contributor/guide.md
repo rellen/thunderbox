@@ -126,6 +126,12 @@ fail. Section 4.3 of [CLAUDE.md](../../CLAUDE.md) states that step.
 `cargo test` also fails when a file of the repository holds a line of a
 conflict marker. Section 7.1 of [CLAUDE.md](../../CLAUDE.md) states the rule.
 
+The test file `crates/thunderbox-dashboard/tests/allocations.rs` holds a
+budget of allocations for each counted frame. A change to the code that draws
+a panel can change a count. The test then returns an error that names the
+frame, the count, and the budget. Write the new count as the budget in the same
+commit. The commit message gives the old count and the new count.
+
 A change to a Nix file, to `flake.lock`, to `Cargo.lock`, or to
 `rust-toolchain.toml` also runs `nix flake check`. Section 4.4 of
 [CLAUDE.md](../../CLAUDE.md) states why.

@@ -258,6 +258,7 @@
   - [ADR 0173: A panel can write its legend values as whole numbers of at most three digits](contributor/adr/0173-a-panel-can-write-its-legend-values-as-whole-numbers-of-at-most-three-digits.md)
   - [ADR 0174: One sheet panel draws the table panel and the top panel, and its border holds the note of the hidden rows](contributor/adr/0174-one-sheet-panel-draws-the-table-panel-and-the-top-panel-and-its-border-holds-the-note-of-the-hidden-rows.md)
   - [ADR 0175: A test fails when a file of the repository holds a line of a conflict marker](contributor/adr/0175-a-test-fails-when-a-file-of-the-repository-holds-a-line-of-a-conflict-marker.md)
+  - [ADR 0176: The allocations of a frame have a budget that a test holds](contributor/adr/0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)
