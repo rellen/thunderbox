@@ -1078,7 +1078,6 @@ SCENES = {
             (0.5, "\t"),  # Select the strip panel memory.
             (0.5, "\t"),  # Select the grid panel cores.
             (0.5, "\t"),  # Select the chart of the network.
-            (0.5, "\t"),  # Select the table panel.
             (0.5, "\t"),  # Select the top panel, which lists the processes.
             (0.5, "\t"),  # Select the grid panel of the core charts.
             (0.6, "\t"),  # Return to the first panel.

@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [ADR 0177](0177-the-built-in-dashboard-shows-no-table-of-the-cores.md) |
 | Recorded | 2026-12-08 |
 | Source | new |
 | Code | the panel `the most recent rows for each core` in `crates/thunderbox/src/default.toml` |

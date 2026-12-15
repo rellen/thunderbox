@@ -66,19 +66,20 @@ async fn answer() -> Arc<Snapshot> {
 }
 
 /// The sysinfo data source attaches a label to each series of the signal
-/// `cpu.cores`. The table of the cores names each series with the pattern
-/// `C{{core}}`, so its names read `C0`, `C1`, and one name for each other core.
-/// The grid `cores` states no pattern on its target. Its names are the short
-/// names `0`, `1`, and one name for each other core. Its label part builds the
-/// text `C0`, `C1`, and the like from the label `core`.
+/// `cpu.cores`. The grid `cores` states no pattern on its target. Its names
+/// are the short names `0`, `1`, and one name for each other core. Its label
+/// part builds the text `C0`, `C1`, and the like from the label `core`.
 ///
 /// The store of that data source orders its names by the text, so a machine of
 /// ten cores or more once drew `C0, C1, C10, C11, C2`. It now draws the cores in
-/// the order of their position, and this test reads that order back for both
-/// panels. The grid takes the order of its cells from this order.
+/// the order of their position, and this test reads that order back. The grid
+/// takes the order of its cells from this order.
 ///
-/// The table of the cores states a pattern, and a pattern overwrites the name
-/// of a column. This test therefore covers a target that states one. The test
+/// The table of the cores stated the pattern `C{{core}}`, and this test read
+/// its names too. The table left the built-in dashboard (ADR 0177 in
+/// `docs/contributor/adr`), so no panel of the built-in dashboard states a
+/// pattern on the query `cpu.cores`. The tests of `legend.rs` in
+/// `thunderbox-core` cover a pattern. The test
 /// `a_target_of_the_sysinfo_data_source_that_states_no_pattern_keeps_the_short_name`
 /// in `thunderbox-dashboard` covers a target that states none.
 #[tokio::test]
@@ -106,18 +107,16 @@ async fn the_default_dashboard_names_each_core_by_its_position() {
         "The target of each interface names its series too. {network:?}"
     );
 
-    for (panel, prefix) in [(3, ""), (5, "C")] {
-        let cores = names(&snapshot, panel);
-        assert!(
-            !cores.is_empty(),
-            "The machine must report at least one core."
-        );
-        let expected: Vec<String> = (0..cores.len()).map(|n| format!("{prefix}{n}")).collect();
-        assert_eq!(
-            cores, expected,
-            "This panel names each series after its core, in the order of the position. Panel {panel}."
-        );
-    }
+    let cores = names(&snapshot, 3);
+    assert!(
+        !cores.is_empty(),
+        "The machine must report at least one core."
+    );
+    let expected: Vec<String> = (0..cores.len()).map(|n| n.to_string()).collect();
+    assert_eq!(
+        cores, expected,
+        "The grid cores names each series after its core, in the order of the position."
+    );
 }
 
 /// The panel `processes` reads the list of the processes of this machine. The
@@ -233,16 +232,17 @@ fn only_the_network_diverges_with_the_way_out_below_the_zero_line() {
     );
 }
 
-/// Two panels state the default gradient. The panel `cpu` colours its chart
-/// by the height of each cell. The table of the cores colours each number by
-/// its value. Each of the two states the range 0 to 100, so the last colour
-/// means a load near 100 percent. No other panel states a gradient. The grid
-/// `cores` states its gradient in its parts, and the next test reads them.
+/// One panel states the default gradient. The panel `cpu` colours its chart
+/// by the height of each cell. It states the range 0 to 100, so the last
+/// colour means a load near 100 percent. No other panel states a gradient. The
+/// grid `cores` states its gradient in its parts, and the next test reads them.
+/// The table of the cores also stated a gradient, and it left the built-in
+/// dashboard (ADR 0177 in `docs/contributor/adr`).
 #[test]
-fn the_panels_of_the_processor_and_of_the_cores_state_a_gradient_over_0_to_100() {
+fn the_panel_of_the_processor_states_a_gradient_over_0_to_100() {
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
-    let with_a_gradient = ["cpu", "the most recent rows for each core"];
+    let with_a_gradient = ["cpu"];
     for panel in &dashboard.panels {
         let stated = with_a_gradient.contains(&panel.title.as_str());
         let expected = stated.then(Gradient::default);
@@ -557,7 +557,7 @@ async fn each_panel_of_the_default_dashboard_stays_on_a_terminal_of_110_by_32_ce
     let dump = lines.join("\n");
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
-    assert_eq!(dashboard.panels.len(), 8, "The dashboard holds 8 panels.");
+    assert_eq!(dashboard.panels.len(), 7, "The dashboard holds 7 panels.");
     for panel in &dashboard.panels {
         assert!(
             dump.contains(&panel.title),
@@ -567,11 +567,38 @@ async fn each_panel_of_the_default_dashboard_stays_on_a_terminal_of_110_by_32_ce
     }
 }
 
+/// The third row of the grid holds the panel `processes` alone, at the whole
+/// width of the grid. The table of the cores stood at the left of that panel,
+/// and it left the built-in dashboard (ADR 0177 in `docs/contributor/adr`).
+#[test]
+fn the_panel_of_the_processes_holds_the_third_row_alone() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let third: Vec<(&str, thunderbox_core::GridPos)> = dashboard
+        .panels
+        .iter()
+        .filter(|panel| panel.grid.y == 13)
+        .map(|panel| (panel.title.as_str(), panel.grid))
+        .collect();
+    assert_eq!(
+        third,
+        [(
+            "processes",
+            thunderbox_core::GridPos {
+                x: 0,
+                y: 13,
+                w: 24,
+                h: 6
+            }
+        )],
+        "The panel processes must hold the whole third row."
+    );
+}
+
 /// The panel `processes` shows all five columns on the screen of the `app`
-/// scene, over the data source testdata. The panel holds 14 of 24 columns of the
-/// grid, so a column that does not fit would leave the panel at once. The
-/// columns `pid`, `cpu`, and `MemB` take a fixed width, and the columns `name`
-/// and `user` share the rest.
+/// scene, over the data source testdata. The panel holds all 24 columns of the
+/// grid. The columns `pid`, `cpu`, and `MemB` take a fixed width, and the
+/// columns `name` and `user` share the rest.
 #[tokio::test]
 async fn the_panel_of_the_processes_shows_its_five_columns_on_a_terminal_of_110_by_32_cells() {
     let lines = draw_with_cores(8).await;
@@ -580,8 +607,8 @@ async fn the_panel_of_the_processes_shows_its_five_columns_on_a_terminal_of_110_
         .iter()
         .position(|l| l.contains("processes"))
         .expect("The panel must keep its title.");
-    // The grid puts another panel beside this panel, so the test starts the
-    // header at the cell where the title of this panel starts.
+    // The test starts the header at the cell where the title of this panel
+    // starts. Another panel stood beside this panel before ADR 0177.
     let row: Vec<char> = lines[title].chars().collect();
     let start = row
         .windows("processes".len())
@@ -1879,29 +1906,6 @@ async fn the_panel_memory_writes_its_time_labels_in_the_line_of_its_axis_of_time
     assert!(
         rows[line + 1].starts_with('╰'),
         "The bottom border follows the line. {dump}"
-    );
-}
-
-/// The table of the cores keeps its whole time. The panel states a fixed width
-/// of 8 cells for the column time. A flex column shrinks to 4 cells when the
-/// table holds 16 cores, and it then cuts the time. ADR 0163 records the rule.
-#[tokio::test]
-async fn the_table_of_the_cores_shows_a_whole_time_when_the_machine_has_16_cores() {
-    let screen = draw_with_cores_and_width(16, 110).await;
-    let rows = rows_of_the_panel(&screen, "the most recent rows for each core");
-    let first = rows
-        .get(2)
-        .expect("The table must hold a first row of data.");
-    let chars: Vec<char> = first.chars().collect();
-    let whole_time = chars.windows(8).any(|w| {
-        w.iter().enumerate().all(|(i, c)| match i {
-            2 | 5 => *c == ':',
-            _ => c.is_ascii_digit(),
-        })
-    });
-    assert!(
-        whole_time,
-        "The first row of the table must hold a time of the form HH:MM:SS. {first:?}"
     );
 }
 

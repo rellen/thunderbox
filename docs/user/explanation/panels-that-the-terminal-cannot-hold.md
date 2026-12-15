@@ -45,9 +45,9 @@ panel. The two parts therefore always agree about which panels the renderer
 drops. No query therefore serves a panel that the screen cannot show.
 
 The saving appears only on a terminal that already hides part of the dashboard.
-The default dashboard holds 8 panels and 10 targets. It saves nothing on a
+The default dashboard holds 7 panels and 17 targets. It saves nothing on a
 terminal of 13 rows or more. On a terminal of 12 rows it drops the panels
-`memory`, `cores`, and `network`, and it saves 4 queries of 10. A program that
+`memory`, `cores`, and `network`, and it saves 11 queries of 17. A program that
 reports an area of no cells saves every query. A program that hides a dashboard behind a tab can
 report such an area.
 
