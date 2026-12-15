@@ -279,17 +279,31 @@ Each frame lies between the start and the end of a synchronized update. This
 is a mode of a terminal. The sequence `ESC [?2026h` starts it, and
 `ESC [?2026l` ends it. A terminal that knows the mode keeps the last complete
 screen, and it shows the new screen when the mode ends. A frame needs this
-rule because the standard output of Rust holds a buffer of 1024 bytes. A
-frame of 8,311 bytes therefore reaches the terminal in nine writes or more.
+rule because the standard output of Rust holds a buffer of 1024 bytes. The
+largest frame of the measurement below held 9,081 bytes, so it reached the
+terminal in nine writes or more.
 
 The type `SynchronizedUpdate` in `crates/thunderbox/src/main.rs` holds the
 rule. `begin` queues the start. `Drop` writes the end and flushes the writer.
 The end therefore reaches the terminal when a draw returns, when it returns an
 error, and when it panics. `draw_frame` makes the guard, so a wake that draws no frame
 writes no byte. The example `full_embed` holds a copy of the type, because the
-libraries hold no code that controls a terminal. On a panic, the hook of
-ratatui restores the terminal before the guard writes the end.
+libraries hold no code that controls a terminal. Its function `draw_wake`
+makes the guard only for a wake that draws a frame, and the loop of the example
+calls it. Four tests of the example call `draw_wake` too. They check a wake
+that draws a frame, a wake with no change, a draw that returns an error, and a
+draw that panics. On a panic, the hook of ratatui restores the terminal before
+the guard writes the end.
 [ADR 0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md) states the decision.
+
+The measurement ran the program for 10 seconds in a pseudo-terminal of 110 by
+32 cells. Before the change it wrote 37,957 bytes in 10 frames, with 0 starts
+and 0 ends, and its largest frame held 9,081 bytes. After the change it wrote
+36,228 bytes in 10 frames, with 10 starts and 10 ends, and its largest frame
+held 9,086 bytes. Each frame holds 16 more bytes. The data of a run also
+changes the size of each frame, so the two largest frames differ by 5 bytes
+and not by 16. Nobody measured a half frame on a screen, so the fault is
+inferred.
 
 ### A signal stops the loop
 
@@ -305,13 +319,6 @@ kind ends the process at once. The example `full_embed` holds no such handler,
 because a signal belongs to the process of the program that embeds the crate.
 [ADR 0151](adr/0151-the-program-restores-the-terminal-when-a-signal-stops-it.md)
 states the decision.
-
-The measurement ran the program for 10 seconds in a pseudo-terminal of 110 by
-32 cells. Before the change it wrote 37,957 bytes in 10 frames, with 0 starts
-and 0 ends. After the change it wrote 36,228 bytes in 10 frames, with 10 starts
-and 10 ends. Each frame holds 16 more bytes, and the data of a run changes the
-total by more than that. Nobody measured a half frame on a screen, so the
-fault is inferred.
 
 ### 5.2 The clock of the refreshes
 

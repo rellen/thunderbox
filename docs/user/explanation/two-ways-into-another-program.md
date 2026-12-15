@@ -197,7 +197,8 @@ A terminal that does not know the mode ignores both sequences.
 
 The program `thunderbox` and the example `full_embed` hold a small guard type
 that writes the two sequences. A program that embeds the whole dashboard copies
-that guard from `full_embed`. The example `panel_embed` does not use the mode,
+that guard from `full_embed`. It also copies the function `draw_wake`, which
+makes the guard only for a wake that draws a frame. The example `panel_embed` does not use the mode,
 because it is the smallest example.
 [ADR 0101](../../contributor/adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md)
 states the decision.

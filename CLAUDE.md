@@ -994,6 +994,18 @@ of the branch:
 git diff the-branch origin/main
 ```
 
+### 7.1 A line of a conflict marker
+
+A rebase can stop at a conflict, and git then writes marker lines into a file.
+Remove each marker line before you continue the rebase. The test
+`the_repository_holds_no_line_of_a_conflict_marker` in
+`crates/xtask/src/conflicts.rs` fails when a file of the repository still holds
+one. It names the file and the line. ADR 0175 in `docs/contributor/adr` records
+the decision.
+
+The test also reads a file that git does not track. Remove a file that a tool
+of a merge leaves behind, such as a file that ends in `.orig`.
+
 ---
 
 ## 8. Each feature holds its documentation
