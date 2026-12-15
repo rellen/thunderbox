@@ -101,6 +101,7 @@ import sys
 import tempfile
 import termios
 import time
+import tomllib
 
 # The dashboard that the two scenes of the stack draw.
 #
@@ -279,36 +280,33 @@ expr = "sine"
 
 
 # The dashboard of the app scene. It is the dashboard inside the program, with
-# the data source testdata in place of sysinfo. The source `cores` holds four
-# series, so the table of the cores shows four rows. The source `grid` holds
-# eight series. The grid `core charts` and the grid `cores` both name their
-# target `load`, so both read that source and show two columns. A grid takes the
-# fewest columns that show every cell, and four cells would stand in one column.
-# testdata answers the queries `cpu.cores` and `temperature.cores` with one
-# series for each core, and it names each series with the label `core`, as
-# sysinfo does. The query `processes` needs no change, because testdata answers
-# it with a list of invented processes in the shape of the list of sysinfo.
-# The queries of the panel memory need no change either, because testdata
-# answers each of them with an invented series (ADR 0144). The function `main`
-# checks that the result reads no data of this machine.
+# the data source testdata in place of sysinfo. The file app_scene.toml holds
+# the changes, and the test of the allocations of a frame reads the same file.
+# The function `main` checks that the result reads no data of this machine.
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_DASHBOARD = (
-    pathlib.Path(__file__).resolve().parent.parent
-    / "crates" / "thunderbox" / "src" / "default.toml"
+    ROOT / "crates" / "thunderbox" / "src" / "default.toml"
 ).read_text(encoding="utf-8")
-APP_DASHBOARD = (
-    DEFAULT_DASHBOARD.replace(
-        '[source.machine]\nkind = "sysinfo"',
-        '[source.machine]\nkind = "testdata"\n\n'
-        '[source.cores]\nkind = "testdata"\nseed = 7\nseries = 4\n\n'
-        '[source.grid]\nkind = "testdata"\nseed = 7\nseries = 8',
-    )
-    .replace('name = "load"\nsource = "machine"', 'name = "load"\nsource = "grid"')
-    .replace('name = "heat"\nsource = "machine"', 'name = "heat"\nsource = "grid"')
-    .replace('source = "machine"\nexpr = "cpu.cores"', 'source = "cores"\nexpr = "cpu.cores"')
-    .replace('expr = "cpu"', 'expr = "random_walk"')
-    .replace('expr = "network.rx"', 'expr = "ramp"')
-    .replace('expr = "network.tx"', 'expr = "sine"')
-)
+APP_SCENE = ROOT / "crates" / "thunderbox-dashboard" / "tests" / "app_scene.toml"
+
+
+def apply_changes(text, path):
+    """Return the text after each change of the file at `path`.
+
+    Each table of the list `replace` replaces each place of its text `from`
+    with its text `to`. The function stops the script when a text `from` is
+    not in the text, because the dashboard then changed under the file.
+    """
+    with path.open("rb") as file:
+        changes = tomllib.load(file)["replace"]
+    for change in changes:
+        if change["from"] not in text:
+            sys.exit(f"{path}: the text {change['from']!r} is not in the dashboard.")
+        text = text.replace(change["from"], change["to"])
+    return text
+
+
+APP_DASHBOARD = apply_changes(DEFAULT_DASHBOARD, APP_SCENE)
 
 # The dashboard of the grid scene. It is the dashboard of the how-to guide
 # `Show one row of small charts for each core`, with the data source testdata in

@@ -1795,6 +1795,7 @@ dependencies = [
  "thunderbox-source-testdata",
  "thunderbox-widgets",
  "tokio",
+ "toml",
  "tz-rs",
 ]
 

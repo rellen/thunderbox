@@ -25,6 +25,9 @@ thunderbox-source-sysinfo = { workspace = true }
 thunderbox-source-testdata = { workspace = true }
 ratatui = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync"] }
+# The test of the allocations of a frame reads the file `tests/app_scene.toml`.
+# `thunderbox-core` already uses `toml`, so the lock file holds no new package.
+toml = { workspace = true }
 
 # The example holds the decision to draw a frame. A program that embeds
 # thunderbox copies that decision, so the tests of the example must run.

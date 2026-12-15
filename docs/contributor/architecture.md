@@ -159,7 +159,7 @@ records govern that way:
 | the jobs of one set | [0030](adr/0030-a-set-of-queries-holds-one-job-for-each-panel.md), [0045](adr/0045-the-panels-of-one-set-of-queries-run-at-the-same-time.md) |
 | the tests of that way | [0032](adr/0032-each-rule-of-the-path-of-an-area-holds-a-test.md) |
 | the input unit of a target | [0098](adr/0098-a-target-can-state-an-input-unit.md), [0099](adr/0099-a-target-can-state-an-input-unit-of-bits.md) |
-| the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md), [0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md), [0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md) |
+| the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md), [0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md), [0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md), [0176](adr/0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md) |
 | the clock of the refreshes | [0114](adr/0114-a-refresh-follows-a-fixed-clock.md), [0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md) |
 
 ### 5.1 Facts of a frame
@@ -274,6 +274,53 @@ delay was shorter than 200 milliseconds:
 |---|---|---|
 | the key `Tab` | 3.4 milliseconds | 17.2 milliseconds |
 | a change of the window size | 4.7 milliseconds | 17.4 milliseconds |
+
+Each frame of the panels has a budget of allocations. An allocation is one
+request for memory on the heap. The heap is the memory that a program asks for
+while it runs. The test file `crates/thunderbox-dashboard/tests/allocations.rs`
+installs an allocator that counts each request. It counts the allocations of
+one call of `DashboardView::render`, and the count of each frame must equal its
+budget. A count above the budget returns an error, and so does a count below
+it. The test counts three frames:
+
+| frame | area of the panels | allocations | bytes, release 1.100.1 | bytes, release 1.88.0 |
+|---|---|---|---|---|
+| the scene `app` on 110 by 32 cells | 110 by 30 cells | 8,481 | 1,624,375 | 1,624,447 |
+| the scene `app` on 200 by 60 cells | 200 by 58 cells | 15,406 | 4,107,971 | 4,108,043 |
+| a panel of each kind on 110 by 32 cells | 110 by 30 cells | 3,521 | 631,059 | 634,299 |
+
+The method of the test:
+
+- The test builds the dashboard of the scene `app` from
+  `crates/thunderbox/src/default.toml` and the changes in
+  `crates/thunderbox-dashboard/tests/app_scene.toml`.
+  `scripts/record-demo.py` reads the same two files. The test also fixes the
+  window, because the data of testdata follows the window.
+- The test waits for the answers of the area of the panels. It then draws
+  the view that the program draws, with the title padding and the marker of
+  the dashboard.
+- It draws each frame three times. The first draw of a new view gives a
+  different count on each run, so the test counts the second draw. The third
+  draw must give the same count.
+- The allocator counts on the thread of the draw alone. The data sources
+  answer on other threads.
+- Each panel must stand on the screen and show data. A panel that shows
+  `loading…`, `no data`, or an error makes fewer allocations.
+
+The test does not count the title bar, the row of the variables, the status
+row, or the bytes that ratatui writes to the terminal. It counts no time,
+because a time changes with the machine. The bytes change with the release, so
+the test holds no budget of bytes.
+
+The counts of the table come from macOS arm64. A debug build and a release
+build gave the same counts, and so did the two releases. The bytes of the
+table come from the debug build. The workflow run 49656995251 then passed the
+same three budgets on Linux x86_64 and on macOS, with both releases. The plain view of `DashboardView::new` has no
+title padding and no marker. On the same Mac, it makes 8,240 and 15,189
+allocations for the two frames of the scene `app`. The author of the request measured
+the same two counts on Linux x86_64.
+[ADR 0176](adr/0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md)
+states the decision.
 
 Each frame lies between the start and the end of a synchronized update. This
 is a mode of a terminal. The sequence `ESC [?2026h` starts it, and
