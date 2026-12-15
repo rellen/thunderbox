@@ -56,6 +56,9 @@ use std::io::{self, Write};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ratatui::Frame;
+use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::crossterm::queue;
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
@@ -280,6 +283,41 @@ fn must_draw(last: Option<&Facts<'_>>, now: &Facts<'_>) -> bool {
     last != Some(now)
 }
 
+/// Draws a frame when the wake must draw one, and returns `true` when it drew.
+///
+/// The frame lies between the start and the end of a synchronized update. The
+/// function makes the guard only after [`must_draw`] returns `true`, so a wake
+/// that draws no frame writes no byte. The program gives `io::stdout()` as
+/// `writer`. That handle shares one buffer with the backend of the terminal,
+/// so the bytes keep their order. ADR 0101 in `docs/contributor/adr` records
+/// the decision.
+///
+/// The loop of the program calls this function, and the tests call it too.
+/// The function `draw` writes the cells of the frame. After a frame, `last`
+/// holds the facts of that frame.
+///
+/// # Errors
+///
+/// Returns an error when the writer cannot take the start, and when the draw
+/// returns an error. After an error of the draw, the end of the update still
+/// reaches the writer.
+fn draw_wake<W: Write, T: Write>(
+    writer: W,
+    terminal: &mut Terminal<CrosstermBackend<T>>,
+    last: &mut Option<Facts<'static>>,
+    facts: Facts<'_>,
+    draw: impl FnOnce(&mut Frame<'_>, &Facts<'_>),
+) -> io::Result<bool> {
+    if !must_draw(last.as_ref(), &facts) {
+        return Ok(false);
+    }
+    let update = SynchronizedUpdate::begin(writer)?;
+    terminal.draw(|frame| draw(frame, &facts))?;
+    drop(update);
+    *last = Some(facts.into_owned());
+    Ok(true)
+}
+
 /// Reads the events that wait, and returns them.
 ///
 /// The function asks `poll` whether an event waits, and it passes the time
@@ -352,17 +390,18 @@ async fn run() -> io::Result<()> {
                 own_message,
                 variables: Cow::Borrowed(dash.variables()),
             };
-            if must_draw(last.as_ref(), &facts) {
-                // The runtime holds the dashboard, and the program borrows it.
-                // The frame needs no copy of the dashboard.
-                let dashboard = dash.dashboard();
-                // A dashboard that declares no variable draws no row for one.
-                let variable_height = u16::from(!facts.variables.is_empty());
-
-                // The frame lies between the start and the end of a synchronized
-                // update. A wake that draws no frame writes no byte.
-                let update = SynchronizedUpdate::begin(io::stdout())?;
-                terminal.draw(|frame| {
+            // The runtime holds the dashboard, and the program borrows it.
+            // The frame needs no copy of the dashboard.
+            let dashboard = dash.dashboard();
+            draw_wake(
+                io::stdout(),
+                &mut terminal,
+                &mut last,
+                facts,
+                |frame, facts| {
+                    // A dashboard that declares no variable draws no row for
+                    // one.
+                    let variable_height = u16::from(!facts.variables.is_empty());
                     let [top, row, middle, bottom] = Layout::vertical([
                         Constraint::Length(3),
                         Constraint::Length(variable_height),
@@ -396,10 +435,8 @@ async fn run() -> io::Result<()> {
                         Paragraph::new(keys_text(snapshot.full_screen.is_some())),
                         bottom,
                     );
-                })?;
-                drop(update);
-                last = Some(facts.into_owned());
-            }
+                },
+            )?;
         }
 
         // The program reports the whole area that thunderbox holds. thunderbox
@@ -530,10 +567,14 @@ async fn run() -> io::Result<()> {
 mod tests {
     /// What a writer of the tests holds: the bytes, and the bytes that a flush
     /// has already passed on.
+    ///
+    /// When `fail_next` is `true`, the next write returns an error, and the
+    /// writes after it work again.
     #[derive(Default)]
     struct Record {
         bytes: Vec<u8>,
         flushed: usize,
+        fail_next: bool,
     }
 
     /// A writer that many owners share, so a test can write a draw and a guard
@@ -543,7 +584,12 @@ mod tests {
 
     impl Write for Shared {
         fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-            self.0.borrow_mut().bytes.extend_from_slice(buffer);
+            let mut record = self.0.borrow_mut();
+            if record.fail_next {
+                record.fail_next = false;
+                return Err(io::Error::other("The test writer returns an error once."));
+            }
+            record.bytes.extend_from_slice(buffer);
             Ok(buffer.len())
         }
 
@@ -641,6 +687,162 @@ mod tests {
     }
 
     use super::*;
+    use ratatui::layout::Rect;
+    use ratatui::{TerminalOptions, Viewport};
+
+    /// Returns a terminal of 20 by 4 cells that writes into `shared`.
+    ///
+    /// The viewport has a fixed area, so the terminal never asks a real
+    /// terminal for its size.
+    fn terminal_of(shared: &Shared) -> Terminal<CrosstermBackend<Shared>> {
+        Terminal::with_options(
+            CrosstermBackend::new(shared.clone()),
+            TerminalOptions {
+                viewport: Viewport::Fixed(Rect::new(0, 0, 20, 4)),
+            },
+        )
+        .expect("A terminal with a fixed area must need no real terminal.")
+    }
+
+    /// Writes the word `frame` into the cells of a frame.
+    fn draw_word(frame: &mut Frame<'_>, _: &Facts<'_>) {
+        frame.render_widget(Paragraph::new("frame"), frame.area());
+    }
+
+    /// Returns `true` when `needle` lies inside `haystack`.
+    fn holds(haystack: &[u8], needle: &[u8]) -> bool {
+        haystack
+            .windows(needle.len())
+            .any(|window| window == needle)
+    }
+
+    #[test]
+    fn a_wake_that_draws_writes_the_frame_between_the_start_and_the_end() {
+        let shared = Shared::default();
+        let mut terminal = terminal_of(&shared);
+        let variables = Variables::default();
+        let mut last = None;
+        let drew = draw_wake(
+            shared.clone(),
+            &mut terminal,
+            &mut last,
+            facts(&variables),
+            draw_word,
+        )
+        .expect("The draw must work.");
+        assert!(drew, "The first wake must draw a frame.");
+        assert!(last.is_some(), "The wake must keep the facts of its frame.");
+        let record = shared.0.borrow();
+        assert!(
+            record.bytes.starts_with(START),
+            "The start must come before the frame."
+        );
+        assert!(
+            holds(&record.bytes, b"frame"),
+            "The bytes must hold the frame."
+        );
+        assert!(
+            record.bytes.ends_with(END),
+            "The end must come after the frame."
+        );
+        assert_eq!(
+            record.flushed,
+            record.bytes.len(),
+            "The end must reach the terminal."
+        );
+    }
+
+    #[test]
+    fn a_wake_with_no_change_writes_no_byte() {
+        let shared = Shared::default();
+        let mut terminal = terminal_of(&shared);
+        let variables = Variables::default();
+        let mut last = Some(facts(&variables).into_owned());
+        let drew = draw_wake(
+            shared.clone(),
+            &mut terminal,
+            &mut last,
+            facts(&variables),
+            draw_word,
+        )
+        .expect("A wake that draws nothing must work.");
+        assert!(!drew, "A wake with the same facts must draw no frame.");
+        assert!(
+            shared.0.borrow().bytes.is_empty(),
+            "A wake that draws no frame must write no byte."
+        );
+    }
+
+    #[test]
+    fn a_wake_whose_draw_returns_an_error_writes_the_end() {
+        let shared = Shared::default();
+        let mut terminal = terminal_of(&shared);
+        let variables = Variables::default();
+        let mut last = None;
+        let fail = shared.clone();
+        let result = draw_wake(
+            shared.clone(),
+            &mut terminal,
+            &mut last,
+            facts(&variables),
+            |frame, facts| {
+                draw_word(frame, facts);
+                // The first write of the cells then returns an error.
+                fail.0.borrow_mut().fail_next = true;
+            },
+        );
+        assert!(result.is_err(), "The draw must return its error.");
+        assert!(
+            last.is_none(),
+            "A draw that returns an error must keep no facts."
+        );
+        let record = shared.0.borrow();
+        assert!(
+            record.bytes.starts_with(START),
+            "The start must come before the draw."
+        );
+        assert!(
+            record.bytes.ends_with(END),
+            "The end must follow a draw that returns an error."
+        );
+        assert_eq!(
+            record.flushed,
+            record.bytes.len(),
+            "The end must reach the terminal after an error."
+        );
+    }
+
+    #[test]
+    fn a_wake_whose_draw_panics_writes_the_end() {
+        let shared = Shared::default();
+        let mut terminal = terminal_of(&shared);
+        let variables = Variables::default();
+        let mut last = None;
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            draw_wake(
+                shared.clone(),
+                &mut terminal,
+                &mut last,
+                facts(&variables),
+                |_, _| panic!("The draw panics on purpose."),
+            )
+        }));
+        assert!(outcome.is_err(), "The draw must panic.");
+        let record = shared.0.borrow();
+        assert!(
+            record.bytes.starts_with(START),
+            "The start must come before the draw."
+        );
+        assert!(
+            record.bytes.ends_with(END),
+            "The end must follow a draw that panics."
+        );
+        assert_eq!(
+            record.flushed,
+            record.bytes.len(),
+            "The end must reach the terminal after a panic."
+        );
+    }
 
     /// Returns the facts of a wake with no change.
     fn facts(variables: &Variables) -> Facts<'_> {

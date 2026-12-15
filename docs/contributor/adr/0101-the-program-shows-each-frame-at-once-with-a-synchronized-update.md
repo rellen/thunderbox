@@ -5,8 +5,8 @@
 | Status | Accepted |
 | Recorded | 2026-11-30 |
 | Source | new |
-| Code | `crates/thunderbox/src/main.rs`, the type `SynchronizedUpdate` and the function `draw_frame`, and `crates/thunderbox-dashboard/examples/full_embed.rs`, the copy of that type |
-| Tests | `the_guard_writes_the_start_before_the_draw_and_the_end_after_it`, `the_guard_flushes_the_writer_when_the_draw_returns`, `the_guard_writes_the_end_when_the_draw_returns_an_error`, and `the_guard_writes_the_end_when_the_draw_panics` (in `main.rs` and in `full_embed`), `each_frame_of_an_idle_dashboard_lies_inside_a_synchronized_update`, `the_frame_of_a_burst_of_three_keys_lies_inside_a_synchronized_update`, `a_dashboard_that_never_refreshes_writes_no_start_of_an_update_while_nobody_acts` |
+| Code | `crates/thunderbox/src/main.rs`, the type `SynchronizedUpdate` and the function `draw_frame`, and `crates/thunderbox-dashboard/examples/full_embed.rs`, the copy of that type and the function `draw_wake` |
+| Tests | `the_guard_writes_the_start_before_the_draw_and_the_end_after_it`, `the_guard_flushes_the_writer_when_the_draw_returns`, `the_guard_writes_the_end_when_the_draw_returns_an_error`, and `the_guard_writes_the_end_when_the_draw_panics` (in `main.rs` and in `full_embed`), `each_frame_of_an_idle_dashboard_lies_inside_a_synchronized_update`, `the_frame_of_a_burst_of_three_keys_lies_inside_a_synchronized_update`, `a_dashboard_that_never_refreshes_writes_no_start_of_an_update_while_nobody_acts`, `a_wake_that_draws_writes_the_frame_between_the_start_and_the_end`, `a_wake_with_no_change_writes_no_byte`, `a_wake_whose_draw_returns_an_error_writes_the_end`, and `a_wake_whose_draw_panics_writes_the_end` (in `full_embed`) |
 | Related | [ADR 0094](0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [ADR 0071](0071-the-program-draws-only-on-a-terminal.md) |
 
 ## Context
@@ -16,7 +16,7 @@ the loop of the program. ADR 0094 states both terms.
 
 Before this decision, `draw_frame` called `terminal.draw` and nothing else. The
 loop of `full_embed` did the same. The standard output of Rust holds a buffer
-of 1024 bytes, so a frame of 8,311 bytes reaches the terminal in nine writes or
+of 1024 bytes, so a frame of 9,081 bytes reaches the terminal in nine writes or
 more. A terminal can draw the bytes of each write as they arrive. It can then
 show the top of the new frame over the lower part of the old one.
 
@@ -84,8 +84,9 @@ Three traps shaped the code:
   guard cover the return, the error, and the panic of a draw that a test
   supplies. A change that moves the guard of `draw_frame` after its first `?`
   therefore passes every test.
-- A program that embeds the dashboard copies the guard of `full_embed`. A
-  change to one copy must reach the other copy.
+- A program that embeds the dashboard copies the guard of `full_embed`, and
+  the function `draw_wake` that makes it. A change to one copy of the guard
+  must reach the other copy.
 - No picture changes. agg 1.9.0 wrote GIF files with the same bytes from two
   casts, one with the two sequences around each frame and one without them.
   agg ignores the mode, so every scene draws the same screen.
@@ -120,6 +121,32 @@ The test of the rules of section 4.3 of `CLAUDE.md` gave these results:
 | skip the end while the thread panics | the guard test of the panic |
 
 The same changes to the copy in `full_embed` failed the same guard tests.
+
+## Correction of 2026-12-16
+
+The first form of this record held two faults:
+
+- The context named a frame of 8,311 bytes. No measurement of this record
+  holds that number. The largest frame of the table above holds 9,081 bytes,
+  so the context now names that frame.
+- No test reached the line of the loop of `full_embed` that made the guard. A
+  change that deleted that line passed every test. The loop now calls the
+  function `draw_wake`, which compares the facts and makes the guard. Four
+  tests of the example call that function with a writer of the test and a
+  terminal with a fixed area.
+
+The test of the rules of section 4.3 of `CLAUDE.md` gave these results for
+`draw_wake`:
+
+| change | tests that failed |
+|---|---|
+| delete the start | `a_wake_that_draws_writes_the_frame_between_the_start_and_the_end`, `a_wake_whose_draw_returns_an_error_writes_the_end`, and `a_wake_whose_draw_panics_writes_the_end` |
+| write the start before the comparison of the facts | `a_wake_with_no_change_writes_no_byte` |
+| forget the guard when the draw returns an error | `a_wake_whose_draw_returns_an_error_writes_the_end` |
+| end the update only after the draw returns | `a_wake_whose_draw_panics_writes_the_end` |
+
+The line of the loop that calls `draw_wake` with `io::stdout()` is still a
+line that no test reaches.
 
 A probe in release 1.100.0 showed the order of a panic. The hook ran first. The
 panic message followed. The guard dropped after that, and `catch_unwind`

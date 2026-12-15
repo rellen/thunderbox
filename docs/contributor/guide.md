@@ -123,6 +123,9 @@ A test that passes states nothing by itself. Take each rule that the change
 adds out of the code, run `cargo test --no-fail-fast`, and read which tests
 fail. Section 4.3 of [CLAUDE.md](../../CLAUDE.md) states that step.
 
+`cargo test` also fails when a file of the repository holds a line of a
+conflict marker. Section 7.1 of [CLAUDE.md](../../CLAUDE.md) states the rule.
+
 A change to a Nix file, to `flake.lock`, to `Cargo.lock`, or to
 `rust-toolchain.toml` also runs `nix flake check`. Section 4.4 of
 [CLAUDE.md](../../CLAUDE.md) states why.
