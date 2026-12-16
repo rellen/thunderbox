@@ -1,0 +1,28 @@
+# The three mutants of ADR 0186 in docs/contributor/adr. Each mutant gives one
+# of the three results of scripts/mutate.py. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0186-three-results.toml
+#
+# The file states no command, so the script runs `cargo nextest run --workspace`.
+
+[[mutant]]
+rule = "the limits of a panel apply only when the top is above the bottom"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "if high > low"
+replace = "if high >= low"
+
+[[mutant]]
+rule = "the axis takes two bounds"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "plot.y_bounds = [low, high];"
+replace = "plot.y_bounds = [low, high, low];"
+expect = "unviable"
+reason = "An array of three values does not compile where the code needs two. Cargo returns 101, as it does for a test that fails."
+
+[[mutant]]
+rule = "a comment holds no rule"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "// The panel draws inside the buffer only."
+replace = "// The panel draws inside the buffer alone."
+expect = "missed"
+reason = "The compiler ignores a comment, so each test passes."

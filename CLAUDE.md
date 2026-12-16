@@ -416,6 +416,7 @@ Run all of these before you commit:
 python3 scripts/ste-lint.py --selftest
 python3 scripts/ste-lint.py
 python3 scripts/measure.py --selftest
+python3 scripts/mutate.py --selftest
 cargo fmt --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo nextest run --workspace
@@ -425,16 +426,18 @@ cargo xtask site check
 cargo xtask site build
 ```
 
-`.github/workflows/checks.yml` runs these ten checks in the newest job, and it
+`.github/workflows/checks.yml` runs these eleven checks in the newest job, and it
 runs them in this order. Section 4.1 states the oldest job. The two commands of
 `scripts/ste-lint.py` come first, so one fault in one Markdown file ends the
 run before the workflow compiles anything. The third command runs the self test
 of the tool that measures the frames and the processor time of the program.
-The tool needs no build, so it also runs before the workflow compiles anything.
 Section 5.1 of `docs/contributor/architecture.md` names the tool, and ADR 0183
-in `docs/contributor/adr` records the decision. The workflow sets
-`RUSTDOCFLAGS` for every step, so the command `cargo doc --no-deps` there
-carries no such prefix.
+in `docs/contributor/adr` records the decision. The fourth command runs the
+self test of the tool that takes each rule out of the code. Section 4.3 names
+that tool, and ADR 0186 in `docs/contributor/adr` records the decision. Neither
+tool needs a build, so both run before the workflow compiles anything. The
+workflow sets `RUSTDOCFLAGS` for every step, so the command
+`cargo doc --no-deps` there carries no such prefix.
 
 nextest is a test runner that another project publishes. It runs each test in a
 process of its own. `.config/nextest.toml` gives each test a limit of time, and
@@ -492,7 +495,7 @@ ADR 0095 in `docs/contributor/adr` records the decision.
 
 The workflow runs a matrix of the operating system and the release, so each run
 holds four jobs. Each operating system gets a newest job and an oldest job. The
-newest job runs the ten commands above. The oldest job installs the oldest
+newest job runs the eleven commands above. The oldest job installs the oldest
 release, and it runs these three commands and nothing else:
 
 ```
@@ -573,6 +576,25 @@ Take this step for each rule that a change adds:
    change will break.
 4. Put the rule back.
 
+The script `scripts/mutate.py` takes these four steps for you. A mutant is a
+copy of the code with one exact change, and a file of mutants lists them. Write
+one mutant for each rule: the file, the exact text, and the text that replaces
+it. The script applies each mutant to a copy of the repository under
+`target/mutate`, and it never writes a file of the main tree. It runs
+`cargo nextest run --workspace` for each mutant. It then reports the tests
+that failed, and a result such as caught, missed, or unviable. Put the file of
+mutants of a record in `docs/contributor/mutants`, and name the file in the
+field `Tests` of the record:
+
+```
+python3 scripts/mutate.py docs/contributor/mutants/0186-three-results.toml
+```
+
+The script runs no doctest by default. Read the result of each missed mutant
+yourself, because a mutant can change no result of the program. The text at
+the start of the script states each option and each exit code. ADR 0186 in
+`docs/contributor/adr` records the decision.
+
 This project found three faults with that step. No reader found one of them in
 the code alone. Two of the three were tests that this project had just written,
 and each one passed while it held nothing. One drove no clock, so no set of
@@ -595,7 +617,7 @@ section 4.
 installs the program. ADR 0055 and ADR 0056 record the decisions of the flake.
 
 `nix develop` starts the shell. The flake reads the release of Rust from
-`rust-toolchain.toml`, so the ten commands above then run with the newest
+`rust-toolchain.toml`, so the eleven commands above then run with the newest
 release. A machine that holds no rustup otherwise runs them with another
 release, and it reports nothing.
 
