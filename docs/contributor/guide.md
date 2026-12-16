@@ -119,11 +119,19 @@ commit. The newest job of the workflow `checks` runs the same commands in the
 same order. It runs the last two commands on Linux alone. The oldest job runs
 the tests with the oldest release.
 
+The command `cargo nextest run --workspace` runs the tests. nextest is a test
+runner that the shell of the flake holds. It stops a test that runs longer than
+its limit of time, and it names that test. A machine that holds no nextest runs
+`cargo test --no-fail-fast` in its place. Section 4 of
+[CLAUDE.md](../../CLAUDE.md) states both commands, and
+[ADR 0184](adr/0184-each-test-and-each-step-of-the-workflow-has-a-limit-of-time.md)
+records each limit.
+
 A test that passes states nothing by itself. Take each rule that the change
-adds out of the code, run `cargo test --no-fail-fast`, and read which tests
+adds out of the code, run `cargo nextest run --workspace`, and read which tests
 fail. Section 4.3 of [CLAUDE.md](../../CLAUDE.md) states that step.
 
-`cargo test` also fails when a file of the repository holds a line of a
+The tests also fail when a file of the repository holds a line of a
 conflict marker. Section 7.1 of [CLAUDE.md](../../CLAUDE.md) states the rule.
 
 The test file `crates/thunderbox-dashboard/tests/allocations.rs` holds a

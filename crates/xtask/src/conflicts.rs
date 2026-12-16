@@ -6,8 +6,8 @@
 //! One marker line reached `main` in `docs/contributor/adr/README.md`, and
 //! every check passed.
 //!
-//! The test reads each file under the root of the repository. It is part of
-//! `cargo test`, so each job of the workflow runs it, and each run of
+//! The test reads each file under the root of the repository. It is a test of
+//! the crate `xtask`, so each job of the workflow runs it, and each run of
 //! `nix flake check` runs it too. ADR 0175 in `docs/contributor/adr` records
 //! the decision.
 

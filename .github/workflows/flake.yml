@@ -52,10 +52,16 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
 
       # The action installs Nix, and it turns the sandbox on. The sandbox keeps
       # a build away from the network and from the files of the machine.
+      #
+      # The slowest time of this step was 4 seconds, and the slowest time of
+      # the step above was 5 seconds. Each of the two takes 5 minutes, as each
+      # short step of checks.yml does.
       - uses: cachix/install-nix-action@v32
+        timeout-minutes: 5
 
       # The command builds each check of flake.nix. The first check is the
       # package, and the build of the package runs `cargo test` for the whole
@@ -63,5 +69,12 @@ jobs:
       #
       # `-L` writes the output of each build, so a test that fails shows its
       # text in the log of this step.
+      #
+      # The build of the package runs `cargo test`, and not nextest, so no
+      # test of this step has a limit of its own. The limit of this step stops
+      # a test that hangs. The slowest step of 16 runs that passed took 237
+      # seconds, so 15 minutes is 3.8 times that step. ADR 0184 in
+      # docs/contributor/adr records the decision.
       - name: Build the package and the shell, and run the tests
+        timeout-minutes: 15
         run: nix flake check -L

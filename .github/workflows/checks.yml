@@ -20,6 +20,12 @@
 # on Linux cancels the macOS jobs. GitHub rounds the time of each job up to a
 # whole minute, and each job installs the toolchain again.
 #
+# Each step that runs a command holds a limit of time, and each test holds a
+# limit too. `.config/nextest.toml` holds the limit of a test. A test that
+# hangs, which means that it never ends, then stops at its limit, and the log
+# names it. ADR 0184 in docs/contributor/adr records each limit and the time
+# that it covers.
+#
 # The workflow also publishes the documentation site from main. CLAUDE.md
 # section 9 holds the rules of the site.
 name: checks
@@ -58,12 +64,16 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         rust: [newest, oldest]
-    # The default limit is 360 minutes. A job that hangs would cost 6 hours.
-    # macOS needs the larger part of this limit, because the `prometheus`
-    # feature pulls in a dependency that builds C source.
+    # The default limit of a job is 360 minutes. A job that hangs would then
+    # cost 6 hours. The slowest job of 74 runs that passed took 6.9 minutes,
+    # so this limit is 4.3 times that job. Each step also holds a smaller limit
+    # of its own. A step takes 5 minutes, unless its comment states another
+    # limit. 5 minutes is at least 3 times the slowest time of each step that
+    # takes it.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
 
       # The newest job. rust-toolchain.toml names the release, the profile, and
       # the components. This command reads that file, and it installs what the
@@ -73,6 +83,7 @@ jobs:
       # installs rustup on the macOS runner, and an update there is wrong.
       - name: Install the toolchain that rust-toolchain.toml names
         if: matrix.rust == 'newest'
+        timeout-minutes: 5
         run: rustup toolchain install --no-self-update
 
       # The oldest job. The workspace declares `rust-version = "1.88"`. Cargo
@@ -90,6 +101,7 @@ jobs:
       # guard the job could pass on the newest release and prove nothing.
       - name: Install the release that Cargo.toml declares
         if: matrix.rust == 'oldest'
+        timeout-minutes: 5
         run: |
           set -eu
           declared=$(grep -m1 '^rust-version = ' Cargo.toml | cut -d'"' -f2)
@@ -109,21 +121,47 @@ jobs:
       # gives each job a key of its own. The action reads the release of the
       # compiler for that key, so the steps above come first.
       - uses: Swatinem/rust-cache@v2
+        timeout-minutes: 5
+
+      # nextest runs the tests of both jobs. The action runs a script of
+      # another project, so this step names a whole commit of 40 characters,
+      # and the comment names the tag of that commit. A tag can move to another
+      # commit, and a commit cannot change. The step also names one release of
+      # nextest. The shell of flake.nix takes nextest from the nixpkgs that
+      # flake.lock pins, and that release is the same today. ADR 0184 in
+      # docs/contributor/adr states what a difference between the two means.
+      - name: Install nextest
+        timeout-minutes: 5
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: cargo-nextest@0.9.151
 
       # The three steps below belong to the oldest job. `cargo check` compiles
       # each example and each test target, and it runs no test. The two test
       # steps then run the tests. `--locked` makes Cargo return an error when
       # Cargo.lock is not current.
+      #
+      # nextest runs the cargo of the oldest release, because the step above
+      # wrote `RUSTUP_TOOLCHAIN` to `GITHUB_ENV`. nextest runs no doctest, so
+      # the last step runs each doctest one time.
       - name: Check that the oldest release compiles the workspace
         if: matrix.rust == 'oldest'
+        # The slowest time of this step was 93 seconds, on macOS. 5 minutes is
+        # 3.2 times that time.
+        timeout-minutes: 5
         run: cargo check --locked --workspace --all-features --all-targets
 
       - name: Run the tests with the oldest release
         if: matrix.rust == 'oldest'
-        run: cargo test --locked
+        # The limit covers a test that hangs. The slowest step that passed took
+        # 252 seconds, and a test that hangs adds 240 seconds. The step of the
+        # probe of ADR 0184 took 364 seconds, so 15 minutes is 2.5 times it.
+        timeout-minutes: 15
+        run: cargo nextest run --locked --workspace
 
       - name: Run the doc tests with the oldest release
         if: matrix.rust == 'oldest'
+        timeout-minutes: 5
         run: cargo test --locked --doc
 
       # The steps below belong to the newest job. They run in the order of their
@@ -131,10 +169,12 @@ jobs:
       # never start.
       - name: Confirm that each check of the lint script works
         if: matrix.rust == 'newest'
+        timeout-minutes: 5
         run: python3 scripts/ste-lint.py --selftest
 
       - name: Find the common faults of Simplified Technical English
         if: matrix.rust == 'newest'
+        timeout-minutes: 5
         run: python3 scripts/ste-lint.py
 
       # The tool that measures the frames and the processor time of the
@@ -143,26 +183,41 @@ jobs:
       # records the decision.
       - name: Confirm that each check of the measurement tool works
         if: matrix.rust == 'newest'
+        timeout-minutes: 5
         run: python3 scripts/measure.py --selftest
 
       - name: Check the format
         if: matrix.rust == 'newest'
+        timeout-minutes: 5
         run: cargo fmt --check
 
       - name: Run clippy
         if: matrix.rust == 'newest'
+        # The slowest time of this step was 94 seconds, on macOS. 5 minutes is
+        # 3.2 times that time.
+        timeout-minutes: 5
         run: cargo clippy --all-targets --all-features -- -D warnings
 
+      # nextest runs the tests, and it stops a test at the limit that
+      # .config/nextest.toml states. The log names that test, and every other
+      # test still runs and reports its result. nextest runs no doctest, so the
+      # next step runs each doctest one time.
       - name: Run the tests
         if: matrix.rust == 'newest'
-        run: cargo test
+        # The limit covers a test that hangs. The slowest step that passed took
+        # 244 seconds, and a test that hangs adds 240 seconds. The step of the
+        # probe of ADR 0184 took 386 seconds, so 15 minutes is 2.3 times it.
+        timeout-minutes: 15
+        run: cargo nextest run --workspace
 
       - name: Run the doc tests
         if: matrix.rust == 'newest'
+        timeout-minutes: 5
         run: cargo test --doc
 
       - name: Build the documentation
         if: matrix.rust == 'newest'
+        timeout-minutes: 5
         run: cargo doc --no-deps
 
       # The documentation site. CLAUDE.md section 9 holds its rules. The site
@@ -172,6 +227,7 @@ jobs:
       # `cargo doc --no-deps`.
       - name: Install mdBook
         if: runner.os == 'Linux' && matrix.rust == 'newest'
+        timeout-minutes: 5
         uses: taiki-e/install-action@v2
         with:
           # flake.lock pins the same release for the shell of the flake.
@@ -180,10 +236,12 @@ jobs:
 
       - name: Confirm that the generated files of the site are current
         if: runner.os == 'Linux' && matrix.rust == 'newest'
+        timeout-minutes: 5
         run: cargo xtask site check
 
       - name: Build the site
         if: runner.os == 'Linux' && matrix.rust == 'newest'
+        timeout-minutes: 5
         run: cargo xtask site build
 
       # A pull request builds the site, so a fault reaches the reviewer. Only a
@@ -192,6 +250,7 @@ jobs:
         if: >-
           runner.os == 'Linux' && matrix.rust == 'newest'
           && github.ref == 'refs/heads/main'
+        timeout-minutes: 5
         uses: actions/upload-pages-artifact@v5
         with:
           path: target/book
@@ -217,4 +276,5 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
+        timeout-minutes: 5
         uses: actions/deploy-pages@v5

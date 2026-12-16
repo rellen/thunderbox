@@ -1306,9 +1306,30 @@ shows. The example
 | ratatui, crossterm, and tokio | [ADR 0006](adr/0006-use-ratatui-crossterm-and-tokio.md) |
 | the dashboard file in TOML | [ADR 0014](adr/0014-the-file-format-of-a-dashboard-is-toml.md) |
 | the Nix flake | [ADR 0055](adr/0055-build-the-package-with-a-nix-flake.md), [ADR 0056](adr/0056-the-check-phase-of-the-package-reads-a-ca-file.md) |
+| the workflow `checks`, its matrix, and the limit of time of each test and of each step | [ADR 0095](adr/0095-the-checks-run-with-the-newest-release-and-with-the-oldest-release.md), [ADR 0184](adr/0184-each-test-and-each-step-of-the-workflow-has-a-limit-of-time.md) |
 | `tz-rs`, which reads the rules of a time zone | [ADR 0137](adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md), [the evidence](research.md#time-zone-library-tz-rs) |
 | the licence | [ADR 0057](adr/0057-license-under-mit-or-apache.md) |
 | the style of every document | [ADR 0002](adr/0002-write-every-document-in-simplified-technical-english.md) |
+
+### 11.1 The limits of time of the workflow
+
+nextest runs the tests of the workflow `checks`. It stops a test after 120
+seconds, and the log names that test. Each step of both workflows holds a limit
+of its own: 15 minutes for a step of the tests or of `nix flake check`, and 5
+minutes for each other step. ADR 0184 gives each limit with its measurement.
+These are the main measurements of 2026-12-16:
+
+- The slowest test took 43.3 seconds, in the Linux job with the oldest
+  release. The slowest test of each of the other three jobs took 28.0 to
+  30.0 seconds.
+- Before the change, the median job took 2.1 to 3.0 minutes, and the slowest
+  job took 6.9 minutes. After the change, one run took 2.1 minutes on Linux
+  and 4.4 minutes on macOS, with the newest release.
+- In each of the four jobs, a test that slept for one hour ended at the limit.
+  Its last line was `TRY 2 TMT [ 120.014s]` or a line of the same form, and
+  every other test passed.
+- A command that slept for 400 seconds in a step of 5 minutes ended with the
+  line `The action 'Build the site' has timed out after 5 minutes.`
 
 ## 12. What to build, and when
 
