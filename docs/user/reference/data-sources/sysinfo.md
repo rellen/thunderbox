@@ -17,7 +17,7 @@ kind = "sysinfo"
 
 | option | type | default | what it states |
 |---|---|---|---|
-| `history` | a duration from `"1m"` to `"24h"` | `"1h"` | The data source keeps each sample for this time. The section [Store of samples](#store-of-samples) states the rules. |
+| `history` | a duration from `"1m"` to `"24h"` | `"1h"` | The data source keeps each sample for this time. The built-in dashboard states `"24h"`. The section [Store of samples](#store-of-samples) states the rules. |
 | `collect` | `"query"`, or a duration from `"250ms"` to `"1m"` | `"1s"` | When the store takes its samples of the machine. A duration is the time between two samples, on a clock of the data source, apart from the field `refresh` of the dashboard. The text `"query"` takes a sample when a panel asks. The section [Collector](#collector) states the rules. |
 | `processes` | `"query"`, or a duration from `"250ms"` to `"1m"` | `"2s"` | When the data source takes the list of the processes, with the same two modes. The section [List of the processes](#list-of-the-processes) states the rules. |
 | `store` | `true` or `false` | `true` | `false` keeps the samples in memory alone. `true` saves them to the store file, and the next run reads them. The section [Store file](#store-file) states the rules. |
@@ -492,7 +492,8 @@ so this data source keeps a store of samples.
   then holds the samples of the earlier runs that are not older than the
   history. A window that ends before the first sample shows `no data`.
 - The option `history` states how long the store keeps each sample. The
-  default is 1 hour. Two rules limit each series:
+  default is 1 hour. The built-in dashboard states `history = "24h"`, so it
+  keeps one day. Two rules limit each series:
   - The rule of time. A series keeps each sample whose age is from 0 to the
     history, and it drops each other sample. The age of a sample is the time
     from that sample to the newest sample of the series. The newest sample is
@@ -516,6 +517,9 @@ so this data source keeps a store of samples.
   interval of the collector keeps one hour with the default history. A range
   of `now-6h` therefore draws such a series in one hour or less at the right
   edge of each chart.
+- A query reads only the samples of its window. A query of a window of 2
+  minutes therefore takes about the same time with a history of 1 hour and
+  with a history of 24 hours.
 - The age counts from the newest sample of the same series. A series that gets
   no new sample keeps its last samples until it gets a new sample, or until the
   program stops. A chart of such a series then draws no sample near its right
@@ -553,6 +557,13 @@ default.
   same folder first, and it then renames that file over the old file. A stop
   of the process therefore loses 60 seconds of samples at most, and it never
   leaves half a file.
+- **The write and the collector.** A thread of the program writes the file.
+  It stops the collector and each query for less than 0.1 milliseconds, while
+  it takes a snapshot of the store. The snapshot copies no sample. The thread
+  then encodes the snapshot and runs gzip, and the collector and each query
+  continue. A sample that arrives during the write goes into the next write.
+  A write of a full day of 56 series took about 1.6 seconds of one core on a
+  machine of 10 cores.
 - **Which stops write.** The keys `q` and `y`, the key Ctrl+C, and the
   signals `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGTERM` all write the file. An
   error of the program after the start also writes it. A second stop signal
@@ -564,6 +575,10 @@ default.
   It then adds a hole halfway between the last saved sample and the first new
   sample. A chart therefore draws a gap for the time while the program did
   not run, and it draws no line across that time.
+- **The first frame waits for the read.** The program reads the file before
+  it draws the first frame. A file of a full day of 56 series took about 0.4
+  seconds to read on a machine of 10 cores. The time grows with the count of
+  samples in the file, so a file of 1 hour takes much less time.
 - **A run with no terminal.** The program checks the terminal before it opens
   the file. A run that stops before the first frame therefore reads no file
   and makes no folder.
@@ -691,16 +706,18 @@ value changes.
 
 ### Memory of the store
 
-One sample takes 16 bytes. The buffer of a series doubles as it fills, so its
-room is the smallest power of 2 that holds the count of samples. A new series
-reserves no room before its first sample.
+One sample takes 16 bytes. A series keeps its samples in blocks of 1,024
+samples, and one block takes 16 KiB. A series takes the blocks that hold its
+samples, and at most one block more. The first block can still hold samples
+that the series dropped, and the last block can have room for more samples.
+A new series reserves no room before its first sample.
 
-| history | collect | samples of one series | buffer of one series |
+| history | collect | samples of one series | blocks of one series |
 |---|---|---|---|
-| `"1h"`, the default | `"1s"` | 3,601 | 64 KiB |
-| `"1h"`, the default | `"250ms"` | 14,401 | 256 KiB |
-| `"24h"` | `"1s"` | 86,401 | 2 MiB |
-| `"24h"` | `"250ms"` | 345,601 | 8 MiB |
+| `"1h"`, the default | `"1s"` | 3,601 | 64 KiB to 80 KiB |
+| `"1h"`, the default | `"250ms"` | 14,401 | 240 KiB to 256 KiB |
+| `"24h"`, the built-in dashboard | `"1s"` | 86,401 | 1.33 MiB to 1.34 MiB |
+| `"24h"` | `"250ms"` | 345,601 | 5.28 MiB to 5.30 MiB |
 
 The store holds one series for each signal that a sample writes. A sample
 writes each signal except the temperature and the series of each interface. It
@@ -714,16 +731,26 @@ gives no pressure. The count is lower on a machine with no swap area.
 
 On a machine with 8 cores, 3 interfaces that carried a byte, and a swap area
 that runs Linux, the store therefore holds 39 series. At a collection of 1
-second, the store of the built-in dashboard then takes these buffers:
+second, the store then takes these blocks:
 
-- about 2.4 MiB with the default history of 1 hour;
-- 78 MiB with a history of 24 hours.
+- 2.4 MiB to 3.0 MiB with the default history of 1 hour;
+- about 52 MiB with the history of 24 hours of the built-in dashboard.
 
 The same machine at a collection of 250 milliseconds and a history of 24 hours
-takes 312 MiB. A collection of 1 minute and a history of 24 hours keep 1,441
-samples of each series, and the buffers of the 39 series then take about
-1.2 MiB. A longer history costs more in proportion, so the range of the
-option `history` stops at 24 hours.
+takes about 207 MiB. A collection of 1 minute and a history of 24 hours keep
+1,441 samples of each series, and the blocks of the 39 series then take
+1.2 MiB to 1.8 MiB. A longer history costs more in proportion, so the range
+of the option `history` stops at 24 hours.
+
+A machine of 10 cores that runs macOS gave the built-in dashboard 56 series. A
+full day of those series took 74 MiB. The store fills over the first day after
+a start with no store file, so the memory of the program grows over that day.
+The footprint at the right end of the status row shows that memory. On that
+machine, the program held 14 MiB after a start with no store file. After a
+start with a store file of a full day, it held 90 MiB to 170 MiB. The read of
+the file uses about 150 MiB for a short time, and the system does not always
+take that memory back at once.
+
 
 ### Signals that need two samples
 

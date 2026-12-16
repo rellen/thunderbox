@@ -48,15 +48,17 @@
 //! The format keeps each bit of each moment and of each value. A value that is
 //! not a number keeps its bits too, so a hole returns as a hole.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::{self, Read, Write};
+use std::io::{self, BufWriter, Read, Write};
 
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use thunderbox_core::Timestamp;
+
+use crate::history::Samples;
 
 /// The magic number at the start of the bytes inside the gzip stream.
 pub const MAGIC: [u8; 8] = *b"TBXSTORE";
@@ -130,40 +132,72 @@ impl fmt::Display for Fault {
 
 impl std::error::Error for Fault {}
 
-/// Returns the bytes of the format for these series, before gzip.
+/// The size of the buffer between the encode and gzip, in bytes.
+const BUFFER: usize = 64 * 1024;
+
+/// Writes the store file: the bytes of the format for these series, through
+/// gzip at the default level.
 ///
 /// `series` holds the name and the samples of each series, in the order of the
-/// names. The function writes no series that holds no sample.
-pub fn encode(key: &str, series: &[(&str, &VecDeque<(Timestamp, f64)>)]) -> Vec<u8> {
-    let series: Vec<(&str, &VecDeque<(Timestamp, f64)>)> = series
+/// names. The function writes no series that holds no sample. It gives the
+/// bytes to gzip as it encodes them, so it never holds all of the bytes
+/// inside the stream.
+///
+/// # Errors
+///
+/// This function returns an error when the writer returns one.
+pub fn write(key: &str, series: &[(&str, &Samples)], out: impl Write) -> io::Result<()> {
+    let mut encoder = GzEncoder::new(out, Compression::default());
+    let mut buffer = BufWriter::with_capacity(BUFFER, &mut encoder);
+    encode_into(key, series, &mut buffer)?;
+    buffer.flush()?;
+    drop(buffer);
+    encoder.finish()?.flush()
+}
+
+/// Returns the bytes of the format for these series, before gzip.
+///
+/// The function writes the bytes that [`write`] gives to gzip.
+#[cfg(test)]
+pub fn encode(key: &str, series: &[(&str, &Samples)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    encode_into(key, series, &mut out).expect("A write into memory must succeed.");
+    out
+}
+
+/// Writes the bytes of the format for these series.
+///
+/// # Errors
+///
+/// This function returns an error when the writer returns one.
+fn encode_into(key: &str, series: &[(&str, &Samples)], out: &mut impl Write) -> io::Result<()> {
+    let series: Vec<(&str, &Samples)> = series
         .iter()
         .filter(|(_, samples)| !samples.is_empty())
         .copied()
         .collect();
     let column = shared_column(&series);
-    let samples: usize = series.iter().map(|(_, one)| one.len()).sum();
-    let mut out = Vec::with_capacity(64 + 8 * (column.len() + samples));
-    out.extend_from_slice(&MAGIC);
-    out.extend_from_slice(&VERSION.to_le_bytes());
-    put_text(&mut out, key);
-    put_count(&mut out, series.len());
+    out.write_all(&MAGIC)?;
+    out.write_all(&VERSION.to_le_bytes())?;
+    put_text(out, key)?;
+    put_count(out, series.len())?;
     for (name, samples) in &series {
-        put_text(&mut out, name);
-        put_count(&mut out, samples.len());
+        put_text(out, name)?;
+        put_count(out, samples.len())?;
     }
-    put_count(&mut out, column.len());
-    put_moments(&mut out, column.iter().copied());
+    put_count(out, column.len())?;
+    put_moments(out, column.iter().copied())?;
     // The first series of each set of equal values, by a hash of its bits.
     let mut first_of: HashMap<u64, Vec<usize>> = HashMap::new();
     for (index, (_, samples)) in series.iter().enumerate() {
         match run_start(&column, samples) {
             Some(start) => {
-                out.push(TIMES_RUN);
-                put_count(&mut out, start);
+                out.write_all(&[TIMES_RUN])?;
+                put_count(out, start)?;
             }
             None => {
-                out.push(TIMES_OWN);
-                put_moments(&mut out, samples.iter().map(|(at, _)| *at));
+                out.write_all(&[TIMES_OWN])?;
+                put_moments(out, samples.iter().map(|(at, _)| at))?;
             }
         }
         let hash = hash_of_values(samples);
@@ -175,33 +209,33 @@ pub fn encode(key: &str, series: &[(&str, &VecDeque<(Timestamp, f64)>)]) -> Vec<
         });
         match earlier {
             Some(other) => {
-                out.push(VALUES_COPY);
-                put_count(&mut out, other);
+                out.write_all(&[VALUES_COPY])?;
+                put_count(out, other)?;
             }
             None => {
-                out.push(VALUES_BITS);
+                out.write_all(&[VALUES_BITS])?;
                 for (_, value) in samples.iter() {
-                    out.extend_from_slice(&value.to_bits().to_le_bytes());
+                    out.write_all(&value.to_bits().to_le_bytes())?;
                 }
                 first_of.entry(hash).or_default().push(index);
             }
         }
     }
-    out
+    Ok(())
 }
 
 /// Writes a text as its length in a `u16` and its bytes.
 ///
 /// A text longer than 65,535 bytes keeps its first 65,535 bytes. No name of a
 /// series and no key of a machine reaches that length.
-fn put_text(out: &mut Vec<u8>, text: &str) {
+fn put_text(out: &mut impl Write, text: &str) -> io::Result<()> {
     let mut end = text.len().min(usize::from(u16::MAX));
     while !text.is_char_boundary(end) {
         end -= 1;
     }
     let length = u16::try_from(end).unwrap_or(u16::MAX);
-    out.extend_from_slice(&length.to_le_bytes());
-    out.extend_from_slice(&text.as_bytes()[..end]);
+    out.write_all(&length.to_le_bytes())?;
+    out.write_all(&text.as_bytes()[..end])
 }
 
 /// Writes a count or an index as a `u32`.
@@ -209,13 +243,13 @@ fn put_text(out: &mut Vec<u8>, text: &str) {
 /// A store holds far fewer than 4,294,967,295 samples, so the number always
 /// fits. The function writes the largest `u32` for a number that does not fit,
 /// and the read of such a file then returns an error.
-fn put_count(out: &mut Vec<u8>, count: usize) {
+fn put_count(out: &mut impl Write, count: usize) -> io::Result<()> {
     let count = u32::try_from(count).unwrap_or(u32::MAX);
-    out.extend_from_slice(&count.to_le_bytes());
+    out.write_all(&count.to_le_bytes())
 }
 
 /// Writes moments in the delta form of the module comment.
-fn put_moments(out: &mut Vec<u8>, moments: impl Iterator<Item = Timestamp>) {
+fn put_moments(out: &mut impl Write, moments: impl Iterator<Item = Timestamp>) -> io::Result<()> {
     let mut before: Timestamp = 0;
     for (index, moment) in moments.enumerate() {
         let delta = if index == 0 {
@@ -223,13 +257,14 @@ fn put_moments(out: &mut Vec<u8>, moments: impl Iterator<Item = Timestamp>) {
         } else {
             moment.wrapping_sub(before)
         };
-        out.extend_from_slice(&delta.to_le_bytes());
+        out.write_all(&delta.to_le_bytes())?;
         before = moment;
     }
+    Ok(())
 }
 
 /// Returns `true` when the moments of a series rise with no moment twice.
-fn rises(samples: &VecDeque<(Timestamp, f64)>) -> bool {
+fn rises(samples: &Samples) -> bool {
     samples
         .iter()
         .zip(samples.iter().skip(1))
@@ -241,7 +276,7 @@ fn rises(samples: &VecDeque<(Timestamp, f64)>) -> bool {
 ///
 /// A series whose moments do not rise holds its own moments in the file, so
 /// its moments do not join the column.
-fn shared_column(series: &[(&str, &VecDeque<(Timestamp, f64)>)]) -> Vec<Timestamp> {
+fn shared_column(series: &[(&str, &Samples)]) -> Vec<Timestamp> {
     let mut column: Vec<Timestamp> = Vec::new();
     for (_, samples) in series {
         if !rises(samples) || run_start(&column, samples).is_some() {
@@ -254,10 +289,10 @@ fn shared_column(series: &[(&str, &VecDeque<(Timestamp, f64)>)]) -> Vec<Timestam
 
 /// Returns the moments of a column and of a series, in order, with no moment
 /// twice.
-fn merge(column: &[Timestamp], samples: &VecDeque<(Timestamp, f64)>) -> Vec<Timestamp> {
+fn merge(column: &[Timestamp], samples: &Samples) -> Vec<Timestamp> {
     let mut out = Vec::with_capacity(column.len() + samples.len());
     let mut left = column.iter().copied().peekable();
-    let mut right = samples.iter().map(|(at, _)| *at).peekable();
+    let mut right = samples.iter().map(|(at, _)| at).peekable();
     loop {
         let next = match (left.peek(), right.peek()) {
             (Some(&a), Some(&b)) if a < b => left.next(),
@@ -279,21 +314,21 @@ fn merge(column: &[Timestamp], samples: &VecDeque<(Timestamp, f64)>) -> Vec<Time
 
 /// Returns the index in `column` of the first moment of the series, when the
 /// moments of the series are one run of the column.
-fn run_start(column: &[Timestamp], samples: &VecDeque<(Timestamp, f64)>) -> Option<usize> {
+fn run_start(column: &[Timestamp], samples: &Samples) -> Option<usize> {
     let first = samples.front()?.0;
     let start = column.binary_search(&first).ok()?;
     let run = column.get(start..start + samples.len())?;
     run.iter()
         .zip(samples.iter())
-        .all(|(moment, (at, _))| moment == at)
+        .all(|(moment, (at, _))| *moment == at)
         .then_some(start)
 }
 
 /// Returns a hash of the count and of the bits of the values of a series.
-fn hash_of_values(samples: &VecDeque<(Timestamp, f64)>) -> u64 {
+fn hash_of_values(samples: &Samples) -> u64 {
     let mut hasher = DefaultHasher::new();
     samples.len().hash(&mut hasher);
-    for (_, value) in samples {
+    for (_, value) in samples.iter() {
         value.to_bits().hash(&mut hasher);
     }
     hasher.finish()
@@ -301,7 +336,7 @@ fn hash_of_values(samples: &VecDeque<(Timestamp, f64)>) -> u64 {
 
 /// Returns `true` when two series hold the same count of values with the same
 /// bits.
-fn same_values(a: &VecDeque<(Timestamp, f64)>, b: &VecDeque<(Timestamp, f64)>) -> bool {
+fn same_values(a: &Samples, b: &Samples) -> bool {
     a.len() == b.len()
         && a.iter()
             .zip(b.iter())
@@ -466,6 +501,7 @@ impl<'a> Cursor<'a> {
 /// # Errors
 ///
 /// This function returns an error when the writer returns one.
+#[cfg(test)]
 pub fn compress(inner: &[u8], out: impl Write) -> io::Result<()> {
     let mut encoder = GzEncoder::new(out, Compression::default());
     encoder.write_all(inner)?;
@@ -499,22 +535,23 @@ fn decompress_at_most(file: &[u8], limit: u64) -> Result<Vec<u8>, Fault> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::History;
 
     const KEY: &str = "test-machine";
 
     /// Returns a series from a list of samples.
-    fn deque(samples: &[(Timestamp, f64)]) -> VecDeque<(Timestamp, f64)> {
+    fn series_of(samples: &[(Timestamp, f64)]) -> Samples {
         samples.iter().copied().collect()
     }
 
     /// Writes the series, reads them again, and returns them.
-    fn round_trip(series: &[(&str, VecDeque<(Timestamp, f64)>)]) -> Vec<Series> {
-        let refs: Vec<(&str, &VecDeque<(Timestamp, f64)>)> = series
+    fn round_trip(series: &[(&str, Samples)]) -> Vec<Series> {
+        let refs: Vec<(&str, &Samples)> = series
             .iter()
             .map(|(name, samples)| (*name, samples))
             .collect();
         let mut file = Vec::new();
-        compress(&encode(KEY, &refs), &mut file).expect("A write into memory must succeed.");
+        write(KEY, &refs, &mut file).expect("A write into memory must succeed.");
         decode(
             &decompress(&file).expect("The stream must be correct."),
             KEY,
@@ -536,16 +573,16 @@ mod tests {
     }
 
     /// Returns the series of the input as owned values.
-    fn owned(series: &[(&str, VecDeque<(Timestamp, f64)>)]) -> Vec<Series> {
+    fn owned(series: &[(&str, Samples)]) -> Vec<Series> {
         series
             .iter()
-            .map(|(name, samples)| ((*name).to_string(), samples.iter().copied().collect()))
+            .map(|(name, samples)| ((*name).to_string(), samples.iter().collect()))
             .collect()
     }
 
     /// The samples of a machine: two series on one shared column, a later
     /// series, a copy, a hole, and values at the ends of the range of `f64`.
-    fn mixed() -> Vec<(&'static str, VecDeque<(Timestamp, f64)>)> {
+    fn mixed() -> Vec<(&'static str, Samples)> {
         let column: Vec<Timestamp> = (0..20).map(|i| 1_700_000_000_000 + i * 1000).collect();
         let cpu: Vec<(Timestamp, f64)> = column
             .iter()
@@ -576,11 +613,11 @@ mod tests {
             (column[5], f64::NAN),
         ];
         vec![
-            ("cpu", deque(&cpu)),
-            ("edges", deque(&edges)),
-            ("network.rx.if.eth0", deque(&zeros)),
-            ("network.tx.if.eth0", deque(&zeros)),
-            ("temperature.core.0", deque(&temperature)),
+            ("cpu", series_of(&cpu)),
+            ("edges", series_of(&edges)),
+            ("network.rx.if.eth0", series_of(&zeros)),
+            ("network.tx.if.eth0", series_of(&zeros)),
+            ("temperature.core.0", series_of(&temperature)),
         ]
     }
 
@@ -596,8 +633,63 @@ mod tests {
     }
 
     #[test]
+    fn the_write_gives_gzip_the_bytes_of_the_encode() {
+        let input = mixed();
+        let refs: Vec<(&str, &Samples)> = input
+            .iter()
+            .map(|(name, samples)| (*name, samples))
+            .collect();
+        let mut file = Vec::new();
+        write(KEY, &refs, &mut file).unwrap();
+        assert_eq!(
+            decompress(&file).unwrap(),
+            encode(KEY, &refs),
+            "The stream must hold the bytes of the layout of ADR 0185."
+        );
+    }
+
+    #[test]
+    fn a_series_of_several_blocks_returns_with_the_same_bits() {
+        // The store drops the first 500 samples, so the first block starts
+        // after a part that the series dropped. The series ends inside its
+        // fourth block.
+        let mut history = History::with_duration(3_000_000);
+        for second in 0..3_501 {
+            history.push("cpu", second * 1000, (second as f64).sqrt());
+            if second >= 2_000 {
+                history.push("late", second * 1000, 1.0);
+            }
+        }
+        let snapshot = history.snapshot();
+        let refs: Vec<(&str, &Samples)> = snapshot
+            .iter()
+            .map(|(name, samples)| (name.as_str(), samples))
+            .collect();
+        let mut file = Vec::new();
+        write(KEY, &refs, &mut file).unwrap();
+        let output = decode(&decompress(&file).unwrap(), KEY).unwrap();
+        let expected: Vec<Series> = snapshot
+            .iter()
+            .map(|(name, samples)| (name.clone(), samples.iter().collect()))
+            .collect();
+        assert_eq!(
+            output[0].1.len(),
+            3_001,
+            "The series cpu must keep 3,001 samples."
+        );
+        assert_eq!(
+            bits(&output),
+            bits(&expected),
+            "Each sample of each block must return with the same bits."
+        );
+    }
+
+    #[test]
     fn a_hole_returns_as_a_hole() {
-        let output = round_trip(&[("temperature", deque(&[(1_000, f64::NAN), (2_000, 41.0)]))]);
+        let output = round_trip(&[(
+            "temperature",
+            series_of(&[(1_000, f64::NAN), (2_000, 41.0)]),
+        )]);
         assert!(output[0].1[0].1.is_nan(), "A hole must return as a hole.");
         assert_eq!(output[0].1[1], (2_000, 41.0));
     }
@@ -608,16 +700,25 @@ mod tests {
         // the column of the other series does not hold. It is no run of the
         // shared column.
         let input = vec![
-            ("cpu", deque(&[(1_000, 1.0), (2_000, 2.0), (3_000, 3.0)])),
-            ("late", deque(&[(2_000, 1.0), (2_000, 2.0), (2_500, 3.0)])),
-            ("back", deque(&[(i64::MAX, 1.0), (i64::MIN, 2.0)])),
+            (
+                "cpu",
+                series_of(&[(1_000, 1.0), (2_000, 2.0), (3_000, 3.0)]),
+            ),
+            (
+                "late",
+                series_of(&[(2_000, 1.0), (2_000, 2.0), (2_500, 3.0)]),
+            ),
+            ("back", series_of(&[(i64::MAX, 1.0), (i64::MIN, 2.0)])),
         ];
         assert_eq!(bits(&round_trip(&input)), bits(&owned(&input)));
     }
 
     #[test]
     fn a_series_with_no_sample_is_not_in_the_file() {
-        let input = vec![("cpu", deque(&[(1_000, 1.0)])), ("empty", deque(&[]))];
+        let input = vec![
+            ("cpu", series_of(&[(1_000, 1.0)])),
+            ("empty", series_of(&[])),
+        ];
         let output = round_trip(&input);
         assert_eq!(output.len(), 1, "The file must hold no empty series.");
         assert_eq!(output[0].0, "cpu");
@@ -629,8 +730,8 @@ mod tests {
     }
 
     /// Returns the bytes of the format for the series, before gzip.
-    fn inner(series: &[(&str, VecDeque<(Timestamp, f64)>)]) -> Vec<u8> {
-        let refs: Vec<(&str, &VecDeque<(Timestamp, f64)>)> = series
+    fn inner(series: &[(&str, Samples)]) -> Vec<u8> {
+        let refs: Vec<(&str, &Samples)> = series
             .iter()
             .map(|(name, samples)| (*name, samples))
             .collect();
@@ -641,7 +742,7 @@ mod tests {
     fn the_bytes_follow_the_layout_of_the_record() {
         // Two series on one column of three moments. The second series holds
         // the same values as the first, so it is a copy.
-        let samples = deque(&[(1_000, 1.5), (2_000, 2.5), (3_000, 3.5)]);
+        let samples = series_of(&[(1_000, 1.5), (2_000, 2.5), (3_000, 3.5)]);
         let bytes = inner(&[("a", samples.clone()), ("b", samples)]);
         let mut expected = Vec::new();
         expected.extend_from_slice(b"TBXSTORE");
@@ -679,8 +780,8 @@ mod tests {
     #[test]
     fn a_series_that_starts_later_is_a_run_from_a_later_index() {
         let bytes = inner(&[
-            ("a", deque(&[(1_000, 1.0), (2_000, 2.0), (3_000, 3.0)])),
-            ("b", deque(&[(2_000, 7.0), (3_000, 8.0)])),
+            ("a", series_of(&[(1_000, 1.0), (2_000, 2.0), (3_000, 3.0)])),
+            ("b", series_of(&[(2_000, 7.0), (3_000, 8.0)])),
         ]);
         // The header: 8 + 2 + 2 + 12 + 4, then 7 for each series. The column:
         // 4 + 24. The body of `a`: 1 + 4 + 1 + 24.
@@ -698,9 +799,9 @@ mod tests {
 
     #[test]
     fn a_copy_needs_the_same_bits_and_the_same_count() {
-        let zero = deque(&[(1_000, 0.0), (2_000, 0.0)]);
-        let minus_zero = deque(&[(1_000, -0.0), (2_000, 0.0)]);
-        let shorter = deque(&[(2_000, 0.0)]);
+        let zero = series_of(&[(1_000, 0.0), (2_000, 0.0)]);
+        let minus_zero = series_of(&[(1_000, -0.0), (2_000, 0.0)]);
+        let shorter = series_of(&[(2_000, 0.0)]);
         let output = round_trip(&[("a", zero), ("b", minus_zero), ("c", shorter)]);
         assert_eq!(
             output[1].1[0].1.to_bits(),
@@ -713,8 +814,8 @@ mod tests {
     #[test]
     fn a_copy_takes_fewer_bytes_than_the_bits_of_each_value() {
         let samples: Vec<(Timestamp, f64)> = (0..100).map(|i| (i * 1000, i as f64)).collect();
-        let one = inner(&[("a", deque(&samples))]);
-        let two = inner(&[("a", deque(&samples)), ("b", deque(&samples))]);
+        let one = inner(&[("a", series_of(&samples))]);
+        let two = inner(&[("a", series_of(&samples)), ("b", series_of(&samples))]);
         assert!(
             two.len() < one.len() + 20,
             "A copy must cost a header and an index alone. {} against {}",
@@ -730,7 +831,7 @@ mod tests {
             .map(|i| (1_700_000_000_000 + i * 1000, 0.0))
             .collect();
         let mut file = Vec::new();
-        compress(&inner(&[("a", deque(&samples))]), &mut file).unwrap();
+        compress(&inner(&[("a", series_of(&samples))]), &mut file).unwrap();
         assert!(
             file.len() < 4_000,
             "The delta form must let gzip store a regular column in a few bytes. {}",
@@ -793,7 +894,7 @@ mod tests {
 
     #[test]
     fn a_run_past_the_end_of_the_column_returns_an_error() {
-        let bytes = inner(&[("a", deque(&[(1_000, 1.0), (2_000, 2.0)]))]);
+        let bytes = inner(&[("a", series_of(&[(1_000, 1.0), (2_000, 2.0)]))]);
         // The start of the run of `a` sits after the column.
         let start = 8 + 2 + 2 + KEY.len() + 4 + 7 + 4 + 16 + 1;
         let mut damaged = bytes.clone();
@@ -821,10 +922,10 @@ mod tests {
     fn the_compare_after_the_hash_reads_the_bits_and_the_count() {
         // Two lists with the same hash reach this compare alone, so no test of
         // the whole format can reach it. The test calls it directly.
-        let plus = deque(&[(1_000, 0.0)]);
-        let minus = deque(&[(1_000, -0.0)]);
-        let hole = deque(&[(1_000, f64::NAN)]);
-        let longer = deque(&[(1_000, 0.0), (2_000, 0.0)]);
+        let plus = series_of(&[(1_000, 0.0)]);
+        let minus = series_of(&[(1_000, -0.0)]);
+        let hole = series_of(&[(1_000, f64::NAN)]);
+        let longer = series_of(&[(1_000, 0.0), (2_000, 0.0)]);
         assert!(same_values(&plus, &plus.clone()));
         assert!(
             same_values(&hole, &hole.clone()),
@@ -836,8 +937,8 @@ mod tests {
 
     #[test]
     fn a_value_of_zero_and_a_value_of_minus_zero_are_not_a_copy() {
-        let plus = deque(&[(1_000, 0.0), (2_000, 1.0)]);
-        let minus = deque(&[(1_000, -0.0), (2_000, 1.0)]);
+        let plus = series_of(&[(1_000, 0.0), (2_000, 1.0)]);
+        let minus = series_of(&[(1_000, -0.0), (2_000, 1.0)]);
         let inner = encode(KEY, &[("a", &plus), ("b", &minus)]);
         let series = decode(&inner, KEY).unwrap();
         let bits = |samples: &Vec<(Timestamp, f64)>| -> Vec<u64> {

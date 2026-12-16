@@ -713,6 +713,16 @@ The footprint holds three parts, in the order of this table:
 | 2 | The share of the processor that the program itself uses, with one decimal place. A value of 100 is one whole core, so the value can pass 100. | `cpu 0.8%` |
 | 3 | The memory that the program itself holds, in bytes on the IEC scale in the short form. | `mem 24Mi` |
 
+The memory includes the store of samples of the data source sysinfo. The
+built-in dashboard keeps 24 hours of samples, so the memory grows over the
+first day after a start with no store file. A full day of 56 series takes
+about 74 MiB of store. A start with a store file of a full day fills the store
+at once.
+[The data source sysinfo](data-sources/sysinfo.md#memory-of-the-store) states
+the sizes. The value `mem 24Mi` of the example is the memory of a short run.
+One machine of 10 cores showed `mem 90Mi` and more after a start with a store
+file of a full day.
+
 The footprint follows these rules:
 
 - One space stands after the label, and two spaces stand between the two

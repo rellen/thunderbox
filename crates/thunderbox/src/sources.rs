@@ -286,9 +286,10 @@ mod tests {
     }
 
     #[test]
-    fn the_dashboard_inside_the_program_states_no_history() {
+    fn the_dashboard_inside_the_program_keeps_24_hours_of_history() {
         // The comment above the table [source.machine] of default.toml states
-        // that the built-in dashboard keeps the default history. ADR 0160 in
+        // the history of the built-in dashboard and its reason. The default
+        // of the data source stays at one hour. ADR 0187 in
         // docs/contributor/adr records that rule.
         let dash = Dashboard::from_toml(include_str!("default.toml"))
             .expect("The dashboard must be correct.");
@@ -296,9 +297,13 @@ mod tests {
             .sources
             .get("machine")
             .expect("The dashboard must declare the data source machine.");
-        assert!(
-            !machine.options.contains_key("history"),
-            "The built-in dashboard must keep the default history. {:?}",
+        assert_eq!(
+            machine
+                .options
+                .get("history")
+                .and_then(|value| value.as_str()),
+            Some("24h"),
+            "The built-in dashboard must keep 24 hours of history. {:?}",
             machine.options
         );
     }

@@ -12,7 +12,9 @@ states each rule of the file.
 ## Keep a longer history
 
 The store keeps each sample for the time that the option `history` states. The
-default is 1 hour. The store file keeps the same time.
+default of the data source is 1 hour. The built-in dashboard states 24 hours,
+which is the longest history, so it needs no step from you. The store file
+keeps the same time. Do the steps below for a dashboard file of your own.
 
 1. Write a dashboard file that declares the data source with a longer
    `history`:
@@ -42,9 +44,28 @@ default is 1 hour. The store file keeps the same time.
 4. Start the program again with the same file. The chart shows the samples of
    the first run. A gap stands for the time while the program did not run.
 
-A file of 24 hours takes about 4 MiB to 6 MiB on a disk. The section
+A file of 24 hours takes about 4 MiB to 6 MiB on a disk, and more for values
+that change much from one sample to the next. A store of 24 hours takes about
+1.3 MiB of memory for each series, and the built-in dashboard of a machine of
+10 cores keeps 56 series. The memory of the program therefore grows
+over the first day. The sections
 [Size of the store file](../reference/data-sources/sysinfo.md#size-of-the-store-file)
-gives the sizes.
+and [Memory of the store](../reference/data-sources/sysinfo.md#memory-of-the-store)
+give the sizes.
+
+## Keep a shorter history
+
+A shorter history keeps less memory and a smaller file. The built-in dashboard
+always keeps 24 hours, so a shorter history needs a dashboard file of your own.
+
+1. Copy the built-in dashboard, the file `crates/thunderbox/src/default.toml`
+   of the repository, to a file such as `hour.toml`.
+2. Change the line `history = "24h"` under `[source.machine]` to
+   `history = "1h"`.
+3. Run the program with that file, for example `thunderbox hour.toml`.
+
+The first start with the new file drops each saved sample that is older than
+1 hour. The next write of the store file then holds 1 hour.
 
 ## Move the file
 

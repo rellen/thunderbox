@@ -444,7 +444,11 @@ average of the machine was 30 to 105, and the runs of one program spread by up
 to 0.48 points. The tool therefore cannot resolve the cost of the file. One
 write of a store of 1 hour of 56 series takes about 15 ms, which is about 0.03
 percent of one processor each minute. One write of 24 hours takes about 0.26 to
-0.6 seconds, which is about 0.4 to 1 percent.
+0.6 seconds, which is about 0.4 to 1 percent. The built-in dashboard keeps 24
+hours since [ADR 0187](adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md). A probe with values of more
+noise took 1.6 seconds for one write of 24 hours of 56 series, which is about
+2.7 percent of one processor. The write holds no lock while it encodes, so the
+draw loop and the collector do not wait for it.
 
 ### A signal stops the loop
 
@@ -1110,7 +1114,7 @@ microseconds before the grid and 36 with it. A chart of 110 by 32 cells took
 [The research](research.md) records the evidence for each library. These
 records govern the data sources that exist:
 
-- sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md), [0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md), [0171](adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [0180](adr/0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md), [0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md);
+- sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md), [0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md), [0171](adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [0180](adr/0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md), [0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md), [0187](adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md);
 - prometheus: [0033](adr/0033-no-text-writes-the-password-of-an-address.md), [0064](adr/0064-plain-http-needs-no-ca-file.md), [0178](adr/0178-the-test-of-a-server-that-is-not-there-sends-its-query-to-port-0.md);
 - more than one data source on one dashboard: [0034](adr/0034-a-dashboard-reads-more-than-one-data-source.md).
 
@@ -1132,6 +1136,17 @@ than a new sample. A series holds the history divided by `MIN_SAMPLE_GAP`, plus
 one, samples or fewer.
 [ADR 0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md)
 records the rules.
+
+The type `Samples` of the same file holds one series in blocks of `BLOCK`,
+1,024 samples, and each block sits behind an `Arc`. A clone of a series shares
+its blocks and copies no sample. A series copies a shared block before it
+changes that block, and it drops a sample at its start with a count. A full day
+of one series at one sample each second therefore takes about 1.33 MiB, and
+not the 2 MiB of a buffer that doubles. `Samples::between` finds the first
+block of a range with a binary search, so a query of 2 minutes reads few
+samples of a history of 24 hours. The built-in dashboard states
+`history = "24h"`, and the default of the crate stays `1h`.
+[ADR 0187](adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md) records the rules.
 
 A collector fills the store on its own clock, apart from the field `refresh` of
 the dashboard. The option `collect` of the declaration states when the store
@@ -1191,16 +1206,18 @@ reads that file at the start. These are the parts:
 
 - `crates/thunderbox-source-sysinfo/src/file.rs` holds the format: one gzip
   stream of columns, with one shared time column in the delta form. The
-  functions `encode` and `decode` give each bit of each sample again.
-  `compress` and `decompress` wrap the crate `flate2`.
+  function `write` encodes the series and gives the bytes to gzip as it
+  encodes them, and `decode` gives each bit of each sample again.
+  `decompress` wraps the crate `flate2`.
 - `crates/thunderbox-source-sysinfo/src/keeper.rs` holds the lock, the read,
   and the thread `thunderbox-store-file`. `open` makes the folder with the
   mode `0700` and takes an exclusive `flock` on `NAME.lock`. It reads the
   file, and it renames an unreadable file to `NAME.bad`. It then starts the
-  thread. The thread waits 60 seconds with `recv_timeout`, encodes the store
-  under its lock, and writes `NAME.tmp` with no lock. It then calls
-  `sync_all` and renames the file. The drop of `Keeper` writes one last time
-  and joins the thread.
+  thread. The thread waits 60 seconds with `recv_timeout`. `write_store` then
+  takes the lock of the store only for `History::snapshot`, which shares the
+  blocks of each series and copies no sample. It encodes the snapshot and
+  writes `NAME.tmp` with no lock. The thread then calls `sync_all` and renames
+  the file. The drop of `Keeper` writes one last time and joins the thread.
 - `History::restore` drops each saved sample that is older than the history
   or later than the time now. It adds a hole between the saved samples and the
   new samples. A chart then draws a gap for the time while the program did not
@@ -1228,6 +1245,18 @@ write of a store of 1 hour of 56 series took 15 ms, and one write of 24 hours
 took 0.26 seconds to about 0.6 seconds. Section 5.1 gives the processor time.
 [ADR 0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md)
 records each rule and each measurement.
+
+A probe filled a store of 24 hours of 56 series. The table below compares
+the code before and after [ADR 0187](adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md).
+
+| measure | before | after |
+|---|---|---|
+| the time that a write holds the lock of the store | 34.8 ms | 0.026 ms |
+| more memory during a write | 113 MiB | 1.1 MiB |
+| the memory of the store | 112 MiB | 74 MiB |
+
+The first frame waits for the read of the file, which took about 0.4 seconds
+for a full day.
 
 ## 10. The program, and the keys
 
@@ -1547,8 +1576,9 @@ documents of each feature that exists.
 | the marker | [how-to](../user/how-to/change-the-glyph-of-a-chart.md) | 0009 |
 | the field `marker` of the dashboard and of a time series panel, which states the marker of a chart | [reference of the dashboard file](../user/reference/dashboard-file.md#field-marker), [reference of the panel](../user/reference/panels/timeseries.md#field-marker), [how-to](../user/how-to/change-the-glyph-of-a-chart.md#start-with-a-glyph-that-the-file-states), [reference](../user/reference/command-line.md) | 0138 |
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |
-| the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160, 0171, 0180, 0182, 0185 |
-| the store file of the data source sysinfo, which keeps the samples after a restart, the options `--no-store`, `--store-file`, and `--state-dir`, the variables of the store, and the field `store` | [how-to](../user/how-to/keep-move-or-turn-off-the-history.md), [store file](../user/reference/data-sources/sysinfo.md#store-file), [command line](../user/reference/command-line.md#store-file), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0185 |
+| the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160, 0171, 0180, 0182, 0185, 0187 |
+| the store file of the data source sysinfo, which keeps the samples after a restart, the options `--no-store`, `--store-file`, and `--state-dir`, the variables of the store, and the field `store` | [how-to](../user/how-to/keep-move-or-turn-off-the-history.md), [store file](../user/reference/data-sources/sysinfo.md#store-file), [command line](../user/reference/command-line.md#store-file), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0185, 0187 |
+| the history of 24 hours of the built-in dashboard, and the growth of its footprint over the first day | [memory of the store](../user/reference/data-sources/sysinfo.md#memory-of-the-store), [how-to](../user/how-to/keep-move-or-turn-off-the-history.md#keep-a-shorter-history), [command line](../user/reference/command-line.md#footprint-of-the-program), [tutorial](../user/tutorials/watch-this-machine.md) | 0160, 0187 |
 | the option `history` of the data source sysinfo, which states how long the store keeps each sample | [reference](../user/reference/data-sources/sysinfo.md#options), [store of samples](../user/reference/data-sources/sysinfo.md#store-of-samples), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0160 |
 | the option `collect` of the data source sysinfo, which takes the samples on a clock apart from the refresh | [reference](../user/reference/data-sources/sysinfo.md#collector), [reference of the dashboard file](../user/reference/dashboard-file.md#field-refresh), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0171 |
 | the data source prometheus | [tutorial](../user/tutorials/read-a-prometheus-server.md), [how-to](../user/how-to/give-the-prometheus-source-a-ca-file.md), [reference](../user/reference/data-sources/prometheus.md) | 0009, 0033, 0064, 0073 |

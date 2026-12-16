@@ -71,6 +71,10 @@ row needs 136 columns for the list of the keys, the hint `z full screen`, and
 the footprint of that example. A terminal of 114 columns or more shows the
 short form, which holds no label. The picture shows test data, so it holds none
 of these three values.
+
+The dashboard keeps 24 hours of samples of your machine, and it saves them to
+a file each minute. The memory in the footprint therefore grows over the first
+day, and a restart keeps the samples.
 [The command line](../reference/command-line.md#footprint-of-the-program)
 states the width of each form.
 

@@ -181,7 +181,7 @@ states the rules.
 
 The store keeps each sample for the time that the option `history` of the data
 source states. The default is one hour, and the longest history is 24 hours.
-Neither the collection nor the refresh interval changes that time. The store
+The built-in dashboard states 24 hours. Neither the collection nor the refresh interval changes that time. The store
 drops each sample that is older than that. It counts the age of a sample from
 the newest sample of the same series. A series that gets no new sample
 therefore keeps its last samples until it gets a new sample, or until the

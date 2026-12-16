@@ -53,6 +53,12 @@
 //! cannot grow it without end. ADR 0160 in `docs/contributor/adr` records the
 //! rules.
 //!
+//! The default stays `1h`, so a program that embeds this crate keeps a small
+//! store unless it asks for more. The built-in dashboard of the program
+//! `thunderbox` states `24h`. A series keeps its samples in blocks of 1,024
+//! samples, so a full day of one series at one sample each second takes about
+//! 1.3 MiB. ADR 0187 in `docs/contributor/adr` records the decision.
+//!
 //! # The store file
 //!
 //! The store lives in memory. The program can also save it to a file, and it
@@ -62,6 +68,11 @@
 //! file, and [`SysinfoSource::close_store_file`] writes it one last time.
 //! The option `store = false` of a declaration turns the file off. ADR 0185 in
 //! `docs/contributor/adr` records the rules.
+//!
+//! The thread holds the lock of the store only while it takes a snapshot,
+//! which copies no sample. It encodes the snapshot and runs gzip with no lock,
+//! so the collector and each query never wait for a write. ADR 0187 in
+//! `docs/contributor/adr` records the rule.
 //!
 //! # The labels of this data source
 //!
