@@ -518,6 +518,10 @@ rows to the border as a bottom title
 `crates/thunderbox-widgets/src/table.rs` holds the layout of a sheet, which the
 table panel and the top panel share. Each column of that sheet takes an equal
 share of the width of the panel, and the text of a cell never changes a width.
+A column of numbers stands at the right of its cells. A column of text stands at
+the left, unless its configuration states `align_right`. The header of a column
+stands at the same side as its values
+([ADR 0181](adr/0181-a-column-of-text-can-stand-at-the-right-with-its-header.md)).
 `crates/thunderbox-widgets/src/cells.rs` holds the planner that places equal
 cells in an area. The planner draws nothing. It takes the area and the count of cells. It
 also takes the smallest width and the height of one cell. It takes the gap between
@@ -1046,7 +1050,8 @@ collector, and these are its parts:
   function `format_cpu_time` of the crate `thunderbox-source` writes the text,
   and the data source `testdata` calls the same function. The refresh of the
   processes asks for the CPU time with `with_cpu()`, as it does for the share.
-  ADR 0180 records the rule.
+  ADR 0180 records the rule. The column states `align_right`, so its header
+  stands at the right (ADR 0181).
 - The thread waits with `recv_timeout` on the receiver of a channel. A drop of
   the data source drops the sender, so the wait ends at once. `Drop` then joins
   the thread.

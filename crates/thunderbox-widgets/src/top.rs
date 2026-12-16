@@ -179,6 +179,12 @@ pub(crate) fn rank(
                     .collect(),
                 right,
                 left: false,
+                // The first field of a header states whether a column of text
+                // stands at the right, as it states the width.
+                align_right: lookup
+                    .iter()
+                    .find_map(|fields| fields[column])
+                    .is_some_and(|field| field.config.align_right),
                 // The first field of a header states the width of the column.
                 width: lookup
                     .iter()

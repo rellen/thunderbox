@@ -587,6 +587,9 @@ impl TestData {
         // width at each refresh.
         let cpu_time = text("cputime", cpu_time).with_config(FieldConfig {
             width: Some(CPU_TIME_WIDTH),
+            // The header stands at the right, over the right end of each time
+            // (ADR 0181 in docs/contributor/adr).
+            align_right: true,
             ..Default::default()
         });
         let cpu = Field::f64("cpu", cpu).with_config(FieldConfig {
@@ -1704,6 +1707,10 @@ mod tests {
         let early = texts(&at(0));
         let late = texts(&at(3_600_000));
         assert_ne!(early, late, "The CPU time must grow while the time passes.");
+        assert!(
+            at(0).fields[4].config.align_right,
+            "The header and the text must stand at the right, as in the sysinfo list."
+        );
         for text in early.iter().chain(&late) {
             assert_eq!(
                 text.chars().count(),

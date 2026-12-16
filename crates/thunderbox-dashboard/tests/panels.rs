@@ -586,12 +586,13 @@ grid = { x = 0, y = 0, w = 24, h = 10 }
     // The 50 inner cells hold 6, 4, 9, and 5 cells and five gaps. The other 21
     // cells divide in the ratio of the weights 3 and 1 of `name` and `user`,
     // so `name` takes 16 cells and `user` takes 5 cells. The border stands in
-    // the cell 0.
+    // the cell 0. The header `cputime` stands at the right of its 9 cells, over
+    // the right end of each time (ADR 0181).
     assert_eq!(at(4, 3), "pid", "{out}");
     assert_eq!(at(8, 4), "name", "{out}");
     assert_eq!(at(25, 4), "user", "{out}");
     assert_eq!(at(32, 3), "cpu", "{out}");
-    assert_eq!(at(36, 7), "cputime", "{out}");
+    assert_eq!(at(36, 9), "  cputime", "{out}");
     assert_eq!(at(47, 4), "MemB", "{out}");
     // A list with other rows keeps every column at the same cells.
     let mut other = frames;
