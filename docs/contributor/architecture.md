@@ -285,8 +285,8 @@ it. The test counts three frames:
 
 | frame | area of the panels | allocations | bytes, release 1.100.1 | bytes, release 1.88.0 |
 |---|---|---|---|---|
-| the scene `app` on 110 by 32 cells | 110 by 30 cells | 8,174 | 1,610,394 | 1,610,466 |
-| the scene `app` on 200 by 60 cells | 200 by 58 cells | 14,686 | 4,075,482 | 4,075,554 |
+| the scene `app` on 110 by 32 cells | 110 by 30 cells | 8,110 | 1,762,287 | 1,762,359 |
+| the scene `app` on 200 by 60 cells | 200 by 58 cells | 15,089 | 4,564,773 | 4,564,845 |
 | a panel of each kind on 110 by 32 cells | 110 by 30 cells | 3,521 | 631,059 | 634,299 |
 
 The method of the test:
@@ -324,6 +324,10 @@ time. The author of the request measured the same two counts on Linux x86_64.
 states the decision. The table of the cores then left the built-in dashboard,
 and the two counts of the scene `app` fell to 8,174 and 14,686
 ([ADR 0177](adr/0177-the-built-in-dashboard-shows-no-table-of-the-cores.md)).
+The bar panel of the cores then left too. The count on 110 by 32 cells fell to
+8,110, and the count on 200 by 60 cells rose to 15,089. The panels `memory`
+and `network` became wider, and nobody measured the cause of the rise
+([ADR 0179](adr/0179-the-built-in-dashboard-shows-no-bar-of-each-core.md)).
 
 Each frame lies between the start and the end of a synchronized update. This
 is a mode of a terminal. The sequence `ESC [?2026h` starts it, and
@@ -1060,9 +1064,10 @@ The program that runs alone is a dashboard over the data source `sysinfo`.
 [ADR 0010](adr/0010-the-program-that-runs-alone-is-a-dashboard-over-sysinfo.md)
 records that decision. `crates/thunderbox/src/default.toml` holds its
 dashboard, and `crates/thunderbox/src/main.rs` holds the loop. That dashboard
-holds seven panels. It holds no table panel, because the grid `core charts`
-shows the load of each core
-([ADR 0177](adr/0177-the-built-in-dashboard-shows-no-table-of-the-cores.md)). The panel `user+system` is a stacked chart of the user share
+holds six panels. It holds no table panel and no bar panel of the cores.
+The grid `core charts` shows the load of each core
+([ADR 0177](adr/0177-the-built-in-dashboard-shows-no-table-of-the-cores.md),
+[ADR 0179](adr/0179-the-built-in-dashboard-shows-no-bar-of-each-core.md)). The panel `user+system` is a stacked chart of the user share
 and the system share of the processor ([ADR 0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md)).
 The panels `user+system` and `network` write their legend in their top border
 ([ADR 0159](adr/0159-a-chart-can-write-its-legend-in-the-top-border-of-its-panel.md)).
@@ -1073,9 +1078,9 @@ The panel `memory` is a strip panel of three charts: `ram`, `swap`, and
 memory, the compressed memory, and the cache. A chart with no series leaves, so
 one panel serves Linux and macOS ([ADR 0152](adr/0152-the-built-in-dashboard-shows-the-memory-in-a-strip-panel.md),
 [ADR 0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md)).
-The panel `cores` is a grid panel that draws a bar for each
-core, in up to three columns. The last panel is a grid panel that draws one cell
-for each core, and it joins the load and the temperature of each core. It draws a line
+The panels `memory` and `network` share the second row in equal halves. The
+last panel is a grid panel that draws one cell for each core, and it joins the
+load and the temperature of each core. It draws a line
 between its columns ([ADR 0125](adr/0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md)). That dashboard
 states `title_padding = "corners"`, so each title stands between two round
 corners.
@@ -1286,7 +1291,7 @@ documents of each feature that exists.
 | the field `left` of a table panel and a top panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-the-busiest-processes.md) | 0085 |
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |
 | the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107, 0155, 0158 |
-| the part `bar` of a grid panel, and the built-in panel `cores` | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md#bar), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0121 |
+| the part `bar` of a grid panel | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md#bar), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0121, 0179 |
 | the field `axis` of a time series panel, which draws the ends of the range inside the plot | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#axes-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md) | 0126, 0164 |
 | the field `max_percentile` of a time series panel and of a chart of a strip panel, which sets the top of the axis of values at a percentile of the values, and the built-in panel `network` | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#top-at-a-percentile), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile) | 0157 |
 | the field `label_width` of a time series panel and of a strip panel, and the width of the label column that a chart plans before the data arrives | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#the-label-column), [reference of the strip panel](../user/reference/panels/strip.md#label-column), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#give-the-label-column-a-fixed-width) | 0161 |

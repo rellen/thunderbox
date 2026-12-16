@@ -35,7 +35,7 @@ this copy too.
    ```
 
 Cargo builds the program first, and the first build takes a few minutes. The
-program then fills the terminal with seven panels.
+program then fills the terminal with six panels.
 
 The file `rust-toolchain.toml` of the copy names one release of Rust. The
 command can report that your machine does not hold that release. When it does,
@@ -108,7 +108,7 @@ The top row holds two panels:
 
 ## Step 4: Read the middle row
 
-The middle row holds three panels:
+The middle row holds two panels:
 
 - The panel `memory` is a strip panel, which draws several charts inside one
   border. On a terminal of 110 by 32 cells it shows the charts `ram` and `swap`,
@@ -120,10 +120,12 @@ The middle row holds three panels:
   (`cache`). The first three bands add up to the memory in use. The top of its
   axis is the total memory of the machine, so the empty space above the stack is
   the free memory. The header row of the chart lists the top band first. It
-  writes the name and the newest value of each band when the row has room. This
-  panel is narrow, so its header shows the title, the sum of the four bands,
-  and the total memory of the machine. An example is `ram 9.4Gi of 16Gi`. Press
-  `z` to read the names.
+  writes the name and the newest value of each band when the row has room. On a
+  terminal of 110 by 32 cells the panel is 53 cells wide, and the header shows
+  the names alone: `ram ■cache ■compressed ■wired ■apps`. A narrower panel
+  shows the title, the sum of the four bands, and the total memory of the
+  machine. An example is `ram 9.4Gi of 16Gi`. Press `z` to read the newest
+  value of each band.
 - Press `Tab` until the border of the panel `memory` changes colour, and press
   `z`. The panel then fills the screen with each of its charts: `ram`, `swap`,
   and `pressure`. The chart `swap` shows the swap area in use under the swap
@@ -131,16 +133,6 @@ The middle row holds three panels:
   for memory. A machine that is short of memory shows a pressure above 0. Press
   `Esc` to return. macOS gives no pressure, so that chart leaves the panel
   there. A machine with no swap area has no chart `swap`.
-- The panel `cores` is a grid with one cell for each core. A cell holds the
-  name of the core, such as `C0`, a bar, and the share as a whole percent. The
-  colour of a bar and of its number follows the share. A bar is green in the
-  lowest third of the range from 0 to 100, yellow in the middle third, and red
-  in the highest third. The cells fill one column from the top before they start
-  the next column, and the panel takes up to three columns. The panel balances
-  its columns. A machine of 10 cores shows `C0` to `C4` in the first column and
-  `C5` to `C9` in the second column. On a terminal of 110 by 32 cells, a
-  machine of 16 cores shows 3 columns. The bars become narrow so that every
-  core fits.
 - The panel `network` draws a diverging chart, which holds a zero line in its
   middle. The chart above that line shows the bytes that the network
   interfaces received in each second. The chart below that line shows the
@@ -161,7 +153,7 @@ The middle row holds three panels:
   most three digits, as `9Ki/s`. A border with less room shows a triangle in
   place of each name: `▼` for the download, which comes in, and `▲` for the
   upload, which goes out. On a terminal of 110 columns the border shows the
-  triangles with the values.
+  names with the values.
 - The panel `network` first shows the sum of every interface of the machine.
   That sum also counts the local traffic of the loopback interface, and the
   bytes of a tunnel two times. Press `Tab` until the cyan border reaches the
@@ -244,8 +236,8 @@ discards each letter. The process therefore keeps one core busy.
 
 After a few seconds, the row of `yes` stands at the top of the panel
 `processes`. Its share is near `100%`, which is one whole core. The panel draws
-that share in red, because the share is 85 or more. In the panel `cores`, one
-bar also rises.
+that share in red, because the share is 85 or more. In the panel `core charts`, the
+load of one core also rises.
 
 ## Step 8: Stop the busy process
 

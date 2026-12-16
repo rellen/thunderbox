@@ -14,13 +14,13 @@
 #
 # The changes put the data source testdata in place of sysinfo, so the scene
 # shows no data of the machine that records it. The source `grid` holds eight
-# series. The grid `core charts` and the grid `cores` both name their
-# target `load`, so both read that source and show two columns. A grid takes
-# the fewest columns that show every cell, and four cells would stand in one
-# column. testdata answers the queries `cpu.cores` and `temperature.cores` with
-# one series for each core, and it names each series with the label `core`, as
-# sysinfo does. The query `processes` needs no change, because testdata answers
-# it with a list of invented processes in the shape of the list of sysinfo. The
+# series. The grid `core charts` names its targets `load` and `heat`, so it
+# reads that source and shows two columns. A grid takes the fewest columns
+# that show every cell, and four cells would stand in one column. testdata
+# answers the queries `cpu.cores` and `temperature.cores` with one series for
+# each core, and it names each series with the label `core`, as sysinfo does.
+# The query `processes` needs no change, because testdata answers it with a
+# list of invented processes in the shape of the list of sysinfo. The
 # queries of the panel memory need no change either, because testdata answers
 # each of them with an invented series (ADR 0144).
 

@@ -261,6 +261,7 @@
   - [ADR 0176: The allocations of a frame have a budget that a test holds](contributor/adr/0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md)
   - [ADR 0177: The built-in dashboard shows no table of the cores](contributor/adr/0177-the-built-in-dashboard-shows-no-table-of-the-cores.md)
   - [ADR 0178: The test of a server that is not there sends its query to port 0](contributor/adr/0178-the-test-of-a-server-that-is-not-there-sends-its-query-to-port-0.md)
+  - [ADR 0179: The built-in dashboard shows no bar of each core](contributor/adr/0179-the-built-in-dashboard-shows-no-bar-of-each-core.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

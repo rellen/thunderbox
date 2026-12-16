@@ -248,8 +248,10 @@ states the order.
 ## Draw a bar in place of a chart
 
 A part of the kind `bar` draws the last number of a series as a bar of one row.
-The built-in panel `cores` is a grid of bars. You can write such a panel in a
-dashboard file:
+The built-in dashboard once held a grid of bars with the title `cores`.
+[ADR 0179](../../contributor/adr/0179-the-built-in-dashboard-shows-no-bar-of-each-core.md)
+removed that panel, because the grid `core charts` shows the same load. You can
+write such a panel in a dashboard file:
 
 1. Add this panel to the dashboard file of step 1. It stands under the panel
    `core charts`.
@@ -299,8 +301,8 @@ The bar in the example states no smallest width, so it keeps 4 cells. A panel
 that has room for 2 columns of such cells can then draw a note for the cores
 that do not fit. Add the key `min_width = 0` to the bar. The bar can then give
 its room to the label and to the number, and the panel can take a third column.
-The built-in panel `cores` states this key. On a terminal of 110 by 32 cells it
-shows all 16 cores of a machine in 3 columns. Each cell is 10 cells wide there,
+The old built-in panel `cores` stated this key. On a terminal of 110 by 32
+cells it showed all 16 cores of a machine in 3 columns. Each cell is 10 cells wide there,
 so the bar would be 1 cell wide. A bar with `min_width = 0` draws only when it
 is 3 cells wide or more. The bar leaves, and each cell shows the label and the
 number.

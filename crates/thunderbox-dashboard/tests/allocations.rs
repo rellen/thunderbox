@@ -33,11 +33,11 @@ mod common;
 
 /// The budget of the dashboard of the scene `app` on a terminal of 110 by 32
 /// cells.
-const APP_BUDGET: u64 = 8_174;
+const APP_BUDGET: u64 = 8_110;
 
 /// The budget of the dashboard of the scene `app` on a terminal of 200 by 60
 /// cells.
-const APP_LARGE_BUDGET: u64 = 14_686;
+const APP_LARGE_BUDGET: u64 = 15_089;
 
 /// The budget of the dashboard that holds a panel of each kind.
 const EVERY_KIND_BUDGET: u64 = 3_521;
