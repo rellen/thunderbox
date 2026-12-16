@@ -240,40 +240,110 @@ states the decision.
 
 The method of the measurement, and the measurements of this change:
 
-The measurement uses a script that the project does not hold. The author kept
-it outside the repository, so this section states what it does. It starts the
-program in a pseudo-terminal of 110 by 32 cells. A pseudo-terminal is a
-terminal that a program simulates. The script gives the program the file
-`dashboards/variables.toml`. It sends no key for 10 seconds, and then it sends
-`q`. It counts each frame that the program ends within those 10 seconds. A
-frame ends with the sequence that resets the colours. A frame that holds only
-that sequence, the command that hides the cursor, or a command that moves the
-cursor wrote no cell. Any other frame wrote a cell.
+The tool `scripts/measure.py` makes each measurement of this section and of
+section 5.2. It starts each program in a pseudo-terminal. A pseudo-terminal is
+a terminal that a program simulates for another program. The tool builds
+nothing, so build each program first. This command compares an older build
+with the build of the workspace, three runs of each, in turns:
 
-The script reads the processor time with `getrusage(RUSAGE_CHILDREN)` after the
-program exits. That call returns the user time and the system time of the child
-process, and it works the same way on macOS. The script divides the sum by the
-wall time of the run, which is the time that a clock shows. One run measures one program, because the call adds the
-time of every child that already exited. The method ran each program three
-times, and it alternated the two programs. The table gives the median of the
-three runs. The build is a debug build.
+```
+python3 scripts/measure.py --runs 3 \
+    ../old/target/debug/thunderbox target/debug/thunderbox \
+    -- dashboards/variables.toml
+```
+
+The text at the start of the script states each option.
+[ADR 0183](adr/0183-one-script-of-the-project-measures-the-frames-and-the-processor-time-of-the-program.md)
+records the decisions of the tool. The tool gives each program the file
+`dashboards/variables.toml` in a pseudo-terminal of 110 by 32 cells. It sends
+no key for 10 seconds. It then sends `q`, which opens the dialog of
+[ADR 0156](adr/0156-a-dialog-asks-the-person-to-confirm-before-the-program-stops.md),
+and `y`, which stops the program. It counts each frame that the program ends
+within those 10 seconds. It also counts the frames of the whole run, because
+the dialog draws frames after the 10 seconds.
+
+A frame ends with the sequence that resets the colours. The tool splits the
+output at each copy of that sequence. A frame wrote no cell when it holds only
+these sequences:
+
+- `ESC [?2026h` and `ESC [?2026l`, which start and end the synchronized update
+  of [ADR 0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md);
+- `ESC [?25l`, the command that hides the cursor;
+- a command that moves the cursor.
+
+Any other frame wrote a cell. The first form of this rule did not name the two
+sequences of ADR 0101, because it is older than that record. A tool that reads
+the first form counts each frame after ADR 0101 as a frame that wrote a cell.
+
+The tool reads the processor time of each program with `wait4` when the
+program stops. That call returns the user time and the system time of that
+child process alone, and it works the same way on macOS. The tool divides the
+sum by the wall time of the run, which is the time that a clock shows. The call
+`getrusage(RUSAGE_CHILDREN)` adds the time of every child that stopped, so a
+tool that runs several programs from one process cannot use it. The tool runs
+each program a stated number of times, and it alternates the programs. It
+gives the median of each measure.
+
+The author of ADR 0094 measured this table before the project held the tool.
+That method took the steps above with the key `q` alone. It read
+`getrusage(RUSAGE_CHILDREN)` after each run. The build is a debug build, and
+each number is the median of three runs.
 
 | program | frames | frames that wrote no cell | frames that wrote a cell | processor time |
 |---|---|---|---|---|
 | before the change | 92 | 81 | 11 | 7.14 percent |
 | after the change | 11 | 0 | 11 | 1.11 percent |
 
-The change keeps the screen quick to react. A second script sent the key `Tab`
-five times, and it changed the window size five times with `TIOCSWINSZ` and
-`SIGWINCH`. `TIOCSWINSZ` is the request that sets the size of a terminal, and
-`SIGWINCH` is the signal that tells a program about the new size. The script
-measured the time from each action to the next frame. The check ran twice. Each
-delay was shorter than 200 milliseconds:
+The tool ran the command above on 2026-12-16 with three debug builds:
 
-| action | shortest delay | longest delay |
-|---|---|---|
-| the key `Tab` | 3.4 milliseconds | 17.2 milliseconds |
-| a change of the window size | 4.7 milliseconds | 17.4 milliseconds |
+- `c5efc4c`, the commit before ADR 0094;
+- `0207e6c`, the commit of ADR 0094;
+- `1489331`, the head of `main` on that day.
+
+Each build used the release of Rust that the file `rust-toolchain.toml` of its
+commit names. That release is 1.100.0 for the two older commits and 1.100.1 for
+`1489331`. Each number is the median of three runs. The processor time compares
+only with a processor time of the same machine.
+
+| platform | program | frames in 10 seconds | frames that wrote no cell | frames that wrote a cell | frames of the whole run | processor time |
+|---|---|---|---|---|---|---|
+| macOS 26, Darwin 25.6.0, arm64, 10 processors, load average 2.18 to 3.53 | `c5efc4c` | 93 | 82 | 11 | 94 | 5.70 percent |
+| the same | `0207e6c` | 11 | 0 | 11 | 11 | 1.18 percent |
+| the same | `1489331` | 11 | 0 | 11 | 13 | 2.23 percent |
+| Linux 6.8.0, aarch64, a virtual machine of Colima with 6 processors, load average 0.46 to 1.77 | `c5efc4c` | 92 | 81 | 11 | 92 | 5.78 percent |
+| the same | `0207e6c` | 11 | 0 | 11 | 11 | 1.06 percent |
+| the same | `1489331` | 12 | 0 | 12 | 13 | 2.42 percent |
+
+The counts of the frames agree with the table of ADR 0094 on both platforms.
+`1489331` uses about twice the processor time of `0207e6c` with the same input.
+Nobody measured the cause.
+
+The change keeps the screen quick to react. The option `--actions 5` of the
+tool sends the key `Tab` five times. It then changes the window size five times
+with `TIOCSWINSZ`, and the kernel then sends `SIGWINCH` to the program.
+`TIOCSWINSZ` is the request that sets the size of a terminal, and `SIGWINCH` is
+the signal that tells a program about the new size. The tool sends each action
+at the middle of a second of the wall clock. The frame of a new second then
+does not meet the action. The tool measures the time from each action to the
+next frame. This command made the measurement of 2026-12-16:
+
+```
+python3 scripts/measure.py --runs 3 --seconds 15 --actions 5 \
+    target/debug/thunderbox -- dashboards/variables.toml
+```
+
+The author of ADR 0094 ran the check twice, before the project held the tool.
+The tool ran it three times on `1489331` on 2026-12-16, on the two platforms of
+the table above. Each delay was shorter than 200 milliseconds:
+
+| measurement | action | shortest delay | median delay | longest delay |
+|---|---|---|---|---|
+| ADR 0094 | the key `Tab` | 3.4 milliseconds | not measured | 17.2 milliseconds |
+| ADR 0094 | a change of the window size | 4.7 milliseconds | not measured | 17.4 milliseconds |
+| macOS, 2026-12-16 | the key `Tab` | 7.2 milliseconds | 7.6 milliseconds | 20.3 milliseconds |
+| macOS, 2026-12-16 | a change of the window size | 7.6 milliseconds | 9.1 milliseconds | 23.8 milliseconds |
+| Linux, 2026-12-16 | the key `Tab` | 7.9 milliseconds | 12.0 milliseconds | 24.1 milliseconds |
+| Linux, 2026-12-16 | a change of the window size | 8.0 milliseconds | 13.5 milliseconds | 24.9 milliseconds |
 
 Each frame of the panels has a budget of allocations. An allocation is one
 request for memory on the heap. The heap is the memory that a program asks for
@@ -447,16 +517,21 @@ ignored the first gap, which holds the start of the program.
 | release | after | 954 ms | 1,043 ms | 1,000.1 ms | 0.111 s |
 
 The mean gap fell to the interval. The smallest and largest gaps of the after
-runs come from the time at which the script reads the pseudo-terminal. One late
-read makes one short gap and one long gap, and the two gaps sum to about
-2,000 milliseconds. [ADR 0114](adr/0114-a-refresh-follows-a-fixed-clock.md) states
+runs come from the time at which the measurement reads the pseudo-terminal. One
+late read makes one short gap and one long gap, and the two gaps sum to about
+2,000 milliseconds. The option `--frames` of `scripts/measure.py` writes the
+time of each frame, so a person can read each gap again with
+`--seconds 60 --runs 1 --frames`. [ADR 0114](adr/0114-a-refresh-follows-a-fixed-clock.md) states
 the decision.
 
 A later measurement ran the same dashboard for 10 seconds with the method of
-section 5.1. The script also recorded the time of the wall clock at which each
-frame arrived. Each number is the median of three runs of a debug build. Each
-run started only when the load average of one minute was below 8. The load
-average at the start of these runs was 4.70 to 7.52 on 10 cores.
+section 5.1. It also recorded the time of the wall clock at which each frame
+arrived, and the rows that each frame wrote. A frame that writes row 1 changes
+the time now of the title bar. A frame that writes a row between the first row
+and the last row changes the numbers of a panel. Each number is the median of
+three runs of a debug build. Each run started only when the load average of one
+minute was below 8. The load average at the start of these runs was 4.70 to
+7.52 on 10 cores.
 
 | program | frames | time from the whole second to the frame of the time now | time from the whole second to the frame of the new numbers | processor time |
 |---|---|---|---|---|
@@ -466,6 +541,20 @@ average at the start of these runs was 4.70 to 7.52 on 10 cores.
 Before ADR 0136, the time now and the numbers changed in two frames of each
 second. After it, one frame holds both. Two of the 12 frames belong to the
 start of the program.
+
+The command of section 5.1 also gives these two times. For each run, the tool
+writes the median time from the whole second to each frame that writes row 1.
+It also writes the median time to each frame that writes a row of a panel. The runs of 2026-12-16 of
+section 5.1 gave these medians for `1489331`:
+
+| platform | time from the whole second to the frame of the time now | time from the whole second to the frame of the new numbers | processor time |
+|---|---|---|---|
+| macOS, the platform of section 5.1 | 21.1 milliseconds | 21.8 milliseconds | 2.23 percent |
+| Linux, the platform of section 5.1 | 20.8 milliseconds | 21.9 milliseconds | 2.42 percent |
+
+The new second and the new numbers still reach the screen in one frame. The
+time from the whole second is about 10 milliseconds longer than the 11
+milliseconds of ADR 0136. Nobody measured the cause.
 
 ## 6. How a panel draws
 

@@ -415,6 +415,7 @@ Run all of these before you commit:
 ```
 python3 scripts/ste-lint.py --selftest
 python3 scripts/ste-lint.py
+python3 scripts/measure.py --selftest
 cargo fmt --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test
@@ -424,9 +425,14 @@ cargo xtask site check
 cargo xtask site build
 ```
 
-`.github/workflows/checks.yml` runs these nine checks in the newest job, and it
-runs them in this order. Section 4.1 states the oldest job. The two commands of the script come first, so one fault in one Markdown
-file ends the run before the workflow compiles anything. The workflow sets
+`.github/workflows/checks.yml` runs these ten checks in the newest job, and it
+runs them in this order. Section 4.1 states the oldest job. The two commands of
+`scripts/ste-lint.py` come first, so one fault in one Markdown file ends the
+run before the workflow compiles anything. The third command runs the self test
+of the tool that measures the frames and the processor time of the program.
+The tool needs no build, so it also runs before the workflow compiles anything.
+Section 5.1 of `docs/contributor/architecture.md` names the tool, and ADR 0183
+in `docs/contributor/adr` records the decision. The workflow sets
 `RUSTDOCFLAGS` for every step, so the command `cargo doc --no-deps` there
 carries no such prefix.
 
@@ -467,7 +473,7 @@ ADR 0095 in `docs/contributor/adr` records the decision.
 
 The workflow runs a matrix of the operating system and the release, so each run
 holds four jobs. Each operating system gets a newest job and an oldest job. The
-newest job runs the nine commands above. The oldest job installs the oldest
+newest job runs the ten commands above. The oldest job installs the oldest
 release, and it runs these three commands and nothing else:
 
 ```
@@ -560,7 +566,7 @@ program `mdbook` for the site of section 9.
 installs the program. ADR 0055 and ADR 0056 record the decisions of the flake.
 
 `nix develop` starts the shell. The flake reads the release of Rust from
-`rust-toolchain.toml`, so the nine commands above then run with the newest
+`rust-toolchain.toml`, so the ten commands above then run with the newest
 release. A machine that holds no rustup otherwise runs them with another
 release, and it reports nothing.
 
@@ -599,8 +605,9 @@ machine.
 Five rules follow from the way that the flake builds the package:
 
 - **The package names each path that the build reads.** The list `fileset` of
-  `default.nix` holds `Cargo.toml`, `Cargo.lock`, `crates`, and `dashboards`.
-  Code that includes a file from another directory compiles with `cargo`, and
+  `default.nix` holds `Cargo.toml`, `Cargo.lock`, `crates`, `dashboards`, and
+  `scripts/measure.py`. A test of `crates/xtask` reads that script. Code that
+  includes a file from another directory compiles with `cargo`, and
   `nix build` then returns an error. Add the path to that list.
 - **The overlay does not use the pinned release.** `packages.default` gives
   `default.nix` the release that `rust-toolchain.toml` names. `overlays.default`

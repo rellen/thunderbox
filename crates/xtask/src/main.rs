@@ -8,6 +8,8 @@
 #[cfg(test)]
 mod conflicts;
 mod crates;
+#[cfg(test)]
+mod end_of_frame;
 mod links;
 mod markers;
 mod site;

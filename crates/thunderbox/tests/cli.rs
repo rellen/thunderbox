@@ -557,9 +557,16 @@ fn a_range_that_is_too_wide_gets_an_error_that_names_the_limit() {
 
 /// The bytes that the backend of ratatui writes at the end of each draw.
 ///
-/// A frame that wrote no cell holds this sequence and a hidden cursor, and
-/// nothing else. The test therefore counts a frame with this sequence, also
-/// when the frame changed no cell.
+/// A frame that wrote no cell holds this sequence, a hidden cursor, and the two
+/// sequences of a synchronized update, and nothing else. The test therefore
+/// counts a frame with this sequence, also when the frame changed no cell.
+///
+/// `scripts/measure.py` holds the same bytes in its own constant of the same
+/// name. The test `the_two_copies_of_the_end_of_a_frame_hold_the_same_bytes` in
+/// `crates/xtask/src/end_of_frame.rs` reads both copies, and it returns an
+/// error when they differ. Keep the form of the line below: the bytes stand
+/// between two double quotes, as printable characters and escapes of the form
+/// `\xNN`.
 const END_OF_FRAME: &[u8] = b"\x1b[39m\x1b[49m\x1b[59m\x1b[0m";
 
 /// The sequence that starts a synchronized update of the terminal.
