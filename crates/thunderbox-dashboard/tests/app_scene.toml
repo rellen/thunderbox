@@ -13,7 +13,8 @@
 # the dashboard. ADR 0176 in docs/contributor/adr records the decision.
 #
 # The changes put the data source testdata in place of sysinfo, so the scene
-# shows no data of the machine that records it. The source `grid` holds eight
+# shows no data of the machine that records it. The first change also removes
+# the option history, which testdata does not take. The source `grid` holds eight
 # series. The grid `core charts` names its targets `load` and `heat`, so it
 # reads that source and shows two columns. A grid takes the fewest columns
 # that show every cell, and four cells would stand in one column. testdata
@@ -25,7 +26,7 @@
 # each of them with an invented series (ADR 0144).
 
 [[replace]]
-from = "[source.machine]\nkind = \"sysinfo\""
+from = "[source.machine]\nkind = \"sysinfo\"\nhistory = \"24h\""
 to = "[source.machine]\nkind = \"testdata\"\n\n[source.grid]\nkind = \"testdata\"\nseed = 7\nseries = 8"
 
 [[replace]]

@@ -197,6 +197,13 @@ form, which is the footprint with no label. A row that is narrower still shows
 no footprint. The load average and the footprint change at most one time each
 second, so they add one frame each second at most.
 
+The memory of the footprint includes the store of samples of the data source
+sysinfo. The built-in dashboard keeps 24 hours of samples, so its footprint
+grows over the first day of samples. A store file of a full day fills the store
+at the start.
+[The data source sysinfo](../reference/data-sources/sysinfo.md#memory-of-the-store)
+states the sizes.
+
 ## A slow query or a query that returns an error changes one panel
 
 Each panel runs in a task of its own. A task is a piece of work that runs beside

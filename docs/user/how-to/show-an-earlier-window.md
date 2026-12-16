@@ -71,7 +71,9 @@ cannot move an end leaves the time range as it was.
 - The data sources `prometheus` and `testdata` answer for each window.
 - The data source `sysinfo` holds the samples of this run, and the samples
   that its store file kept from earlier runs. The option `history` limits
-  both. A window before the oldest sample shows no data from this data source.
+  both. The built-in dashboard keeps 24 hours, and the default of a dashboard
+  file is 1 hour. A window before the oldest sample shows no data from this
+  data source.
 
 ## Open a dashboard on another time range
 

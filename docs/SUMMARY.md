@@ -270,6 +270,7 @@
   - [ADR 0184: Each test and each step of the workflow has a limit of time](contributor/adr/0184-each-test-and-each-step-of-the-workflow-has-a-limit-of-time.md)
   - [ADR 0185: The store of sysinfo saves its samples to a file and reads them at the start](contributor/adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md)
   - [ADR 0186: One script of the project takes each rule out of the code and reports the tests that fail](contributor/adr/0186-one-script-of-the-project-takes-each-rule-out-of-the-code-and-reports-the-tests-that-fail.md)
+  - [ADR 0187: The built-in dashboard keeps one day, and the write of the store file holds the lock only for a snapshot](contributor/adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

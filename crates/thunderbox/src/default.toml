@@ -12,7 +12,12 @@ title_padding = "corners"
 from = "now-2m"
 to = "now"
 
-# The table states no option history, so the store keeps the default of 1h.
+# The store keeps 24 hours of samples, which is the longest history. The
+# default of the data source is 1h, and the owner of the project chose one day
+# for this dashboard. A full day of 56 series takes about 74 MiB of memory, so
+# the memory of the program grows over its first day. The store file of a full
+# day of 56 series holds about 6 MiB. ADR 0187 in docs/contributor/adr records
+# the decision and the measurements.
 # The table states no option collect, so the data source takes a sample each
 # second, which is the default. It takes the samples on its own clock, apart
 # from the refresh above, so the history holds one sample for each second.
@@ -22,6 +27,7 @@ to = "now"
 # the last list, so no query of a refresh waits for that read.
 [source.machine]
 kind = "sysinfo"
+history = "24h"
 
 # The chart colours each cell by its height: green, then yellow, then red.
 # The axis runs from 0 to 100, so the red part means a load near 100 percent.

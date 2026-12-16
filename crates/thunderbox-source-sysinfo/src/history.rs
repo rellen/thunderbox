@@ -1,6 +1,7 @@
 //! The store that holds the samples of this machine over time.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 
 use thunderbox_core::{TimeGrid, Timestamp};
 
@@ -25,8 +26,208 @@ pub const MAX_HISTORY_MS: i64 = 86_400_000;
 /// The shortest time between two samples, in milliseconds.
 const GAP_MS: i64 = MIN_SAMPLE_GAP.as_millis() as i64;
 
-/// One series of samples, in the order that the machine produced them.
-type Series = VecDeque<(Timestamp, f64)>;
+/// The count of samples that one block of a series holds. One block holds
+/// 16 KiB.
+///
+/// ADR 0187 in `docs/contributor/adr` records the value and its measurement.
+pub const BLOCK: usize = 1024;
+
+/// One sample: its moment and its value.
+type Sample = (Timestamp, f64);
+
+/// The samples of one series, in the order that the machine produced them.
+///
+/// The samples sit in blocks of [`BLOCK`] samples. Each block is behind an
+/// `Arc`, which is a pointer that counts its owners. A clone of a series
+/// therefore copies no sample, and it shares each block. The writer of the
+/// store file takes such a clone under the lock of the store. It reads the
+/// samples after it lets the lock go.
+///
+/// A series changes a block only while it is the one owner of that block. It
+/// copies a block that a clone shares before it adds a sample to it or
+/// removes a sample from its end. A clone therefore keeps the samples that it
+/// held when the series made it. A series drops a sample at its start with a
+/// count, and not with a change of the block.
+///
+/// Each block holds `BLOCK` samples or fewer, so a full series of `n` samples
+/// takes the room of less than `n + 2 * BLOCK` samples. A buffer that doubles
+/// as it fills can take almost twice the room of its samples. ADR 0187 in
+/// `docs/contributor/adr` records the rules.
+#[derive(Debug, Clone, Default)]
+pub struct Samples {
+    /// The blocks, from the oldest to the newest. Only the newest block can
+    /// hold fewer than [`BLOCK`] samples. Each block holds a sample of the
+    /// series, unless the series holds one empty block and no sample.
+    blocks: VecDeque<Arc<Vec<Sample>>>,
+    /// The count of samples at the start of the first block that the series
+    /// dropped.
+    skip: usize,
+    /// The count of samples of the series.
+    len: usize,
+}
+
+impl Samples {
+    /// Returns the count of samples.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Returns `true` when the series holds no sample.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Returns the oldest sample.
+    pub fn front(&self) -> Option<Sample> {
+        if self.len == 0 {
+            return None;
+        }
+        self.blocks
+            .front()
+            .and_then(|block| block.get(self.skip).copied())
+    }
+
+    /// Returns the newest sample.
+    pub fn back(&self) -> Option<Sample> {
+        if self.len == 0 {
+            return None;
+        }
+        self.blocks.back().and_then(|block| block.last().copied())
+    }
+
+    /// Returns each sample, from the oldest to the newest.
+    pub fn iter(&self) -> impl Iterator<Item = Sample> + Clone + '_ {
+        let skip = self.skip;
+        self.blocks
+            .iter()
+            .enumerate()
+            .flat_map(move |(index, block)| {
+                let from = if index == 0 { skip } else { 0 };
+                block.get(from..).unwrap_or_default().iter().copied()
+            })
+    }
+
+    /// Returns each sample from the moment `from` to the moment `to`, with
+    /// both ends, from the oldest to the newest.
+    ///
+    /// The store keeps the samples of a series in the order of time. The
+    /// method therefore finds the first block of the range with a binary
+    /// search, and it stops at the first sample after `to`. A query of a short
+    /// range reads few samples of a long history.
+    pub fn between(&self, from: Timestamp, to: Timestamp) -> impl Iterator<Item = Sample> + '_ {
+        // Each block before `first` holds only samples before `from`.
+        let first = self
+            .blocks
+            .partition_point(|block| block.last().is_some_and(|(at, _)| *at < from));
+        let skip = self.skip;
+        self.blocks
+            .iter()
+            .enumerate()
+            .skip(first)
+            .flat_map(move |(index, block)| {
+                let start = if index == 0 { skip } else { 0 };
+                block.get(start..).unwrap_or_default().iter().copied()
+            })
+            .skip_while(move |(at, _)| *at < from)
+            .take_while(move |(at, _)| *at <= to)
+    }
+
+    /// Adds a sample at the end.
+    fn push_back(&mut self, sample: Sample) {
+        if !self.blocks.back().is_some_and(|block| block.len() < BLOCK) {
+            self.blocks.push_back(Arc::default());
+        }
+        if let Some(block) = self.blocks.back_mut() {
+            owned(block).push(sample);
+            self.len += 1;
+        }
+    }
+
+    /// Removes the newest sample.
+    fn pop_back(&mut self) {
+        if self.len == 0 {
+            return;
+        }
+        if let Some(block) = self.blocks.back_mut() {
+            owned(block).pop();
+        }
+        self.len -= 1;
+        if self.len == 0 {
+            self.blocks.clear();
+            self.skip = 0;
+        } else if self.blocks.back().is_some_and(|block| block.is_empty()) {
+            self.blocks.pop_back();
+        }
+    }
+
+    /// Removes the oldest sample.
+    ///
+    /// The method changes no block. It drops a block when it removed each
+    /// sample of that block.
+    fn pop_front(&mut self) {
+        if self.len == 0 {
+            return;
+        }
+        self.skip += 1;
+        self.len -= 1;
+        if self.len == 0 {
+            self.blocks.clear();
+            self.skip = 0;
+        } else if self
+            .blocks
+            .front()
+            .is_some_and(|block| self.skip >= block.len())
+        {
+            self.blocks.pop_front();
+            self.skip = 0;
+        }
+    }
+
+    /// Removes each sample.
+    ///
+    /// The method keeps the newest block when the series is its one owner, so
+    /// the next sample allocates nothing.
+    fn clear(&mut self) {
+        let kept = self.blocks.pop_back().and_then(|mut block| {
+            Arc::get_mut(&mut block)?.clear();
+            Some(block)
+        });
+        self.blocks.clear();
+        self.blocks.extend(kept);
+        self.skip = 0;
+        self.len = 0;
+    }
+
+    /// Returns the count of samples that the blocks have room for.
+    #[cfg(test)]
+    fn capacity(&self) -> usize {
+        self.blocks.iter().map(|block| block.capacity()).sum()
+    }
+}
+
+impl FromIterator<Sample> for Samples {
+    fn from_iter<I: IntoIterator<Item = Sample>>(samples: I) -> Self {
+        let mut series = Self::default();
+        for sample in samples {
+            series.push_back(sample);
+        }
+        series
+    }
+}
+
+/// Returns the block for a change, and copies it first when a clone shares
+/// it.
+///
+/// The copy has room for [`BLOCK`] samples, so it does not grow again before
+/// the series closes it.
+fn owned(block: &mut Arc<Vec<Sample>>) -> &mut Vec<Sample> {
+    if Arc::get_mut(block).is_none() {
+        let mut copy = Vec::with_capacity(BLOCK);
+        copy.extend_from_slice(block);
+        *block = Arc::new(copy);
+    }
+    Arc::make_mut(block)
+}
 
 /// The samples of this machine, by the name of the series.
 ///
@@ -55,12 +256,13 @@ type Series = VecDeque<(Timestamp, f64)>;
 /// gets no new sample therefore keeps its last samples until it gets a new
 /// sample, or until the program stops.
 ///
-/// A series starts at its first sample, and its buffer then doubles as it
-/// fills. A new store therefore reserves no room for a series. ADR 0160 in
-/// `docs/contributor/adr` records the two rules.
+/// A series starts at its first sample, so a new store reserves no room for a
+/// series. ADR 0160 in `docs/contributor/adr` records the two rules. A series
+/// keeps its samples in blocks, and [`Samples`] states the rules of the
+/// blocks.
 #[derive(Debug)]
 pub struct History {
-    series: BTreeMap<String, Series>,
+    series: BTreeMap<String, Samples>,
     /// The history, in milliseconds.
     keep_ms: i64,
     /// The largest count of samples that one series holds.
@@ -105,11 +307,11 @@ impl History {
         // The rule of time drops each sample that is later than the new
         // sample, because its age is below 0. The series is in the order of
         // time, so each such sample sits at the back.
-        while series.back().is_some_and(|&(newest, _)| newest > at) {
+        while series.back().is_some_and(|(newest, _)| newest > at) {
             series.pop_back();
         }
         // The subtraction saturates, because a moment can be any number.
-        while let Some(&(oldest, _)) = series.front()
+        while let Some((oldest, _)) = series.front()
             && (at.saturating_sub(oldest) > keep_ms || series.len() >= max_samples)
         {
             series.pop_front();
@@ -126,21 +328,24 @@ impl History {
     /// the collector allocates nothing.
     pub fn take_from(&mut self, staged: &mut History) {
         for (name, series) in &mut staged.series {
-            for (at, value) in series.drain(..) {
+            for (at, value) in series.iter() {
                 self.push(name, at, value);
             }
+            series.clear();
         }
     }
 
-    /// Returns each series that holds a sample, with its name, in the order of
-    /// the names.
+    /// Returns a clone of each series that holds a sample, with its name, in
+    /// the order of the names.
     ///
-    /// The writer of the store file reads the series with this method.
-    pub fn series(&self) -> Vec<(&str, &VecDeque<(Timestamp, f64)>)> {
+    /// The writer of the store file calls this method under the lock of the
+    /// store. A clone shares each block of its series, so the method copies no
+    /// sample. A later change of the store leaves each clone as it was.
+    pub fn snapshot(&self) -> Vec<(String, Samples)> {
         self.series
             .iter()
             .filter(|(_, samples)| !samples.is_empty())
-            .map(|(name, samples)| (name.as_str(), samples))
+            .map(|(name, samples)| (name.clone(), samples.clone()))
             .collect()
     }
 
@@ -187,8 +392,8 @@ impl History {
             let next = self
                 .series
                 .get(&name)
-                .and_then(VecDeque::front)
-                .map_or(now, |(at, _)| *at);
+                .and_then(Samples::front)
+                .map_or(now, |(at, _)| at);
             let half = i64::try_from((i128::from(next) - i128::from(last)) / 2).unwrap_or(0);
             if half > 0 {
                 restored.push(&name, last.saturating_add(half), f64::NAN);
@@ -249,11 +454,7 @@ impl History {
         let Some(series) = self.series.get(name) else {
             return Vec::new();
         };
-        let inside: Vec<(Timestamp, f64)> = series
-            .iter()
-            .filter(|(at, _)| *at >= from && *at <= to)
-            .copied()
-            .collect();
+        let inside: Vec<(Timestamp, f64)> = series.between(from, to).collect();
 
         let budget = budget.max(1);
         if inside.len() <= budget as usize {
@@ -335,7 +536,7 @@ mod tests {
             "The store must add a series that it did not hold."
         );
         assert!(
-            staged.series.values().all(VecDeque::is_empty),
+            staged.series.values().all(Samples::is_empty),
             "The staging must hold no sample after the move."
         );
         // The rule of time of the store applies to each staged sample.
@@ -346,6 +547,21 @@ mod tests {
             vec![1_000, 61_000],
             "A staged sample must drop each sample that is older than the history of the store."
         );
+    }
+
+    #[test]
+    fn a_move_from_the_staging_keeps_the_block_of_the_staging() {
+        let mut store = History::new();
+        let mut staged = History::new();
+        staged.push("cpu", 1_000, 1.0);
+        store.take_from(&mut staged);
+        let kept = &staged.series["cpu"];
+        assert_eq!(
+            kept.blocks.len(),
+            1,
+            "The staging must keep its block, so the next sample allocates nothing."
+        );
+        assert!(kept.capacity() > 0 && kept.is_empty());
     }
 
     /// The present moment of the tests of a restore.
@@ -460,12 +676,203 @@ mod tests {
     }
 
     #[test]
-    fn series_returns_each_series_in_the_order_of_the_names() {
+    fn a_snapshot_returns_each_series_in_the_order_of_the_names() {
         let mut history = History::new();
         history.push("memory", 0, 1.0);
         history.push("cpu", 0, 2.0);
-        let names: Vec<&str> = history.series().iter().map(|(name, _)| *name).collect();
+        let names: Vec<String> = history
+            .snapshot()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
         assert_eq!(names, vec!["cpu", "memory"]);
+    }
+
+    /// Returns the samples of a series with the bits of each value.
+    fn bits_of_samples(samples: &Samples) -> Vec<(Timestamp, u64)> {
+        samples
+            .iter()
+            .map(|(at, value)| (at, value.to_bits()))
+            .collect()
+    }
+
+    #[test]
+    fn a_snapshot_shares_each_block_and_copies_no_sample() {
+        let mut history = History::with_duration(86_400_000);
+        for second in 0..3_000 {
+            history.push("cpu", second * 1000, 1.0);
+        }
+        let snapshot = history.snapshot();
+        let store = &history.series["cpu"];
+        let copy = &snapshot[0].1;
+        assert_eq!(
+            store.blocks.len(),
+            3,
+            "3,000 samples must fill three blocks."
+        );
+        for (mine, theirs) in store.blocks.iter().zip(&copy.blocks) {
+            assert!(
+                Arc::ptr_eq(mine, theirs),
+                "The snapshot must share each block of the store, and copy no sample."
+            );
+        }
+    }
+
+    #[test]
+    fn a_snapshot_keeps_its_samples_while_the_store_changes() {
+        let mut history = History::with_duration(60_000);
+        for second in 0..=2_000 {
+            history.push("cpu", second * 250, second as f64);
+        }
+        let snapshot = history.snapshot();
+        let before = bits_of(&history, "cpu");
+        assert_eq!(bits_of_samples(&snapshot[0].1), before);
+
+        // The store adds samples into the block that the snapshot shares, and
+        // it drops old samples at its start.
+        for second in 2_001..=2_100 {
+            history.push("cpu", second * 250, -1.0);
+        }
+        // The clock moves back, so the store drops samples at its end.
+        history.push("cpu", 400_000, -2.0);
+        assert_eq!(
+            bits_of_samples(&snapshot[0].1),
+            before,
+            "A change of the store must leave each sample of the snapshot as it was."
+        );
+        assert_eq!(
+            history.series["cpu"].back(),
+            Some((400_000, -2.0)),
+            "The store must still take each change."
+        );
+        // A sample after a gap longer than the history empties the store.
+        history.push("cpu", 10_000_000, -3.0);
+        assert_eq!(bits_of_samples(&snapshot[0].1), before);
+        assert_eq!(moments(&history), vec![10_000_000]);
+    }
+
+    #[test]
+    fn a_block_that_the_store_copies_has_the_room_of_one_block() {
+        // The second block holds 476 samples when the snapshot shares it. The
+        // next sample makes the store copy that block, and the store then
+        // fills it to the end.
+        let mut history = History::with_duration(86_400_000);
+        for second in 0..1_500 {
+            history.push("cpu", second * 1000, 1.0);
+        }
+        let snapshot = history.snapshot();
+        for second in 1_500..2_048 {
+            history.push("cpu", second * 1000, 2.0);
+        }
+        let series = &history.series["cpu"];
+        assert_eq!(series.blocks.len(), 2);
+        assert!(
+            series.blocks.iter().all(|block| block.capacity() == BLOCK),
+            "Each full block must take the room of one block. {:?}",
+            series
+                .blocks
+                .iter()
+                .map(|block| block.capacity())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            snapshot[0].1.len(),
+            1_500,
+            "The snapshot must keep its samples."
+        );
+    }
+
+    #[test]
+    fn a_series_gives_each_sample_again_across_the_ends_of_its_blocks() {
+        // The series drops samples at its start and at its end across the
+        // ends of blocks, and it must stay equal to a plain list.
+        let mut series = Samples::default();
+        let mut plain: VecDeque<Sample> = VecDeque::new();
+        for i in 0..5_000_i64 {
+            series.push_back((i, i as f64));
+            plain.push_back((i, i as f64));
+            if i % 3 == 0 {
+                series.pop_front();
+                plain.pop_front();
+            }
+            if i % 7 == 0 {
+                series.pop_back();
+                plain.pop_back();
+            }
+            assert_eq!(series.len(), plain.len());
+            assert_eq!(series.front(), plain.front().copied());
+            assert_eq!(series.back(), plain.back().copied());
+        }
+        assert!(series.iter().eq(plain.iter().copied()));
+        while !plain.is_empty() {
+            series.pop_front();
+            plain.pop_front();
+            assert!(series.iter().eq(plain.iter().copied()));
+        }
+        assert!(series.is_empty() && series.blocks.is_empty());
+    }
+
+    #[test]
+    fn a_range_holds_the_samples_of_a_filter_of_the_whole_series() {
+        // Two samples share each tenth moment, and the store dropped the
+        // first 700 samples, so the first block starts after a part that the
+        // series dropped.
+        let mut history = History::with_duration(4_000_000);
+        for second in 0..4_700_i64 {
+            history.push("cpu", second * 1000, second as f64);
+            if second % 10 == 0 {
+                history.push("cpu", second * 1000, -(second as f64));
+            }
+        }
+        let series = &history.series["cpu"];
+        assert!(series.blocks.len() > 3);
+        for (from, to) in [
+            (Timestamp::MIN, Timestamp::MAX),
+            (0, 699_000),
+            (700_000, 700_000),
+            (1_023_500, 1_025_000),
+            (2_000_000, 2_000_000),
+            (2_000_001, 2_000_999),
+            (4_699_000, Timestamp::MAX),
+            (4_700_000, Timestamp::MAX),
+            (3_000_000, 1_000_000),
+        ] {
+            let expected: Vec<Sample> = series
+                .iter()
+                .filter(|(at, _)| *at >= from && *at <= to)
+                .collect();
+            assert_eq!(
+                bits_of_slice(&series.between(from, to).collect::<Vec<_>>()),
+                bits_of_slice(&expected),
+                "The range from {from} to {to} must hold each sample inside it."
+            );
+        }
+    }
+
+    /// Returns the moment and the bits of the value of each sample.
+    fn bits_of_slice(samples: &[Sample]) -> Vec<(Timestamp, u64)> {
+        samples
+            .iter()
+            .map(|(at, value)| (*at, value.to_bits()))
+            .collect()
+    }
+
+    #[test]
+    fn a_full_day_of_one_series_takes_little_more_room_than_its_samples() {
+        // One sample each second for two days. The store keeps 86,401
+        // samples, the last 24 hours. A buffer that doubles as it fills takes
+        // the room of 131,072 samples.
+        let mut history = History::with_duration(86_400_000);
+        for second in 0..=2 * 86_400 {
+            history.push("cpu", second * 1000, 1.0);
+        }
+        let series = &history.series["cpu"];
+        assert_eq!(series.len(), 86_401);
+        assert!(
+            series.capacity() < 86_401 + 2 * BLOCK,
+            "A full day must take the room of fewer than 86,401 + 2 blocks of samples. {}",
+            series.capacity()
+        );
     }
 
     #[test]
@@ -610,13 +1017,13 @@ mod tests {
     }
 
     #[test]
-    fn a_full_series_does_not_grow_its_buffer_past_the_limit_of_count() {
+    fn a_full_series_does_not_grow_its_blocks_past_the_limit_of_count() {
         // A history of 63,750 ms holds 63,750 / 250 + 1 = 256 samples or fewer.
-        // The buffer doubles from 4 to 256. Assume that a series takes a new
-        // sample before it drops the oldest one. It then holds 257 samples for
-        // a moment, and its buffer doubles again to 512.
+        // The samples stand 1 millisecond apart, so the rule of count drops
+        // them. A series that never dropped a block would hold each of the
+        // 10,000 samples.
         let mut history = History::with_duration(63_750);
-        for i in 0..1000 {
+        for i in 0..10_000 {
             history.push("cpu", i, i as f64);
         }
         let series = &history.series["cpu"];
@@ -626,8 +1033,8 @@ mod tests {
             "The rule of count must limit the series."
         );
         assert!(
-            series.capacity() < 512,
-            "The buffer must not grow past the limit of count. {}",
+            series.capacity() < 256 + 2 * BLOCK,
+            "The blocks must not grow past the limit of count and two blocks. {}",
             series.capacity()
         );
     }

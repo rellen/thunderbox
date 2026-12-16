@@ -1,0 +1,92 @@
+# The mutants of ADR 0187 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0187-the-blocks-of-the-store.toml
+#
+# The file states no command, so the script runs `cargo nextest run --workspace`.
+
+[[mutant]]
+rule = "the built-in dashboard keeps 24 hours of history"
+file = "crates/thunderbox/src/default.toml"
+find = "kind = \"sysinfo\"\nhistory = \"24h\"\n"
+replace = "kind = \"sysinfo\"\n"
+
+[[mutant]]
+rule = "a snapshot shares each block, and copies no sample"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = ".map(|(name, samples)| (name.clone(), samples.clone()))"
+replace = ".map(|(name, samples)| (name.clone(), samples.iter().collect()))"
+
+[[mutant]]
+rule = "the write holds the lock of the store only to take the snapshot"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "    let snapshot = shared\n        .store\n        .lock()\n        .unwrap_or_else(PoisonError::into_inner)\n        .history\n        .snapshot();"
+replace = "    let store = shared.store.lock().unwrap_or_else(PoisonError::into_inner);\n    let snapshot = store.history.snapshot();"
+
+[[mutant]]
+rule = "a block that the store copies has the room of one block"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "if Arc::get_mut(block).is_none() {"
+replace = "if false {"
+
+[[mutant]]
+rule = "a block holds BLOCK samples or fewer"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "if !self.blocks.back().is_some_and(|block| block.len() < BLOCK) {"
+replace = "if self.blocks.is_empty() {"
+
+[[mutant]]
+rule = "the series drops a block when it dropped each sample of that block"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "            self.blocks.pop_front();\n            self.skip = 0;"
+replace = "            self.skip = self.skip;"
+
+[[mutant]]
+rule = "the series drops an empty block at its end"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "        } else if self.blocks.back().is_some_and(|block| block.is_empty()) {"
+replace = "        } else if false {"
+
+[[mutant]]
+rule = "the oldest sample comes after the samples that the first block dropped"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = ".and_then(|block| block.get(self.skip).copied())"
+replace = ".and_then(|block| block.first().copied())"
+
+[[mutant]]
+rule = "the samples of a series start after the samples that the first block dropped"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "let from = if index == 0 { skip } else { 0 };"
+replace = "let from = 0;"
+
+[[mutant]]
+rule = "the staging keeps its block, so the next sample allocates nothing"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "Arc::get_mut(&mut block)?.clear();\n            Some(block)"
+replace = "Arc::get_mut(&mut block)?.clear();\n            None"
+
+[[mutant]]
+rule = "a range ends at its last moment, with that moment"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = ".take_while(move |(at, _)| *at <= to)"
+replace = ".take_while(move |(at, _)| *at < to)"
+
+[[mutant]]
+rule = "a range starts at its first moment"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = ".skip_while(move |(at, _)| *at < from)"
+replace = ".skip_while(move |(at, _)| *at < from && false)"
+
+[[mutant]]
+rule = "a range of the first block starts after the samples that it dropped"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "let start = if index == 0 { skip } else { 0 };"
+replace = "let start = 0;"
+
+[[mutant]]
+rule = "a range skips each block before its first moment"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = ".partition_point(|block| block.last().is_some_and(|(at, _)| *at < from));"
+replace = ".partition_point(|block| block.last().is_some_and(|(at, _)| *at < from)) * 0;"
+expect = "missed"
+reason = "The skip only makes a query faster. The filter after it drops each sample before the first moment, so each answer stays the same. The probe of ADR 0187 measured the time of a query of 2 minutes of each of 56 series of 24 hours. It took 0.04 ms with the skip, and 3.66 ms for a form of the blocks that read each sample."

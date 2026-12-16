@@ -6,7 +6,7 @@
 
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{self, BufWriter};
+use std::io::{self, BufWriter, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -19,6 +19,7 @@ use thunderbox_core::now_ms;
 
 use crate::collect::Shared;
 use crate::file;
+use crate::history::Samples;
 
 /// The time between two writes of the store file. A stop of the process that
 /// writes no file therefore loses one minute of samples at most.
@@ -111,30 +112,52 @@ impl Paths {
     /// Writes the store into the temporary file, and then renames that file
     /// over the store file.
     ///
-    /// The method holds the lock of the store only while it copies the
-    /// samples into the bytes of the format. It runs gzip after it lets the
-    /// lock go, so a query waits for the copy alone.
+    /// [`write_store`] states the part of the write that holds the lock of the
+    /// store.
     ///
     /// # Errors
     ///
     /// This method returns an error when a step of the write returns one.
     fn save(&self, shared: &Shared) -> io::Result<()> {
-        let inner = {
-            let store = shared.store.lock().unwrap_or_else(PoisonError::into_inner);
-            file::encode(&self.key, &store.history.series())
-        };
         let temp = OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(true)
             .mode(0o600)
             .open(&self.temp)?;
-        file::compress(&inner, BufWriter::new(&temp))?;
+        write_store(shared, &self.key, BufWriter::new(&temp))?;
         // The data reaches the disk before the rename. A stop of the machine
         // then leaves the old file or the new file, and never a part.
         temp.sync_all()?;
         fs::rename(&self.temp, &self.file)
     }
+}
+
+/// Writes the store file of the store of `shared` into `out`.
+///
+/// The function holds the lock of the store only while it takes a snapshot
+/// with [`crate::history::History::snapshot`]. The snapshot shares the blocks
+/// of the store, so it copies no sample. The function then lets the lock go,
+/// and it encodes the snapshot and runs gzip with no lock. The collector and
+/// a query therefore wait for the snapshot alone. A sample that arrives
+/// during the write goes into the next write. ADR 0187 in
+/// `docs/contributor/adr` records the rule.
+///
+/// # Errors
+///
+/// This function returns an error when the writer returns one.
+fn write_store(shared: &Shared, key: &str, out: impl Write) -> io::Result<()> {
+    let snapshot = shared
+        .store
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .history
+        .snapshot();
+    let series: Vec<(&str, &Samples)> = snapshot
+        .iter()
+        .map(|(name, samples)| (name.as_str(), samples))
+        .collect();
+    file::write(key, &series, out)
 }
 
 /// The thread that writes the store file.
@@ -502,7 +525,7 @@ mod tests {
 
     /// Returns a store file of one sample, with the key `key`.
     fn file_of(key: &str, edit: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
-        let samples: std::collections::VecDeque<(i64, f64)> = [(now_ms(), 1.0)].into();
+        let samples: Samples = [(now_ms(), 1.0)].into_iter().collect();
         let mut inner = file::encode(key, &[("cpu", &samples)]);
         edit(&mut inner);
         let mut out = Vec::new();
@@ -568,6 +591,82 @@ mod tests {
             mode(scratch.file().parent().unwrap()),
             0o700,
             "Only the owner may read the folder that the program made."
+        );
+    }
+
+    /// A writer that checks the lock of the store at each write. At its first
+    /// write it adds a sample to the store, as the collector can do during a
+    /// write of the file.
+    struct Watcher<'a> {
+        shared: &'a Shared,
+        bytes: Vec<u8>,
+        writes: usize,
+        locked: usize,
+        added: bool,
+    }
+
+    impl Write for Watcher<'_> {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.writes += 1;
+            match self.shared.store.try_lock() {
+                Ok(mut store) if !self.added => {
+                    store.history.push("cpu", LATE, -1.0);
+                    self.added = true;
+                }
+                Ok(_) => {}
+                Err(_) => self.locked += 1,
+            }
+            self.bytes.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The moment of the sample that arrives during the write.
+    const LATE: i64 = 1_700_000_100_000;
+
+    #[test]
+    fn the_write_holds_the_lock_of_the_store_only_to_take_the_snapshot() {
+        let moments: Vec<i64> = (0..3_000).map(|i| LATE - 3_000_000 + i * 1000).collect();
+        let shared = shared_with(&moments);
+        let before = cpu_of(&shared);
+        let mut watcher = Watcher {
+            shared: &shared,
+            bytes: Vec::new(),
+            writes: 0,
+            locked: 0,
+            added: false,
+        };
+        write_store(&shared, KEY, &mut watcher).unwrap();
+        assert!(
+            watcher.writes > 0,
+            "The write must give bytes to the writer."
+        );
+        assert_eq!(
+            watcher.locked, 0,
+            "The encode and gzip must run while the lock of the store is free."
+        );
+        assert!(
+            watcher.added,
+            "The test must add a sample during the write."
+        );
+
+        let saved = file::decode(&file::decompress(&watcher.bytes).unwrap(), KEY).unwrap();
+        let bits = |samples: &[(i64, f64)]| -> Vec<(i64, u64)> {
+            samples.iter().map(|(at, v)| (*at, v.to_bits())).collect()
+        };
+        assert_eq!(
+            bits(&saved[0].1),
+            bits(&before),
+            "The file must hold the store of the moment of the snapshot, with each bit."
+        );
+        assert_eq!(
+            cpu_of(&shared).last(),
+            Some(&(LATE, -1.0)),
+            "A sample that arrives during the write must stay in the store for the next write."
         );
     }
 
