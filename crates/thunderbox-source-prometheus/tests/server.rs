@@ -19,6 +19,20 @@ use thunderbox_source_prometheus::{Prometheus, Settings};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+/// An address where no server can listen.
+///
+/// A program that binds port 0 receives another free port from the operating
+/// system, so no process of the machine listens on port 0. A connection to this
+/// address therefore returns an error at once, and no server of another test can
+/// receive it. Each test that needs an address with no server uses this
+/// address. ADR 0178 in `docs/contributor/adr` records the decision.
+const NO_SERVER: &str = "127.0.0.1:0";
+
+/// The time that a query to [`NO_SERVER`] can take. The error comes at once on
+/// Linux and on macOS. A query that waits for the timeout of the settings would
+/// take 30 seconds, so the test returns an error after this time.
+const NO_SERVER_LIMIT: Duration = Duration::from_secs(5);
+
 /// A server that answers every request with the same text.
 struct FakeServer {
     /// The address of the server, as `host:port`.
@@ -343,14 +357,17 @@ async fn an_error_of_the_server_becomes_an_error_of_the_panel() {
 
 #[tokio::test]
 async fn a_server_that_is_not_there_becomes_an_error_of_the_panel() {
-    // The port is closed, because the test drops the listener at once.
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap().to_string();
-    drop(listener);
-
-    let prometheus = Prometheus::new(&format!("http://{address}"), Settings::default()).unwrap();
+    // No process can listen on port 0, so the query reaches no server.
+    let prometheus = Prometheus::new(&format!("http://{NO_SERVER}"), Settings::default())
+        .expect("The data source must accept the address.");
+    let answer = tokio::time::timeout(
+        NO_SERVER_LIMIT,
+        prometheus.query(request("up", 300_000, 160)),
+    )
+    .await
+    .expect("A query to an address with no server must end at once.");
     assert!(
-        prometheus.query(request("up", 300_000, 160)).await.is_err(),
+        answer.is_err(),
         "A data source that cannot answer must return an error, and it must \
          not stop the dashboard."
     );
