@@ -1,0 +1,22 @@
+# The configuration of nextest. nextest is a test runner that another project
+# publishes. It runs each test in a process of its own. CLAUDE.md section 4
+# gives the command, and ADR 0184 in docs/contributor/adr records the decision.
+#
+# The workflow and a person read the same profile, so a test meets the same
+# limit on each machine.
+[profile.default]
+# A test that runs for 30 seconds gets the mark SLOW in the log. nextest stops
+# the test after 4 such periods, so the limit of a test is 120 seconds. The
+# slowest test of the workspace took 43.3 seconds on a runner of GitHub, so
+# the limit is 2.8 times that test. A test can hang, which means that it never
+# ends. Such a test then fails with the mark TIMEOUT, and the log names it.
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+# nextest runs a test that fails one more time. A test that passes the second
+# time gets the mark FLAKY, and the run passes. A test that hangs therefore
+# takes two limits, or 240 seconds, before the run fails.
+retries = 1
+
+# nextest runs every test, and it does not stop at the first test that fails.
+# The log then holds the result of each test.
+fail-fast = false

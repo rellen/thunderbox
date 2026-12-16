@@ -105,6 +105,9 @@
               # mdBook builds the documentation site. CLAUDE.md section 9 gives
               # the commands.
               pkgs.mdbook
+              # nextest runs the tests, and it stops a test at a limit of
+              # time. CLAUDE.md section 4 gives the command.
+              pkgs.cargo-nextest
             ];
           };
         in

@@ -70,6 +70,8 @@ The shell holds these tools:
 - `rust-src` and `rust-analyzer`. An editor reads the code through
   `rust-analyzer`;
 - `python3`, which runs the files of `scripts`;
+- `mdbook`, which builds the documentation site;
+- `cargo-nextest`, which runs the tests and stops a test at a limit of time;
 - `agg`, which makes a picture in the GIF format from a cast file. A cast file
   holds what a terminal drew. This `agg` reads the font Unifont from the store
   of Nix, which is the directory where Nix keeps each package.

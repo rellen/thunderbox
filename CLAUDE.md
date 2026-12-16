@@ -418,7 +418,7 @@ python3 scripts/ste-lint.py
 python3 scripts/measure.py --selftest
 cargo fmt --check
 cargo clippy --all-targets --all-features -- -D warnings
-cargo test
+cargo nextest run --workspace
 cargo test --doc
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 cargo xtask site check
@@ -435,6 +435,25 @@ Section 5.1 of `docs/contributor/architecture.md` names the tool, and ADR 0183
 in `docs/contributor/adr` records the decision. The workflow sets
 `RUSTDOCFLAGS` for every step, so the command `cargo doc --no-deps` there
 carries no such prefix.
+
+nextest is a test runner that another project publishes. It runs each test in a
+process of its own. `.config/nextest.toml` gives each test a limit of time, and
+nextest stops a test at that limit. The log then names the test, and every
+other test still runs and reports its result. The shell of section 4.4 holds
+nextest. nextest runs no doctest, so the next command `cargo test --doc` runs
+each doctest one time. ADR 0184 in `docs/contributor/adr` records the decision
+and each limit.
+
+A machine that holds no nextest runs `cargo test --no-fail-fast` in place of
+`cargo nextest run --workspace`. That command runs the same tests and each
+doctest, and it has no limit of time for a test.
+
+nextest has one release in two places. `checks.yml` names the release in the
+line `cargo-nextest@0.9.151`. The shell takes nextest from the nixpkgs that
+`flake.lock` pins. Raise both places together. Dependabot raises the commit of
+the action that installs nextest, and it does not raise that number. Run
+`cargo nextest --version` in the shell after `nix flake update`, and compare
+the answer with that number.
 
 The workflow runs the last two commands on Linux alone. `cargo xtask site build`
 needs the program `mdbook`, which the shell of section 4.4 holds. It also reads
@@ -478,7 +497,7 @@ release, and it runs these three commands and nothing else:
 
 ```
 cargo check --locked --workspace --all-features --all-targets
-cargo test --locked
+cargo nextest run --locked --workspace
 cargo test --locked --doc
 ```
 
@@ -494,7 +513,7 @@ step `Run the tests with the oldest release` when that failure arrives.
 
 A machine that holds no rustup can run the same check with this command, and
 with the same command for `cargo check --locked --workspace --all-features
---all-targets`:
+--all-targets`. That shell holds no nextest, so the command runs `cargo test`:
 
 ```
 nix shell --inputs-from . rust-overlay#rust_1_88_0 -c cargo test --locked
@@ -520,9 +539,17 @@ system. The oldest job therefore runs the tests on both systems.
 many targets. A change that breaks a rule in more than one target therefore
 reports the failures of one target alone.
 
-`cargo test --no-fail-fast` runs every target. Read that command when you want
-the whole count, and read it always when you check a test against a change of
-the code. Section 4.3 states that check.
+`cargo test --no-fail-fast` runs every target. `cargo nextest run --workspace`
+also runs every test of every target, because `.config/nextest.toml` sets
+`fail-fast = false`. Read the output of one of those two commands when you
+want the whole count. Read it always when you check a test against a change of
+the code.
+Section 4.3 states that check.
+
+nextest runs a test that fails one more time. A test that fails each time
+reports `FAIL` two times. A test that passes the second time reports `FLAKY`,
+and the run passes. Read the summary at the end of the output for each `FLAKY`
+line. ADR 0184 in `docs/contributor/adr` records the decision.
 
 The measurement: one change to `Snapshot::error_count` broke 4 tests of the
 library and 9 tests of `tests/runtime.rs`. `cargo test` reported the 4, and
@@ -540,7 +567,8 @@ Take this step for each rule that a change adds:
 
 1. Take the rule out of the code. Write the opposite of the rule, or delete the
    line that holds it.
-2. Run `cargo test --no-fail-fast`.
+2. Run `cargo nextest run --workspace`. On a machine that holds no nextest, run
+   `cargo test --no-fail-fast`.
 3. Read which tests fail. A rule that no test reports is a rule that the next
    change will break.
 4. Put the rule back.
@@ -561,7 +589,8 @@ Nix is a package manager, and a flake is the file that tells Nix what a
 repository offers. `flake.nix` offers the package of the program, and
 `default.nix` holds that package. `flake.nix` also offers a shell that holds
 each tool of section 4, of section 6, and of section 9. The shell holds the
-program `mdbook` for the site of section 9.
+program `mdbook` for the site of section 9, and nextest for the tests of
+section 4.
 `docs/user/how-to/install-thunderbox.md` gives the commands for a person who
 installs the program. ADR 0055 and ADR 0056 record the decisions of the flake.
 
@@ -584,6 +613,11 @@ nix flake check
 The command builds each check of `flake.nix`. The first check is the package,
 and the build of the package runs `cargo test` for the whole workspace. The
 second check is the shell.
+
+The build of the package runs `cargo test`, and not nextest. That build
+therefore has no limit of time for a test. The step of
+`.github/workflows/flake.yml` that runs `nix flake check` holds a limit of its
+own. ADR 0184 in `docs/contributor/adr` records the decision.
 
 `.github/workflows/flake.yml` runs that command on Linux. `checks.yml` reads no
 Nix file, so the workflow `flake` is the one check that builds the flake. It
