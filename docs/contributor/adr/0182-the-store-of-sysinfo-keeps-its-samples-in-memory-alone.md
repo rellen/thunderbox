@@ -4,7 +4,7 @@
 |---|---|
 | Status | Proposed |
 | Recorded | 2026-12-16 |
-| Source | The owner of the project asked "if I wanted to save the time series data from the default to disk for later retrieval if the program comes back, what should the format be?" on 2026-12-07. The owner then wrote "build the size prototype first, then write the ADR" on 2026-12-16. |
+| Source | The owner of the project asked "if I wanted to save the time series data from the default to disk for later retrieval if the program comes back, what should the format be?" on 2026-12-07. The owner then wrote "build the size prototype first, then write the ADR" on 2026-12-16. On the same day, the owner asked for a check of a Rust crate that compresses the samples better than pco, and then asked to add that research to this record. |
 | Code | `History` in `crates/thunderbox-source-sysinfo/src/history.rs`; `Sampler::sample` in `crates/thunderbox-source-sysinfo/src/sample.rs`; the prototype `prototypes/store-size/src/main.rs`, which holds the measurements |
 | Tests | No test holds the question. The prototype checks that each format returns each sample with the same bits. |
 | Related | [ADR 0010](0010-the-program-that-runs-alone-is-a-dashboard-over-sysinfo.md), [ADR 0038](0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [ADR 0047](0047-the-process-list-of-sysinfo-keeps-no-past.md), [ADR 0160](0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md), [ADR 0171](0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md) |
@@ -160,10 +160,150 @@ The measurement has these limits:
 - The machine holds no sensor of temperature, so 4 series hold only holes. A
   hole costs almost nothing in a compressed format, so the first table above
   leaves those series out.
-- Nobody measured a machine that runs macOS.
+- The first run measured no machine that runs macOS. The section
+  "A second run on macOS" below measures one.
 - The sizes for one hour and for 24 hours multiply the bytes of one sample by
   33 series and by the count of samples. The cost of one sample in a compressed
   format can change with a longer series.
+
+## A second run on macOS
+
+The second run answers one question: does a crate of Rust compress these
+samples to fewer bytes than pco, with no loss? The prototype gained 45 more
+formats for that question, so it now measures 52 formats.
+
+### The method
+
+The prototype has three new options and one variable:
+
+- `--save FILE` writes the collected samples into a file in the format
+  `pairs`.
+- `--load FILE` reads such a file and measures it again, with no collection.
+  Each measurement of this section reads one file of samples.
+- `--columns`, together with `--load`, compresses each column alone in several
+  codecs, and it prints the size of each column.
+- The variable `STORE_SIZE_ONLY` keeps only the formats whose name holds its
+  text.
+
+These are the commands, from the root of the repository:
+
+```
+cargo build --release --manifest-path prototypes/store-size/Cargo.toml
+prototypes/store-size/target/release/store-size 15m --save samples.bin
+prototypes/store-size/target/release/store-size --load samples.bin
+prototypes/store-size/target/release/store-size --load samples.bin --columns
+```
+
+The collection ran for 15 minutes on 2026-12-16, on a Mac with an M1 Max
+processor of 10 cores and macOS 26.6.2. Release 1.100.1 of Rust built the
+prototype. The store held 56 series and 50,400 samples. No series held a hole,
+so the first table and the second table of the prototype are equal.
+
+These terms name the steps of a format:
+
+- A **general compressor** compresses any bytes and knows nothing of numbers.
+  gzip, zstd, brotli, and xz are general compressors.
+- **One file** of pco holds one header and one chunk for each column. The
+  format "columns, pco" of the first run writes a separate file of pco for
+  each column.
+- **Each column once** means that a column whose bits equal the bits of an
+  earlier column holds only the index of that earlier column.
+- **Best of 7** means that the encoder tries seven configurations of pco on
+  each column, and it keeps the smallest chunk.
+
+### The measurements
+
+The prototype also writes a third table. That table leaves out the 23 series
+that repeat an earlier series, so 33 series and 29,714 samples remain. The
+column "no copies" below comes from that table. It is a model of a machine
+that has fewer copies. Each round trip was exact. Each time is the median of 21
+runs, divided by the count of samples.
+
+| format | bytes of one sample | bytes of one sample, no copies | encode, nanoseconds for one sample | decode, nanoseconds for one sample | crates | the crates hold Rust alone |
+|---|---|---|---|---|---|---|
+| columns, pco (the format of the first run) | 1.372 | 1.900 | 64 | 5 | `pco` 1.1.0 | yes |
+| columns, gzip (the format of the first run) | 1.387 | 2.294 | 162 | 12 | `flate2` 1.1.11 | yes |
+| Gorilla, tsz (the format of the first run) | 2.083 | 2.847 | 15 | 8 | `tsz` 0.1.4 | yes |
+| columns, pco level 12, one file | 1.355 | 1.880 | 128 | 7 | `pco` | yes |
+| columns, pco level 12, one file, each column once | 1.126 | 1.880 | 120 | 6 | `pco` | yes |
+| columns, pco level 8, one file, each column once, gzip 9 | 1.025 | 1.735 | 85 | 7 | `pco`, `flate2` | yes |
+| columns, pco level 8, one file, each column once, zstd 3 | 1.039 | 1.761 | 63 | 4 | `pco`, `zstd` 0.14.5 | no |
+| columns, pco best of 7, each column once, gzip 9 | 0.987 | 1.671 | 555 | 9 | `pco`, `flate2` | yes |
+| columns, pco best of 7, each column once, brotli 11 | 0.975 | 1.651 | 1397 | 12 | `pco`, `brotli` 9.1.5 | yes |
+| columns, brotli 11 | 1.047 | 1.768 | 4351 | 13 | `brotli` | yes |
+| columns, xz 9 | 1.047 | 1.779 | 875 | 62 | `liblzma` 0.4.9 | no |
+| columns, zstd 19 | 1.143 | 1.947 | 839 | 8 | `zstd` | no |
+| columns, q_compress | 1.493 | 2.091 | 98 | 13 | `q_compress` 0.11.7 | yes |
+| columns, ALP, pco for the integers | 1.525 | 2.044 | 99 | 7 | `alp` 0.0.6, `pco` | yes |
+| the best of Gorilla, Chimp, Chimp128, Elf, and a decimal form | 1.904 | 2.611 | 71 | 12 | `graupel` 0.1.0 | yes |
+
+A crate that does not hold Rust alone links a library of C. Chimp, Chimp128,
+Elf, and ALP are codecs of numbers of the type `f64`, as Gorilla is.
+
+The option `--columns` compressed each of the 56 columns alone, with no time
+column and no header. The sums of the columns are 67,149 bytes in pco at level
+12, 67,556 bytes in xz 9, 67,864 bytes in zstd 19, and 65,646 bytes in brotli
+11. One column therefore costs about the same in each codec.
+
+### What the second run found
+
+- **No crate compresses one column clearly better than pco.** A second step
+  after pco makes the file smaller. Write every column into one file of pco,
+  write each column once, and give the result to gzip. That format takes 1.025
+  bytes for one sample, and pco alone takes 1.372 bytes. That is 25 percent
+  fewer bytes. The encoder takes 1.3 times the time of pco, and the decoder
+  takes 1.4 times the time. Both crates hold Rust alone, and the prototype
+  already used both.
+- **Most of the gain comes from copies.** All 10 series of the temperature of
+  the cores hold the same 900 values. 14 series of the network hold only zeros,
+  and the series of `lo0` that receives equals the series that sends. That is
+  23 copies in 56 series. pco compresses each column alone, so it pays for each
+  copy. The cause of the copies of the temperature is not confirmed.
+- **The rest of the gain comes from runs of one value.** The collector reads
+  the sensors each 5 seconds, so a column of a temperature changes one time in
+  5 samples. pco holds no code for a run. A general compressor over the chunks
+  of pco takes about 6 percent off. Without the copies, the format with gzip
+  takes 1.735 bytes against 1.900 bytes of pco, which is 9 percent fewer bytes.
+- **Brotli at quality 11 gives the smallest file, at a high cost.** After pco,
+  brotli takes 0.975 bytes for one sample, 29 percent fewer than pco alone. Its
+  encoder takes 22 times the time of pco. An encode of a store of 24 hours each
+  minute then takes about 7 percent of one processor, against about 0.4 percent
+  for the format with gzip.
+- **Three tries gave no gain.** The options level 12 and lookback of pco gave
+  almost nothing. An XOR of each value with the value before it, or a shuffle of
+  the bytes, before zstd, brotli, or xz made each file larger. The crate
+  `lzma-rs` wrote no match, so it compressed nothing.
+- **The delta mode Conv1 of pco 1.1.0 rejects 64-bit numbers.** It returned the
+  error `Conv1 delta encoding is only supported for types with 32 or fewer
+  bits`.
+- **The codecs of numbers of the type `f64` lose to pco.** ALP stores a value as a
+  decimal integer. Many values here are results of a division, such as
+  90.19178009033203 percent. Nobody measured why ALP loses on such values.
+
+The search also found these crates, and the run did not measure them: `xz2`,
+`vortex-alp`, `fastlanes`, `bitpacking`, `tsz-compress`, `gorilla`, `gortsz`,
+`rusty-chunkenc`, `zstd-pure-rs`, `zopfli`, `blosc`, `blosc2`, `zfp-sys`,
+`zfp_nrp`, `sz3`, `numpress-rs`, `buff-rs`, `shrewd-rs`, `entropack-alp`, `lz4`,
+and `compressed_vec`. Each one has one of these faults: it is old, it is
+lossy, or it is a part of a codec. Some are a copy of a codec in the table, or
+a library of C with a Rust copy in the table. `zopfli` writes
+gzip that is a few percent smaller, at a slower encoder. It is a candidate for
+the second step, and nobody measured it.
+
+### The limits of the second run
+
+- **One run on one Mac.** Nobody measured Linux in this run. The column "no
+  copies" is a model, and it does not replace a run on Linux.
+- **The times hold noise.** Other programs ran on the Mac during the
+  measurement, and the load average was 11.7 to 13.6 on 10 cores. A second
+  run of the same binary gave times within about 10 percent of the first run.
+  Read the order of the encoders, and not the last digit.
+- **Nobody measured 24 hours.** One column of 24 hours takes about 160 KiB in
+  pco, and the window of gzip is 32 KiB. gzip alone therefore cannot find a copy
+  of a whole column in such a file. The step "each column once" finds a copy at
+  any size.
+- **"Each column once" finds an exact copy alone.** Two columns that differ in
+  one sample are two columns.
 
 ## Designs that the project rejected
 
@@ -247,6 +387,12 @@ one strength and one cost:
 - The Gorilla form takes 2.4 times the room of pco, and its encoder runs 4
   times as fast. It writes one sample at a time, so it suits the log of the
   designs above. The crate `tsz` made no release after 2023-03-04.
+
+The second run on macOS adds one variant of the first candidate. The variant
+writes every column into one file of pco, writes each column once, and gives
+the result to gzip. On that Mac it took 25 percent fewer bytes than pco alone,
+and its encoder took 1.3 times the time. It needs no crate apart from `pco`
+and `flate2`. Nobody measured the variant on Linux or over 24 hours.
 
 The next design answers two questions. Does the program save the store, or
 does a person who needs a past run Prometheus? When the program saves the

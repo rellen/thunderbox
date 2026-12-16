@@ -1102,7 +1102,8 @@ The data source sysinfo is the one data source that keeps samples. Its store
 lives in memory, and a restart of the program empties it.
 [ADR 0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md)
 states the open question of a store that stays after a restart. It also
-measures the size of the store in seven file formats. The option `history`
+measures the size of the store in seven file formats on Linux, and in 52
+formats on macOS. The option `history`
 of its declaration states how long the store keeps each sample: a duration from
 `1m` to `24h`, and `1h` by default. `History` in
 `crates/thunderbox-source-sysinfo/src/history.rs` holds two rules. A series
