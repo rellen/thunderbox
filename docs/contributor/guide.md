@@ -53,7 +53,7 @@ command inside this directory tree. The pin holds the output of clippy and of
 test` instead, or use a shell that direnv loaded.
 
 The workflow `checks` runs two jobs for each operating system. The newest job
-runs the ten commands of section 4 of [CLAUDE.md](../../CLAUDE.md). The oldest
+runs the eleven commands of section 4 of [CLAUDE.md](../../CLAUDE.md). The oldest
 job compiles the workspace and runs the tests with the oldest release. It runs
 nothing else. Section 4.1 of [CLAUDE.md](../../CLAUDE.md) gives the command that
 runs the oldest check on a machine that holds no rustup.
@@ -114,7 +114,7 @@ Every page follows the style of section 1 of [CLAUDE.md](../../CLAUDE.md).
 
 ## Check a change
 
-Run the ten commands of section 4 of [CLAUDE.md](../../CLAUDE.md) before each
+Run the eleven commands of section 4 of [CLAUDE.md](../../CLAUDE.md) before each
 commit. The newest job of the workflow `checks` runs the same commands in the
 same order. It runs the last two commands on Linux alone. The oldest job runs
 the tests with the oldest release.
@@ -129,7 +129,15 @@ records each limit.
 
 A test that passes states nothing by itself. Take each rule that the change
 adds out of the code, run `cargo nextest run --workspace`, and read which tests
-fail. Section 4.3 of [CLAUDE.md](../../CLAUDE.md) states that step.
+fail. Section 4.3 of [CLAUDE.md](../../CLAUDE.md) states that step. The script
+`scripts/mutate.py` takes that step for each mutant of a file of mutants. A
+mutant is one exact change of the code. The script tests each mutant in a copy
+of the repository under `target/mutate`, and it reports the tests that failed.
+Put the file of mutants of a record in the folder `docs/contributor/mutants`,
+and name the file in the record.
+[The file of ADR 0186](mutants/0186-three-results.toml) is an example.
+[ADR 0186](adr/0186-one-script-of-the-project-takes-each-rule-out-of-the-code-and-reports-the-tests-that-fail.md)
+records the decision.
 
 The tests also fail when a file of the repository holds a line of a
 conflict marker. Section 7.1 of [CLAUDE.md](../../CLAUDE.md) states the rule.

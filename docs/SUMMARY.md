@@ -267,6 +267,7 @@
   - [ADR 0182: The store of the data source sysinfo keeps its samples in memory alone](contributor/adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md)
   - [ADR 0183: One script of the project measures the frames and the processor time of the program](contributor/adr/0183-one-script-of-the-project-measures-the-frames-and-the-processor-time-of-the-program.md)
   - [ADR 0184: Each test and each step of the workflow has a limit of time](contributor/adr/0184-each-test-and-each-step-of-the-workflow-has-a-limit-of-time.md)
+  - [ADR 0186: One script of the project takes each rule out of the code and reports the tests that fail](contributor/adr/0186-one-script-of-the-project-takes-each-rule-out-of-the-code-and-reports-the-tests-that-fail.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

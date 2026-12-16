@@ -1,4 +1,4 @@
-# The checks that this project runs. CLAUDE.md section 4 lists the ten
+# The checks that this project runs. CLAUDE.md section 4 lists the eleven
 # commands of the newest job, and that job runs them in the same order.
 #
 # The matrix has two axes, so each run holds four jobs:
@@ -185,6 +185,16 @@ jobs:
         if: matrix.rust == 'newest'
         timeout-minutes: 5
         run: python3 scripts/measure.py --selftest
+
+      # The tool that takes each rule out of the code and reports the tests
+      # that fail. Its self test needs no build. It runs the tool on a small git
+      # repository in a temporary directory, with a fake test command. It needs
+      # Python 3.11 or newer, for the module tomllib. ADR 0186 in
+      # docs/contributor/adr records the decision.
+      - name: Confirm that each check of the mutation tool works
+        if: matrix.rust == 'newest'
+        timeout-minutes: 5
+        run: python3 scripts/mutate.py --selftest
 
       - name: Check the format
         if: matrix.rust == 'newest'

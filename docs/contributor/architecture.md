@@ -1308,6 +1308,7 @@ shows. The example
 | the dashboard file in TOML | [ADR 0014](adr/0014-the-file-format-of-a-dashboard-is-toml.md) |
 | the Nix flake | [ADR 0055](adr/0055-build-the-package-with-a-nix-flake.md), [ADR 0056](adr/0056-the-check-phase-of-the-package-reads-a-ca-file.md) |
 | the workflow `checks`, its matrix, and the limit of time of each test and of each step | [ADR 0095](adr/0095-the-checks-run-with-the-newest-release-and-with-the-oldest-release.md), [ADR 0184](adr/0184-each-test-and-each-step-of-the-workflow-has-a-limit-of-time.md) |
+| the script that takes each rule out of the code and reports the tests that fail | [ADR 0186](adr/0186-one-script-of-the-project-takes-each-rule-out-of-the-code-and-reports-the-tests-that-fail.md) |
 | `tz-rs`, which reads the rules of a time zone | [ADR 0137](adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md), [the evidence](research.md#time-zone-library-tz-rs) |
 | the licence | [ADR 0057](adr/0057-license-under-mit-or-apache.md) |
 | the style of every document | [ADR 0002](adr/0002-write-every-document-in-simplified-technical-english.md) |
@@ -1331,6 +1332,34 @@ These are the main measurements of 2026-12-16:
   every other test passed.
 - A command that slept for 400 seconds in a step of 5 minutes ended with the
   line `The action 'Build the site' has timed out after 5 minutes.`
+
+### 11.2 The script that takes each rule out of the code
+
+A mutant is a copy of the code with one exact change. Section 4.3 of
+[CLAUDE.md](../../CLAUDE.md) takes each rule out of the code in that way. The
+script `scripts/mutate.py` reads a file of mutants from
+`docs/contributor/mutants`. It tests each mutant in a copy of the repository
+under `target/mutate`, with a build folder of its own. It never writes a file
+of the main tree. It reports each mutant as caught, missed, or unviable,
+and it names each test that failed. ADR 0186 states each rule. These are the
+measurements of 2026-12-16:
+
+- The file `docs/contributor/mutants/0186-three-results.toml` holds three
+  mutants of `apply_limits` in `crates/thunderbox-widgets/src/timeseries.rs`.
+  Each run gave caught, unviable, and missed, and it named the same two tests
+  for the caught mutant.
+- On macOS 26 with 10 processors, with nextest, the run with no mutant took
+  190.5 seconds with the first build of the copy. The three mutants took 124.1,
+  2.1, and 154.9 seconds. The same file on commit `a60cb6f`, with
+  `cargo test --no-fail-fast`, took 454.7, 212.0, 4.0, and 184.0 seconds.
+- On Linux in a virtual machine with 6 processors, with
+  `cargo test --no-fail-fast`, the same runs took 488.4, 821.8, 21.0, and
+  271.8 seconds.
+- Other builds loaded the Mac during each run. The load average of one minute
+  was 35 to 140, so each time is slow and noisy.
+- The copy held 9.4 mebibytes. Its build folder held 2.4 gibibytes on macOS
+  and 4.5 gibibytes on Linux.
+- The self test took 16.5 to 20.5 seconds on macOS and 15.6 seconds on Linux.
 
 ## 12. What to build, and when
 
