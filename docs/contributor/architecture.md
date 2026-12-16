@@ -991,8 +991,12 @@ microseconds before the grid and 36 with it. A chart of 110 by 32 cells took
 records govern the data sources that exist:
 
 - sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md), [0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md), [0171](adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md);
-- prometheus: [0033](adr/0033-no-text-writes-the-password-of-an-address.md), [0064](adr/0064-plain-http-needs-no-ca-file.md);
+- prometheus: [0033](adr/0033-no-text-writes-the-password-of-an-address.md), [0064](adr/0064-plain-http-needs-no-ca-file.md), [0178](adr/0178-the-test-of-a-server-that-is-not-there-sends-its-query-to-port-0.md);
 - more than one data source on one dashboard: [0034](adr/0034-a-dashboard-reads-more-than-one-data-source.md).
+
+A test that needs an address where no server listens sends its request to port
+0 of `127.0.0.1`. No process can listen on that port, so no server of another
+test can receive the request (ADR 0178).
 
 The data source sysinfo is the one data source that keeps samples. Its store
 lives in memory, and a restart of the program empties it. The option `history`
