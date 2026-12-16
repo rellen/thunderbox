@@ -36,8 +36,10 @@
 //! The thread starts no program. ADR 0171 in `docs/contributor/adr` records
 //! the rules, and ADR 0135 states the rule about a program.
 //!
-//! The store holds nothing from before the program started. A chart of the last
-//! hour therefore draws only the part of that hour that the program saw.
+//! The store holds nothing from before its oldest sample. A chart of the last
+//! hour therefore draws only the part of that hour that the store holds. The
+//! program saves the store to a file, so that part can come from an earlier
+//! run. The section "The store file" below states the rules.
 //!
 //! # The history
 //!
@@ -48,9 +50,18 @@
 //! its series less the moment of that sample. An age below 0 occurs after the
 //! clock of the machine moves to an earlier time. The store also applies a
 //! limit of count, so that samples that arrive faster than `MIN_SAMPLE_GAP`
-//! cannot grow it without end. The store lives in memory alone, so a restart of
-//! the program empties it. ADR 0160 in `docs/contributor/adr` records the
+//! cannot grow it without end. ADR 0160 in `docs/contributor/adr` records the
 //! rules.
+//!
+//! # The store file
+//!
+//! The store lives in memory. The program can also save it to a file, and it
+//! reads that file at the next start. The module `file` holds the format, and
+//! the module `keeper` holds the lock, the read, and the thread that writes
+//! the file each 60 seconds. [`SysinfoSource::open_store_file`] opens the
+//! file, and [`SysinfoSource::close_store_file`] writes it one last time.
+//! The option `store = false` of a declaration turns the file off. ADR 0185 in
+//! `docs/contributor/adr` records the rules.
 //!
 //! # The labels of this data source
 //!
@@ -185,7 +196,9 @@
 
 mod collect;
 mod cpu_times;
+mod file;
 mod history;
+mod keeper;
 mod kernel;
 #[cfg(target_os = "macos")]
 mod macos_vm;
@@ -198,8 +211,9 @@ mod usage;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod vm_counts;
 
+use std::path::Path;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -213,7 +227,10 @@ use thunderbox_source::{DataSource, SourceDescriptor};
 pub const KIND: &str = "sysinfo";
 
 use crate::collect::{Collector, Plan, Shared};
+pub use crate::file::Fault as StoreFileFault;
 use crate::history::{DEFAULT_HISTORY_MS, History, MAX_HISTORY_MS, MIN_HISTORY_MS};
+use crate::keeper::{Keeper, SAVE_INTERVAL, WriteFault};
+pub use crate::keeper::{StoreFileState, file_name as store_file_name, machine_key};
 use crate::process::{PROCESSES, ProcessSampler};
 use crate::sample::{Sampler, Signal, query_names};
 pub use crate::usage::{Usage, UsageReader};
@@ -239,6 +256,12 @@ const HISTORY_VALUES: &str = "a duration from 1m to 24h";
 
 /// The name of the option that states when the store takes its samples.
 const COLLECT: &str = "collect";
+
+/// The name of the option that turns the store file off.
+///
+/// The value `false` turns the file off, and `true` is the default. ADR 0185
+/// in `docs/contributor/adr` records the option.
+const STORE: &str = "store";
 
 /// The name of the option that states when the list of the processes takes
 /// its samples. It is also the name of the query of that list.
@@ -384,6 +407,12 @@ pub struct SysinfoSource {
     store: Mutex<Part<StoreSampler>>,
     /// The sampler of the list of the processes, or the thread that owns it.
     list: Mutex<Part<ProcessSampler>>,
+    /// `false` when the declaration states `store = false`.
+    store_file: bool,
+    /// The thread that writes the store file, while the data source keeps one.
+    keeper: Mutex<Option<Keeper>>,
+    /// The text of the fault of the last write of the store file.
+    write_fault: WriteFault,
 }
 
 /// The sampler of the store, and the facts of its last sample.
@@ -514,6 +543,9 @@ impl SysinfoSource {
             processes,
             store: Mutex::new(Part::Idle(Box::new(store))),
             list: Mutex::new(Part::Idle(Box::new(ProcessSampler::new()))),
+            store_file: true,
+            keeper: Mutex::new(None),
+            write_fault: WriteFault::default(),
         }
     }
 
@@ -535,6 +567,9 @@ impl SysinfoSource {
             processes,
             store: Mutex::new(Part::Never),
             list: Mutex::new(list),
+            store_file: true,
+            keeper: Mutex::new(None),
+            write_fault: WriteFault::default(),
         }
     }
 
@@ -584,6 +619,7 @@ impl SysinfoSource {
         let mut keep_ms = DEFAULT_HISTORY_MS;
         let mut collect = DEFAULT_COLLECT;
         let mut processes = DEFAULT_PROCESSES;
+        let mut store_file = true;
         for (key, value) in &declaration.options {
             match key.as_str() {
                 HISTORY => {
@@ -596,19 +632,85 @@ impl SysinfoSource {
                 }
                 COLLECT => collect = schedule_option(COLLECT, value)?,
                 PROCESSES_OPTION => processes = schedule_option(PROCESSES_OPTION, value)?,
+                STORE => {
+                    store_file = value.as_bool().ok_or_else(|| {
+                        Error::Dashboard(format!(
+                            "the option {STORE} of a sysinfo source holds {value}, and the \
+                             value must be true or false"
+                        ))
+                    })?;
+                }
                 other => {
                     return Err(Error::Dashboard(format!(
                         "a sysinfo source has no option {other:?}; it takes \
-                         {HISTORY}, {COLLECT}, and {PROCESSES_OPTION}"
+                         {HISTORY}, {COLLECT}, {PROCESSES_OPTION}, and {STORE}"
                     )));
                 }
             }
         }
-        Ok(Self::with_options(
-            History::with_duration(keep_ms),
-            collect,
-            processes,
-        ))
+        Ok(Self {
+            store_file,
+            ..Self::with_options(History::with_duration(keep_ms), collect, processes)
+        })
+    }
+
+    /// Returns `false` when the declaration states `store = false`.
+    ///
+    /// The program opens no store file for such a data source. ADR 0185 in
+    /// `docs/contributor/adr` records the option.
+    pub fn keeps_store_file(&self) -> bool {
+        self.store_file
+    }
+
+    /// Opens the store file at `path`, reads it into the store, and starts
+    /// the thread that writes it each minute.
+    ///
+    /// `key` is the key of this machine, which [`machine_key`] returns. The
+    /// method holds the lock of the file until [`SysinfoSource::close_store_file`]
+    /// or the drop of the data source. A data source that already keeps a
+    /// file keeps it, and the method then returns the state of a second open
+    /// of the same file. The method reads no option, so the caller asks
+    /// [`SysinfoSource::keeps_store_file`] first.
+    ///
+    /// ADR 0185 in `docs/contributor/adr` records the rules.
+    pub fn open_store_file(&self, path: &Path, key: &str) -> StoreFileState {
+        let mut kept = self.keeper.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.is_some() {
+            return StoreFileState::Locked;
+        }
+        let (state, keeper) = keeper::open(
+            &self.shared,
+            path,
+            key,
+            SAVE_INTERVAL,
+            Arc::clone(&self.write_fault),
+        );
+        *kept = keeper;
+        state
+    }
+
+    /// Writes the store file one last time, lets the lock go, and stops the
+    /// thread that writes the file.
+    ///
+    /// The method does nothing for a data source that keeps no file. The drop
+    /// of the data source does the same work.
+    pub fn close_store_file(&self) {
+        let keeper = self
+            .keeper
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        // The drop of the keeper writes the file and waits for the thread.
+        drop(keeper);
+    }
+
+    /// Returns the text of the fault of the last write of the store file, or
+    /// `None` when the last write worked or no write ran.
+    pub fn store_file_fault(&self) -> Option<String> {
+        self.write_fault
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Makes the store ready for a query of a signal.
@@ -965,6 +1067,174 @@ mod tests {
     }
 
     #[test]
+    fn a_declaration_keeps_the_store_file_unless_it_states_store_false() {
+        assert!(declared("kind = \"sysinfo\"").unwrap().keeps_store_file());
+        assert!(
+            declared("kind = \"sysinfo\"\nstore = true")
+                .unwrap()
+                .keeps_store_file()
+        );
+        assert!(
+            !declared("kind = \"sysinfo\"\nstore = false")
+                .unwrap()
+                .keeps_store_file(),
+            "The field store = false must turn the store file off."
+        );
+        assert!(SysinfoSource::new().keeps_store_file());
+    }
+
+    #[test]
+    fn the_option_store_returns_an_error_for_a_value_that_is_not_true_or_false() {
+        assert_eq!(
+            error_of("kind = \"sysinfo\"\nstore = \"no\""),
+            "The dashboard is not correct. the option store of a sysinfo source holds \
+             \"no\", and the value must be true or false"
+        );
+    }
+
+    /// A folder for one test under the temporary folder of the system. The
+    /// folder leaves when the value drops.
+    struct Scratch(std::path::PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("thunderbox-sysinfo-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            Self(path)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The key of the machine in the tests of the store file.
+    const TEST_KEY: &str = "test-machine";
+
+    /// Adds one sample of `cpu` each second from `from` to `to`, with one
+    /// value.
+    fn fill(source: &SysinfoSource, from: Timestamp, to: Timestamp, value: f64) {
+        let mut store = source.shared.store.lock().unwrap();
+        for second in from / 1000..=to / 1000 {
+            store.history.push("cpu", second * 1000, value);
+        }
+    }
+
+    /// Returns the values of the column `cpu` of an answer of one hour, with
+    /// a budget of `budget` points.
+    fn cpu_hour(source: &SysinfoSource, now: Timestamp, budget: u32) -> Vec<Option<f64>> {
+        let request = QueryRequest::new(
+            Query {
+                source: "machine".into(),
+                expr: "cpu".into(),
+            },
+            &TimeRange {
+                from: RelativeTime::Offset(-3_600_000),
+                to: RelativeTime::Now,
+            },
+            now,
+            budget,
+        );
+        let frames = block_on(source.query(request)).expect("The query must answer.");
+        frames[0].fields[1]
+            .values
+            .as_f64()
+            .expect("The column cpu must hold numbers.")
+            .to_vec()
+    }
+
+    #[test]
+    fn a_chart_draws_a_hole_for_the_time_while_the_program_did_not_run() {
+        let scratch = Scratch::new("hole");
+        let path = scratch.0.join(store_file_name(TEST_KEY));
+        let now = now_ms() / 1000 * 1000;
+        // The first program ran from 30 minutes ago to 20 minutes ago.
+        let first = SysinfoSource::idle(History::new(), Schedule::Query);
+        fill(&first, now - 1_800_000, now - 1_200_000, 50.0);
+        assert!(matches!(
+            first.open_store_file(&path, TEST_KEY),
+            StoreFileState::Kept {
+                restored: 0,
+                moved: None
+            }
+        ));
+        first.close_store_file();
+        // The second program started 5 seconds ago.
+        let second = SysinfoSource::idle(History::new(), Schedule::Query);
+        fill(&second, now - 5_000, now, 60.0);
+        assert_eq!(
+            second.open_store_file(&path, TEST_KEY),
+            StoreFileState::Kept {
+                restored: 601,
+                moved: None
+            },
+            "The second program must read each sample of the first."
+        );
+        // A budget of 10,000 returns each sample, and a budget of 200 reduces
+        // them on a grid.
+        for budget in [10_000, 200] {
+            let values = cpu_hour(&second, now, budget);
+            let last_old = values
+                .iter()
+                .rposition(|value| *value == Some(50.0))
+                .expect("The answer must hold the samples of the first program.");
+            let first_new = values
+                .iter()
+                .position(|value| *value == Some(60.0))
+                .expect("The answer must hold the samples of the second program.");
+            assert!(
+                values[last_old + 1..first_new].contains(&None),
+                "A budget of {budget} must hold a hole between the two programs, so the \
+                 chart draws no line across the time while no program ran."
+            );
+        }
+        second.close_store_file();
+    }
+
+    #[test]
+    fn a_second_data_source_on_one_file_keeps_no_file_and_the_drop_lets_the_lock_go() {
+        let scratch = Scratch::new("second");
+        let path = scratch.0.join(store_file_name(TEST_KEY));
+        let first = SysinfoSource::idle(History::new(), Schedule::Query);
+        assert!(matches!(
+            first.open_store_file(&path, TEST_KEY),
+            StoreFileState::Kept { .. }
+        ));
+        let second = SysinfoSource::idle(History::new(), Schedule::Query);
+        assert_eq!(
+            second.open_store_file(&path, TEST_KEY),
+            StoreFileState::Locked
+        );
+        drop(first);
+        assert!(path.exists(), "The drop must write the file one last time.");
+        assert!(matches!(
+            second.open_store_file(&path, TEST_KEY),
+            StoreFileState::Kept { .. }
+        ));
+    }
+
+    #[test]
+    fn the_fault_of_a_write_reaches_the_caller() {
+        let scratch = Scratch::new("write-fault");
+        let path = scratch.0.join(store_file_name(TEST_KEY));
+        let source = SysinfoSource::idle(History::new(), Schedule::Query);
+        assert_eq!(source.store_file_fault(), None);
+        source.open_store_file(&path, TEST_KEY);
+        // A folder at the place of the temporary file stops the write.
+        let mut temp = path.clone().into_os_string();
+        temp.push(".tmp");
+        std::fs::create_dir_all(&temp).unwrap();
+        source.close_store_file();
+        assert!(
+            source.store_file_fault().is_some(),
+            "The data source must report the fault of the last write."
+        );
+    }
+
+    #[test]
     fn a_declaration_with_no_option_keeps_one_hour_of_history() {
         let source =
             declared("kind = \"sysinfo\"").expect("A declaration with no option must load.");
@@ -1069,7 +1339,7 @@ mod tests {
     #[test]
     fn a_declaration_with_another_option_returns_an_error() {
         let expected = "The dashboard is not correct. a sysinfo source has no option \
-                        \"interval\"; it takes history, collect, and processes";
+                        \"interval\"; it takes history, collect, processes, and store";
         assert_eq!(error_of("kind = \"sysinfo\"\ninterval = \"1s\""), expected);
         assert_eq!(
             error_of("kind = \"sysinfo\"\nhistory = \"1h\"\ninterval = \"1s\""),
@@ -1486,9 +1756,9 @@ mod tests {
         );
     }
 
-    /// The store holds nothing from before the program started. A window in
-    /// the past therefore returns no point, and the panel then reports that it
-    /// has no data.
+    /// The store holds nothing from before its oldest sample. A window in the
+    /// past therefore returns no point, and the panel then reports that it has
+    /// no data.
     #[test]
     fn a_window_that_the_store_does_not_cover_returns_no_point() {
         let mut bench = Bench::new();

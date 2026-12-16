@@ -25,8 +25,10 @@ and nothing else.
 
 The sysinfo data source is the one special case. The machine reports its state
 at one moment, and it keeps no past. That data source therefore keeps a store
-of samples in memory while the program runs. The store writes nothing to a
-disk, and it disappears when the program stops.
+of samples in memory while the program runs. The program saves that store to a
+file each minute and when it stops, and it reads the file at the next start. A
+restart therefore keeps the samples, and a chart draws a gap for the time while
+the program did not run. A person can turn the file off.
 [The time range and the window](the-time-range-and-the-window.md) explains what
 that store means for a chart.
 

@@ -6,8 +6,10 @@ A dashboard platform for the terminal. It has the shape of Grafana. A person
 writes a dashboard as a document, and the dashboard reads its data from data
 sources that a person can add.
 
-thunderbox stores a dashboard. It never stores a measurement. The system that
-thunderbox queries keeps the measurements.
+thunderbox stores a dashboard. The system that thunderbox queries keeps the
+measurements. The data source sysinfo is the one exception: it keeps the
+samples of this machine, and it saves them to a file so that a restart keeps
+them.
 
 ![thunderbox draws every type of panel of its built-in dashboard over the data source testdata.](media/demo.gif)
 

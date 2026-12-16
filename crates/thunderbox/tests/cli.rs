@@ -39,6 +39,21 @@ const KEY_WAIT: Duration = Duration::from_secs(10);
 fn program() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_thunderbox"));
     command.stdin(Stdio::null());
+    // No test may write the store file into the home folder of the person who
+    // runs the tests. The variable THUNDERBOX_NO_STORE turns the file off. The
+    // home folder of the child is a folder under the temporary folder. A fault
+    // of that rule therefore writes nothing into the real home folder. A
+    // test of the store file sets its own variables after this function.
+    // ADR 0185 in `docs/contributor/adr` records the rule.
+    command
+        .env("THUNDERBOX_NO_STORE", "1")
+        .env(
+            "HOME",
+            std::env::temp_dir().join("thunderbox-cli-test-home"),
+        )
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("THUNDERBOX_STORE_FILE")
+        .env_remove("THUNDERBOX_STATE_DIR");
     // The child then holds no terminal of its own. A fault of the program
     // therefore cannot put the terminal of the person who runs the tests in
     // raw mode.
@@ -2362,4 +2377,178 @@ fn tab_then_enter_and_the_arrows_choose_a_group_and_the_border_names_it() {
         "The status row of the dashboard must return. {rows:#?}"
     );
     screen.stop();
+}
+
+/// Returns a folder for the store file of one test, with no content.
+fn state_folder(name: &str) -> std::path::PathBuf {
+    let folder = std::env::temp_dir().join(format!(
+        "thunderbox-cli-state-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&folder);
+    folder
+}
+
+/// Returns the names of the files of a folder, in order.
+fn names_in(folder: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// Returns `true` when the folder holds one store file, which starts with the
+/// two bytes of a gzip stream, and its lock file.
+fn holds_a_store_file(folder: &std::path::Path) -> bool {
+    let names = names_in(folder);
+    let Some(file) = names.iter().find(|name| name.ends_with(".bin.gz")) else {
+        return false;
+    };
+    let bytes = std::fs::read(folder.join(file)).unwrap_or_default();
+    names.len() == 2
+        && names.iter().any(|name| name == &format!("{file}.lock"))
+        && bytes.starts_with(&[0x1f, 0x8b])
+}
+
+#[test]
+fn the_key_q_writes_the_store_file_into_the_folder_of_the_variable() {
+    let folder = state_folder("quit");
+    let path = write_dashboard("store-quit.toml", MACHINE_DASHBOARD);
+    let folder_text = folder.to_string_lossy().into_owned();
+    let mut screen = Screen::start_with(
+        &path,
+        80,
+        24,
+        &[
+            ("THUNDERBOX_NO_STORE", "0"),
+            ("THUNDERBOX_STATE_DIR", folder_text.as_str()),
+        ],
+    );
+    assert!(
+        screen.draws_more_than(0, LIMIT),
+        "The program must draw a first frame."
+    );
+    screen.stop();
+    let _ = std::fs::remove_file(&path);
+    let names = names_in(&folder);
+    let holds = holds_a_store_file(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(
+        holds,
+        "The stop must leave the store file and its lock file, and no temporary file. {names:?}"
+    );
+}
+
+#[test]
+fn a_stop_signal_writes_the_store_file() {
+    let folder = state_folder("signal");
+    let path = write_dashboard("store-signal.toml", MACHINE_DASHBOARD);
+    let folder_text = folder.to_string_lossy().into_owned();
+    let mut screen = Screen::start_with(
+        &path,
+        80,
+        24,
+        &[
+            ("THUNDERBOX_NO_STORE", "0"),
+            ("THUNDERBOX_STATE_DIR", folder_text.as_str()),
+        ],
+    );
+    assert!(
+        screen.draws_more_than(0, LIMIT),
+        "The program must draw a first frame."
+    );
+    screen.send(rustix::process::Signal::TERM);
+    let (status, _) = screen.ends();
+    let _ = std::fs::remove_file(&path);
+    let names = names_in(&folder);
+    let holds = holds_a_store_file(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(status.code(), Some(143));
+    assert!(holds, "The signal must write the store file. {names:?}");
+}
+
+#[test]
+fn a_second_program_on_one_store_file_says_so_in_the_status_row() {
+    let folder = state_folder("lock");
+    std::fs::create_dir_all(&folder).expect("The test must be able to make a folder.");
+    let file = folder.join("machine.bin.gz");
+    // The test holds the lock, as a first program does.
+    let lock = std::fs::File::create(folder.join("machine.bin.gz.lock"))
+        .expect("The test must be able to make the lock file.");
+    rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+        .expect("The test must be able to take the lock.");
+    let path = write_dashboard("store-lock.toml", MACHINE_DASHBOARD);
+    let file_text = file.to_string_lossy().into_owned();
+    let mut screen = Screen::start_with(
+        &path,
+        80,
+        24,
+        &[
+            ("THUNDERBOX_NO_STORE", "0"),
+            ("THUNDERBOX_STORE_FILE", file_text.as_str()),
+        ],
+    );
+    screen.frames_after_start(Duration::from_millis(500));
+    let rows = screen.rows(80, 24);
+    screen.stop();
+    let _ = std::fs::remove_file(&path);
+    let exists = file.exists();
+    drop(lock);
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(
+        rows[23].trim_end(),
+        "Another program writes the store file, so this program saves no samples.",
+        "The status row must say that this program saves no samples. {rows:#?}"
+    );
+    assert!(!exists, "The second program must write no store file.");
+}
+
+#[test]
+fn a_run_with_no_terminal_makes_no_folder_for_the_store_file() {
+    let folder = state_folder("no-terminal");
+    let path = write_dashboard("store-no-terminal.toml", MACHINE_DASHBOARD);
+    let mut command = program();
+    command
+        .env("THUNDERBOX_NO_STORE", "0")
+        .arg("--state-dir")
+        .arg(&folder)
+        .arg(&path)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let out = run_with_limit(command);
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        !out.status.success(),
+        "A run with no terminal must return an error."
+    );
+    assert!(
+        !folder.exists(),
+        "A run that stops before the draw must make no folder for the store file."
+    );
+}
+
+#[test]
+fn the_options_store_file_and_state_dir_together_return_an_error() {
+    let mut command = program();
+    command
+        .args(["--store-file", "/no/a.gz", "--state-dir", "/no/b"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let out = run_with_limit(command);
+    let message = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "The program must report the fault.");
+    assert!(
+        message.contains("--store-file") && message.contains("--state-dir"),
+        "The message must name both options. {message}"
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "The program must write nothing to the output."
+    );
 }

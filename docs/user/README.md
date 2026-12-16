@@ -47,6 +47,7 @@ the need of the reader. A person who contributes to thunderbox reads
 | [Show one panel on the whole screen](how-to/show-one-panel-on-the-whole-screen.md) | Show the selected panel alone with the key `z`, and return with `Esc`. |
 | [Show one network interface at a time](how-to/show-one-network-interface-at-a-time.md) | Add the field `group_by` to a time series panel. Choose a group with the key `Enter`. |
 | [Show the local time](how-to/show-the-local-time.md) | Add the field `clock` to the dashboard. |
+| [Keep, move, or turn off the history](how-to/keep-move-or-turn-off-the-history.md) | Keep the samples of this machine after a restart, choose the folder of the store file, or keep the samples in memory alone. |
 | [Give a chart the room of its axis](how-to/give-a-chart-the-room-of-its-axis.md) | Add the field `axis` to a time series panel. |
 | [Start each chart of a stack at the same cell](how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | Use the rule `align = "column"`. |
 | [Put a space or a corner beside each panel title](how-to/put-a-space-or-a-corner-beside-each-panel-title.md) | Add the field `title_padding` to the dashboard. |

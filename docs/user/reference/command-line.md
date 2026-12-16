@@ -13,8 +13,8 @@ uses the key `z`.
 ## Usage
 
 ```
-thunderbox [FILE]
-thunderbox -- FILE
+thunderbox [OPTION] [FILE]
+thunderbox [OPTION] -- FILE
 thunderbox --help
 thunderbox --version
 ```
@@ -45,6 +45,12 @@ The program reads its arguments with these rules:
   it.
 - The program keeps each byte of a file name. A name that is not text reaches
   the file system unchanged.
+- The options `--store-file` and `--state-dir` take a value. The value is the
+  next argument, even when it starts with a dash, or the text after `=` in the
+  same argument. `--state-dir /data` and `--state-dir=/data` are the same.
+- A later option of the same name wins over an earlier one.
+- The options of the store file can stand before or after the file name, but
+  not after `--`.
 
 ## Options
 
@@ -52,10 +58,22 @@ The program reads its arguments with these rules:
 |---|---|
 | `-h`, `--help` | The program writes the help text to the standard output, and it stops. It opens no terminal screen. |
 | `-V`, `--version` | The program writes `thunderbox` and its version to the standard output, and it stops. This workspace holds the version `0.0.0`. |
+| `--no-store` | The data source sysinfo keeps the samples of this machine in memory alone. The program reads no store file and writes none. |
+| `--store-file PATH` | The program keeps the samples of this machine in the file PATH. The program makes each folder of the path that does not exist. |
+| `--state-dir DIR` | The program keeps the samples of this machine in a file in the folder DIR. The name of the file holds the host name of the machine. |
 
-The help text lists the usage, the argument `FILE`, the options, the keys, and
-the keys of the dialog that confirms the stop. The block `Usage:` also states
-that the argument `--` ends the options:
+The options `--store-file` and `--state-dir` together return an error. The
+section [Store file](#store-file) states the default place and the variables.
+
+The help text lists these parts:
+
+- the usage and the argument `FILE`;
+- the options;
+- the store file, its default folder, and the variables of the environment;
+- the keys, the keys of the dialog that confirms the stop, and the keys of the
+  menu of the groups.
+
+The block `Usage:` also states that the argument `--` ends the options:
 
 ![The program writes its help text. The block Usage states that the argument -- ends the options.](../../media/help.gif)
 
@@ -103,11 +121,47 @@ returns 1.
 |---|---|
 | `Error: The program does not know the option OPTION. Run thunderbox --help to read the list of the options.` | An argument that starts with a dash is not `-h`, `--help`, `-V`, or `--version`, and no `--` stands before it. |
 | `Error: The command line names a second file, FILE. The program shows one dashboard only.` | The command line names two files or more. The message names the second file. |
+| `Error: The option OPTION needs a value. Run thunderbox --help to read the list of the options.` | The option `--store-file` or `--state-dir` is the last argument, or its value after `=` is empty. |
+| `Error: The command line holds both --store-file and --state-dir. The first option names the whole path of the store file, so the second option would do nothing.` | The command line holds both options. |
 | `Error: The program cannot write the text to the standard output.` | The program could not write the help text or the version, for example because the disk is full. A closed pipe is not such a fault, and it returns 0. |
 
 The command `thunderbox --colour` writes one line, and it draws no dashboard:
 
 ![The terminal holds one line: `Error: The program does not know the option --colour. Run thunderbox --help to read the list of the options.`](../../media/unknown_option.gif)
+
+## Store file
+
+A dashboard that reads this machine saves the samples of the data source
+sysinfo to a store file. The program writes the file each 60 seconds and when
+it stops, and it reads the file at the start. A restart then keeps the samples.
+The page of the data source
+[sysinfo](data-sources/sysinfo.md#store-file) states the rules of the file.
+
+These variables of the environment act as the options do:
+
+| variable | what the program does |
+|---|---|
+| `THUNDERBOX_NO_STORE` | The value `1`, `true`, `yes`, or `on`, in uppercase or lowercase letters, acts as `--no-store`. Each other value turns nothing off. |
+| `THUNDERBOX_STORE_FILE` | The program keeps the samples in this file, as `--store-file` does. |
+| `THUNDERBOX_STATE_DIR` | The program keeps the samples in a file in this folder, as `--state-dir` does. |
+| `XDG_STATE_HOME` | On Linux, the default folder is `thunderbox` in this folder. The program ignores a relative path. XDG is the X Desktop Group, which wrote the rules of the folders of a user on Linux. |
+| `HOME` | The default folder on Linux without `XDG_STATE_HOME`, and on macOS, starts in this folder. |
+
+The program takes the place in this order:
+
+1. `--no-store` and `THUNDERBOX_NO_STORE` turn the file off. Each wins over
+   every place.
+2. An option of the command line wins over each variable.
+3. `THUNDERBOX_STORE_FILE` wins over `THUNDERBOX_STATE_DIR`.
+4. A variable wins over the default folder.
+
+The default folder is `$XDG_STATE_HOME/thunderbox` or
+`~/.local/state/thunderbox` on Linux, and
+`~/Library/Application Support/thunderbox` on macOS. An empty variable counts
+as a variable that is not set.
+
+A fault of the store file never stops the program. The status row then holds
+text 4 of the section [Status row](#status-row).
 
 ## Errors before the terminal opens
 
@@ -530,17 +584,18 @@ stands at the right end of the row. The section
 | 1 | `1 panel holds an error.` or `N panels hold an error.` | One panel or more holds an error. |
 | 2 | `The terminal is too small for 1 panel.` or `The terminal is too small for N panels.` | The renderer drops one panel or more. The count holds no panel that a collapsed row panel hides. On the full screen, the count holds the panel of the full screen alone. The row then writes the first text only when the area of the panels is too small for that panel. |
 | 3 | `The variable "NAME" has no choice.` and the reason | The data source of a variable did not return the choices. The row names the first such variable. |
-| 4 | `The dashboard waits for an answer.` | A set of queries has waited for 1 second or more. |
-| 5 | `The panels hold START to END UTC. Press f to follow the clock behind, or 0 to return.` or `The panels show WIDTH that ended DISTANCE ago. Press f to hold, or 0 to return.` | The window ends before the present moment. A held range gets the first text, and a following range gets the second text. The text `The panels hold 14:00:00 to 14:02:00 UTC. Press f to follow the clock behind, or 0 to return.` is an example of the first, and `The panels show 5 minutes that ended 1 hour ago. Press f to hold, or 0 to return.` is an example of the second. The row writes the short form `Held 14:00:00 to 14:02:00. f follows, 0 returns.` of the first text, and the short form `f holds, 0 returns.` of the last sentence of the second text, when the complete text does not fit. A dashboard that states `clock = "local"` writes the first text in local time, with the offset from UTC in place of the letters `UTC`. The section [Held window on a local clock](#held-window-on-a-local-clock) states both forms. |
-| 6 | `The numbers are N seconds old.` | The answers on the screen come from a set of queries that started 5 seconds ago or more. |
-| 7 | `q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range`, `esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range`, or `arrows move  enter choose  esc close` | The row always writes a list of the keys. The full screen gets the second list, and the dashboard gets the first. While the menu of the groups is open, the row gets the third list. |
+| 4 | `Another program writes the store file, so this program saves no samples.`, `The program cannot write the store file, so it saves no samples.`, `The program finds no folder for the store file, so it saves no samples.`, `The program cannot read the old store file, so it starts with no saved samples.`, or `The last write of the store file returned an error.` | The dashboard reads this machine, and the store file of the data source sysinfo holds a fault. The section [Store file](#store-file) states each condition. |
+| 5 | `The dashboard waits for an answer.` | A set of queries has waited for 1 second or more. |
+| 6 | `The panels hold START to END UTC. Press f to follow the clock behind, or 0 to return.` or `The panels show WIDTH that ended DISTANCE ago. Press f to hold, or 0 to return.` | The window ends before the present moment. A held range gets the first text, and a following range gets the second text. The text `The panels hold 14:00:00 to 14:02:00 UTC. Press f to follow the clock behind, or 0 to return.` is an example of the first, and `The panels show 5 minutes that ended 1 hour ago. Press f to hold, or 0 to return.` is an example of the second. The row writes the short form `Held 14:00:00 to 14:02:00. f follows, 0 returns.` of the first text, and the short form `f holds, 0 returns.` of the last sentence of the second text, when the complete text does not fit. A dashboard that states `clock = "local"` writes the first text in local time, with the offset from UTC in place of the letters `UTC`. The section [Held window on a local clock](#held-window-on-a-local-clock) states both forms. |
+| 7 | `The numbers are N seconds old.` | The answers on the screen come from a set of queries that started 5 seconds ago or more. |
+| 8 | `q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range`, `esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range`, or `arrows move  enter choose  esc close` | The row always writes a list of the keys. The full screen gets the second list, and the dashboard gets the first. While the menu of the groups is open, the row gets the third list. |
 
 The renderer is the part of thunderbox that draws the panels. It drops a panel
 that is under 3 cells wide or under 3 cells high. It also drops a row panel that
 takes no line. This documentation calls each such panel a panel that the
 renderer drops. Text 2 counts it.
 
-Text 5 holds two forms, and the row writes one of them. A time range that holds
+Text 6 holds two forms, and the row writes one of them. A time range that holds
 a fixed moment at each end is a held range. The row writes START and END as
 times of day. It writes each as `MM-DD HH:MM` when the window is one day wide or
 wider. The sentence of a held range stays the same on each refresh.
@@ -597,7 +652,7 @@ rule.
 
 ### Held window on a local clock
 
-A dashboard that states `clock = "local"` writes text 5 of a held range in the
+A dashboard that states `clock = "local"` writes text 6 of a held range in the
 local time of the machine. The offset from UTC stands in place of the letters
 `UTC`:
 

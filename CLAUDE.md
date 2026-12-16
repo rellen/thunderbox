@@ -88,6 +88,7 @@ A writer can use these abbreviations without a definition:
 |---|---|
 | ADR | architecture decision record, a file that states one decision of the project |
 | API | application programming interface |
+| ASCII | American Standard Code for Information Interchange, the code of 128 characters that gives each letter of English one byte |
 | CA | certificate authority, an organization that signs the certificate of a server |
 | CPU | central processing unit, the processor of a machine |
 | CSV | comma separated values, a file format |
@@ -105,6 +106,8 @@ A writer can use these abbreviations without a definition:
 | TOML | Tom's Obvious Minimal Language, a file format |
 | TTY | a plain terminal |
 | UTC | Coordinated Universal Time, the time of day at longitude 0, with no time zone |
+| UTF-8 | the encoding of Unicode text that uses one to four bytes for each character |
+| XDG | X Desktop Group, the group that wrote the rules of the folders of a user on Linux, such as the variable `XDG_STATE_HOME` |
 
 Add a row to this table before you use a new abbreviation.
 
@@ -804,12 +807,15 @@ text of the second kind:
 | the row of the keys of an example | the text inside that example | the scene of that example alone |
 | the title bar, which is the first row | `title_bar`, `plain_pieces`, `vertical_pieces`, `lined_pieces`, `TitleBar::line`, `range_text`, `refresh_text`, `clock_text`, `split_screen`, and `screen_areas` in `crates/thunderbox/src/main.rs`, and `Dashboard::title_bar_line_in_effect` in `crates/thunderbox-core/src/dashboard.rs` | `app`, `grid`, `grid_borders`, `variables`, `half_bars`, `bits`, `title_padding`, `stack_none`, `stack_column`, `rows`, `too_small`, `diverging_chart`, `gradient`, `line_markers`, `axis_inside`, `time_labels`, `full_screen`, `stacked_chart`, `strip`, `confirm_quit`, `max_percentile`, `short_names`. The full screen keeps the title bar of the dashboard, so `screen_areas` decides the bar by the panels that the dashboard drops. Each scene that runs `thunderbox` with a dashboard draws the bar. No scene declares a data source of the kind `sysinfo`, so no scene draws the load average. Each such scene draws the bar, and the panels of each such scene start one row lower. The bar draws a line when the dashboard states `title_padding` or `title_bar_line`. The scenes `app` and `title_padding` draw a line, and every other scene states neither field, so it draws none. The bar leaves a terminal of fewer than 5 rows, or of fewer than 6 rows when the dashboard declares a variable, and it leaves a terminal where its row would make the renderer drop a panel. |
 
-`status_text_of` builds seven texts, and the table above names the scenes of
-the last one alone. These are the other six:
+`status_text_of` builds eight texts, and the table above names the scenes of
+the last one alone. These are the other seven:
 
 - the count of the panels that hold an error;
 - the sentence for a terminal that is too small;
 - the sentence of the variables;
+- the sentence of the store file, which only a dashboard that declares the
+  data source `sysinfo` writes. No scene declares that data source, so no
+  scene draws this sentence;
 - the sentence that a dashboard writes while it waits;
 - the window of time;
 - the age of the numbers.

@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Proposed |
+| Status | Superseded by [ADR 0185](0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md) |
 | Recorded | 2026-12-16 |
 | Source | The owner of the project asked "if I wanted to save the time series data from the default to disk for later retrieval if the program comes back, what should the format be?" on 2026-12-07. The owner then wrote "build the size prototype first, then write the ADR" on 2026-12-16. On the same day, the owner asked for a check of a Rust crate that compresses the samples better than pco, and then asked to add that research to this record. |
 | Code | `History` in `crates/thunderbox-source-sysinfo/src/history.rs`; `Sampler::sample` in `crates/thunderbox-source-sysinfo/src/sample.rs`; the prototype `prototypes/store-size/src/main.rs`, which holds the measurements |

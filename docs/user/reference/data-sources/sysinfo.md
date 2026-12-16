@@ -20,6 +20,7 @@ kind = "sysinfo"
 | `history` | a duration from `"1m"` to `"24h"` | `"1h"` | The data source keeps each sample for this time. The section [Store of samples](#store-of-samples) states the rules. |
 | `collect` | `"query"`, or a duration from `"250ms"` to `"1m"` | `"1s"` | When the store takes its samples of the machine. A duration is the time between two samples, on a clock of the data source, apart from the field `refresh` of the dashboard. The text `"query"` takes a sample when a panel asks. The section [Collector](#collector) states the rules. |
 | `processes` | `"query"`, or a duration from `"250ms"` to `"1m"` | `"2s"` | When the data source takes the list of the processes, with the same two modes. The section [List of the processes](#list-of-the-processes) states the rules. |
+| `store` | `true` or `false` | `true` | `false` keeps the samples in memory alone. `true` saves them to the store file, and the next run reads them. The section [Store file](#store-file) states the rules. |
 
 The example below keeps 4 hours of samples. It is a part of a dashboard file,
 and it does not load alone. The file also needs a `title`.
@@ -39,6 +40,16 @@ also needs a `title`.
 kind = "sysinfo"
 collect = "5s"
 history = "24h"
+```
+
+The example below keeps the samples in memory alone, so the program writes no
+store file for this machine. It is a part of a dashboard file, and it does not
+load alone. The file also needs a `title`.
+
+```toml
+[source.machine]
+kind = "sysinfo"
+store = false
 ```
 
 The example below takes each sample only when a panel asks, as the data source
@@ -64,6 +75,7 @@ processes = "query"
   duration, and so do `"1m"` and `"60s"`.
 - The range of `history` stops at 24 hours, because the store lives in memory.
   The section [Memory of the store](#memory-of-the-store) states the cost.
+- The option `store` takes the value `true` or `false` of TOML, and not a text.
 - The range of `collect` and of `processes` starts at 250 milliseconds. The
   data source takes no two samples closer together than that. The range stops
   at 1 minute, which is the shortest `history`. The store therefore always
@@ -73,7 +85,7 @@ processes = "query"
 
 | fault | the text of the error |
 |---|---|
-| The table holds another option. | `a sysinfo source has no option "NAME"; it takes history, collect, and processes` |
+| The table holds another option. | `a sysinfo source has no option "NAME"; it takes history, collect, processes, and store` |
 | The option `history` holds a value that is not text. | `the option history of a sysinfo source holds 60, and the value must be a duration from 1m to 24h` |
 | The option `history` holds a text that is not a duration. | `the option history of a sysinfo source holds "soon", and the value must be a duration from 1m to 24h.` and the reason |
 | The option `history` holds a duration outside the range. | `the option history of a sysinfo source holds "25h", and the value must be a duration from 1m to 24h` |
@@ -83,6 +95,7 @@ processes = "query"
 | The option `processes` holds a value that is not text. | `the option processes of a sysinfo source holds 2, and the value must be "query" or a duration from 250ms to 1m` |
 | The option `processes` holds a text that is neither `"query"` nor a duration. | `the option processes of a sysinfo source holds "often", and the value must be "query" or a duration from 250ms to 1m.` and the reason |
 | The option `processes` holds a duration outside the range. | `the option processes of a sysinfo source holds "60001ms", and the value must be "query" or a duration from 250ms to 1m` |
+| The option `store` holds a value that is not `true` or `false`. | `the option store of a sysinfo source holds "no", and the value must be true or false` |
 
 The program writes `The dashboard is not correct.` before each text of the
 table. The message of each of these errors starts with the line
@@ -474,9 +487,10 @@ so this data source keeps a store of samples.
 
 - The [collector](#collector) fills the store, and the option `collect` states
   the distance between two samples.
-- The store lives in memory alone. It holds nothing from before the program
-  started, and a restart of the program empties it. A window that ends before
-  the first sample shows `no data`.
+- The store lives in memory. The program also saves it to the
+  [store file](#store-file), and it reads that file at the start. The store
+  then holds the samples of the earlier runs that are not older than the
+  history. A window that ends before the first sample shows `no data`.
 - The option `history` states how long the store keeps each sample. The
   default is 1 hour. Two rules limit each series:
   - The rule of time. A series keeps each sample whose age is from 0 to the
@@ -515,7 +529,8 @@ so this data source keeps a store of samples.
   is the largest sample of the step, and its time is the first moment of the
   step. The largest sample of the window is therefore always in the answer. The
   answer can hold one point more than the point limit, because both ends of the
-  window belong to it. A step that holds no sample gives no point.
+  window belong to it. A step that holds no sample gives no point. A step that
+  holds holes alone gives a hole, so a chart draws a gap there.
 - A window can hold no more samples than the point limit. The query then
   returns each sample with its own time.
 - A series can hold two samples at one moment, for example when a program
@@ -526,6 +541,153 @@ so this data source keeps a store of samples.
   keeps its own value.
   [ADR 0172](../../../contributor/adr/0172-a-moment-of-the-data-source-sysinfo-that-holds-several-samples-gives-the-largest-of-them.md)
   records the rule.
+
+## Store file
+
+The program saves the store to one file, and it reads that file at the start.
+A restart of the program then keeps the samples. The store file is on by
+default.
+
+- **When the program writes.** The program writes the whole store each 60
+  seconds, and one more time when it stops. It writes a temporary file in the
+  same folder first, and it then renames that file over the old file. A stop
+  of the process therefore loses 60 seconds of samples at most, and it never
+  leaves half a file.
+- **Which stops write.** The keys `q` and `y`, the key Ctrl+C, and the
+  signals `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGTERM` all write the file. An
+  error of the program after the start also writes it. A second stop signal
+  ends the program at once, and that stop writes nothing. `SIGKILL` writes
+  nothing either. Each of those two stops loses the samples after the last
+  write of the interval.
+- **At the start.** The store drops each sample of the file that is older
+  than the option `history`, and each sample that is later than the time now.
+  It then adds a hole halfway between the last saved sample and the first new
+  sample. A chart therefore draws a gap for the time while the program did
+  not run, and it draws no line across that time.
+- **A run with no terminal.** The program checks the terminal before it opens
+  the file. A run that stops before the first frame therefore reads no file
+  and makes no folder.
+
+### Place of the store file
+
+The program takes the first of these places that exists:
+
+1. the option `--no-store`, which turns the file off;
+2. the option `--store-file PATH`, which names the whole path of the file;
+3. the option `--state-dir DIR`, which names the folder of the file;
+4. the variable `THUNDERBOX_NO_STORE`, which turns the file off for the value
+   `1`, `true`, `yes`, or `on`, in uppercase or lowercase letters;
+5. the variable `THUNDERBOX_STORE_FILE`, which names the whole path of the
+   file;
+6. the variable `THUNDERBOX_STATE_DIR`, which names the folder of the file;
+7. the default folder.
+
+The default folder depends on the operating system:
+
+| operating system | default folder |
+|---|---|
+| Linux | `thunderbox` in the folder of the variable `XDG_STATE_HOME`. When that variable is not set, is empty, or holds a relative path, the folder is `~/.local/state/thunderbox`. |
+| macOS | `~/Library/Application Support/thunderbox` |
+| another system | none. The program saves no samples, and the status row says so. |
+
+XDG is the X Desktop Group, which wrote the rules of the folders of a user on
+Linux. The variable `XDG_STATE_HOME` comes from those rules.
+
+The name of the file in a folder is `sysinfo-HOST.bin.gz`. HOST is the host
+name of the machine. The program keeps each letter, each digit, `.`, `-`, and
+`_` of that name, and it writes `_` for each other byte. It keeps the first 64
+bytes. A machine with no host name takes the name `unknown`. A machine named
+`host-a` therefore writes `sysinfo-host-a.bin.gz`. A copy of a home folder on
+another machine then shows no samples of the first machine.
+
+Each of these rules also applies:
+
+- An option of the command line wins over each variable. A variable wins over
+  the default folder.
+- `--no-store` and `THUNDERBOX_NO_STORE` win over every place, at every
+  level.
+- The options `--store-file` and `--state-dir` together return an error. The
+  variable `THUNDERBOX_STORE_FILE` wins over the variable
+  `THUNDERBOX_STATE_DIR`.
+- An empty variable counts as a variable that is not set.
+- The program makes a folder that does not exist, with the mode `0700`. Only
+  the owner can then read the folder. The file takes the mode `0600`.
+
+### Files beside the store file
+
+The folder holds up to four files for one machine:
+
+| file | what it holds |
+|---|---|
+| `sysinfo-HOST.bin.gz` | The store. |
+| `sysinfo-HOST.bin.gz.lock` | An empty file. The program holds a lock on it while it runs, and it never deletes it. |
+| `sysinfo-HOST.bin.gz.tmp` | The next store, while the program writes it. The rename removes it. |
+| `sysinfo-HOST.bin.gz.bad` | A store file that the program could not read. The program keeps the bytes, and it starts with no saved samples. |
+
+### Two programs and two declarations
+
+- **Two programs on one machine.** The first program takes the lock of the
+  file. A second program that names the same file runs with no file. Its
+  status row then reads `Another program writes the store file, so this
+  program saves no samples.` The second program shows its own samples, and it
+  saves none of them.
+- **Two declarations in one dashboard.** The first declaration in the order of
+  the names that does not state `store = false` takes the file. Each other
+  declaration keeps its samples in memory alone. Each declaration still keeps
+  its own `history`.
+- **Two dashboards with a different `history`.** Each run reads the file and
+  keeps the samples that its own history holds. A run with a short history
+  then writes a file that holds only its short history.
+
+### Faults of the store file
+
+The program never stops for a fault of the store file. It shows the dashboard,
+and the status row holds one of these sentences. The sentence of a write stays
+until a later write succeeds. Each other sentence stays for the whole run.
+
+| fault | the sentence of the status row |
+|---|---|
+| Another program holds the lock. | `Another program writes the store file, so this program saves no samples.` |
+| The program cannot make the folder, or it cannot open the lock file. | `The program cannot write the store file, so it saves no samples.` |
+| No option and no variable names a place, and the program finds no default folder. The system is then not Linux or macOS, or the variable `HOME` is not set. | `The program finds no folder for the store file, so it saves no samples.` |
+| The file holds another format, a newer version, the key of another machine, or a cut stream, or the program cannot read it. | `The program cannot read the old store file, so it starts with no saved samples.` The program renames the file to `sysinfo-HOST.bin.gz.bad` and writes a new store file. A later fault of the same kind writes over that `.bad` file. |
+| A write returned an error, for example because the disk is full. | `The last write of the store file returned an error.` The program tries again at the next write, and the sentence leaves after a write that succeeds. |
+
+A store file with a declaration of `store = false` holds no fault, and the
+status row says nothing.
+
+### Format of the store file
+
+The file is a gzip stream. gzip is a common format of compression, and the
+command `gzip -d` reads it. The stream holds a record of columns with these
+parts, and each number is little-endian:
+
+1. the magic number `TBXSTORE` and the version 1;
+2. the key of the machine, which is the HOST of the file name;
+3. the name and the count of samples of each series;
+4. one time column that all the series share, as differences from the
+   moment before;
+5. for each series, the place of its moments in the shared column, or its own
+   moments, and then its values as the bits of `f64`. A series whose values
+   equal the values of an earlier series names that series.
+
+The program writes each value with its exact bits, holes included. A copy of
+the file on a second machine of the same name gives the same samples.
+[ADR 0185](../../../contributor/adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md)
+states the layout byte by byte.
+
+### Size of the store file
+
+One sample takes about 1.3 bytes in the file on a machine of 10 cores that
+runs macOS. The size depends on the count of the series and on how often a
+value changes.
+
+| history | collect | series | size of the file |
+|---|---|---|---|
+| 15 minutes | `"1s"` | 56 | about 64 KiB |
+| `"1h"`, the default | `"1s"` | 56 | about 260 KiB |
+| `"24h"` | `"1s"` | 33 | about 3.6 MiB |
+| `"24h"` | `"1s"` | 56 | about 6.0 MiB |
 
 ### Memory of the store
 
