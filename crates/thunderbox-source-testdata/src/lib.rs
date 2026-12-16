@@ -46,7 +46,7 @@ use async_trait::async_trait;
 use thunderbox_core::{
     Error, Field, FieldConfig, Frame, QueryRequest, Result, SourceDecl, TimeGrid, Timestamp, Values,
 };
-use thunderbox_source::{DataSource, SourceDescriptor};
+use thunderbox_source::{CPU_TIME_WIDTH, DataSource, SourceDescriptor, format_cpu_time};
 
 /// The type name that a dashboard writes in the `kind` field.
 pub const KIND: &str = "testdata";
@@ -277,30 +277,37 @@ const PROCESSES: &str = "processes";
 
 /// The invented processes of the query `processes`.
 ///
-/// Each row holds four values:
+/// Each row holds five values:
 ///
 /// - the name of the process;
 /// - the name of the user who owns the process, an invented name that fits the
 ///   cells of the column `user` in a narrow panel;
 /// - the largest share of the processor that the process reaches;
-/// - the memory that the process holds on average, in millions of bytes.
+/// - the memory that the process holds on average, in millions of bytes;
+/// - the CPU time that the process had used at the start of the day of the
+///   invented machine, in seconds.
 ///
 /// A share of 100 is one whole core, as the sysinfo data source reports it. The
 /// process `compiler` therefore reaches almost two cores.
-const PROCESS_TABLE: [(&str, &str, f64, f64); 12] = [
-    ("init", "root", 2.0, 12.0),
-    ("shell", "guest", 4.0, 6.0),
-    ("editor", "build", 25.0, 180.0),
-    ("compiler", "build", 190.0, 900.0),
-    ("browser", "guest", 60.0, 2100.0),
-    ("database", "daemon", 45.0, 1400.0),
-    ("server", "web", 35.0, 350.0),
-    ("indexer", "daemon", 80.0, 260.0),
-    ("backup", "root", 30.0, 120.0),
-    ("logger", "daemon", 6.0, 40.0),
-    ("player", "guest", 15.0, 210.0),
-    ("terminal", "guest", 8.0, 90.0),
+const PROCESS_TABLE: [(&str, &str, f64, f64, u64); 12] = [
+    ("init", "root", 2.0, 12.0, 41),
+    ("shell", "guest", 4.0, 6.0, 187),
+    ("editor", "build", 25.0, 180.0, 7_320),
+    ("compiler", "build", 190.0, 900.0, 154_800),
+    ("browser", "guest", 60.0, 2100.0, 612_345),
+    ("database", "daemon", 45.0, 1400.0, 3_700_000),
+    ("server", "web", 35.0, 350.0, 98_765),
+    ("indexer", "daemon", 80.0, 260.0, 21_600),
+    ("backup", "root", 30.0, 120.0, 2_459),
+    ("logger", "daemon", 6.0, 40.0, 3_599),
+    ("player", "guest", 15.0, 210.0, 59),
+    ("terminal", "guest", 8.0, 90.0, 12),
 ];
+
+/// The length of the day of the invented machine, in milliseconds. The CPU time
+/// of a process grows from its start of the day, and it returns to that start at
+/// the end of the day.
+const CPU_TIME_DAY_MS: i64 = 86_400_000;
 
 /// Mixes the bits of a number. This function is the splitmix64 algorithm.
 ///
@@ -532,10 +539,17 @@ impl TestData {
 
     /// Returns the list of invented processes at one moment.
     ///
-    /// The frame holds one row for each process, and the five columns of the
-    /// list of the sysinfo data source: `pid` as an identifier, `name` and
-    /// `user` as text with the weights 3 and 1, `cpu` as a share, and `MemB` in bytes, in the short
-    /// form. The rows come in the
+    /// The frame holds one row for each process. It holds the six columns of
+    /// the list of the sysinfo data source:
+    ///
+    /// - `pid` as an identifier;
+    /// - `name` and `user` as text with the weights 3 and 1;
+    /// - `cpu` as a share;
+    /// - `cputime` as text of a fixed width;
+    /// - `MemB` in bytes, in the short form.
+    ///
+    /// The CPU time grows during the day with half of the peak share of the
+    /// process. It returns to its start at the end of the day. The rows come in the
     /// order of the number of each process, as the rows of that list do.
     ///
     /// Each value depends only on the seed and on `at`. The share of each
@@ -548,7 +562,9 @@ impl TestData {
         let mut names = Vec::with_capacity(count);
         let mut cpu = Vec::with_capacity(count);
         let mut memory = Vec::with_capacity(count);
-        for (index, (name, user, peak, megabytes)) in PROCESS_TABLE.iter().enumerate() {
+        let mut cpu_time = Vec::with_capacity(count);
+        let day = at.rem_euclid(CPU_TIME_DAY_MS) as f64;
+        for (index, (name, user, peak, megabytes, base)) in PROCESS_TABLE.iter().enumerate() {
             pids.push(Some((1 + 211 * index) as f64));
             users.push(Some((*user).to_string()));
             names.push(Some((*name).to_string()));
@@ -557,12 +573,22 @@ impl TestData {
             // follow the share of the processor.
             let swing = 0.8 + 0.4 * drift(self.seed, count + index, at);
             memory.push(Some(megabytes * 1_000_000.0 * swing));
+            // The process uses half of its peak share on average. A share of
+            // 100 is one core, so each millisecond adds `peak / 200` ms.
+            let grown = (day * peak / 200.0) as u64;
+            cpu_time.push(Some(format_cpu_time(base * 1_000 + grown)));
         }
         let text = |name: &str, values: Vec<Option<String>>| Field {
             name: name.into(),
             values: Values::Str(values),
             ..Default::default()
         };
+        // The text has the width of the sysinfo list, so the column keeps its
+        // width at each refresh.
+        let cpu_time = text("cputime", cpu_time).with_config(FieldConfig {
+            width: Some(CPU_TIME_WIDTH),
+            ..Default::default()
+        });
         let cpu = Field::f64("cpu", cpu).with_config(FieldConfig {
             unit: Some("percent".into()),
             min: Some(0.0),
@@ -593,7 +619,10 @@ impl TestData {
             flex: Some(1),
             ..Default::default()
         });
-        Frame::named(PROCESSES, vec![identifier, name, user, cpu, memory])
+        Frame::named(
+            PROCESSES,
+            vec![identifier, name, user, cpu, cpu_time, memory],
+        )
     }
 
     /// Returns the value at one moment in time.
@@ -1637,19 +1666,19 @@ mod tests {
     fn processes_returns_the_columns_of_the_sysinfo_list() {
         let frame = processes_at(&TestData::new(), 1_000_000);
         let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, vec!["pid", "name", "user", "cpu", "MemB"]);
+        assert_eq!(names, vec!["pid", "name", "user", "cpu", "cputime", "MemB"]);
         assert_eq!(frame.len(), PROCESS_TABLE.len());
         assert!(frame.fields.iter().all(|f| f.len() == frame.len()));
         assert!(frame.time_field().is_none(), "A row describes a process.");
         assert_eq!(frame.fields[3].config.unit.as_deref(), Some("percent"));
-        assert_eq!(frame.fields[4].config.unit.as_deref(), Some("bytes"));
+        assert_eq!(frame.fields[5].config.unit.as_deref(), Some("bytes"));
         assert_eq!(
-            frame.fields[4].config.short,
+            frame.fields[5].config.short,
             Some(true),
             "The column MemB takes the short form, so a panel writes `855Mi`."
         );
         let widths: Vec<Option<u16>> = frame.fields.iter().map(|f| f.config.width).collect();
-        assert_eq!(widths, vec![Some(6), None, None, Some(4), Some(5)]);
+        assert_eq!(widths, vec![Some(6), None, None, Some(4), Some(9), Some(5)]);
         assert!(frame.fields[0].config.identifier);
         let pids = frame.fields[0]
             .values
@@ -1659,6 +1688,43 @@ mod tests {
         assert!(
             pids.windows(2).all(|pair| pair[0] < pair[1]),
             "The rows come in the order of the number of each process. {pids:?}"
+        );
+    }
+
+    /// The column `cputime` has the form and the width of the sysinfo list.
+    #[test]
+    fn processes_gives_each_row_a_cpu_time_of_one_width_that_grows_with_the_day() {
+        let at = |ms: i64| processes_at(&TestData::new(), 1_000_000 + ms);
+        let texts = |frame: &Frame| -> Vec<String> {
+            let Values::Str(values) = &frame.fields[4].values else {
+                panic!("The column cputime must hold text.");
+            };
+            values.iter().map(|v| v.clone().expect("A text.")).collect()
+        };
+        let early = texts(&at(0));
+        let late = texts(&at(3_600_000));
+        assert_ne!(early, late, "The CPU time must grow while the time passes.");
+        for text in early.iter().chain(&late) {
+            assert_eq!(
+                text.chars().count(),
+                usize::from(CPU_TIME_WIDTH),
+                "{text:?}"
+            );
+        }
+        assert!(
+            early.iter().any(|t| t.ends_with('h')),
+            "One invented process runs for more than 1000 hours. {early:?}"
+        );
+        assert!(
+            early
+                .iter()
+                .any(|t| t.trim_start().matches(':').count() == 2),
+            "The other processes write the form H:MM:SS. {early:?}"
+        );
+        assert_eq!(
+            early[0],
+            format_cpu_time(41_000 + (1_000_000 % CPU_TIME_DAY_MS) as u64 / 100),
+            "The first process takes 2 percent of a core, so each ms adds 0.01 ms."
         );
     }
 
@@ -1727,8 +1793,8 @@ mod tests {
         for at in (0..50).map(|i| i * 7_000) {
             let frame = processes_at(&TestData::new(), at);
             let cpu = frame.fields[3].values.as_f64().unwrap();
-            let memory = frame.fields[4].values.as_f64().unwrap();
-            for (index, (_, _, peak, megabytes)) in PROCESS_TABLE.iter().enumerate() {
+            let memory = frame.fields[5].values.as_f64().unwrap();
+            for (index, (_, _, peak, megabytes, _)) in PROCESS_TABLE.iter().enumerate() {
                 let share = cpu[index].unwrap();
                 assert!((0.0..=*peak).contains(&share), "{share} {peak}");
                 let bytes = memory[index].unwrap();
