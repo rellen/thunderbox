@@ -323,6 +323,17 @@ pub struct FieldConfig {
     /// panel ignores this field.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flex: Option<u32>,
+    /// Whether a table panel or a top panel puts a column of text at the right
+    /// of its cells.
+    ///
+    /// A column of numbers always stands at the right, and this field changes
+    /// nothing for it. A column of text stands at the left, unless it states
+    /// this field. The header stands at the same side as the values. The field
+    /// `left` of the panel still keeps a column at the left. Every other kind
+    /// of panel ignores this field. ADR 0181 in `docs/contributor/adr` records
+    /// the decision.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub align_right: bool,
 }
 
 impl FieldConfig {

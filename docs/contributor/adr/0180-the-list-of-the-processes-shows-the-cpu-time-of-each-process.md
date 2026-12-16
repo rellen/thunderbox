@@ -63,6 +63,7 @@ list takes the sample each 2 seconds (ADR 0171).
 - The header stands at the left of its 9 cells, and the text stands at the right.
   The sheet aligns a column of text to the left, and it aligns a column of
   numbers to the right. The spaces in the text give the right alignment.
+  ADR 0181 later put the header at the right too.
 - The cell holds spaces at its left. A dashboard that reads the column with the
   field `widths` and a width below 9 cuts the text from the right.
 - The panel `processes` of the built-in dashboard needs 9 cells and 1 gap more.

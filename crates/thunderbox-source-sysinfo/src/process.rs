@@ -418,6 +418,9 @@ impl ProcessList {
         )
         .with_config(FieldConfig {
             width: Some(CPU_TIME_WIDTH),
+            // The header stands at the right, over the right end of each time
+            // (ADR 0181 in docs/contributor/adr).
+            align_right: true,
             ..Default::default()
         });
         Frame::named(
@@ -553,6 +556,10 @@ mod tests {
             "Each text must fill the planned width. {values:?}"
         );
         assert!(!column.is_numeric(), "The column is not a series.");
+        assert!(
+            column.config.align_right,
+            "The header and the text must stand at the right (ADR 0181)."
+        );
     }
 
     #[test]

@@ -86,6 +86,11 @@ pub(crate) struct Column {
     /// left. The panel then puts a column of numbers at the left, and it still
     /// never cuts a number.
     pub(crate) left: bool,
+    /// This field is `true` for a column of text that the data source puts at
+    /// the right, with the field `align_right` of its configuration. The panel
+    /// puts its header and its values at the right, and it cuts its text as it
+    /// cuts any text.
+    pub(crate) align_right: bool,
     /// The number of cells that the column takes, or `None` for a column that
     /// shares the rest of the panel.
     pub(crate) width: Option<usize>,
@@ -411,6 +416,7 @@ pub(crate) fn collect(
                     .collect(),
                 right: matches!(field.values, Values::F64(_)),
                 left: false,
+                align_right: field.config.align_right,
                 width: field.config.width.map(|w| usize::from(w).max(1)),
                 flex: weight_of(&field.config),
                 sorted: false,
@@ -824,9 +830,9 @@ pub(crate) fn draw_sheet(
         return block.render(area, buf);
     }
     let columns = || widths.iter().zip(&sheet.columns);
-    // A number stands at the right, unless the dashboard file keeps its column
-    // at the left.
-    let at_right = |column: &Column| column.right && !column.left;
+    // A number stands at the right. A column of text that states `align_right`
+    // stands there too. The dashboard file can keep either at the left.
+    let at_right = |column: &Column| (column.right || column.align_right) && !column.left;
 
     let header = Row::new(
         columns()
@@ -2155,6 +2161,50 @@ mod tests {
             out.lines().any(|line| line.contains("   5")),
             "The cell must stand at the right. {out}"
         );
+    }
+
+    /// Returns one frame of two columns of text of 5 cells each. The column `b`
+    /// states `align_right`, and the column `a` does not.
+    fn two_text_columns() -> Vec<Frame> {
+        let column = |name: &str, align_right: bool| {
+            Field {
+                name: name.into(),
+                values: Values::Str(vec![Some("xy".into()), Some("z".into())]),
+                ..Default::default()
+            }
+            .with_config(FieldConfig {
+                width: Some(5),
+                align_right,
+                ..Default::default()
+            })
+        };
+        vec![Frame::new(vec![column("a", false), column("b", true)])]
+    }
+
+    #[test]
+    fn a_column_of_text_that_states_align_right_puts_its_header_and_its_text_at_the_right() {
+        let theme = Theme::default();
+        let f = two_text_columns();
+        let p = TablePanel::new("T", PanelData::Frames(&f), &theme);
+        // The 11 inner cells hold two columns of 5 cells and one gap. The
+        // column `a` stands at the left, and the column `b` at the right.
+        let out = text(&render(&p, 13, 5));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[1], "\u{2502}a         b\u{2502}", "{out}");
+        assert_eq!(lines[2], "\u{2502}xy       xy\u{2502}", "{out}");
+        assert_eq!(lines[3], "\u{2502}z         z\u{2502}", "{out}");
+    }
+
+    #[test]
+    fn the_dashboard_keeps_a_column_of_text_that_states_align_right_at_the_left() {
+        let theme = Theme::default();
+        let f = two_text_columns();
+        let names = vec!["b".to_string()];
+        let p = TablePanel::new("T", PanelData::Frames(&f), &theme).left(&names);
+        let out = text(&render(&p, 13, 5));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[1], "\u{2502}a     b    \u{2502}", "{out}");
+        assert_eq!(lines[2], "\u{2502}xy    xy   \u{2502}", "{out}");
     }
 
     /// Returns one frame of two columns of numbers, `a` and `b`.

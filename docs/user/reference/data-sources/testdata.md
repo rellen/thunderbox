@@ -207,8 +207,8 @@ The list holds these processes, in this order:
   name of a person or of this machine.
 - A share of 100 is one whole core. The process `compiler` therefore reaches
   almost two cores.
-- The column `cputime` has the form and the width of the list of the data
-  source `sysinfo`. Each process starts the day with an invented CPU time, and
+- The column `cputime` has the form, the width, and the place at the right of
+  the list of the data source `sysinfo`. Each process starts the day with an invented CPU time, and
   it adds half of its largest share of the processor. The CPU time returns to
   its start at the end of the day of the invented machine. The process
   `database` shows more than 1000 hours, as in `1027h`.

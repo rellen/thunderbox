@@ -626,8 +626,10 @@ The query `processes` reads no store. Its answer holds one frame, named
   A value of 1000 hours or more shows the whole hours and the letter `h`, as in
   `1234h`. A value above 99999999 hours shows `99999999h`. The column holds
   text, so it gives no order: the field `sort = "cputime"` shows the text `No
-  column of numbers shows the header "cputime".` The header stands at the left
-  of its 9 cells.
+  column of numbers shows the header "cputime".` The column states that its
+  header and its text stand at the right. The header therefore stands over the
+  right end of each time. The field `left` of a panel still keeps the column at
+  the left.
 - The column `MemB` holds bytes. It states the unit `bytes` and the short form.
   A panel writes the letter of the scale alone, as in `855Mi` and `2.1Gi`. The
   column states no scale, so the panel chooses it, and the default is the IEC
