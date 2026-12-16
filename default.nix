@@ -32,6 +32,10 @@ rustPlatform.buildRustPackage {
   #
   # `crates/thunderbox/src/sources.rs` includes three files of `dashboards`. Add
   # a path here when the code includes a file from another directory.
+  #
+  # The test `the_two_copies_of_the_end_of_a_frame_hold_the_same_bytes` of
+  # `crates/xtask` reads `scripts/measure.py`. The check phase runs that test, so
+  # the set holds that one file of `scripts`.
   src = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.unions [
@@ -39,6 +43,7 @@ rustPlatform.buildRustPackage {
       ./Cargo.lock
       ./crates
       ./dashboards
+      ./scripts/measure.py
     ];
   };
 

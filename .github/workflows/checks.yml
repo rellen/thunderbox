@@ -1,4 +1,4 @@
-# The checks that this project runs. CLAUDE.md section 4 lists the nine
+# The checks that this project runs. CLAUDE.md section 4 lists the ten
 # commands of the newest job, and that job runs them in the same order.
 #
 # The matrix has two axes, so each run holds four jobs:
@@ -136,6 +136,14 @@ jobs:
       - name: Find the common faults of Simplified Technical English
         if: matrix.rust == 'newest'
         run: python3 scripts/ste-lint.py
+
+      # The tool that measures the frames and the processor time of the
+      # program. Its self test needs no build. It starts the shell /bin/sh of the
+      # operating system in a pseudo-terminal. ADR 0183 in docs/contributor/adr
+      # records the decision.
+      - name: Confirm that each check of the measurement tool works
+        if: matrix.rust == 'newest'
+        run: python3 scripts/measure.py --selftest
 
       - name: Check the format
         if: matrix.rust == 'newest'
