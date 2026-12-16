@@ -121,7 +121,7 @@
 //! # The list of processes
 //!
 //! The query `processes` returns one frame, and that frame holds one row for
-//! each process of the machine. The five columns are these:
+//! each process of the machine. The six columns are these:
 //!
 //! - `pid`, the number of the process. This column holds numbers and is an
 //!   identifier, so a panel writes every digit of 1234 and never writes
@@ -137,6 +137,11 @@
 //!   read named. ADR 0120 in `docs/contributor/adr` records the rule;
 //! - `cpu`, the share of the processor since the sample before. A value of 100
 //!   is one whole core, as in the program `top`;
+//! - `cputime`, the CPU time that the process used since it started, summed
+//!   over all cores. The column holds text of 9 cells in the form `H:MM:SS`,
+//!   as in `0:03:07`, with spaces at the left. A value of 1000 hours or more
+//!   shows the hours and the letter `h`, as in `1234h`. ADR 0180 in
+//!   `docs/contributor/adr` records the rule;
 //! - `MemB`, the memory that the process holds in physical memory, in bytes. The
 //!   column states the unit `bytes` and the short form, so a panel writes the
 //!   letter of the scale alone, as in `855Mi`. The column leaves the scale to
@@ -147,7 +152,7 @@
 //! describes a process and not a moment.
 //!
 //! This crate keeps no list of processes from the past. A window that does not
-//! hold the moment of the last sample therefore returns the five columns and no
+//! hold the moment of the last sample therefore returns the six columns and no
 //! row. The first sample reports a share of 0 for each process, because the
 //! `sysinfo` crate needs two samples before it can report a share.
 //!

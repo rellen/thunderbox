@@ -557,8 +557,8 @@ async fn process_list() -> Vec<Frame> {
 }
 
 /// A top panel that draws the process list of the data source testdata gives
-/// `pid` 6 cells, `cpu` 4 cells, and `MemB` 5 cells. The columns `name` and
-/// `user` share the rest in the ratio 3 to 1.
+/// `pid` 6 cells, `cpu` 4 cells, `cputime` 9 cells, and `MemB` 5 cells. The
+/// columns `name` and `user` share the rest in the ratio 3 to 1.
 #[tokio::test]
 async fn a_top_panel_gives_the_columns_of_the_process_list_the_widths_that_the_data_source_states()
 {
@@ -575,7 +575,7 @@ grid = { x = 0, y = 0, w = 24, h = 10 }
     let draw = |frames: Vec<Frame>| {
         let mut snapshot = Snapshot::loading(1, TimeRange::default());
         snapshot.panels[0] = PanelState::Ready(Arc::new(frames));
-        let area = Rect::new(0, 0, 40, 8);
+        let area = Rect::new(0, 0, 52, 8);
         let mut buf = Buffer::empty(area);
         DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
         text(&buf)
@@ -583,15 +583,16 @@ grid = { x = 0, y = 0, w = 24, h = 10 }
     let out = draw(frames.clone());
     let header: Vec<char> = out.lines().nth(1).unwrap_or_default().chars().collect();
     let at = |start: usize, count: usize| header[start..start + count].iter().collect::<String>();
-    // The 38 inner cells hold 6, 4, and 5 cells and four gaps. The other 19
+    // The 50 inner cells hold 6, 4, 9, and 5 cells and five gaps. The other 21
     // cells divide in the ratio of the weights 3 and 1 of `name` and `user`,
-    // so `name` takes 15 cells and `user` takes 4 cells. The border stands in
+    // so `name` takes 16 cells and `user` takes 5 cells. The border stands in
     // the cell 0.
     assert_eq!(at(4, 3), "pid", "{out}");
     assert_eq!(at(8, 4), "name", "{out}");
-    assert_eq!(at(24, 4), "user", "{out}");
-    assert_eq!(at(30, 3), "cpu", "{out}");
-    assert_eq!(at(35, 4), "MemB", "{out}");
+    assert_eq!(at(25, 4), "user", "{out}");
+    assert_eq!(at(32, 3), "cpu", "{out}");
+    assert_eq!(at(36, 7), "cputime", "{out}");
+    assert_eq!(at(47, 4), "MemB", "{out}");
     // A list with other rows keeps every column at the same cells.
     let mut other = frames;
     let rows = other[0].len();

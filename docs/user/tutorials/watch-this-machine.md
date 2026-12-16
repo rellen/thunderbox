@@ -173,7 +173,7 @@ comes first. The panel shows `no data` for the first 2 to 4 seconds, until the
 data source has taken its first list of the processes. Each share then shows 0
 until the second list.
 
-The panel `processes` holds five columns:
+The panel `processes` holds six columns:
 
 | column | what it shows |
 |---|---|
@@ -181,6 +181,7 @@ The panel `processes` holds five columns:
 | `name` | The name of the program that the process runs. A panel gives this column three quarters of the free room. |
 | `user` | The name of the user who owns the process. A panel gives this column one quarter of the free room, and it ends a name that does not fit with a full stop. A user that the machine does not name shows as a number. |
 | `cpu` | The share of the processor that the process used since the list before. The data source takes a new list each 2 seconds, so the share covers 2 seconds. A value of 100 is one whole core. |
+| `cputime` | The CPU time that the process used since it started, summed over all cores. The form is `H:MM:SS`, as in `0:03:07`. From 1000 hours the column shows the hours and the letter `h`, as in `1234h`. |
 | `MemB` | The memory that the process holds, in bytes. The panel writes the letter of the scale alone, as in `855Mi`. |
 
 A line under the header `cpu` marks the column that gives the order. The bottom

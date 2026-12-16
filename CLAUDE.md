@@ -89,6 +89,7 @@ A writer can use these abbreviations without a definition:
 | ADR | architecture decision record, a file that states one decision of the project |
 | API | application programming interface |
 | CA | certificate authority, an organization that signs the certificate of a server |
+| CPU | central processing unit, the processor of a machine |
 | CSV | comma separated values, a file format |
 | GIF | Graphics Interchange Format, a file format that holds a short picture that moves |
 | HTTP | HyperText Transfer Protocol, the rules that carry a request to a server |

@@ -517,12 +517,12 @@ fn the_panel_of_the_processes_holds_the_third_row_alone() {
     );
 }
 
-/// The panel `processes` shows all five columns on the screen of the `app`
+/// The panel `processes` shows all six columns on the screen of the `app`
 /// scene, over the data source testdata. The panel holds all 24 columns of the
-/// grid. The columns `pid`, `cpu`, and `MemB` take a fixed width, and the
-/// columns `name` and `user` share the rest.
+/// grid. The columns `pid`, `cpu`, `cputime`, and `MemB` take a fixed width, and
+/// the columns `name` and `user` share the rest.
 #[tokio::test]
-async fn the_panel_of_the_processes_shows_its_five_columns_on_a_terminal_of_110_by_32_cells() {
+async fn the_panel_of_the_processes_shows_its_six_columns_on_a_terminal_of_110_by_32_cells() {
     let lines = draw_with_cores(8).await;
     let dump = lines.join("\n");
     let title = lines
@@ -538,23 +538,27 @@ async fn the_panel_of_the_processes_shows_its_five_columns_on_a_terminal_of_110_
         .expect("The title must stand in the row.");
     let header: String = lines[title + 1].chars().skip(start).collect();
     let mut at = 0;
-    for column in ["pid", "name", "user", "cpu", "MemB"] {
+    for column in ["pid", "name", "user", "cpu", "cputime", "MemB"] {
         let found = header[at..]
             .find(column)
             .unwrap_or_else(|| panic!("The header must show {column} in order. {dump}"));
         at += found + column.len();
     }
-    // The first row of data holds a share and an amount of memory.
+    // The first row of data holds a share, a CPU time, and an amount of memory.
     let row: String = lines[title + 2].chars().skip(start).collect();
     assert!(
         row.contains('%') && (row.contains("Mi") || row.contains("Gi")),
         "The columns cpu and MemB must show values. {dump}"
     );
+    assert!(
+        row.matches(':').count() == 2 || row.contains('h'),
+        "The column cputime must show a CPU time in the form H:MM:SS or 1234h. {dump}"
+    );
 }
 
 /// The panel `processes` gives the column `name` about three times the width
 /// of the column `user`. The data source states the weights 3 and 1, and the
-/// columns `pid`, `cpu`, and `MemB` keep their fixed widths.
+/// columns `pid`, `cpu`, `cputime`, and `MemB` keep their fixed widths.
 #[tokio::test]
 async fn the_panel_of_the_processes_gives_name_about_three_times_the_width_of_user() {
     let lines = draw_with_cores(8).await;
@@ -569,8 +573,13 @@ async fn the_panel_of_the_processes_gives_name_about_three_times_the_width_of_us
             .rposition(|w| w.iter().collect::<String>() == word)
             .unwrap_or_else(|| panic!("The header must show {word}."))
     };
-    let (name, user, cpu) = (start_of("name"), start_of("user"), start_of("cpu"));
-    // The column `cpu` is 4 cells wide, and its header stands at the right.
+    let (name, user) = (start_of("name"), start_of("user"));
+    // The first `cpu` after `user` is the header of the column `cpu`, and not
+    // the start of the header `cputime`. The column is 4 cells wide, and its
+    // header stands at the right.
+    let cpu = (user + 4..header.len() - 2)
+        .find(|&i| header[i..i + 3].iter().collect::<String>() == "cpu")
+        .expect("The header must show cpu.");
     let name_width = user - name - 1;
     let user_width = cpu - 1 - user - 1;
     assert!(

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, Users};
 use thunderbox_core::{Field, FieldConfig, Frame, Timestamp, Values};
+use thunderbox_source::{CPU_TIME_WIDTH, format_cpu_time};
 
 /// The text of the query that returns the processes of this machine.
 pub const PROCESSES: &str = "processes";
@@ -29,6 +30,10 @@ pub struct ProcessRow {
     /// before. A value of 100 is one whole core, so a process that runs on two
     /// cores reports 200.
     pub cpu: f64,
+    /// The CPU time that the process used since it started, in milliseconds.
+    /// The value is the sum over all cores, so a process that runs on two cores
+    /// for one second adds two seconds.
+    pub cpu_time: u64,
     /// The memory that the process holds in physical memory, in bytes.
     pub memory: f64,
 }
@@ -298,6 +303,8 @@ impl ProcessSampler {
             ProcessesToUpdate::All,
             true,
             ProcessRefreshKind::nothing()
+                // The share of the processor and the CPU time of the process
+                // both need this kind of refresh.
                 .with_cpu()
                 .with_memory()
                 // The number of the user does not change for a process, so
@@ -319,6 +326,7 @@ impl ProcessSampler {
                 user,
                 name: process.name().to_string_lossy().into_owned(),
                 cpu: f64::from(process.cpu_usage()),
+                cpu_time: process.accumulated_cpu_time(),
                 memory: process.memory() as f64,
             })
             .collect();
@@ -401,6 +409,17 @@ impl ProcessList {
                 ..Default::default()
             })
         };
+        // The CPU time is text, because no unit of a number writes the form
+        // `H:MM:SS`. The text holds spaces at the left, so it has one width and
+        // it stands at the right, as a number does.
+        let cpu_time = text(
+            rows.iter().map(|r| format_cpu_time(r.cpu_time)).collect(),
+            "cputime",
+        )
+        .with_config(FieldConfig {
+            width: Some(CPU_TIME_WIDTH),
+            ..Default::default()
+        });
         Frame::named(
             PROCESSES,
             vec![
@@ -421,6 +440,7 @@ impl ProcessList {
                     },
                 ),
                 number(rows.iter().map(|r| r.cpu).collect(), "cpu", "percent"),
+                cpu_time,
                 memory(rows.iter().map(|r| r.memory).collect(), "MemB"),
             ],
         )
@@ -486,7 +506,7 @@ mod tests {
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
         let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, vec!["pid", "name", "user", "cpu", "MemB"]);
+        assert_eq!(names, vec!["pid", "name", "user", "cpu", "cputime", "MemB"]);
         let rows = frame.len();
         assert!(rows > 0, "A machine runs at least one process.");
         assert!(
@@ -494,14 +514,14 @@ mod tests {
             "The fifth duty of a data source asks for one length."
         );
         assert_eq!(frame.fields[3].config.unit.as_deref(), Some("percent"));
-        assert_eq!(frame.fields[4].config.unit.as_deref(), Some("bytes"));
+        assert_eq!(frame.fields[5].config.unit.as_deref(), Some("bytes"));
         assert_eq!(
-            frame.fields[4].config.short,
+            frame.fields[5].config.short,
             Some(true),
             "The column MemB takes the short form, so a panel writes `855Mi`."
         );
         assert_eq!(
-            frame.fields[4].config.scale, None,
+            frame.fields[5].config.scale, None,
             "The column MemB leaves the scale to the panel."
         );
     }
@@ -512,7 +532,41 @@ mod tests {
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
         let widths: Vec<Option<u16>> = frame.fields.iter().map(|f| f.config.width).collect();
-        assert_eq!(widths, vec![Some(6), None, None, Some(4), Some(5)]);
+        assert_eq!(widths, vec![Some(6), None, None, Some(4), Some(9), Some(5)]);
+    }
+
+    #[test]
+    fn the_column_cputime_holds_text_of_one_width_and_no_unit() {
+        let mut sampler = ProcessSampler::new();
+        sampler.sample_if_due(1_000, GAP);
+        let frame = sampler.frame(0, 2_000);
+        let column = &frame.fields[4];
+        assert_eq!(column.name, "cputime");
+        let Values::Str(values) = &column.values else {
+            panic!("The column cputime must hold text. {column:?}");
+        };
+        assert!(
+            !values.is_empty()
+                && values.iter().all(|v| v
+                    .as_deref()
+                    .is_some_and(|text| { text.chars().count() == usize::from(CPU_TIME_WIDTH) })),
+            "Each text must fill the planned width. {values:?}"
+        );
+        assert!(!column.is_numeric(), "The column is not a series.");
+    }
+
+    #[test]
+    fn a_sample_reports_the_cpu_time_that_this_machine_gives() {
+        let mut sampler = ProcessSampler::new();
+        sampler.sample_if_due(1_000, GAP);
+        let list = sampler.take_list();
+        let largest = list.rows.iter().map(|row| row.cpu_time).max();
+        println!("The largest CPU time of a process: {largest:?} ms.");
+        assert!(
+            largest.is_some_and(|ms| ms > 0),
+            "The refresh must ask for the CPU time, so a machine that runs for a while \
+             gives a value above 0. {largest:?}"
+        );
     }
 
     #[test]
@@ -625,7 +679,7 @@ mod tests {
         sampler.sample_if_due(1_000_000, GAP);
         for (from, to) in [(0, 60_000), (1_000_001, 2_000_000)] {
             let frame = sampler.frame(from, to);
-            assert_eq!(frame.fields.len(), 5, "The columns must stay.");
+            assert_eq!(frame.fields.len(), 6, "The columns must stay.");
             assert!(
                 frame.is_empty(),
                 "This data source keeps no list from the past. {from} {to}"
@@ -845,7 +899,7 @@ mod tests {
     }
 
     #[test]
-    fn the_frame_holds_the_five_columns_in_order_with_their_widths() {
+    fn the_frame_holds_the_six_columns_in_order_with_their_widths() {
         let mut sampler = ProcessSampler::new();
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
@@ -861,6 +915,7 @@ mod tests {
                 ("name", None),
                 ("user", None),
                 ("cpu", Some(4)),
+                ("cputime", Some(9)),
                 ("MemB", Some(5)),
             ]
         );
@@ -872,7 +927,7 @@ mod tests {
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
         let weights: Vec<Option<u32>> = frame.fields.iter().map(|f| f.config.flex).collect();
-        assert_eq!(weights, vec![None, Some(3), Some(1), None, None]);
+        assert_eq!(weights, vec![None, Some(3), Some(1), None, None, None]);
         assert_eq!(frame.fields[2].name, "user");
         assert_eq!(frame.fields[2].config.width, None);
         assert_eq!(frame.fields[1].config.width, None);
@@ -915,7 +970,7 @@ mod tests {
     #[test]
     fn a_reader_that_took_no_sample_returns_no_row() {
         let frame = ProcessSampler::new().frame(Timestamp::MIN, Timestamp::MAX);
-        assert_eq!(frame.fields.len(), 5);
+        assert_eq!(frame.fields.len(), 6);
         assert!(frame.is_empty());
     }
 }
