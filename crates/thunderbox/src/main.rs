@@ -7,7 +7,7 @@
 //! 0013 in `docs/contributor/adr` states the plan for it.
 
 use std::borrow::Cow;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -16,6 +16,7 @@ use std::time::Duration;
 mod dialog;
 mod sources;
 mod stop;
+mod store_file;
 
 use anyhow::{Context, Result, bail};
 use dialog::Dialog;
@@ -25,6 +26,7 @@ use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdat
 use ratatui::layout::{Constraint, Layout, Rect, Size};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
+use store_file::StoreArgs;
 use thunderbox_core::{
     Dashboard, PanelKind, RelativeTime, TimeRange, TimeWindow, Timestamp, TitleBarLine, now_ms,
 };
@@ -32,7 +34,7 @@ use thunderbox_dashboard::{
     Consumed, DashboardRuntime, DashboardView, Key, Snapshot, Variables, full_screen_key, row_key,
     time_key, variable_key,
 };
-use thunderbox_source_sysinfo::{KIND as SYSINFO_KIND, Usage, UsageReader};
+use thunderbox_source_sysinfo::{KIND as SYSINFO_KIND, Usage, UsageReader, machine_key};
 use thunderbox_widgets::{
     ClockZone, NumberFormat, Theme, format_from_now, format_value, format_window,
 };
@@ -59,8 +61,33 @@ Arguments:
             state of this machine when a person names no file.
 
 Options:
-    -h, --help       Write this text and stop.
-    -V, --version    Write the version and stop.
+    -h, --help           Write this text and stop.
+    -V, --version        Write the version and stop.
+    --no-store           Keep the samples of this machine in memory alone.
+    --store-file PATH    Keep the samples of this machine in the file PATH.
+    --state-dir DIR      Keep the samples of this machine in a file in the
+                         folder DIR.
+
+    The options --store-file and --state-dir together return an error.
+
+Store file:
+    A dashboard that reads this machine keeps its samples in a store. The
+    program writes the store to a file each 60 seconds and at the exit, and
+    it reads the file at the start. A restart then keeps the samples. The
+    file name holds the host name of the machine. The default folder is
+    thunderbox in $XDG_STATE_HOME on Linux, or ~/.local/state/thunderbox
+    when XDG_STATE_HOME is not set. On macOS, the default folder is
+    ~/Library/Application Support/thunderbox.
+
+Environment:
+    THUNDERBOX_STORE_FILE    Do what --store-file does.
+    THUNDERBOX_STATE_DIR     Do what --state-dir does. THUNDERBOX_STORE_FILE
+                             wins over this variable.
+    THUNDERBOX_NO_STORE      Do what --no-store does, for the value 1, true,
+                             yes, or on.
+
+    An option of the command line wins over each variable. The option
+    --no-store and the variable THUNDERBOX_NO_STORE win over every place.
 
 Keys:
     q         Show the dialog that asks whether to stop the program.
@@ -231,10 +258,20 @@ enum Command {
     /// default dashboard when the command line names no file. The path keeps
     /// each byte of the argument, so a name that is not text reaches the file
     /// system unchanged.
-    Run(Option<PathBuf>),
+    Run(Run),
     /// Write a text to the standard output and stop. The options `--help` and
     /// `--version` give this command.
     Write(String),
+}
+
+/// What a command line that shows a dashboard states.
+#[derive(Debug, Default, PartialEq)]
+struct Run {
+    /// The file of the dashboard, or `None` for the dashboard inside the
+    /// program.
+    file: Option<PathBuf>,
+    /// The options of the store file.
+    store: StoreArgs,
 }
 
 /// A command line that the program cannot read.
@@ -244,6 +281,11 @@ enum ArgumentError {
     UnknownOption(OsString),
     /// The command line names a second file. The program shows one dashboard.
     SecondFile(PathBuf),
+    /// An option that needs a value is the last argument, or its value is
+    /// empty. The text is the name of the option.
+    NoValue(&'static str),
+    /// The command line holds both `--store-file` and `--state-dir`.
+    FileAndFolder,
 }
 
 impl fmt::Display for ArgumentError {
@@ -261,7 +303,61 @@ impl fmt::Display for ArgumentError {
                  only.",
                 path.display()
             ),
+            Self::NoValue(option) => write!(
+                f,
+                "The option {option} needs a value. Run thunderbox --help to read the \
+                 list of the options."
+            ),
+            Self::FileAndFolder => write!(
+                f,
+                "The command line holds both {STORE_FILE_OPTION} and {STATE_DIR_OPTION}. \
+                 The first option names the whole path of the store file, so the second \
+                 option would do nothing."
+            ),
         }
+    }
+}
+
+/// The option that turns the store file off.
+const NO_STORE_OPTION: &str = "--no-store";
+
+/// The option that gives the whole path of the store file.
+const STORE_FILE_OPTION: &str = "--store-file";
+
+/// The option that gives the folder of the store file.
+const STATE_DIR_OPTION: &str = "--state-dir";
+
+/// Returns the value of an option that takes a value, or `None` when the
+/// argument is not that option.
+///
+/// The value is the text after `=` in the same argument, or the next
+/// argument. The next argument is the value even when it starts with a dash.
+///
+/// # Errors
+///
+/// This function returns [`ArgumentError::NoValue`] when the option is the
+/// last argument, or when its value is empty.
+fn option_value(
+    option: &'static str,
+    argument: &OsString,
+    rest: &mut impl Iterator<Item = OsString>,
+) -> Result<Option<PathBuf>, ArgumentError> {
+    let bytes = argument.as_encoded_bytes();
+    let value = if bytes == option.as_bytes() {
+        rest.next()
+    } else if let Some(after) = bytes
+        .strip_prefix(option.as_bytes())
+        .and_then(|after| after.strip_prefix(b"="))
+    {
+        // The program runs on Unix alone, where the encoded bytes are the
+        // bytes of the name.
+        Some(<OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(after).to_os_string())
+    } else {
+        return Ok(None);
+    };
+    match value {
+        Some(value) if !value.is_empty() => Ok(Some(PathBuf::from(value))),
+        _ => Err(ArgumentError::NoValue(option)),
     }
 }
 
@@ -274,6 +370,10 @@ impl std::error::Error for ArgumentError {}
 ///
 /// - `-h` or `--help` gives the help text.
 /// - `-V` or `--version` gives the version.
+/// - `--no-store`, `--store-file PATH`, and `--state-dir DIR` state the store
+///   file. Each option that takes a value also takes the form
+///   `--store-file=PATH`. A later option of the same name wins. An option with
+///   no value returns an error.
 /// - Any other argument that starts with a dash is an unknown option. The
 ///   function returns an error that names it.
 /// - A second file name returns an error that names that file.
@@ -287,8 +387,10 @@ impl std::error::Error for ArgumentError {}
 /// name that is not text.
 fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, ArgumentError> {
     let mut file: Option<PathBuf> = None;
+    let mut store = StoreArgs::default();
     let mut options_ended = false;
-    for argument in arguments {
+    let mut arguments = arguments.into_iter();
+    while let Some(argument) = arguments.next() {
         if !options_ended {
             if argument == "--" {
                 options_ended = true;
@@ -303,6 +405,18 @@ fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, ArgumentError> {
                     env!("CARGO_PKG_VERSION")
                 )));
             }
+            if argument == NO_STORE_OPTION {
+                store.no_store = true;
+                continue;
+            }
+            if let Some(path) = option_value(STORE_FILE_OPTION, &argument, &mut arguments)? {
+                store.file = Some(path);
+                continue;
+            }
+            if let Some(path) = option_value(STATE_DIR_OPTION, &argument, &mut arguments)? {
+                store.folder = Some(path);
+                continue;
+            }
             if argument.as_encoded_bytes().starts_with(b"-") {
                 return Err(ArgumentError::UnknownOption(argument));
             }
@@ -312,7 +426,10 @@ fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, ArgumentError> {
         }
         file = Some(PathBuf::from(argument));
     }
-    Ok(Command::Run(file))
+    if store.file.is_some() && store.folder.is_some() {
+        return Err(ArgumentError::FileAndFolder);
+    }
+    Ok(Command::Run(Run { file, store }))
 }
 
 /// Writes a text to the output, and then flushes the output.
@@ -338,12 +455,12 @@ fn write_text(output: &mut impl Write, text: &str) -> Result<()> {
 fn main() -> Result<()> {
     match parse_arguments(std::env::args_os().skip(1).collect())? {
         Command::Write(text) => write_text(&mut io::stdout().lock(), &text),
-        Command::Run(path) => {
+        Command::Run(options) => {
             let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()
                 .context("The program cannot start the async runtime.")?;
-            let code = runtime.block_on(run(path))?;
+            let code = runtime.block_on(run(options))?;
             drop(runtime);
             if code == 0 {
                 Ok(())
@@ -382,15 +499,21 @@ fn load_dashboard(path: Option<PathBuf>) -> Result<Dashboard> {
 /// `docs/contributor/adr` states why the check reads the output, and not the
 /// input.
 ///
+/// After that check, the program opens the store file of the data source
+/// sysinfo, when the dashboard reads this machine. A run that returns an
+/// error before that point therefore touches no file. After the draw loop, the
+/// program restores the terminal, and it then writes the store file one last
+/// time. ADR 0185 in `docs/contributor/adr` records the rules.
+///
 /// The function returns the code that the program returns: 0 after a key that
 /// stops the program, and 128 plus the number of the signal after a stop
 /// signal.
-async fn run(path: Option<PathBuf>) -> Result<i32> {
-    let dashboard = load_dashboard(path)?;
+async fn run(options: Run) -> Result<i32> {
+    let dashboard = load_dashboard(options.file)?;
     // The dashboard names each data source that it needs, and the `sources`
     // module makes them. A person can therefore mix real values and test
     // values on one page.
-    let sources = sources::build(&dashboard)
+    let (sources, machines) = sources::build_with_machines(&dashboard)
         .context("The program cannot make the data sources of the dashboard.")?;
 
     let mut dash = DashboardRuntime::new(dashboard, sources, tokio::runtime::Handle::current())
@@ -407,6 +530,16 @@ async fn run(path: Option<PathBuf>) -> Result<i32> {
              the program is not a terminal."
         );
     }
+
+    // The program reads the environment here alone. The function `place` reads
+    // it through a function, so a test passes the variables that it states.
+    let place = store_file::place(
+        &options.store,
+        |name| std::env::var_os(name),
+        store_file::System::THIS,
+        &machine_key(),
+    );
+    let mut files = store_file::Files::open(&machines, &place, &machine_key());
 
     // The handlers come before the first change of the terminal, so no signal
     // can end the process while the terminal is in raw mode.
@@ -425,8 +558,12 @@ async fn run(path: Option<PathBuf>) -> Result<i32> {
             return Err(error).context("The program cannot start the terminal.");
         }
     };
-    let result = draw_loop(&mut terminal, &mut dash, &signals).await;
+    let result = draw_loop(&mut terminal, &mut dash, &signals, &files).await;
     ratatui::restore();
+    // The last write comes after the restore, so the terminal is free while
+    // the program writes. A stop key, a stop signal, and an error of the loop
+    // all reach this line.
+    files.close();
     result
 }
 
@@ -509,6 +646,11 @@ fn behind<'a>(
 /// choice. `Variables::error` writes that sentence. The row of the variables
 /// is a row of short labels, so the sentence belongs here.
 ///
+/// The field `store` holds the sentence about the store file. The row writes
+/// it when the program keeps no store file against the wish of the person,
+/// and when a write returned an error. The module `store_file` writes that
+/// sentence, and ADR 0185 in `docs/contributor/adr` records the rule.
+///
 /// The field `dropped` holds the number of panels that the renderer drops.
 /// thunderbox draws no panel under 3 cells wide or under 3 cells high, and
 /// `DashboardView::dropped_panels` counts those panels. The row names that
@@ -535,6 +677,7 @@ fn status_text_of(facts: &StatusFacts<'_>, width: u16) -> String {
         errors,
         dropped,
         variable,
+        store,
         age,
         waits,
         behind,
@@ -552,6 +695,9 @@ fn status_text_of(facts: &StatusFacts<'_>, width: u16) -> String {
         parts.push(format!("The terminal is too small for {dropped} panels."));
     }
     if let Some(sentence) = variable {
+        parts.push(sentence.to_string());
+    }
+    if let Some(sentence) = store {
         parts.push(sentence.to_string());
     }
     if waits {
@@ -627,6 +773,7 @@ fn status_text(
         errors,
         dropped,
         variable,
+        store: None,
         age,
         waits,
         behind,
@@ -820,6 +967,8 @@ struct StatusFacts<'a> {
     dropped: usize,
     /// The sentence of a variable that has no choice.
     variable: Option<&'a str>,
+    /// The sentence about the store file. See [`store_file::Files::note`].
+    store: Option<&'a str>,
     /// The age of the numbers.
     age: Option<Duration>,
     /// `true` while a set of queries has waited for [`SLOW_ANSWER`] or longer.
@@ -1712,6 +1861,11 @@ struct RowFacts<'a> {
     /// The variables already hold this fact. The field names it on its own,
     /// because the status row shows the sentence.
     variable_error: Option<String>,
+    /// The sentence about the store file. See [`store_file::Files::note`].
+    ///
+    /// A write can return an error at any time, with no event and no new
+    /// snapshot, so the sentence is a fact of its own.
+    store: Option<&'static str>,
     /// `true` while a set of queries has waited for [`SLOW_ANSWER`] or longer.
     waits: bool,
     /// The age of the numbers in the form that the status row shows. See
@@ -1731,6 +1885,7 @@ impl<'a> RowFacts<'a> {
         Self {
             variables: Cow::Borrowed(variables),
             variable_error: variables.error(),
+            store: None,
             waits,
             old_seconds: old_seconds(age),
             footprint: String::new(),
@@ -1742,11 +1897,17 @@ impl<'a> RowFacts<'a> {
         Self { footprint, ..self }
     }
 
+    /// Returns the same facts with the sentence about the store file.
+    fn with_store(self, store: Option<&'static str>) -> Self {
+        Self { store, ..self }
+    }
+
     /// Returns the same facts with a copy of the variables.
     fn into_owned(self) -> RowFacts<'static> {
         RowFacts {
             variables: Cow::Owned(self.variables.into_owned()),
             variable_error: self.variable_error,
+            store: self.store,
             waits: self.waits,
             old_seconds: self.old_seconds,
             footprint: self.footprint,
@@ -2164,6 +2325,7 @@ fn draw_frame(
                 // that panel.
                 dropped: view.dropped_panels(dashboard, snapshot, body),
                 variable: rows.variable_error.as_deref(),
+                store: rows.store,
                 age,
                 waits: rows.waits,
                 behind,
@@ -2232,6 +2394,7 @@ async fn draw_loop(
     terminal: &mut ratatui::DefaultTerminal,
     dash: &mut DashboardRuntime,
     signals: &stop::Signals,
+    files: &store_file::Files,
 ) -> Result<i32> {
     let mut view = view_of(dash.dashboard());
     // The receiver reports each change of the snapshot. A comparison of the
@@ -2274,7 +2437,9 @@ async fn draw_loop(
                 snapshots: snapshot_count,
                 size,
                 events: event_count,
-                rows: RowFacts::new(dash.variables(), waits, age).with_footprint(usage.footprint()),
+                rows: RowFacts::new(dash.variables(), waits, age)
+                    .with_footprint(usage.footprint())
+                    .with_store(files.note()),
                 bar: BarFacts::new(dash.time_range(), now, view.clock_zone(dash.dashboard()))
                     .with_load(usage.load.clone()),
             };
@@ -2664,7 +2829,7 @@ mod tests {
     }
 
     /// A person who moves the range meets a panel that holds no data. The data
-    /// source of this machine holds nothing from before the program started.
+    /// source of this machine holds nothing from before its oldest sample.
     /// The row is the one place that can say why.
     #[test]
     fn the_status_row_names_a_window_that_ended_before_the_present_moment() {
@@ -3299,7 +3464,28 @@ mod tests {
 
     /// Returns the result of a command line that shows a dashboard.
     fn shows(file: Option<&str>) -> Result<Command, ArgumentError> {
-        Ok(Command::Run(file.map(PathBuf::from)))
+        Ok(Command::Run(Run {
+            file: file.map(PathBuf::from),
+            store: StoreArgs::default(),
+        }))
+    }
+
+    /// Returns the result of a command line that shows a dashboard with these
+    /// options of the store file.
+    fn stores(
+        file: Option<&str>,
+        no_store: bool,
+        store_file: Option<&str>,
+        folder: Option<&str>,
+    ) -> Result<Command, ArgumentError> {
+        Ok(Command::Run(Run {
+            file: file.map(PathBuf::from),
+            store: StoreArgs {
+                no_store,
+                file: store_file.map(PathBuf::from),
+                folder: folder.map(PathBuf::from),
+            },
+        }))
     }
 
     /// Returns the result of a command line that asks for the help text.
@@ -3356,6 +3542,54 @@ mod tests {
             (vec!["--version", "--help"], version()),
             (vec!["a.toml", "b.toml", "--help"], second("b.toml")),
             (vec!["-"], unknown("-")),
+            // The options of the store file.
+            (vec!["--no-store"], stores(None, true, None, None)),
+            (
+                vec!["--store-file", "/s/a.gz", "b.toml"],
+                stores(Some("b.toml"), false, Some("/s/a.gz"), None),
+            ),
+            (
+                vec!["b.toml", "--store-file=/s/a.gz"],
+                stores(Some("b.toml"), false, Some("/s/a.gz"), None),
+            ),
+            (
+                vec!["--state-dir", "/s"],
+                stores(None, false, None, Some("/s")),
+            ),
+            (
+                vec!["--state-dir=/s"],
+                stores(None, false, None, Some("/s")),
+            ),
+            (
+                vec!["--state-dir", "/a", "--state-dir", "/b"],
+                stores(None, false, None, Some("/b")),
+            ),
+            (
+                vec!["--store-file", "--help"],
+                stores(None, false, Some("--help"), None),
+            ),
+            (
+                vec!["--no-store", "--state-dir", "/s"],
+                stores(None, true, None, Some("/s")),
+            ),
+            (
+                vec!["--store-file"],
+                Err(ArgumentError::NoValue("--store-file")),
+            ),
+            (
+                vec!["--store-file="],
+                Err(ArgumentError::NoValue("--store-file")),
+            ),
+            (
+                vec!["--state-dir"],
+                Err(ArgumentError::NoValue("--state-dir")),
+            ),
+            (
+                vec!["--store-file", "/a.gz", "--state-dir", "/s"],
+                Err(ArgumentError::FileAndFolder),
+            ),
+            (vec!["--store-files"], unknown("--store-files")),
+            (vec!["--", "--no-store"], shows(Some("--no-store"))),
         ];
         for (arguments, expected) in cases {
             assert_eq!(
@@ -3373,7 +3607,10 @@ mod tests {
         let name = OsString::from_vec(b"bad\xFF.toml".to_vec());
         assert_eq!(
             parse_arguments(vec![name.clone()]),
-            Ok(Command::Run(Some(PathBuf::from(name))))
+            Ok(Command::Run(Run {
+                file: Some(PathBuf::from(name)),
+                store: StoreArgs::default(),
+            }))
         );
     }
 
@@ -3384,6 +3621,71 @@ mod tests {
             text.contains("--colour") && text.contains("thunderbox --help"),
             "The message is wrong. {text}"
         );
+    }
+
+    #[test]
+    fn the_errors_of_the_options_of_the_store_file_name_each_option() {
+        let text = ArgumentError::NoValue("--state-dir").to_string();
+        assert!(
+            text.contains("--state-dir") && text.contains("thunderbox --help"),
+            "The message is wrong. {text}"
+        );
+        let text = ArgumentError::FileAndFolder.to_string();
+        assert!(
+            text.contains("--store-file") && text.contains("--state-dir"),
+            "The message is wrong. {text}"
+        );
+    }
+
+    #[test]
+    fn the_help_text_names_each_option_and_each_variable_of_the_store_file() {
+        for name in [
+            "--no-store",
+            "--store-file PATH",
+            "--state-dir DIR",
+            "THUNDERBOX_NO_STORE",
+            "THUNDERBOX_STORE_FILE",
+            "THUNDERBOX_STATE_DIR",
+            "XDG_STATE_HOME",
+            "~/Library/Application Support/thunderbox",
+        ] {
+            assert!(HELP.contains(name), "The help text must name {name}.");
+        }
+    }
+
+    #[test]
+    fn the_status_row_writes_the_sentence_of_the_store_file_before_the_keys() {
+        let facts = StatusFacts {
+            store: Some(store_file::LOCKED),
+            ..facts_of_a_plain_row()
+        };
+        let wide = status_text_of(&facts, 200);
+        assert_eq!(wide, format!("{}{GAP}{KEYS}", store_file::LOCKED));
+        let narrow = status_text_of(&facts, 80);
+        assert_eq!(
+            narrow,
+            store_file::LOCKED,
+            "The list of the keys must give way first."
+        );
+    }
+
+    /// Returns the facts of a dashboard that shows every panel, holds no row
+    /// panel, and has nothing to report.
+    fn facts_of_a_plain_row() -> StatusFacts<'static> {
+        StatusFacts {
+            errors: 0,
+            dropped: 0,
+            variable: None,
+            store: None,
+            age: None,
+            waits: false,
+            behind: None,
+            row_panel: false,
+            full_screen: false,
+            groups: false,
+            menu: false,
+            footprint: "",
+        }
     }
 
     #[test]
@@ -6487,6 +6789,7 @@ mod footprint_tests {
             errors: 0,
             dropped: 0,
             variable: None,
+            store: None,
             age: None,
             waits: false,
             behind: None,
@@ -7018,6 +7321,7 @@ mod full_screen_row_tests {
             errors: 0,
             dropped: 0,
             variable: None,
+            store: None,
             age: None,
             waits: false,
             behind: None,

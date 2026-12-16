@@ -13,6 +13,7 @@ fn facts(row_panel: bool, full_screen: bool, groups: bool, menu: bool) -> Status
         errors: 0,
         dropped: 0,
         variable: None,
+        store: None,
         age: None,
         waits: false,
         behind: None,

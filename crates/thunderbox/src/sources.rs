@@ -28,6 +28,24 @@ const KINDS: &[&str] = &[
 
 /// Returns a registry that holds one data source for each declaration.
 ///
+/// The program calls [`build_with_machines`], and the tests call this
+/// function.
+///
+/// # Errors
+///
+/// This function returns the errors of [`build_with_machines`].
+#[cfg(test)]
+pub fn build(dashboard: &Dashboard) -> Result<Registry> {
+    build_with_machines(dashboard).map(|(registry, _)| registry)
+}
+
+/// Returns a registry that holds one data source for each declaration, and
+/// each data source of the kind `sysinfo` once more, as its own type.
+///
+/// The list holds the data sources in the order of their names, and the
+/// registry holds the same values. The program opens the store file through
+/// the list. ADR 0185 in `docs/contributor/adr` records the rule.
+///
 /// # Errors
 ///
 /// This function returns an error in each of these conditions:
@@ -35,12 +53,20 @@ const KINDS: &[&str] = &[
 /// - the dashboard declares a type of data source that this build of the
 ///   program does not hold;
 /// - a declaration holds an option that its own type of data source rejects.
-pub fn build(dashboard: &Dashboard) -> Result<Registry> {
+pub fn build_with_machines(dashboard: &Dashboard) -> Result<(Registry, Vec<Arc<SysinfoSource>>)> {
     let mut registry = Registry::new();
+    let mut machines = Vec::new();
     for (uid, declaration) in &dashboard.sources {
-        registry.insert(uid.clone(), one(uid, declaration)?);
+        let source: Arc<dyn DataSource> = if declaration.kind == thunderbox_source_sysinfo::KIND {
+            let machine = Arc::new(sysinfo(declaration)?);
+            machines.push(Arc::clone(&machine));
+            machine
+        } else {
+            one(uid, declaration)?
+        };
+        registry.insert(uid.clone(), source);
     }
-    Ok(registry)
+    Ok((registry, machines))
 }
 
 /// Returns one data source.
@@ -95,6 +121,26 @@ mod tests {
         assert_eq!(registry.len(), 2);
         assert_eq!(registry.uids().collect::<Vec<_>>(), vec!["a", "b"]);
         assert_eq!(registry.get("a").unwrap().descriptor().kind, "testdata");
+    }
+
+    #[test]
+    fn build_with_machines_lists_each_sysinfo_source_in_the_order_of_the_names() {
+        let dash = dashboard(
+            "[source.b]\nkind = \"sysinfo\"\nstore = false\n\
+             [source.t]\nkind = \"testdata\"\n\
+             [source.a]\nkind = \"sysinfo\"\n",
+        );
+        let (registry, machines) = build_with_machines(&dash).unwrap();
+        assert_eq!(registry.len(), 3);
+        assert_eq!(
+            machines.len(),
+            2,
+            "The list must hold the two sysinfo sources."
+        );
+        assert!(
+            machines[0].keeps_store_file() && !machines[1].keeps_store_file(),
+            "The list must hold a first and b second."
+        );
     }
 
     #[test]

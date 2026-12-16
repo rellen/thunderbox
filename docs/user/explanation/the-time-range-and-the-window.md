@@ -165,7 +165,7 @@ The empty part tells the truth about the data source. A chart that stretched the
 data across the whole panel would hide the gap. A person would then read a
 short period as a long one.
 
-## Why the sysinfo data source shows nothing from before the program started
+## Why the sysinfo data source shows only the samples that it kept
 
 The machine reports its state at one moment, and it keeps no past. The sysinfo
 data source therefore keeps its own store of samples in memory. A thread of the
@@ -185,11 +185,16 @@ Neither the collection nor the refresh interval changes that time. The store
 drops each sample that is older than that. It counts the age of a sample from
 the newest sample of the same series. A series that gets no new sample
 therefore keeps its last samples until it gets a new sample, or until the
-program stops. The store lives in memory alone, so a restart of the program
-empties it.
+program stops. The program saves the store to a file, and the next run reads
+that file. The next run keeps each saved sample that is not older than the
+history. It draws a gap for the time while the program did not run. A run
+with the option `--no-store` keeps the store in memory alone, and a restart of
+that run empties it.
+[Keep, move, or turn off the history](../how-to/keep-move-or-turn-off-the-history.md)
+gives the steps.
 
-Three effects follow. In the first minutes of each run, each chart draws a
-short line at its right edge. The rest of the window holds no sample. A window
+Three effects follow. In the first minutes of a run with no saved samples,
+each chart draws a short line at its right edge. The rest of the window holds no sample. A window
 that is wider than the history draws only the part that the store holds, and
 the program writes no warning. A window far in the past holds no sample at all,
 and each panel then shows `no data`. The

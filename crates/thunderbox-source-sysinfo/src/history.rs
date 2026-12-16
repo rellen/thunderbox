@@ -132,6 +132,73 @@ impl History {
         }
     }
 
+    /// Returns each series that holds a sample, with its name, in the order of
+    /// the names.
+    ///
+    /// The writer of the store file reads the series with this method.
+    pub fn series(&self) -> Vec<(&str, &VecDeque<(Timestamp, f64)>)> {
+        self.series
+            .iter()
+            .filter(|(_, samples)| !samples.is_empty())
+            .map(|(name, samples)| (name.as_str(), samples))
+            .collect()
+    }
+
+    /// Puts the samples of the store file before the samples of this store,
+    /// and returns the count of the saved samples that it kept.
+    ///
+    /// `now` is the present moment of the wall clock. The method takes these
+    /// steps for each saved series:
+    ///
+    /// 1. It drops each saved sample that is older than `now` less the
+    ///    history, and each saved sample that is later than `now`. A sample
+    ///    later than `now` comes from a clock that moved back.
+    /// 2. It adds the other saved samples with [`History::push`], in the order
+    ///    of the file, so both rules of the store apply.
+    /// 3. It adds a hole halfway between the last saved sample and the first
+    ///    sample of this store for that series. A series that holds no sample
+    ///    in this store takes `now` in place of that first sample. A gap of
+    ///    one millisecond or less leaves no moment for the hole, and the
+    ///    method then adds none.
+    ///
+    /// The method then adds each sample of this store after the saved samples,
+    /// again with [`History::push`]. The program did not run between the two
+    /// parts, so the store holds no sample there. A chart joins two points
+    /// across a gap in time, so the hole makes the chart draw a hole there.
+    /// ADR 0185 in `docs/contributor/adr` records the rule.
+    pub fn restore(
+        &mut self,
+        saved: Vec<(String, Vec<(Timestamp, f64)>)>,
+        now: Timestamp,
+    ) -> usize {
+        let mut restored = History::with_duration(self.keep_ms);
+        let oldest = now.saturating_sub(self.keep_ms);
+        let mut kept = 0;
+        for (name, samples) in saved {
+            let mut last = None;
+            for (at, value) in samples {
+                if (oldest..=now).contains(&at) {
+                    restored.push(&name, at, value);
+                    kept += 1;
+                    last = Some(at);
+                }
+            }
+            let Some(last) = last else { continue };
+            let next = self
+                .series
+                .get(&name)
+                .and_then(VecDeque::front)
+                .map_or(now, |(at, _)| *at);
+            let half = i64::try_from((i128::from(next) - i128::from(last)) / 2).unwrap_or(0);
+            if half > 0 {
+                restored.push(&name, last.saturating_add(half), f64::NAN);
+            }
+        }
+        let mut current = std::mem::replace(self, restored);
+        self.take_from(&mut current);
+        kept
+    }
+
     /// Returns the name of every series that starts with a prefix.
     ///
     /// The name `cpu.core.` matches every core, and it matches no other series.
@@ -158,7 +225,8 @@ impl History {
     ///   the point is the first moment of the step.
     ///
     /// The range holds both of its ends, so the second case can return
-    /// `budget + 1` points. A step that holds no sample gives no point.
+    /// `budget + 1` points. A step that holds no sample gives no point. A step
+    /// that holds holes alone gives a hole, so a chart draws a hole there.
     ///
     /// The same moment has the same step for as long as the width of the range
     /// stays the same. A range that moves by one sample therefore keeps the
@@ -198,9 +266,11 @@ impl History {
             Some(grid) => {
                 let samples: Vec<(Timestamp, Option<f64>)> =
                     inside.iter().map(|(at, v)| (*at, Some(*v))).collect();
+                // A step that holds only holes returns a hole, so a chart
+                // draws a hole there. A step with no sample returns no point.
                 grid.reduce_to_largest(&samples)
                     .into_iter()
-                    .filter_map(|(at, value)| value.map(|v| (at, v)))
+                    .map(|(at, value)| (at, value.unwrap_or(f64::NAN)))
                     .collect()
             }
             None => Self::take_evenly(&inside, budget as usize),
@@ -275,6 +345,146 @@ mod tests {
             moments(&store),
             vec![1_000, 61_000],
             "A staged sample must drop each sample that is older than the history of the store."
+        );
+    }
+
+    /// The present moment of the tests of a restore.
+    const NOW: Timestamp = 1_700_000_600_000;
+
+    /// Returns the samples of a series of the store, with the bits of each
+    /// value, so that a hole compares equal to a hole.
+    fn bits_of(history: &History, name: &str) -> Vec<(Timestamp, u64)> {
+        history
+            .range(name, Timestamp::MIN, Timestamp::MAX, u32::MAX)
+            .iter()
+            .map(|(at, value)| (*at, value.to_bits()))
+            .collect()
+    }
+
+    /// Returns samples one second apart from `from` to `to`, with the value 1.
+    fn saved(from: Timestamp, to: Timestamp) -> Vec<(Timestamp, f64)> {
+        (from / 1000..=to / 1000).map(|s| (s * 1000, 1.0)).collect()
+    }
+
+    #[test]
+    fn a_restore_drops_each_saved_sample_older_than_the_history() {
+        let mut history = History::with_duration(60_000);
+        let kept = history.restore(
+            vec![("cpu".to_string(), saved(NOW - 120_000, NOW - 10_000))],
+            NOW,
+        );
+        assert_eq!(
+            kept, 51,
+            "The store must keep the samples of the last minute."
+        );
+        let moments = moments(&history);
+        assert_eq!(
+            moments.first(),
+            Some(&(NOW - 60_000)),
+            "The oldest sample must be one history older than the present moment."
+        );
+    }
+
+    #[test]
+    fn a_restore_drops_a_saved_sample_later_than_the_present_moment() {
+        // The clock of the machine moved back after the program wrote the file.
+        let mut history = History::with_duration(60_000);
+        let kept = history.restore(
+            vec![("cpu".to_string(), saved(NOW - 5_000, NOW + 5_000))],
+            NOW,
+        );
+        assert_eq!(
+            kept, 6,
+            "The store must keep no sample after the present moment."
+        );
+        assert!(moments(&history).iter().all(|at| *at <= NOW));
+    }
+
+    #[test]
+    fn a_restore_puts_a_hole_between_the_saved_samples_and_the_new_samples() {
+        let mut history = History::with_duration(60_000);
+        history.push("cpu", NOW - 2_000, 5.0);
+        history.push("cpu", NOW, 6.0);
+        history.restore(
+            vec![("cpu".to_string(), saved(NOW - 30_000, NOW - 20_000))],
+            NOW,
+        );
+        let samples = bits_of(&history, "cpu");
+        let hole = samples
+            .iter()
+            .position(|(_, bits)| f64::from_bits(*bits).is_nan())
+            .expect("The store must hold a hole after a restore.");
+        assert_eq!(
+            samples[hole - 1].0,
+            NOW - 20_000,
+            "The hole must follow the last saved sample."
+        );
+        assert_eq!(
+            samples[hole].0,
+            NOW - 11_000,
+            "The hole must stand halfway between the last saved sample and the first new sample."
+        );
+        assert_eq!(
+            samples[hole + 1..],
+            [(NOW - 2_000, 5.0_f64.to_bits()), (NOW, 6.0_f64.to_bits())],
+            "The new samples must follow the hole."
+        );
+    }
+
+    #[test]
+    fn a_restore_puts_the_hole_before_the_present_moment_for_a_series_with_no_new_sample() {
+        let mut history = History::with_duration(60_000);
+        history.restore(
+            vec![("temperature".to_string(), saved(NOW - 30_000, NOW - 20_000))],
+            NOW,
+        );
+        let samples = bits_of(&history, "temperature");
+        assert_eq!(samples.len(), 12);
+        assert_eq!(samples[11].0, NOW - 10_000);
+        assert!(f64::from_bits(samples[11].1).is_nan());
+    }
+
+    #[test]
+    fn a_restore_with_no_room_between_the_two_parts_adds_no_hole() {
+        let mut history = History::with_duration(60_000);
+        history.push("cpu", NOW - 999, 5.0);
+        history.restore(vec![("cpu".to_string(), vec![(NOW - 1_000, 1.0)])], NOW);
+        assert_eq!(
+            bits_of(&history, "cpu"),
+            vec![
+                (NOW - 1_000, 1.0_f64.to_bits()),
+                (NOW - 999, 5.0_f64.to_bits())
+            ],
+            "A gap of one millisecond leaves no moment for a hole."
+        );
+    }
+
+    #[test]
+    fn series_returns_each_series_in_the_order_of_the_names() {
+        let mut history = History::new();
+        history.push("memory", 0, 1.0);
+        history.push("cpu", 0, 2.0);
+        let names: Vec<&str> = history.series().iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, vec!["cpu", "memory"]);
+    }
+
+    #[test]
+    fn a_reduced_step_that_holds_only_a_hole_returns_a_hole() {
+        // The store holds 200 samples, and the budget is 50, so the method
+        // reduces them. The samples from 100 to 109 seconds are holes.
+        let mut history = History::new();
+        for i in 0..200 {
+            let value = if (100..110).contains(&i) {
+                f64::NAN
+            } else {
+                1.0
+            };
+            history.push("cpu", i * 1000, value);
+        }
+        let out = history.range("cpu", 0, 199_000, 50);
+        assert!(
+            out.iter().any(|(_, value)| value.is_nan()),
+            "A step of holes alone must return a hole, so a chart draws a hole. {out:?}"
         );
     }
 

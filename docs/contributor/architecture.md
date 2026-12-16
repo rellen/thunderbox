@@ -4,12 +4,12 @@
 of Grafana. A person writes a dashboard as a document. The dashboard then reads
 its data from data sources that a person can add.
 
-**What thunderbox is not:** a place to store data. thunderbox stores a dashboard,
-and it never stores a measurement. The system that thunderbox queries keeps the
-measurements, and that system decides how long to keep them. The data source
-sysinfo is the one exception. It keeps its samples in memory for the time that
-its option `history` states, and it writes no sample to a disk. Section 9
-states the rules.
+**What thunderbox is not:** a place to store data. thunderbox stores a
+dashboard. The system that thunderbox queries keeps the measurements, and that
+system decides how long to keep them. The data source sysinfo is the one
+exception. It keeps its samples in memory for the time that its option
+`history` states. It also saves them to one file for each machine, so a
+restart of the program keeps them. Section 9 states the rules.
 
 This document describes the parts of the program and how they fit together. It
 states no decision of its own. Each decision has a record in [the folder of the
@@ -76,7 +76,7 @@ records the decision.
 | `thunderbox-widgets` | one renderer for each kind of panel | `thunderbox-core`, `ratatui-core`, `ratatui-widgets` alone |
 | `thunderbox-source` | the trait `DataSource`, and the registry of data sources | `thunderbox-core`, `async-trait` |
 | `thunderbox-source-testdata` | a data source that makes test data | `thunderbox-source` |
-| `thunderbox-source-sysinfo` | a data source that reads this machine | `thunderbox-source`, `sysinfo`, `rustix`, and `libc` on macOS |
+| `thunderbox-source-sysinfo` | a data source that reads this machine, and the store file that keeps its samples | `thunderbox-source`, `sysinfo`, `rustix`, `flate2`, and `libc` on macOS |
 | `thunderbox-source-prometheus` | a data source that reads a Prometheus server | `thunderbox-source`, `prometheus-http-query`, `reqwest` |
 | `thunderbox-dashboard` | the runtime that runs the queries, the snapshot, the layout of the grid, the view that draws a whole dashboard, and the reader of the time zone of this machine | `thunderbox-widgets`, `thunderbox-source`, `ratatui-core`, `ratatui-widgets`, `tokio`, `tz-rs` |
 | `thunderbox` | the program. It owns the terminal and the event loop, and it binds the keys. | every crate above, `ratatui`, `crossterm`, `tokio` |
@@ -432,6 +432,20 @@ changes the size of each frame, so the two largest frames differ by 5 bytes
 and not by 16. Nobody measured a half frame on a screen, so the fault is
 inferred.
 
+### The cost of the store file
+
+The tool above measured the store file of
+[ADR 0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md)
+on 2026-12-16 with release builds and the built-in dashboard, three runs of 75
+seconds each. The build before the change took a median of 1.36 percent of one
+processor, and the build of the change took 1.44 percent. The same build with
+`--no-store` took 1.66 percent, and with a store file 1.99 percent. The load
+average of the machine was 30 to 105, and the runs of one program spread by up
+to 0.48 points. The tool therefore cannot resolve the cost of the file. One
+write of a store of 1 hour of 56 series takes about 15 ms, which is about 0.03
+percent of one processor each minute. One write of 24 hours takes about 0.26 to
+0.6 seconds, which is about 0.4 to 1 percent.
+
 ### A signal stops the loop
 
 The program registers a handler for `SIGHUP`, `SIGINT`, `SIGQUIT`, and
@@ -446,6 +460,12 @@ kind ends the process at once. The example `full_embed` holds no such handler,
 because a signal belongs to the process of the program that embeds the crate.
 [ADR 0151](adr/0151-the-program-restores-the-terminal-when-a-signal-stops-it.md)
 states the decision.
+
+After the restore of the terminal, `run` writes the store file of section 9 one
+last time. A stop by a key, a stop by a signal, and an error of the loop all
+reach that write. A second signal ends the process before the write.
+[ADR 0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md)
+states the rule.
 
 ### 5.2 The clock of the refreshes
 
@@ -1090,7 +1110,7 @@ microseconds before the grid and 36 with it. A chart of 110 by 32 cells took
 [The research](research.md) records the evidence for each library. These
 records govern the data sources that exist:
 
-- sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md), [0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md), [0171](adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [0180](adr/0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md);
+- sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md), [0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md), [0171](adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [0180](adr/0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md), [0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md);
 - prometheus: [0033](adr/0033-no-text-writes-the-password-of-an-address.md), [0064](adr/0064-plain-http-needs-no-ca-file.md), [0178](adr/0178-the-test-of-a-server-that-is-not-there-sends-its-query-to-port-0.md);
 - more than one data source on one dashboard: [0034](adr/0034-a-dashboard-reads-more-than-one-data-source.md).
 
@@ -1099,9 +1119,9 @@ A test that needs an address where no server listens sends its request to port
 test can receive the request (ADR 0178).
 
 The data source sysinfo is the one data source that keeps samples. Its store
-lives in memory, and a restart of the program empties it.
+lives in memory, and the program saves it to the store file. The section
+"The store file" below states the rules.
 [ADR 0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md)
-states the open question of a store that stays after a restart. It also
 measures the size of the store in seven file formats on Linux, and in 52
 formats on macOS. The option `history`
 of its declaration states how long the store keeps each sample: a duration from
@@ -1163,6 +1183,51 @@ collector, and these are its parts:
 - The loop takes a `Clock`, so a test drives it with a made-up clock.
 
 [ADR 0171](adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md) records the rules.
+
+### The store file
+
+The program saves the store of sysinfo to one file for each machine, and it
+reads that file at the start. These are the parts:
+
+- `crates/thunderbox-source-sysinfo/src/file.rs` holds the format: one gzip
+  stream of columns, with one shared time column in the delta form. The
+  functions `encode` and `decode` give each bit of each sample again.
+  `compress` and `decompress` wrap the crate `flate2`.
+- `crates/thunderbox-source-sysinfo/src/keeper.rs` holds the lock, the read,
+  and the thread `thunderbox-store-file`. `open` makes the folder with the
+  mode `0700` and takes an exclusive `flock` on `NAME.lock`. It reads the
+  file, and it renames an unreadable file to `NAME.bad`. It then starts the
+  thread. The thread waits 60 seconds with `recv_timeout`, encodes the store
+  under its lock, and writes `NAME.tmp` with no lock. It then calls
+  `sync_all` and renames the file. The drop of `Keeper` writes one last time
+  and joins the thread.
+- `History::restore` drops each saved sample that is older than the history
+  or later than the time now. It adds a hole between the saved samples and the
+  new samples. A chart then draws a gap for the time while the program did not
+  run. The reduced path of `History::range` returns a hole for a step of holes,
+  so a wide window keeps that gap.
+- `SysinfoSource::open_store_file` opens the file for one data source. The
+  field `store = false` of a declaration turns the file off for that data
+  source.
+- `crates/thunderbox/src/store_file.rs` holds the place and the sentences of
+  the status row. `place` takes the arguments and a function that reads a
+  variable, so a test sets no variable of its process. `Files::open` gives the
+  file to the first data source that keeps a store. `run` in `main.rs` opens
+  the file after the check of the terminal, and it calls `Files::close` after
+  `ratatui::restore`.
+
+The key of the machine is its host name, and the file name is
+`sysinfo-KEY.bin.gz`. A second program on one machine finds the lock taken,
+runs with no file, and says so in the status row. No test writes a file into
+the home folder. The function `program` of `crates/thunderbox/tests/cli.rs`
+sets `THUNDERBOX_NO_STORE=1` and a temporary `HOME` for each test.
+
+A file of 15 minutes of the built-in dashboard on a Mac held 1.304 bytes for
+one sample. A store of 24 hours of 33 series then takes about 3.55 MiB. One
+write of a store of 1 hour of 56 series took 15 ms, and one write of 24 hours
+took 0.26 seconds to about 0.6 seconds. Section 5.1 gives the processor time.
+[ADR 0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md)
+records each rule and each measurement.
 
 ## 10. The program, and the keys
 
@@ -1389,6 +1454,10 @@ The project then added the top panel and the row panels.
 - alarms, because they belong to a different product;
 - storage, retention, and summary tables.
 
+The store file of sysinfo is not such storage. It keeps the history of one
+machine, for at most the 24 hours of ADR 0160, so that a restart keeps it.
+ADR 0185 records the decision.
+
 ## 13. The questions that remain open
 
 Each record of the status Proposed holds one question:
@@ -1398,9 +1467,8 @@ Each record of the status Proposed holds one question:
 [0060](adr/0060-a-height-that-uncovers-a-panel-asks-every-panel.md),
 [0062](adr/0062-downsamples-promises-a-step-that-no-code-takes.md),
 [0063](adr/0063-a-narrow-top-panel-drops-the-sort-column.md),
-[0064](adr/0064-plain-http-needs-no-ca-file.md),
-[0068](adr/0068-the-site-shows-one-version.md), and
-[0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md).
+[0064](adr/0064-plain-http-needs-no-ca-file.md), and
+[0068](adr/0068-the-site-shows-one-version.md).
 [The open findings](open-findings.md) hold the faults that a sweep of the
 repository found, and that no record holds yet.
 
@@ -1479,7 +1547,8 @@ documents of each feature that exists.
 | the marker | [how-to](../user/how-to/change-the-glyph-of-a-chart.md) | 0009 |
 | the field `marker` of the dashboard and of a time series panel, which states the marker of a chart | [reference of the dashboard file](../user/reference/dashboard-file.md#field-marker), [reference of the panel](../user/reference/panels/timeseries.md#field-marker), [how-to](../user/how-to/change-the-glyph-of-a-chart.md#start-with-a-glyph-that-the-file-states), [reference](../user/reference/command-line.md) | 0138 |
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |
-| the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160, 0171, 0180, 0182 |
+| the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160, 0171, 0180, 0182, 0185 |
+| the store file of the data source sysinfo, which keeps the samples after a restart, the options `--no-store`, `--store-file`, and `--state-dir`, the variables of the store, and the field `store` | [how-to](../user/how-to/keep-move-or-turn-off-the-history.md), [store file](../user/reference/data-sources/sysinfo.md#store-file), [command line](../user/reference/command-line.md#store-file), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0185 |
 | the option `history` of the data source sysinfo, which states how long the store keeps each sample | [reference](../user/reference/data-sources/sysinfo.md#options), [store of samples](../user/reference/data-sources/sysinfo.md#store-of-samples), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0160 |
 | the option `collect` of the data source sysinfo, which takes the samples on a clock apart from the refresh | [reference](../user/reference/data-sources/sysinfo.md#collector), [reference of the dashboard file](../user/reference/dashboard-file.md#field-refresh), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0171 |
 | the data source prometheus | [tutorial](../user/tutorials/read-a-prometheus-server.md), [how-to](../user/how-to/give-the-prometheus-source-a-ca-file.md), [reference](../user/reference/data-sources/prometheus.md) | 0009, 0033, 0064, 0073 |

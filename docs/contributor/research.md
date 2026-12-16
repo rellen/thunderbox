@@ -378,7 +378,31 @@ downloads, and it suits a load of many writes. `pco` 1.0.3 has 714,194 downloads
 column of numbers smaller. `sled` made its last release in 2024, so avoid it.
 
 A dashboard platform stores no measurement. What remains is a cache of limited
-size in memory, and the dashboard documents on disk.
+size in memory, and the dashboard documents on disk. The data source sysinfo
+is the one exception. Its store file holds the samples of one machine, and the
+next section records its library.
+
+### The store file of sysinfo: flate2
+
+The data source sysinfo saves its store to a file of columns inside a gzip
+stream. gzip is a common format of compression, and many tools read it.
+[ADR 0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md)
+measured the candidates, and the owner chose gzip and no `pco` on 2026-12-16.
+[ADR 0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md)
+records the decision.
+
+| crate | version in `Cargo.lock` | release date | licence | what it adds to `Cargo.lock` |
+|---|---|---|---|---|
+| `flate2` | 1.1.11 | 2026-11-06 | MIT or Apache-2.0 | `flate2`, `miniz_oxide` 0.9.1, `crc32fast` 1.5.6, `adler2` 2.0.1, `simd-adler32` 0.3.10, and `zlib-rs` 0.6.10 |
+
+- The default features of `flate2` take the backend `miniz_oxide`, which holds
+  Rust code alone. The build therefore needs no C compiler.
+- `zlib-rs` stands in `Cargo.lock`, and no build of this project compiles it.
+  The command `cargo tree -e normal -i zlib-rs` prints nothing for the crate
+  `thunderbox-source-sysinfo`.
+- On Linux, ADR 0182 measured 16 percent fewer bytes for the columns with
+  `pco` than for the columns with gzip. `pco` holds the licence Apache-2.0
+  alone. ADR 0185 states why the project did not take it.
 
 ---
 

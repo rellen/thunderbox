@@ -1,0 +1,869 @@
+//! The format of the store file, which holds the samples of the store on a
+//! disk.
+//!
+//! The store file is one gzip stream. The bytes inside the stream are the
+//! form that this module writes and reads. ADR 0185 in `docs/contributor/adr`
+//! states the layout byte by byte, and this comment repeats it. Each number is
+//! little-endian, which puts the lowest byte first.
+//!
+//! | bytes | field |
+//! |---|---|
+//! | 8 | The magic number, the ASCII text `TBXSTORE`. |
+//! | 2 | The version of the format, a `u16`. This module writes version 1. |
+//! | 2 | The length `K` of the key of the machine, a `u16`. |
+//! | `K` | The key of the machine, as UTF-8. |
+//! | 4 | The count `S` of the series, a `u32`. |
+//!
+//! The header of each of the `S` series follows, in the order of their names:
+//!
+//! | bytes | field |
+//! |---|---|
+//! | 2 | The length `N` of the name of the series, a `u16`. |
+//! | `N` | The name of the series, as UTF-8. The name holds the signal and the labels. |
+//! | 4 | The count `C` of the samples of the series, a `u32`. It is 1 or more. |
+//!
+//! The shared time column follows:
+//!
+//! | bytes | field |
+//! |---|---|
+//! | 4 | The count `T` of the moments of the column, a `u32`. |
+//! | `8 * T` | The moments in the delta form. |
+//!
+//! The delta form writes the first moment as an `i64`. It then writes each
+//! next moment less the moment before it, as an `i64`, with the wrap of
+//! two's complement. A column of moments one second apart therefore repeats
+//! the number 1000, and gzip stores such a run in a few bytes.
+//!
+//! The body of each of the `S` series follows, in the order of the headers:
+//!
+//! | bytes | field |
+//! |---|---|
+//! | 1 | The form of the moments: 0 for a run of the shared column, 1 for moments of its own. |
+//! | 4 | Form 0: the index of the first moment of the run in the shared column, a `u32`. |
+//! | `8 * C` | Form 1: the `C` moments of the series in the delta form. |
+//! | 1 | The form of the values: 0 for the bits of each value, 1 for a copy. |
+//! | `8 * C` | Form 0: the bits of each value, as `u64` numbers. |
+//! | 4 | Form 1: the index of an earlier series that holds the same `C` values with the same bits, a `u32`. |
+//!
+//! The format keeps each bit of each moment and of each value. A value that is
+//! not a number keeps its bits too, so a hole returns as a hole.
+
+use std::collections::{HashMap, VecDeque};
+use std::fmt;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{self, Read, Write};
+
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use thunderbox_core::Timestamp;
+
+/// The magic number at the start of the bytes inside the gzip stream.
+pub const MAGIC: [u8; 8] = *b"TBXSTORE";
+
+/// The version of the format that this module writes. It reads this version
+/// alone.
+pub const VERSION: u16 = 1;
+
+/// The largest count of bytes inside the gzip stream that a read accepts.
+///
+/// The value is 1 GiB. A store of 24 hours of 56 series at one sample each
+/// second holds about 38 MiB inside the stream. The limit stops a damaged file,
+/// or a file of another program, before it takes all of the memory.
+const MAX_INNER_BYTES: u64 = 1 << 30;
+
+/// The form of the moments of a series that is a run of the shared column.
+const TIMES_RUN: u8 = 0;
+
+/// The form of the moments of a series that holds its own moments.
+const TIMES_OWN: u8 = 1;
+
+/// The form of the values of a series that holds the bits of each value.
+const VALUES_BITS: u8 = 0;
+
+/// The form of the values of a series that holds the index of an earlier
+/// series with the same bits.
+const VALUES_COPY: u8 = 1;
+
+/// One series of the store: its name, and its samples in the order of time.
+pub type Series = (String, Vec<(Timestamp, f64)>);
+
+/// A fault that stops a read of the store file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fault {
+    /// The file is not a gzip stream, or the stream ends before its end mark.
+    Gzip(String),
+    /// The bytes inside the stream are more than the limit of a read.
+    TooLarge,
+    /// The bytes inside the stream do not start with the magic number.
+    Magic,
+    /// The file holds a version of the format that this program does not
+    /// read.
+    Version(u16),
+    /// The file holds the samples of another machine. The text is the key of
+    /// that machine.
+    Machine(String),
+    /// The bytes end before the end of a field, or a field holds a value that
+    /// the format forbids. The text names the field.
+    Shape(&'static str),
+}
+
+impl fmt::Display for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Gzip(cause) => write!(f, "The file is not a complete gzip stream. {cause}"),
+            Self::TooLarge => write!(f, "The file holds more than 1 GiB of samples."),
+            Self::Magic => write!(f, "The file does not start with the magic number TBXSTORE."),
+            Self::Version(version) => write!(
+                f,
+                "The file holds version {version} of the format, and this program reads \
+                 version {VERSION} alone."
+            ),
+            Self::Machine(key) => write!(
+                f,
+                "The file holds the samples of the machine {key:?}, and not of this machine."
+            ),
+            Self::Shape(field) => write!(f, "The field {field} of the file is not correct."),
+        }
+    }
+}
+
+impl std::error::Error for Fault {}
+
+/// Returns the bytes of the format for these series, before gzip.
+///
+/// `series` holds the name and the samples of each series, in the order of the
+/// names. The function writes no series that holds no sample.
+pub fn encode(key: &str, series: &[(&str, &VecDeque<(Timestamp, f64)>)]) -> Vec<u8> {
+    let series: Vec<(&str, &VecDeque<(Timestamp, f64)>)> = series
+        .iter()
+        .filter(|(_, samples)| !samples.is_empty())
+        .copied()
+        .collect();
+    let column = shared_column(&series);
+    let samples: usize = series.iter().map(|(_, one)| one.len()).sum();
+    let mut out = Vec::with_capacity(64 + 8 * (column.len() + samples));
+    out.extend_from_slice(&MAGIC);
+    out.extend_from_slice(&VERSION.to_le_bytes());
+    put_text(&mut out, key);
+    put_count(&mut out, series.len());
+    for (name, samples) in &series {
+        put_text(&mut out, name);
+        put_count(&mut out, samples.len());
+    }
+    put_count(&mut out, column.len());
+    put_moments(&mut out, column.iter().copied());
+    // The first series of each set of equal values, by a hash of its bits.
+    let mut first_of: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (index, (_, samples)) in series.iter().enumerate() {
+        match run_start(&column, samples) {
+            Some(start) => {
+                out.push(TIMES_RUN);
+                put_count(&mut out, start);
+            }
+            None => {
+                out.push(TIMES_OWN);
+                put_moments(&mut out, samples.iter().map(|(at, _)| *at));
+            }
+        }
+        let hash = hash_of_values(samples);
+        let earlier = first_of.get(&hash).and_then(|candidates| {
+            candidates
+                .iter()
+                .copied()
+                .find(|&other| same_values(series[other].1, samples))
+        });
+        match earlier {
+            Some(other) => {
+                out.push(VALUES_COPY);
+                put_count(&mut out, other);
+            }
+            None => {
+                out.push(VALUES_BITS);
+                for (_, value) in samples.iter() {
+                    out.extend_from_slice(&value.to_bits().to_le_bytes());
+                }
+                first_of.entry(hash).or_default().push(index);
+            }
+        }
+    }
+    out
+}
+
+/// Writes a text as its length in a `u16` and its bytes.
+///
+/// A text longer than 65,535 bytes keeps its first 65,535 bytes. No name of a
+/// series and no key of a machine reaches that length.
+fn put_text(out: &mut Vec<u8>, text: &str) {
+    let mut end = text.len().min(usize::from(u16::MAX));
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let length = u16::try_from(end).unwrap_or(u16::MAX);
+    out.extend_from_slice(&length.to_le_bytes());
+    out.extend_from_slice(&text.as_bytes()[..end]);
+}
+
+/// Writes a count or an index as a `u32`.
+///
+/// A store holds far fewer than 4,294,967,295 samples, so the number always
+/// fits. The function writes the largest `u32` for a number that does not fit,
+/// and the read of such a file then returns an error.
+fn put_count(out: &mut Vec<u8>, count: usize) {
+    let count = u32::try_from(count).unwrap_or(u32::MAX);
+    out.extend_from_slice(&count.to_le_bytes());
+}
+
+/// Writes moments in the delta form of the module comment.
+fn put_moments(out: &mut Vec<u8>, moments: impl Iterator<Item = Timestamp>) {
+    let mut before: Timestamp = 0;
+    for (index, moment) in moments.enumerate() {
+        let delta = if index == 0 {
+            moment
+        } else {
+            moment.wrapping_sub(before)
+        };
+        out.extend_from_slice(&delta.to_le_bytes());
+        before = moment;
+    }
+}
+
+/// Returns `true` when the moments of a series rise with no moment twice.
+fn rises(samples: &VecDeque<(Timestamp, f64)>) -> bool {
+    samples
+        .iter()
+        .zip(samples.iter().skip(1))
+        .all(|((a, _), (b, _))| a < b)
+}
+
+/// Returns the shared time column: each moment of each series whose moments
+/// rise, in order, with no moment twice.
+///
+/// A series whose moments do not rise holds its own moments in the file, so
+/// its moments do not join the column.
+fn shared_column(series: &[(&str, &VecDeque<(Timestamp, f64)>)]) -> Vec<Timestamp> {
+    let mut column: Vec<Timestamp> = Vec::new();
+    for (_, samples) in series {
+        if !rises(samples) || run_start(&column, samples).is_some() {
+            continue;
+        }
+        column = merge(&column, samples);
+    }
+    column
+}
+
+/// Returns the moments of a column and of a series, in order, with no moment
+/// twice.
+fn merge(column: &[Timestamp], samples: &VecDeque<(Timestamp, f64)>) -> Vec<Timestamp> {
+    let mut out = Vec::with_capacity(column.len() + samples.len());
+    let mut left = column.iter().copied().peekable();
+    let mut right = samples.iter().map(|(at, _)| *at).peekable();
+    loop {
+        let next = match (left.peek(), right.peek()) {
+            (Some(&a), Some(&b)) if a < b => left.next(),
+            (Some(&a), Some(&b)) if a > b => right.next(),
+            (Some(_), Some(_)) => {
+                right.next();
+                left.next()
+            }
+            (Some(_), None) => left.next(),
+            (None, Some(_)) => right.next(),
+            (None, None) => None,
+        };
+        match next {
+            Some(moment) => out.push(moment),
+            None => return out,
+        }
+    }
+}
+
+/// Returns the index in `column` of the first moment of the series, when the
+/// moments of the series are one run of the column.
+fn run_start(column: &[Timestamp], samples: &VecDeque<(Timestamp, f64)>) -> Option<usize> {
+    let first = samples.front()?.0;
+    let start = column.binary_search(&first).ok()?;
+    let run = column.get(start..start + samples.len())?;
+    run.iter()
+        .zip(samples.iter())
+        .all(|(moment, (at, _))| moment == at)
+        .then_some(start)
+}
+
+/// Returns a hash of the count and of the bits of the values of a series.
+fn hash_of_values(samples: &VecDeque<(Timestamp, f64)>) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    samples.len().hash(&mut hasher);
+    for (_, value) in samples {
+        value.to_bits().hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// Returns `true` when two series hold the same count of values with the same
+/// bits.
+fn same_values(a: &VecDeque<(Timestamp, f64)>, b: &VecDeque<(Timestamp, f64)>) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b.iter())
+            .all(|((_, x), (_, y))| x.to_bits() == y.to_bits())
+}
+
+/// Reads the bytes of the format, after gzip.
+///
+/// `key` is the key of this machine. The function returns each series in the
+/// order of the file.
+///
+/// # Errors
+///
+/// This function returns a [`Fault`] in each of these cases:
+///
+/// - The bytes do not start with the magic number.
+/// - The bytes hold another version, or the key of another machine.
+/// - A field is cut, or it holds a value that the format forbids.
+pub fn decode(bytes: &[u8], key: &str) -> Result<Vec<Series>, Fault> {
+    let mut cursor = Cursor { bytes, at: 0 };
+    if cursor.take(MAGIC.len(), "magic number").ok() != Some(&MAGIC[..]) {
+        return Err(Fault::Magic);
+    }
+    let version = u16::from_le_bytes(cursor.array("version")?);
+    if version != VERSION {
+        return Err(Fault::Version(version));
+    }
+    let own = cursor.text("key")?;
+    if own != key {
+        return Err(Fault::Machine(own));
+    }
+    let count = cursor.count("count of the series")?;
+    let mut headers: Vec<(String, usize)> = Vec::new();
+    for _ in 0..count {
+        let name = cursor.text("name of a series")?;
+        let length = cursor.count("count of the samples")?;
+        if length == 0 {
+            return Err(Fault::Shape("count of the samples"));
+        }
+        headers.push((name, length));
+    }
+    let moments = cursor.count("count of the moments")?;
+    let column = cursor.moments(moments, "time column")?;
+    let mut series: Vec<Series> = Vec::with_capacity(headers.len());
+    for (name, length) in headers {
+        let times = match cursor.byte("form of the moments")? {
+            TIMES_RUN => {
+                let start = cursor.count("start of a run")?;
+                column
+                    .get(start..start.saturating_add(length))
+                    .ok_or(Fault::Shape("start of a run"))?
+                    .to_vec()
+            }
+            TIMES_OWN => cursor.moments(length, "moments of a series")?,
+            _ => return Err(Fault::Shape("form of the moments")),
+        };
+        let values: Vec<f64> = match cursor.byte("form of the values")? {
+            VALUES_BITS => {
+                let raw = cursor.take(
+                    length.checked_mul(8).ok_or(Fault::Shape("values"))?,
+                    "values",
+                )?;
+                raw.as_chunks::<8>()
+                    .0
+                    .iter()
+                    .map(|eight| f64::from_bits(u64::from_le_bytes(*eight)))
+                    .collect()
+            }
+            VALUES_COPY => {
+                let other = cursor.count("index of a copy")?;
+                match series.get(other) {
+                    Some((_, samples)) if samples.len() == length => {
+                        samples.iter().map(|(_, value)| *value).collect()
+                    }
+                    _ => return Err(Fault::Shape("index of a copy")),
+                }
+            }
+            _ => return Err(Fault::Shape("form of the values")),
+        };
+        series.push((name, times.into_iter().zip(values).collect()));
+    }
+    if cursor.at != bytes.len() {
+        return Err(Fault::Shape("end"));
+    }
+    Ok(series)
+}
+
+/// A position inside the bytes that [`decode`] reads.
+struct Cursor<'a> {
+    /// The bytes inside the gzip stream.
+    bytes: &'a [u8],
+    /// The index of the next byte.
+    at: usize,
+}
+
+impl<'a> Cursor<'a> {
+    /// Reads the next `length` bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Fault::Shape`] with the name of the field when fewer bytes
+    /// remain.
+    fn take(&mut self, length: usize, field: &'static str) -> Result<&'a [u8], Fault> {
+        let end = self.at.checked_add(length).ok_or(Fault::Shape(field))?;
+        let slice = self.bytes.get(self.at..end).ok_or(Fault::Shape(field))?;
+        self.at = end;
+        Ok(slice)
+    }
+
+    /// Reads the next `N` bytes as an array.
+    fn array<const N: usize>(&mut self, field: &'static str) -> Result<[u8; N], Fault> {
+        let mut out = [0; N];
+        out.copy_from_slice(self.take(N, field)?);
+        Ok(out)
+    }
+
+    /// Reads one byte.
+    fn byte(&mut self, field: &'static str) -> Result<u8, Fault> {
+        Ok(self.array::<1>(field)?[0])
+    }
+
+    /// Reads a count or an index that [`put_count`] wrote.
+    fn count(&mut self, field: &'static str) -> Result<usize, Fault> {
+        usize::try_from(u32::from_le_bytes(self.array(field)?)).map_err(|_| Fault::Shape(field))
+    }
+
+    /// Reads a text that [`put_text`] wrote.
+    fn text(&mut self, field: &'static str) -> Result<String, Fault> {
+        let length = usize::from(u16::from_le_bytes(self.array(field)?));
+        let bytes = self.take(length, field)?;
+        String::from_utf8(bytes.to_vec()).map_err(|_| Fault::Shape(field))
+    }
+
+    /// Reads `count` moments that [`put_moments`] wrote.
+    ///
+    /// The function checks the length before it reserves memory, so a count
+    /// in a damaged file cannot reserve more memory than the file holds.
+    fn moments(&mut self, count: usize, field: &'static str) -> Result<Vec<Timestamp>, Fault> {
+        let raw = self.take(count.checked_mul(8).ok_or(Fault::Shape(field))?, field)?;
+        let mut before: Timestamp = 0;
+        Ok(raw
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .enumerate()
+            .map(|(index, eight)| {
+                let delta = i64::from_le_bytes(*eight);
+                let moment = if index == 0 {
+                    delta
+                } else {
+                    before.wrapping_add(delta)
+                };
+                before = moment;
+                moment
+            })
+            .collect())
+    }
+}
+
+/// Writes the bytes of the format through gzip at the default level.
+///
+/// # Errors
+///
+/// This function returns an error when the writer returns one.
+pub fn compress(inner: &[u8], out: impl Write) -> io::Result<()> {
+    let mut encoder = GzEncoder::new(out, Compression::default());
+    encoder.write_all(inner)?;
+    encoder.finish()?.flush()
+}
+
+/// Reads a gzip stream, and returns the bytes inside it.
+///
+/// # Errors
+///
+/// This function returns [`Fault::Gzip`] for a stream that is not gzip or that
+/// ends early, and [`Fault::TooLarge`] for more bytes than the limit.
+pub fn decompress(file: &[u8]) -> Result<Vec<u8>, Fault> {
+    decompress_at_most(file, MAX_INNER_BYTES)
+}
+
+/// Reads a gzip stream, as [`decompress`] does, with a limit of `limit` bytes
+/// inside it. A test passes a small limit.
+fn decompress_at_most(file: &[u8], limit: u64) -> Result<Vec<u8>, Fault> {
+    let mut inner = Vec::new();
+    GzDecoder::new(file)
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut inner)
+        .map_err(|error| Fault::Gzip(error.to_string()))?;
+    if inner.len() as u64 > limit {
+        return Err(Fault::TooLarge);
+    }
+    Ok(inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY: &str = "test-machine";
+
+    /// Returns a series from a list of samples.
+    fn deque(samples: &[(Timestamp, f64)]) -> VecDeque<(Timestamp, f64)> {
+        samples.iter().copied().collect()
+    }
+
+    /// Writes the series, reads them again, and returns them.
+    fn round_trip(series: &[(&str, VecDeque<(Timestamp, f64)>)]) -> Vec<Series> {
+        let refs: Vec<(&str, &VecDeque<(Timestamp, f64)>)> = series
+            .iter()
+            .map(|(name, samples)| (*name, samples))
+            .collect();
+        let mut file = Vec::new();
+        compress(&encode(KEY, &refs), &mut file).expect("A write into memory must succeed.");
+        decode(
+            &decompress(&file).expect("The stream must be correct."),
+            KEY,
+        )
+        .expect("The file must load.")
+    }
+
+    /// Returns the bits of each moment and of each value of the series.
+    fn bits(series: &[Series]) -> Vec<(String, Vec<(Timestamp, u64)>)> {
+        series
+            .iter()
+            .map(|(name, samples)| {
+                (
+                    name.clone(),
+                    samples.iter().map(|(at, v)| (*at, v.to_bits())).collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// Returns the series of the input as owned values.
+    fn owned(series: &[(&str, VecDeque<(Timestamp, f64)>)]) -> Vec<Series> {
+        series
+            .iter()
+            .map(|(name, samples)| ((*name).to_string(), samples.iter().copied().collect()))
+            .collect()
+    }
+
+    /// The samples of a machine: two series on one shared column, a later
+    /// series, a copy, a hole, and values at the ends of the range of `f64`.
+    fn mixed() -> Vec<(&'static str, VecDeque<(Timestamp, f64)>)> {
+        let column: Vec<Timestamp> = (0..20).map(|i| 1_700_000_000_000 + i * 1000).collect();
+        let cpu: Vec<(Timestamp, f64)> = column
+            .iter()
+            .enumerate()
+            .map(|(i, at)| (*at, (i as f64).sin() * 100.0))
+            .collect();
+        let zeros: Vec<(Timestamp, f64)> = column.iter().map(|at| (*at, 0.0)).collect();
+        // The series of the temperature starts at the sixth moment, and it
+        // holds a hole with the bits of a signal NaN.
+        let temperature: Vec<(Timestamp, f64)> = column[5..]
+            .iter()
+            .enumerate()
+            .map(|(i, at)| {
+                let value = if i == 3 {
+                    f64::from_bits(0x7ff0_0000_0000_0001)
+                } else {
+                    40.0 + i as f64 / 3.0
+                };
+                (*at, value)
+            })
+            .collect();
+        let edges = vec![
+            (column[0], f64::MAX),
+            (column[1], f64::MIN_POSITIVE),
+            (column[2], -0.0),
+            (column[3], f64::INFINITY),
+            (column[4], f64::NEG_INFINITY),
+            (column[5], f64::NAN),
+        ];
+        vec![
+            ("cpu", deque(&cpu)),
+            ("edges", deque(&edges)),
+            ("network.rx.if.eth0", deque(&zeros)),
+            ("network.tx.if.eth0", deque(&zeros)),
+            ("temperature.core.0", deque(&temperature)),
+        ]
+    }
+
+    #[test]
+    fn each_moment_and_each_value_returns_with_the_same_bits() {
+        let input = mixed();
+        let output = round_trip(&input);
+        assert_eq!(
+            bits(&output),
+            bits(&owned(&input)),
+            "The file must return each sample with the same bits, in the same order."
+        );
+    }
+
+    #[test]
+    fn a_hole_returns_as_a_hole() {
+        let output = round_trip(&[("temperature", deque(&[(1_000, f64::NAN), (2_000, 41.0)]))]);
+        assert!(output[0].1[0].1.is_nan(), "A hole must return as a hole.");
+        assert_eq!(output[0].1[1], (2_000, 41.0));
+    }
+
+    #[test]
+    fn a_series_with_moments_of_its_own_returns_with_the_same_moments() {
+        // The series `late` holds two samples at one moment and a moment that
+        // the column of the other series does not hold. It is no run of the
+        // shared column.
+        let input = vec![
+            ("cpu", deque(&[(1_000, 1.0), (2_000, 2.0), (3_000, 3.0)])),
+            ("late", deque(&[(2_000, 1.0), (2_000, 2.0), (2_500, 3.0)])),
+            ("back", deque(&[(i64::MAX, 1.0), (i64::MIN, 2.0)])),
+        ];
+        assert_eq!(bits(&round_trip(&input)), bits(&owned(&input)));
+    }
+
+    #[test]
+    fn a_series_with_no_sample_is_not_in_the_file() {
+        let input = vec![("cpu", deque(&[(1_000, 1.0)])), ("empty", deque(&[]))];
+        let output = round_trip(&input);
+        assert_eq!(output.len(), 1, "The file must hold no empty series.");
+        assert_eq!(output[0].0, "cpu");
+    }
+
+    #[test]
+    fn an_empty_store_returns_as_an_empty_store() {
+        assert!(round_trip(&[]).is_empty());
+    }
+
+    /// Returns the bytes of the format for the series, before gzip.
+    fn inner(series: &[(&str, VecDeque<(Timestamp, f64)>)]) -> Vec<u8> {
+        let refs: Vec<(&str, &VecDeque<(Timestamp, f64)>)> = series
+            .iter()
+            .map(|(name, samples)| (*name, samples))
+            .collect();
+        encode(KEY, &refs)
+    }
+
+    #[test]
+    fn the_bytes_follow_the_layout_of_the_record() {
+        // Two series on one column of three moments. The second series holds
+        // the same values as the first, so it is a copy.
+        let samples = deque(&[(1_000, 1.5), (2_000, 2.5), (3_000, 3.5)]);
+        let bytes = inner(&[("a", samples.clone()), ("b", samples)]);
+        let mut expected = Vec::new();
+        expected.extend_from_slice(b"TBXSTORE");
+        expected.extend_from_slice(&1_u16.to_le_bytes());
+        expected.extend_from_slice(&(KEY.len() as u16).to_le_bytes());
+        expected.extend_from_slice(KEY.as_bytes());
+        expected.extend_from_slice(&2_u32.to_le_bytes());
+        for name in ["a", "b"] {
+            expected.extend_from_slice(&1_u16.to_le_bytes());
+            expected.extend_from_slice(name.as_bytes());
+            expected.extend_from_slice(&3_u32.to_le_bytes());
+        }
+        expected.extend_from_slice(&3_u32.to_le_bytes());
+        for moment in [1_000_i64, 1_000, 1_000] {
+            expected.extend_from_slice(&moment.to_le_bytes());
+        }
+        // The series `a`: a run from index 0, and the bits of each value.
+        expected.push(0);
+        expected.extend_from_slice(&0_u32.to_le_bytes());
+        expected.push(0);
+        for value in [1.5_f64, 2.5, 3.5] {
+            expected.extend_from_slice(&value.to_bits().to_le_bytes());
+        }
+        // The series `b`: a run from index 0, and a copy of the series 0.
+        expected.push(0);
+        expected.extend_from_slice(&0_u32.to_le_bytes());
+        expected.push(1);
+        expected.extend_from_slice(&0_u32.to_le_bytes());
+        assert_eq!(
+            bytes, expected,
+            "The bytes must follow the layout of ADR 0185."
+        );
+    }
+
+    #[test]
+    fn a_series_that_starts_later_is_a_run_from_a_later_index() {
+        let bytes = inner(&[
+            ("a", deque(&[(1_000, 1.0), (2_000, 2.0), (3_000, 3.0)])),
+            ("b", deque(&[(2_000, 7.0), (3_000, 8.0)])),
+        ]);
+        // The header: 8 + 2 + 2 + 12 + 4, then 7 for each series. The column:
+        // 4 + 24. The body of `a`: 1 + 4 + 1 + 24.
+        let body_of_b = 8 + 2 + 2 + KEY.len() + 4 + 7 + 7 + 4 + 24 + 30;
+        assert_eq!(
+            bytes[body_of_b], 0,
+            "The series b must be a run of the column."
+        );
+        assert_eq!(
+            bytes[body_of_b + 1..body_of_b + 5],
+            1_u32.to_le_bytes(),
+            "The run of b must start at the second moment of the column."
+        );
+    }
+
+    #[test]
+    fn a_copy_needs_the_same_bits_and_the_same_count() {
+        let zero = deque(&[(1_000, 0.0), (2_000, 0.0)]);
+        let minus_zero = deque(&[(1_000, -0.0), (2_000, 0.0)]);
+        let shorter = deque(&[(2_000, 0.0)]);
+        let output = round_trip(&[("a", zero), ("b", minus_zero), ("c", shorter)]);
+        assert_eq!(
+            output[1].1[0].1.to_bits(),
+            (-0.0_f64).to_bits(),
+            "A value of -0 equals 0, and it is still no copy of 0."
+        );
+        assert_eq!(output[2].1, vec![(2_000, 0.0)]);
+    }
+
+    #[test]
+    fn a_copy_takes_fewer_bytes_than_the_bits_of_each_value() {
+        let samples: Vec<(Timestamp, f64)> = (0..100).map(|i| (i * 1000, i as f64)).collect();
+        let one = inner(&[("a", deque(&samples))]);
+        let two = inner(&[("a", deque(&samples)), ("b", deque(&samples))]);
+        assert!(
+            two.len() < one.len() + 20,
+            "A copy must cost a header and an index alone. {} against {}",
+            two.len(),
+            one.len()
+        );
+    }
+
+    #[test]
+    fn a_column_of_one_second_takes_few_bytes_after_gzip() {
+        // One day of one series at one sample each second, with the value 0.
+        let samples: Vec<(Timestamp, f64)> = (0..86_400)
+            .map(|i| (1_700_000_000_000 + i * 1000, 0.0))
+            .collect();
+        let mut file = Vec::new();
+        compress(&inner(&[("a", deque(&samples))]), &mut file).unwrap();
+        assert!(
+            file.len() < 4_000,
+            "The delta form must let gzip store a regular column in a few bytes. {}",
+            file.len()
+        );
+    }
+
+    #[test]
+    fn a_wrong_magic_number_returns_an_error() {
+        let mut bytes = inner(&mixed());
+        bytes[0] = b'X';
+        assert_eq!(decode(&bytes, KEY), Err(Fault::Magic));
+    }
+
+    #[test]
+    fn a_newer_version_returns_an_error() {
+        let mut bytes = inner(&mixed());
+        bytes[8..10].copy_from_slice(&2_u16.to_le_bytes());
+        assert_eq!(decode(&bytes, KEY), Err(Fault::Version(2)));
+    }
+
+    #[test]
+    fn the_key_of_another_machine_returns_an_error() {
+        let bytes = inner(&mixed());
+        assert_eq!(
+            decode(&bytes, "other-machine"),
+            Err(Fault::Machine(KEY.to_string()))
+        );
+    }
+
+    #[test]
+    fn each_cut_of_the_bytes_returns_an_error_and_no_panic() {
+        let bytes = inner(&mixed());
+        for length in 0..bytes.len() {
+            assert!(
+                decode(&bytes[..length], KEY).is_err(),
+                "A cut after {length} bytes must return an error."
+            );
+        }
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert_eq!(
+            decode(&longer, KEY),
+            Err(Fault::Shape("end")),
+            "A byte after the last series must return an error."
+        );
+    }
+
+    #[test]
+    fn a_damaged_byte_returns_an_error_or_a_store_and_no_panic() {
+        let bytes = inner(&mixed());
+        for at in 0..bytes.len() {
+            for value in [0x00, 0x01, 0x7f, 0xff] {
+                let mut damaged = bytes.clone();
+                damaged[at] = value;
+                let _ = decode(&damaged, KEY);
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_past_the_end_of_the_column_returns_an_error() {
+        let bytes = inner(&[("a", deque(&[(1_000, 1.0), (2_000, 2.0)]))]);
+        // The start of the run of `a` sits after the column.
+        let start = 8 + 2 + 2 + KEY.len() + 4 + 7 + 4 + 16 + 1;
+        let mut damaged = bytes.clone();
+        damaged[start..start + 4].copy_from_slice(&1_u32.to_le_bytes());
+        assert_eq!(decode(&damaged, KEY), Err(Fault::Shape("start of a run")));
+    }
+
+    #[test]
+    fn a_stream_with_more_bytes_than_the_limit_returns_an_error() {
+        let mut stream = Vec::new();
+        compress(&[7_u8; 100], &mut stream).unwrap();
+        assert_eq!(
+            decompress_at_most(&stream, 100).map(|inner| inner.len()),
+            Ok(100),
+            "A stream of exactly the limit must return its bytes."
+        );
+        assert_eq!(
+            decompress_at_most(&stream, 99),
+            Err(Fault::TooLarge),
+            "A stream of one byte more than the limit must return an error."
+        );
+    }
+
+    #[test]
+    fn the_compare_after_the_hash_reads_the_bits_and_the_count() {
+        // Two lists with the same hash reach this compare alone, so no test of
+        // the whole format can reach it. The test calls it directly.
+        let plus = deque(&[(1_000, 0.0)]);
+        let minus = deque(&[(1_000, -0.0)]);
+        let hole = deque(&[(1_000, f64::NAN)]);
+        let longer = deque(&[(1_000, 0.0), (2_000, 0.0)]);
+        assert!(same_values(&plus, &plus.clone()));
+        assert!(
+            same_values(&hole, &hole.clone()),
+            "A hole must equal the same hole."
+        );
+        assert!(!same_values(&plus, &minus), "The sign of a zero is a bit.");
+        assert!(!same_values(&plus, &longer), "The count must be the same.");
+    }
+
+    #[test]
+    fn a_value_of_zero_and_a_value_of_minus_zero_are_not_a_copy() {
+        let plus = deque(&[(1_000, 0.0), (2_000, 1.0)]);
+        let minus = deque(&[(1_000, -0.0), (2_000, 1.0)]);
+        let inner = encode(KEY, &[("a", &plus), ("b", &minus)]);
+        let series = decode(&inner, KEY).unwrap();
+        let bits = |samples: &Vec<(Timestamp, f64)>| -> Vec<u64> {
+            samples.iter().map(|(_, value)| value.to_bits()).collect()
+        };
+        assert_eq!(
+            bits(&series[0].1),
+            vec![0.0_f64.to_bits(), 1.0_f64.to_bits()]
+        );
+        assert_eq!(
+            bits(&series[1].1),
+            vec![(-0.0_f64).to_bits(), 1.0_f64.to_bits()],
+            "The sign of the zero must return, so the second series is no copy."
+        );
+    }
+
+    #[test]
+    fn a_cut_gzip_stream_returns_an_error() {
+        let mut file = Vec::new();
+        compress(&inner(&mixed()), &mut file).unwrap();
+        for length in [0, 5, file.len() / 2, file.len() - 1] {
+            assert!(
+                matches!(decompress(&file[..length]), Err(Fault::Gzip(_))),
+                "A gzip stream cut after {length} bytes must return an error."
+            );
+        }
+        assert!(matches!(decompress(b"plain text"), Err(Fault::Gzip(_))));
+    }
+}

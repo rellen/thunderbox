@@ -1474,15 +1474,16 @@ SCENES = {
         ],
     },
     # This scene gives thunderbox the option `--help`. The program writes the
-    # help text and stops. The help text holds 56 lines, and the row of the key
+    # help text and stops. The help text holds 81 lines, and the row of the key
     # `f` takes two rows of a terminal of 82 columns. The cursor then stands on
-    # one more row, so the terminal holds 58 rows.
+    # one more row, so the terminal holds 83 rows. The help text holds 25 more
+    # lines since the options of the store file of ADR 0185.
     "help": {
         "program": "target/debug/thunderbox",
         "args": ["--help"],
         "dashboard": stack_dashboard(None),
         "cols": 82,
-        "rows": 58,
+        "rows": 83,
         "steps": [
             (2.0, ""),  # The program stops by itself.
         ],
