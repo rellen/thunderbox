@@ -890,8 +890,9 @@ drawn.
 ╰────────────────────────────╯     ╰────────────────────────────╯
 ```
 
-The sketch below shows the panel `network` of the built-in dashboard in the
-`app` scene, with made-up data. Its plot holds 5 rows, and the upper side
+The sketch below shows the panel `network` of the built-in dashboard on a
+terminal of 74 columns, which gives the panel 37 cells, with made-up data. Its
+plot holds 5 rows, and the upper side
 holds 3 of them. The axis takes the third row, so each side shows 2 rows.
 The made-up data declares no largest rate, so the legend in the border shows
 the names alone. The end of the lower side is 1.2 times its 90th percentile,

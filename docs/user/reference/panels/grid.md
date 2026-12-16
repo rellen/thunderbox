@@ -171,15 +171,17 @@ The program rejects a key that the kind of the part does not read.
 - A cell that is too narrow drops its bars with its charts, as the section
   [The panel at a small size](#the-panel-at-a-small-size) states.
 
-The built-in panel `cores` is a grid with a label, a bar, and a value. The cells
-fill a column from the top before they start the next column, and the panel
-takes up to three columns. A machine of 10 cores in a panel of 6 rows shows
-`C0` to `C4` in the first column and `C5` to `C9` in the second column. The bar
-of the panel states `min_width = 0`, so the bar can leave room to the other
-parts. A machine of 16 cores then shows every core in 3 columns on a terminal
-of 110 by 32 cells. Each cell is 10 cells wide, so a bar would be 1 cell wide.
-The bar leaves, and each cell shows the label and the number only. A machine of
-8 cores keeps its bars of 8 cells.
+The built-in dashboard once held a grid `cores` with a label, a bar, and a
+value.
+[ADR 0179](../../../contributor/adr/0179-the-built-in-dashboard-shows-no-bar-of-each-core.md)
+removed that panel. Its cells filled a column from the top before they started
+the next column, and the panel took up to three columns. A machine of 10 cores
+in a panel of 6 rows showed `C0` to `C4` in the first column and `C5` to `C9` in
+the second column. The bar of the panel stated `min_width = 0`, so the bar could
+leave room to the other parts. A machine of 16 cores then showed every core in
+3 columns on a terminal of 110 by 32 cells. Each cell was 10 cells wide, so a
+bar would be 1 cell wide. The bar left, and each cell showed the label and the
+number only. A machine of 8 cores kept its bars of 8 cells.
 
 ### Value
 
@@ -617,7 +619,7 @@ data of this project. The title of each panel names its keys.
 - A panel draws inside its own area only.
 
 The built-in dashboard states `border = { columns = true }` for the panel
-`core charts`. The panel `cores` states no `border`.
+`core charts`. That panel is the only grid of the built-in dashboard.
 
 ## Fields that the panel reads
 

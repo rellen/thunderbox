@@ -7,8 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use thunderbox_core::GridOrder;
-use thunderbox_core::{Dashboard, Field, Gradient, GridBorder, Limit, PanelKind, PartKind, Values};
+use thunderbox_core::{Dashboard, Field, Gradient, GridBorder, PanelKind, PartKind, Values};
 use thunderbox_dashboard::{DashboardRuntime, PanelState, Snapshot};
 use thunderbox_source::Registry;
 use thunderbox_source_sysinfo::SysinfoSource;
@@ -66,14 +65,16 @@ async fn answer() -> Arc<Snapshot> {
 }
 
 /// The sysinfo data source attaches a label to each series of the signal
-/// `cpu.cores`. The grid `cores` states no pattern on its target. Its names
-/// are the short names `0`, `1`, and one name for each other core. Its label
-/// part builds the text `C0`, `C1`, and the like from the label `core`.
+/// `cpu.cores`. The grid `core charts` states no pattern on its target `load`.
+/// Its names are the short names `0`, `1`, and one name for each other core.
+/// Its label part builds the text `C0`, `C1`, and the like from the label
+/// `core`.
 ///
 /// The store of that data source orders its names by the text, so a machine of
 /// ten cores or more once drew `C0, C1, C10, C11, C2`. It now draws the cores in
 /// the order of their position, and this test reads that order back. The grid
-/// takes the order of its cells from this order.
+/// takes the order of its cells from this order. The first frame of the grid
+/// holds the target `load`, and the second frame holds the target `heat`.
 ///
 /// The table of the cores stated the pattern `C{{core}}`, and this test read
 /// its names too. The table left the built-in dashboard (ADR 0177 in
@@ -82,6 +83,10 @@ async fn answer() -> Arc<Snapshot> {
 /// `thunderbox-core` cover a pattern. The test
 /// `a_target_of_the_sysinfo_data_source_that_states_no_pattern_keeps_the_short_name`
 /// in `thunderbox-dashboard` covers a target that states none.
+///
+/// The grid `cores` stated the same query and the same order. It left the
+/// built-in dashboard too (ADR 0179), and this test reads the grid
+/// `core charts` in its place.
 #[tokio::test]
 async fn the_default_dashboard_names_each_core_by_its_position() {
     let snapshot = answer().await;
@@ -94,7 +99,7 @@ async fn the_default_dashboard_names_each_core_by_its_position() {
     // The panel of the network holds the two sums, and then one series for
     // each direction of each interface that the machine reports. The count of
     // the interfaces depends on the machine, so the test reads the names alone.
-    let network = names(&snapshot, 4);
+    let network = names(&snapshot, 3);
     assert_eq!(
         network[..2],
         ["in", "out"],
@@ -107,7 +112,13 @@ async fn the_default_dashboard_names_each_core_by_its_position() {
         "The target of each interface names its series too. {network:?}"
     );
 
-    let cores = names(&snapshot, 3);
+    let PanelState::Ready(frames) = snapshot.panel(5) else {
+        panic!("The grid must hold an answer. {:?}", snapshot.panel(5));
+    };
+    let cores: Vec<String> = frames[0]
+        .numeric_fields()
+        .map(Field::display_name)
+        .collect();
     assert!(
         !cores.is_empty(),
         "The machine must report at least one core."
@@ -115,7 +126,7 @@ async fn the_default_dashboard_names_each_core_by_its_position() {
     let expected: Vec<String> = (0..cores.len()).map(|n| n.to_string()).collect();
     assert_eq!(
         cores, expected,
-        "The grid cores names each series after its core, in the order of the position."
+        "The grid core charts names each series after its core, in the order of the position."
     );
 }
 
@@ -235,9 +246,10 @@ fn only_the_network_diverges_with_the_way_out_below_the_zero_line() {
 /// One panel states the default gradient. The panel `cpu` colours its chart
 /// by the height of each cell. It states the range 0 to 100, so the last
 /// colour means a load near 100 percent. No other panel states a gradient. The
-/// grid `cores` states its gradient in its parts, and the next test reads them.
-/// The table of the cores also stated a gradient, and it left the built-in
-/// dashboard (ADR 0177 in `docs/contributor/adr`).
+/// grid `core charts` states its gradient in its parts, and a later test reads
+/// them. The table of the cores also stated a gradient, and it left the
+/// built-in dashboard (ADR 0177 in `docs/contributor/adr`). The grid `cores`
+/// stated a gradient in its parts too, and it left as well (ADR 0179).
 #[test]
 fn the_panel_of_the_processor_states_a_gradient_over_0_to_100() {
     let dashboard =
@@ -319,136 +331,6 @@ async fn draw_with_cores_in(cores: usize, width: u16, height: u16) -> Vec<String
                 .collect::<String>()
         })
         .collect()
-}
-
-/// Draws the grid `cores` of the default dashboard alone, over the data source
-/// testdata, in a terminal of `width` by `height` cells. The panel takes the
-/// whole terminal, so its border takes 2 rows and the grid has `height - 2`
-/// rows. The function returns the text of each row.
-async fn draw_the_grid_cores(cores: usize, width: u16, height: u16) -> Vec<String> {
-    use ratatui::buffer::Buffer;
-    use ratatui::layout::Rect;
-    use thunderbox_dashboard::DashboardView;
-    use thunderbox_source_testdata::TestData;
-
-    let text = DEFAULT_DASHBOARD.replace(
-        "[source.machine]\nkind = \"sysinfo\"",
-        "[source.machine]\nkind = \"testdata\"",
-    );
-    let mut dashboard = Dashboard::from_toml(&text).expect("The dashboard must be correct.");
-    dashboard.panels.retain(|p| p.title == "cores");
-    assert_eq!(
-        dashboard.panels.len(),
-        1,
-        "The dashboard holds one panel cores."
-    );
-    dashboard.panels[0].grid = thunderbox_core::GridPos {
-        x: 0,
-        y: 0,
-        w: 24,
-        h: 6,
-    };
-    let sources = Registry::new().with("machine", Arc::new(TestData::new().with_series(cores)));
-    let mut runtime = DashboardRuntime::new(
-        dashboard.clone(),
-        sources,
-        tokio::runtime::Handle::current(),
-    )
-    .expect("The runtime must start.");
-    runtime.set_panel_area(ratatui::layout::Size::new(width, height));
-    settle(&runtime).await;
-    let snapshot = runtime.snapshot();
-    let area = Rect::new(0, 0, width, height);
-    let mut buf = Buffer::empty(area);
-    DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
-    (0..area.height)
-        .map(|y| {
-            (0..area.width)
-                .map(|x| buf[(x, y)].symbol().to_string())
-                .collect::<String>()
-        })
-        .collect()
-}
-
-/// Returns the labels `C0`, `C1`, and the like of one row, from the left.
-fn core_labels(row: &str) -> Vec<String> {
-    row.split(|c: char| !c.is_alphanumeric())
-        .filter(|word| {
-            word.len() > 1 && word.starts_with('C') && word[1..].chars().all(|c| c.is_ascii_digit())
-        })
-        .map(str::to_string)
-        .collect()
-}
-
-/// A machine of 10 cores in a grid of 5 rows shows two columns. The cells fill
-/// the first column from the top. `C0` to `C4` stand in the first column, and
-/// `C5` to `C9` stand in the second. The user asked for this shape.
-#[tokio::test]
-async fn ten_cores_in_a_grid_of_5_rows_give_two_columns_and_c5_at_the_top_of_the_second() {
-    let lines = draw_the_grid_cores(10, 60, 7).await;
-    let dump = lines.join("\n");
-    let rows: Vec<Vec<String>> = lines[1..6].iter().map(|l| core_labels(l)).collect();
-    let expected: Vec<Vec<String>> = (0..5)
-        .map(|r| vec![format!("C{r}"), format!("C{}", r + 5)])
-        .collect();
-    assert_eq!(rows, expected, "{dump}");
-    assert!(!dump.contains("do not fit"), "{dump}");
-}
-
-/// A machine of 16 cores in a grid of 5 rows shows three columns. The cells do
-/// not all fit, so the last row holds the note, and each column keeps 4 cells.
-/// The grid shows 12 cores, and the note counts the 4 cores that do not fit.
-#[tokio::test]
-async fn sixteen_cores_in_a_grid_of_5_rows_give_three_columns_and_a_note_for_4_cells() {
-    let lines = draw_the_grid_cores(16, 60, 7).await;
-    let dump = lines.join("\n");
-    let rows: Vec<Vec<String>> = lines[1..6].iter().map(|l| core_labels(l)).collect();
-    let expected: Vec<Vec<String>> = (0..4)
-        .map(|r| {
-            vec![
-                format!("C{r}"),
-                format!("C{}", r + 4),
-                format!("C{}", r + 8),
-            ]
-        })
-        .chain([vec![]])
-        .collect();
-    assert_eq!(rows, expected, "{dump}");
-    assert!(lines[5].contains("4 cells do not fit."), "{dump}");
-}
-
-/// A machine of 4 cores in a grid of 5 rows shows one column. The grid takes
-/// the fewest columns that show every cell.
-#[tokio::test]
-async fn four_cores_in_a_grid_of_5_rows_give_one_column() {
-    let lines = draw_the_grid_cores(4, 60, 7).await;
-    let dump = lines.join("\n");
-    let rows: Vec<Vec<String>> = lines[1..6].iter().map(|l| core_labels(l)).collect();
-    let expected: Vec<Vec<String>> = vec![
-        vec!["C0".into()],
-        vec!["C1".into()],
-        vec!["C2".into()],
-        vec!["C3".into()],
-        vec![],
-    ];
-    assert_eq!(rows, expected, "{dump}");
-}
-
-/// The bar of a cell of the grid `cores` is a bar of the bar gauge panel, and
-/// its number follows the bar. A row holds the label, the bar, and a number in
-/// percent.
-#[tokio::test]
-async fn a_cell_of_the_grid_cores_holds_a_label_a_bar_and_a_number_in_percent() {
-    let lines = draw_the_grid_cores(4, 60, 7).await;
-    let dump = lines.join("\n");
-    let row: Vec<char> = lines[1].chars().collect();
-    assert!(row[1..3].iter().collect::<String>() == "C0", "{dump}");
-    let bar = row.iter().filter(|c| "▏▎▍▌▋▊▉█░".contains(**c)).count();
-    assert!(bar >= 4, "The cell must hold a bar. {dump}");
-    assert!(
-        lines[1].trim_end_matches(['│', ' ']).ends_with('%'),
-        "{dump}"
-    );
 }
 
 /// The grid of the default dashboard shows each core of a machine that has 8 to
@@ -557,7 +439,7 @@ async fn each_panel_of_the_default_dashboard_stays_on_a_terminal_of_110_by_32_ce
     let dump = lines.join("\n");
     let dashboard =
         Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
-    assert_eq!(dashboard.panels.len(), 7, "The dashboard holds 7 panels.");
+    assert_eq!(dashboard.panels.len(), 6, "The dashboard holds 6 panels.");
     for panel in &dashboard.panels {
         assert!(
             dump.contains(&panel.title),
@@ -565,6 +447,46 @@ async fn each_panel_of_the_default_dashboard_stays_on_a_terminal_of_110_by_32_ce
             panel.title
         );
     }
+}
+
+/// The second row of the grid holds the panels `memory` and `network`, and each
+/// panel is 12 columns wide. The grid `cores` stood between the two panels, and
+/// it left the built-in dashboard (ADR 0179 in `docs/contributor/adr`). The two
+/// panels then took its columns, so the row holds two equal panels.
+#[test]
+fn the_panels_memory_and_network_hold_the_second_row_in_equal_halves() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let second: Vec<(&str, thunderbox_core::GridPos)> = dashboard
+        .panels
+        .iter()
+        .filter(|panel| panel.grid.y == 7)
+        .map(|panel| (panel.title.as_str(), panel.grid))
+        .collect();
+    assert_eq!(
+        second,
+        [
+            (
+                "memory",
+                thunderbox_core::GridPos {
+                    x: 0,
+                    y: 7,
+                    w: 12,
+                    h: 6
+                }
+            ),
+            (
+                "network",
+                thunderbox_core::GridPos {
+                    x: 12,
+                    y: 7,
+                    w: 12,
+                    h: 6
+                }
+            )
+        ],
+        "The panels memory and network must hold the second row."
+    );
 }
 
 /// The third row of the grid holds the panel `processes` alone, at the whole
@@ -704,7 +626,8 @@ fn the_grid_of_the_cores_colours_each_part_with_a_gradient_over_its_own_range() 
 }
 
 /// The grid `core charts` draws a line between two columns of cells, and it
-/// draws no other line. The grid `cores` states no border.
+/// draws no other line. The grid `cores` stated no border, and it left the
+/// built-in dashboard (ADR 0179 in `docs/contributor/adr`).
 #[test]
 fn only_the_grid_of_the_core_charts_draws_a_line_between_its_columns() {
     let dashboard =
@@ -752,54 +675,6 @@ async fn the_grid_of_the_core_charts_draws_a_line_between_two_columns_of_cells()
             "The row {y} holds no cell, so it must hold no line. {row}"
         );
     }
-}
-
-/// The grid `cores` draws one cell for each core. A cell holds a label, a bar,
-/// and a number. The bar and the number state the default gradient over the
-/// range 0 to 100, so a red bar means a load near 100 percent. The cells fill
-/// a column before they start the next column, and the grid takes up to three
-/// columns.
-#[test]
-fn the_grid_of_the_cores_holds_a_label_a_bar_and_a_number_that_state_a_gradient_over_0_to_100() {
-    let dashboard =
-        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
-    let grid = dashboard
-        .panels
-        .iter()
-        .find(|p| p.title == "cores")
-        .expect("The default dashboard must hold the grid cores.");
-    assert_eq!(grid.kind, PanelKind::Grid);
-    assert_eq!(grid.by.as_deref(), Some("core"));
-    assert_eq!(grid.order, Some(GridOrder::Columns));
-    assert_eq!(
-        grid.columns,
-        Some(Limit {
-            min: None,
-            max: Some(3)
-        })
-    );
-    assert_eq!(grid.targets.len(), 1);
-    assert_eq!(grid.targets[0].name.as_deref(), Some("load"));
-    assert_eq!(grid.targets[0].expr, "cpu.cores");
-    let kinds: Vec<PartKind> = grid.parts.iter().map(|p| p.kind).collect();
-    assert_eq!(kinds, vec![PartKind::Label, PartKind::Bar, PartKind::Value]);
-    assert_eq!(grid.parts[0].text.as_deref(), Some("C{{core}}"));
-    for index in [1, 2] {
-        let part = &grid.parts[index];
-        assert_eq!(part.target.as_deref(), Some("load"), "Part {index}.");
-        assert_eq!(part.gradient, Some(Gradient::default()), "Part {index}.");
-        assert_eq!(
-            (part.min, part.max),
-            (Some(0.0), Some(100.0)),
-            "Part {index}."
-        );
-        assert!(
-            part.thresholds.is_empty(),
-            "Part {index} states no threshold."
-        );
-    }
-    assert_eq!(grid.parts[2].unit.as_deref(), Some("percent"));
-    assert_eq!(grid.parts[2].decimals, Some(0));
 }
 
 /// The built-in dashboard states the form `corners`, so each panel draws a
@@ -1053,6 +928,18 @@ fn rows_of_the_panel_network_in_group(
     frames: Vec<thunderbox_core::Frame>,
     group: Option<&str>,
 ) -> Vec<String> {
+    rows_of_the_panel_network_in_width(110, full_screen, frames, group)
+}
+
+/// Draws the built-in dashboard as [`rows_of_the_panel_network_in_group`] does,
+/// in an area that is `width` cells wide. The panel `network` holds half of the
+/// width, so an area of 74 cells gives it 37 cells.
+fn rows_of_the_panel_network_in_width(
+    width: u16,
+    full_screen: bool,
+    frames: Vec<thunderbox_core::Frame>,
+    group: Option<&str>,
+) -> Vec<String> {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use thunderbox_dashboard::DashboardView;
@@ -1072,7 +959,7 @@ fn rows_of_the_panel_network_in_group(
         title_padding: thunderbox_core::TitlePadding::Corners,
         ..thunderbox_widgets::Theme::default()
     };
-    let area = Rect::new(0, 0, 110, 30);
+    let area = Rect::new(0, 0, width, 30);
     let mut buf = Buffer::empty(area);
     let mut view = DashboardView::new().with_theme(theme);
     view.set_group(index, group);
@@ -1121,23 +1008,23 @@ fn rows_of_the_panel_network_in_group(
 /// stands on its zero line, inside the plot, and it hides the data of that
 /// row. The plot keeps the 5 rows inside the border. The upper side holds the
 /// row in the middle, so the axis takes that row, and each side shows 2 rows.
-/// Each row of this test except the third row is the row that the panel drew
-/// with `time_labels = "none"`. ADR 0168 in `docs/contributor/adr` records the
-/// decision. The frames of this test declare no largest rate. Each value of the
-/// legend therefore plans the width of the format, and the border shows the
-/// names alone (ADR 0166). The end of the lower side is 1.2 times its 90th
-/// percentile, rounded up to two digits (ADR 0167).
+/// ADR 0168 in `docs/contributor/adr` records the decision. The panel holds 12
+/// of the 24 columns of the grid, so it is 55 cells wide in the area of the
+/// scene `app` (ADR 0179). The frames of this test declare no largest rate.
+/// Each value of the legend therefore plans the width of the format, and the
+/// border shows the names with the values (ADR 0166). The end of the lower
+/// side is 1.2 times its 90th percentile, rounded up to two digits (ADR 0167).
 #[test]
 fn the_panel_network_draws_its_time_axis_on_its_zero_line_at_the_size_of_the_scene_app() {
     let rows = rows_of_the_panel_network(false);
     let want = [
-        "╭─╮network╭──────────────╮■in ■out╭─╮",
-        "│4Ki/s   ⣀⣤⣶⡇       ⢀⣠⣴⣾        ⣀⣠⣶⣾│",
-        "│   ⢀⣠⣴⣾⣿⣿⣿⣿⣧   ⣀⣤⣶⣾⣿⣿⣿⣿⡄  ⢀⣀⣤⣶⣿⣿⣿⣿⣿│",
-        "│-2m ─────────── -1m ─────────── now│",
-        "│⣿⣿⣿⣿⣿⣿⠙⠛⠻⠿⣿⣿⣿⣿⣿⣿⣿⡏⠛⠛⠿⠿⣿⣿⣿⣿⣿⣿⣿⡟⠛⠻⠿⢿⣿│",
-        "│1.3Ki/s     ⠉⠉⠛⠻⠿⠇     ⠈⠉⠙⠛⠻⠿      │",
-        "╰───────────────────────────────────╯",
+        "╭─╮network╭────────────────╮■in    50/s ■out   610/s╭─╮",
+        "│4Ki/s       ⣀⣠⣤⣶⣶⡇           ⢀⣀⣠⣴⣶⣾            ⢀⣀⣤⣴⣶⡇│",
+        "│     ⢀⣀⣤⣴⣶⣿⣿⣿⣿⣿⣿⣿⣧     ⣀⣀⣤⣶⣶⣿⣿⣿⣿⣿⣿⣿⡄    ⢀⣀⣠⣤⣶⣾⣿⣿⣿⣿⣿⣿⣧│",
+        "│-2m ──────────────────── -1m ──────────────────── now│",
+        "│⣿⣿⣿⣿⣿⣿⣿⣿⣿⠙⠛⠛⠛⠿⠿⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡏⠙⠛⠛⠻⠿⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡏⠛⠛⠛⠿⠿⠿⣿⣿│",
+        "│1.3Ki/s ⠇         ⠉⠉⠉⠛⠛⠛⠿⠿          ⠉⠉⠉⠛⠛⠻⠿⠿         │",
+        "╰─────────────────────────────────────────────────────╯",
     ];
     assert_eq!(rows, want, "\n{}", rows.join("\n"));
 }
@@ -1185,18 +1072,29 @@ fn network_frames_with_short_names() -> Vec<thunderbox_core::Frame> {
 /// The legend of the panel `network` writes each value as a whole number of
 /// at most three digits. Each value takes the 7 cells of `999Ki/s`. The newest
 /// values are 9.2 and 6.9 kibibytes per second, and the legend writes `9Ki/s`
-/// and `7Ki/s`. The panel of the scene `app` holds 37 cells. It shows the
-/// triangles with the values, which need 37 cells. The key `z` shows the names
-/// with the values, which need 40 cells.
+/// and `7Ki/s`. The panel of the scene `app` holds 55 cells. It shows the
+/// names with the values, which need 40 cells. An area of 74 cells gives the
+/// panel 37 cells, and the panel then shows the triangles with the values,
+/// which need 37 cells. Before ADR 0179 the panel held 37 cells in the area of
+/// the scene `app`. The key `z` shows the names with the values on any
+/// width that holds 40 cells.
 /// ADR 0173 in `docs/contributor/adr` records the rule.
 #[test]
 fn the_panel_network_writes_whole_numbers_in_its_legend_at_the_size_of_the_scene_app() {
     let rows = rows_of_the_panel_network_in_group(false, network_frames_with_short_names(), None);
     assert_eq!(
         rows[0],
-        "╭─╮network╭─╮■▼   9Ki/s ■▲   7Ki/s╭─╮",
+        "╭─╮network╭────────────────╮■in   9Ki/s ■out   7Ki/s╭─╮",
         "\n{}",
         rows.join("\n")
+    );
+    let narrow =
+        rows_of_the_panel_network_in_width(74, false, network_frames_with_short_names(), None);
+    assert_eq!(
+        narrow[0],
+        "╭─╮network╭─╮■▼   9Ki/s ■▲   7Ki/s╭─╮",
+        "\n{}",
+        narrow.join("\n")
     );
     let full = rows_of_the_panel_network_in_group(true, network_frames_with_short_names(), None);
     let legend = "╮■in   9Ki/s ■out   7Ki/s╭─";
@@ -1239,19 +1137,19 @@ fn the_panel_network_keeps_its_time_axis_on_its_zero_line_while_it_shows_a_group
     assert_eq!(all, before, "The group all draws the screen of before.");
     assert_eq!(
         eth0[0],
-        "╭─╮network · eth0╭───────╮■in ■out╭─╮",
+        "╭─╮network · eth0╭─────────╮■in    50/s ■out   610/s╭─╮",
         "\n{}",
         eth0.join("\n")
     );
     // The rows of the plot of the test of the scene app above. The upload
     // stays below the zero line, and the axis of time stands on that line.
     let plot = [
-        "│4Ki/s   ⣀⣤⣶⡇       ⢀⣠⣴⣾        ⣀⣠⣶⣾│",
-        "│   ⢀⣠⣴⣾⣿⣿⣿⣿⣧   ⣀⣤⣶⣾⣿⣿⣿⣿⡄  ⢀⣀⣤⣶⣿⣿⣿⣿⣿│",
-        "│-2m ─────────── -1m ─────────── now│",
-        "│⣿⣿⣿⣿⣿⣿⠙⠛⠻⠿⣿⣿⣿⣿⣿⣿⣿⡏⠛⠛⠿⠿⣿⣿⣿⣿⣿⣿⣿⡟⠛⠻⠿⢿⣿│",
-        "│1.3Ki/s     ⠉⠉⠛⠻⠿⠇     ⠈⠉⠙⠛⠻⠿      │",
-        "╰───────────────────────────────────╯",
+        "│4Ki/s       ⣀⣠⣤⣶⣶⡇           ⢀⣀⣠⣴⣶⣾            ⢀⣀⣤⣴⣶⡇│",
+        "│     ⢀⣀⣤⣴⣶⣿⣿⣿⣿⣿⣿⣿⣧     ⣀⣀⣤⣶⣶⣿⣿⣿⣿⣿⣿⣿⡄    ⢀⣀⣠⣤⣶⣾⣿⣿⣿⣿⣿⣿⣧│",
+        "│-2m ──────────────────── -1m ──────────────────── now│",
+        "│⣿⣿⣿⣿⣿⣿⣿⣿⣿⠙⠛⠛⠛⠿⠿⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡏⠙⠛⠛⠻⠿⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡏⠛⠛⠛⠿⠿⠿⣿⣿│",
+        "│1.3Ki/s ⠇         ⠉⠉⠉⠛⠛⠛⠿⠿          ⠉⠉⠉⠛⠛⠻⠿⠿         │",
+        "╰─────────────────────────────────────────────────────╯",
     ];
     assert_eq!(eth0[1..], plot, "\n{}", eth0.join("\n"));
 }
@@ -1274,168 +1172,6 @@ fn the_full_screen_keeps_the_time_axis_of_the_panel_network_on_its_zero_line() {
     assert_eq!(labels, ["-2m", "-1m", "now"], "{dump}");
     assert!(rows[1].starts_with("│4Ki/s "), "{dump}");
     assert!(rows[inner].starts_with("│1.3Ki/s "), "{dump}");
-}
-
-/// Returns the rows of the panel `cores` between its title row and its bottom
-/// row, cut to the width of the panel. The panel stands beside other panels, so
-/// the function cuts the columns of the panel out of each row of the screen.
-fn rows_of_the_panel_cores(screen: &[String]) -> Vec<String> {
-    let top = screen
-        .iter()
-        .position(|l| l.contains("╭cores"))
-        .expect("The screen must show the panel cores.");
-    let chars: Vec<char> = screen[top].chars().collect();
-    let left = (0..chars.len())
-        .find(|&x| chars[x..].iter().take(6).collect::<String>() == "╭cores")
-        .expect("The title row must start the panel.");
-    let right = (left..chars.len())
-        .find(|&x| chars[x] == '╮')
-        .expect("The title row must end the panel.");
-    screen[top + 1..]
-        .iter()
-        .map(|row| {
-            row.chars()
-                .skip(left)
-                .take(right - left + 1)
-                .collect::<String>()
-        })
-        .take_while(|row| !row.starts_with('╰'))
-        .collect()
-}
-
-/// Returns the count of cores that each row of the panel `cores` holds.
-fn cores_in_each_row(screen: &[String]) -> Vec<usize> {
-    rows_of_the_panel_cores(screen)
-        .iter()
-        .map(|row| core_labels(row).len())
-        .collect()
-}
-
-/// The grid `cores` balances its columns. On a terminal of 110 by 32 cells, 8
-/// cores fill 4 rows of 2 columns, and 10 cores fill 5 rows of 2 columns. The
-/// panel is 6 rows high, so the old rule put 6 cores in the first column. ADR
-/// 0132 records the rule.
-#[tokio::test]
-async fn the_grid_cores_balances_its_columns_on_a_terminal_of_110_by_32_cells() {
-    for (cores, expected) in [
-        (8, vec![2, 2, 2, 2, 0, 0]),
-        (10, vec![2, 2, 2, 2, 2, 0]),
-        (12, vec![2, 2, 2, 2, 2, 2]),
-    ] {
-        let screen = draw_with_cores(cores).await;
-        assert_eq!(
-            cores_in_each_row(&screen),
-            expected,
-            "{cores} cores. {}",
-            rows_of_the_panel_cores(&screen).join("\n")
-        );
-    }
-}
-
-/// The bar of the grid `cores` can leave a cell. A machine of 16 cores then
-/// shows every core in 3 columns, on a terminal of 110 by 32 cells. Without
-/// the key, the panel showed 10 cores and a note for 6 cells.
-#[tokio::test]
-async fn the_grid_cores_shows_16_cores_in_three_columns_on_a_terminal_of_110_by_32_cells() {
-    let screen = draw_with_cores(16).await;
-    let rows = rows_of_the_panel_cores(&screen);
-    let dump = rows.join("\n");
-    assert_eq!(cores_in_each_row(&screen), [3, 3, 3, 3, 2, 2], "{dump}");
-    let labels: Vec<String> = rows.iter().flat_map(|r| core_labels(r)).collect();
-    let mut sorted = labels.clone();
-    sorted.sort_by_key(|l| l[1..].parse::<usize>().unwrap_or(0));
-    let expected: Vec<String> = (0..16).map(|n| format!("C{n}")).collect();
-    assert_eq!(sorted, expected, "{dump}");
-    assert!(!dump.contains("do not fit"), "{dump}");
-    assert_eq!(
-        dump.matches('%').count(),
-        16,
-        "Each cell keeps its number. {dump}"
-    );
-}
-
-/// Returns the widths of the runs of bar characters in the rows, without
-/// repeats and in order of size.
-fn bar_widths(rows: &[String]) -> Vec<usize> {
-    let mut widths = std::collections::BTreeSet::new();
-    for row in rows {
-        let mut run = 0;
-        for c in row.chars().chain(std::iter::once(' ')) {
-            if "▏▎▍▌▋▊▉█░".contains(c) {
-                run += 1;
-            } else {
-                if run > 0 {
-                    widths.insert(run);
-                }
-                run = 0;
-            }
-        }
-    }
-    widths.into_iter().collect()
-}
-
-/// The bars of the grid `cores` stay where the panel has room for them. A
-/// machine of 8 cores shows a bar of 8 cells in each cell. The terminal of
-/// 160 by 45 cells gives a machine of 10 cores bars of 16 cells. A machine of
-/// 12 cores on a terminal of 110 by 32 cells keeps bars of 7 cells.
-#[tokio::test]
-async fn the_bars_of_the_grid_cores_stay_where_the_panel_has_room() {
-    let small = rows_of_the_panel_cores(&draw_with_cores(8).await);
-    assert_eq!(bar_widths(&small), [8], "{}", small.join("\n"));
-    let medium = rows_of_the_panel_cores(&draw_with_cores(12).await);
-    assert_eq!(bar_widths(&medium), [7], "{}", medium.join("\n"));
-    let large = rows_of_the_panel_cores(&draw_with_cores_in(10, 160, 44).await);
-    assert_eq!(bar_widths(&large), [16], "{}", large.join("\n"));
-}
-
-/// A bar of the grid `cores` that is under 3 cells wide leaves the cell. ADR
-/// 0146 in `docs/contributor/adr` records the rule. A machine of 16 cores on a
-/// terminal of 110 by 32 cells gives each cell 10 cells. The label takes 3
-/// cells for `C15`, the value takes 4 cells, and two gaps take 2 cells. The bar
-/// would take 1 cell, so it leaves, and the gap leaves with it. Each cell
-/// then draws 8 cells: the label, one gap, and the value.
-#[tokio::test]
-async fn the_grid_cores_draws_16_cores_as_a_label_and_a_number_with_no_bar() {
-    let screen = draw_with_cores(16).await;
-    let rows = rows_of_the_panel_cores(&screen);
-    let dump = rows.join("\n");
-    assert!(bar_widths(&rows).is_empty(), "{dump}");
-    let mut seen = 0;
-    for row in &rows {
-        // The panel holds a border at each end. Each cell takes 10 cells, and
-        // the next cell starts 12 cells after it.
-        let inner: Vec<char> = row.chars().skip(1).collect();
-        for cell in inner.chunks(12).take(3) {
-            let text: String = cell.iter().take(10).collect();
-            let text = text.trim_end();
-            if text.is_empty() {
-                continue;
-            }
-            seen += 1;
-            assert_eq!(text.chars().count(), 8, "{text:?}\n{dump}");
-            assert!(text.starts_with('C') && text.ends_with('%'), "{text:?}");
-        }
-    }
-    assert_eq!(seen, 16, "{dump}");
-}
-
-/// The bar of the grid `cores` states `min_width = 0`, so it can leave a cell.
-#[test]
-fn the_bar_of_the_grid_cores_states_a_smallest_width_of_0() {
-    let dashboard =
-        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
-    let grid = dashboard
-        .panels
-        .iter()
-        .find(|p| p.title == "cores")
-        .expect("The default dashboard must hold the grid cores.");
-    let bars: Vec<_> = grid
-        .parts
-        .iter()
-        .filter(|p| p.kind == thunderbox_core::PartKind::Bar)
-        .collect();
-    assert_eq!(bars.len(), 1);
-    assert_eq!(bars[0].min_width, Some(0));
 }
 
 /// Returns the panel `memory` of the built-in dashboard.
@@ -1462,8 +1198,8 @@ fn the_panel_memory_is_a_strip_of_three_charts_in_the_place_of_the_gauge() {
     assert_eq!(memory.kind, PanelKind::Strip);
     assert_eq!(
         (memory.grid.x, memory.grid.y, memory.grid.w, memory.grid.h),
-        (0, 7, 8, 6),
-        "The panel takes the place of the gauge memory."
+        (0, 7, 12, 6),
+        "The panel takes the left half of the second row."
     );
     assert_eq!(
         memory.empty_chart,
@@ -1796,35 +1532,48 @@ fn axis_columns(rows: &[String]) -> std::collections::BTreeSet<usize> {
 /// The panel `memory` of the `app` scene shows the charts `ram` and `swap`, and
 /// a note that counts the chart `pressure`. The labels of the time stand in the
 /// line (ADR 0162), so the second chart fits. The key `z` shows them all.
+///
+/// The panel is 53 cells wide in the scene, and the names of the four bands fit
+/// in the header of the chart `ram`. The panel took 36 cells before ADR 0179 in
+/// `docs/contributor/adr`, and the names did not fit then. The test also draws
+/// the panel on 72 columns, which gives it 36 cells again. The header then
+/// shows the title, the total, and the top.
 #[tokio::test]
 async fn the_panel_memory_shows_the_charts_ram_and_swap_and_a_note_for_the_other_chart() {
     let screen = draw_the_built_in_dashboard(None).await;
-    let rows = rows_of_the_panel(&screen, "memory");
-    let dump = rows.join("\n");
-    // The panel is 36 cells wide. The names of four bands do not fit in the
-    // header, so the header shows the title, the total, and the top. The data
-    // source testdata declares 16 Gi as the total memory (ADR 0154). The
-    // total takes the 6 cells of `15.9Gi`, with spaces at its left (ADR 0166).
-    let header = rows[1].split('│').nth(2).unwrap_or_default().trim_end();
-    let total = header
-        .strip_prefix("ram ")
-        .and_then(|rest| rest.strip_suffix("Gi of 16Gi"))
-        .unwrap_or_else(|| panic!("The header must hold the total and the top. {dump}"));
-    assert!(
-        total
-            .trim_start()
-            .parse::<f64>()
-            .is_ok_and(|value| (0.0..=16.0).contains(&value)),
-        "The total must be a number of gibibytes under 16. {header:?}"
-    );
-    assert!(!dump.contains("■■"), "{dump}");
-    assert!(dump.contains("│swap ■used"), "{dump}");
-    assert!(!dump.contains("pressure"), "{dump}");
-    assert!(
-        rows.last().unwrap().ends_with("1 chart does not fit.╯"),
-        "{dump}"
-    );
-    assert_eq!(axis_columns(&rows).len(), 1, "{dump}");
+    let narrow =
+        draw_the_built_in_dashboard_with(None, thunderbox_widgets::Theme::default(), 4, 72).await;
+    for (width, screen) in [(110, screen), (72, narrow)] {
+        let rows = rows_of_the_panel(&screen, "memory");
+        let dump = rows.join("\n");
+        let header = rows[1].split('│').nth(2).unwrap_or_default().trim_end();
+        if width == 110 {
+            assert_eq!(header, "ram ■cache ■compressed ■wired ■apps", "{dump}");
+        } else {
+            // The data source testdata declares 16 Gi as the total memory
+            // (ADR 0154). The total takes the 6 cells of `15.9Gi`, with spaces
+            // at its left (ADR 0166).
+            let total = header
+                .strip_prefix("ram ")
+                .and_then(|rest| rest.strip_suffix("Gi of 16Gi"))
+                .unwrap_or_else(|| panic!("The header must hold the total and the top. {dump}"));
+            assert!(
+                total
+                    .trim_start()
+                    .parse::<f64>()
+                    .is_ok_and(|value| (0.0..=16.0).contains(&value)),
+                "The total must be a number of gibibytes under 16. {header:?}"
+            );
+        }
+        assert!(!dump.contains("■■"), "{dump}");
+        assert!(dump.contains("│swap ■used"), "{dump}");
+        assert!(!dump.contains("pressure"), "{dump}");
+        assert!(
+            rows.last().unwrap().ends_with("1 chart does not fit.╯"),
+            "{dump}"
+        );
+        assert_eq!(axis_columns(&rows).len(), 1, "{dump}");
+    }
 }
 
 /// The key `z` shows the panel `memory` on the whole area of the panels. Each
@@ -2037,12 +1786,16 @@ fn top_border<'a>(screen: &'a [String], title: &str) -> &'a str {
 /// border of each panel. The panel `user+system` takes 8 of the 24 columns of
 /// the grid, so a terminal of 80 columns gives it 27 cells. Its title part
 /// `─╮user+system╭` takes 14 cells. The legend then holds 7 cells or fewer,
-/// and only `■s ■u` fits. The panel `network` keeps `■in ■out` on that
-/// terminal, and a terminal of 66 columns gives it 22 cells and `■▼ ■▲`. A
-/// terminal of 110 columns gives the panel `user+system` 37 cells, and the
-/// legend holds `s` and `u` with the values. The tutorial
-/// `watch-this-machine.md` and ADR 0165 in `docs/contributor/adr` state these
-/// facts.
+/// and only `■s ■u` fits. A terminal of 110 columns gives that panel 37
+/// cells, and the legend holds `s` and `u` with the values.
+///
+/// The panel `network` takes 12 of the 24 columns (ADR 0179 in
+/// `docs/contributor/adr`). A terminal of 54 columns gives it 27 cells, and
+/// only `■in ■out` fits. A terminal of 44 columns gives it 22 cells and
+/// `■▼ ■▲`. A terminal of 66 columns gives it 33 cells. The legend then holds
+/// `▼` and `▲` with the values. A terminal of 80 columns gives it 40 cells.
+/// The legend then holds `in` and `out` with the values. The tutorial `watch-this-machine.md` and ADR 0165 in
+/// `docs/contributor/adr` state these facts.
 #[tokio::test]
 async fn each_legend_in_a_border_takes_a_shorter_level_of_names_on_a_narrow_terminal() {
     let theme = || thunderbox_widgets::Theme {
@@ -2057,11 +1810,25 @@ async fn each_legend_in_a_border_takes_a_shorter_level_of_names_on_a_narrow_term
         "{dump}"
     );
     assert_eq!(
+        legend_names(top_border(&screen, "network"), "─╮network╭", "/s"),
+        ["in", "out"],
+        "{dump}"
+    );
+    let screen = draw_the_built_in_dashboard_with(None, theme(), 1, 66).await;
+    let dump = screen.join("\n");
+    assert_eq!(
+        legend_names(top_border(&screen, "network"), "─╮network╭", "/s"),
+        ["▼", "▲"],
+        "{dump}"
+    );
+    let screen = draw_the_built_in_dashboard_with(None, theme(), 1, 54).await;
+    let dump = screen.join("\n");
+    assert_eq!(
         top_border(&screen, "network"),
         "╭─╮network╭────╮■in ■out╭─╮",
         "{dump}"
     );
-    let screen = draw_the_built_in_dashboard_with(None, theme(), 1, 66).await;
+    let screen = draw_the_built_in_dashboard_with(None, theme(), 1, 44).await;
     let dump = screen.join("\n");
     assert_eq!(
         top_border(&screen, "network"),
@@ -2236,8 +2003,11 @@ fn ram_header(screen: &[String]) -> String {
 /// The scene `app` draws the built-in dashboard on 110 columns, and each
 /// refresh brings other values. The legends of the panels `user+system` and
 /// `network`, and the header of the chart `ram`, keep one form at each
-/// moment. Each mark and the text ` of ` keep their cells, on the screen of
-/// the scene and on the whole screen of the panel `memory`. ADR 0166 in
+/// moment. Each mark and the text ` of ` keep their cells. The test reads the
+/// legends on the screen of the scene. It reads the header of the chart `ram`
+/// on 72 columns. The panel `memory` is 36 cells wide there, and the header
+/// shows the total (ADR 0179 in `docs/contributor/adr`). It also reads the
+/// header on the whole screen of the panel `memory`. ADR 0166 in
 /// `docs/contributor/adr` records the rule.
 #[tokio::test]
 async fn the_legends_and_the_header_of_ram_keep_their_form_at_each_moment_of_the_scene_app() {
@@ -2260,11 +2030,13 @@ async fn the_legends_and_the_header_of_ram_keep_their_form_at_each_moment_of_the
         assert_eq!(user.chars().count(), 37, "{dump}");
         let network = top_border(&screen, "network");
         assert!(
-            network.starts_with("╭─╮network╭──╮■in ") && network.ends_with("/s╭─╮"),
+            network.starts_with("╭─╮network╭") && network.ends_with("/s╭─╮"),
             "{dump}"
         );
-        assert_eq!(cells_of(network, '■'), [14, 24], "{dump}");
-        let header = ram_header(&screen);
+        assert_eq!(cells_of(network, '■'), [32, 42], "{dump}");
+        assert_eq!(network.chars().count(), 55, "{dump}");
+        let narrow = draw_the_text_of_a_dashboard(&text, None, theme(), 1, 72).await;
+        let header = ram_header(&narrow);
         let sum = header
             .strip_prefix("ram ")
             .and_then(|rest| rest.trim_end().strip_suffix(" of 16Gi"))

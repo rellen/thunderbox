@@ -221,3 +221,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0176](0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md) | The allocations of a frame have a budget that a test holds | Accepted | A request of the owner of the project, on 2026-12-16. |
 | [0177](0177-the-built-in-dashboard-shows-no-table-of-the-cores.md) | The built-in dashboard shows no table of the cores | Accepted | A request of the owner of the project, on 2026-12-16. |
 | [0178](0178-the-test-of-a-server-that-is-not-there-sends-its-query-to-port-0.md) | The test of a server that is not there sends its query to port 0 | Accepted | A request of the owner of the project, on 2026-12-16. |
+| [0179](0179-the-built-in-dashboard-shows-no-bar-of-each-core.md) | The built-in dashboard shows no bar of each core | Accepted | A request of the owner of the project, on 2026-12-16. |

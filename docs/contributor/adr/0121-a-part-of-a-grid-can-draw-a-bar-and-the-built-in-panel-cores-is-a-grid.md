@@ -5,8 +5,8 @@
 | Status | Accepted |
 | Recorded | 2026-12-01 |
 | Source | [ADR 0106](0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md) and [ADR 0115](0115-a-bar-gauge-can-draw-thin-bars-in-the-middle-of-its-row.md) |
-| Code | the variant `GridPart::Bar`, `GridPanel::draw_bar`, and the field `Texts::ranges` in `crates/thunderbox-widgets/src/grid.rs`, the functions `bar_and_track`, `bar_text`, `thin_bar_text`, `thin_of`, and `ratio_of` in `crates/thunderbox-widgets/src/bar.rs`, the variant `PartKind::Bar`, the field `Part::bar`, and the method `validate_parts` in `crates/thunderbox-core/src/dashboard.rs`, the panel `cores` in `crates/thunderbox/src/default.toml` |
-| Tests | the tests `a_bar_part_*` and `from_part_reads_each_field_of_a_bar_part` in `grid.rs`, the tests `a_bar_part_*` and `validate_returns_an_error_for_*bar*` in `dashboard.rs`, the tests `ten_cores_in_a_grid_of_5_rows_*`, `sixteen_cores_in_a_grid_of_5_rows_*`, `four_cores_in_a_grid_of_5_rows_*`, `a_cell_of_the_grid_cores_*`, and `the_grid_of_the_cores_holds_a_label_a_bar_and_a_number_*` in `crates/thunderbox/tests/default_dashboard.rs` |
+| Code | the variant `GridPart::Bar`, `GridPanel::draw_bar`, and the field `Texts::ranges` in `crates/thunderbox-widgets/src/grid.rs`, the functions `bar_and_track`, `bar_text`, `thin_bar_text`, `thin_of`, and `ratio_of` in `crates/thunderbox-widgets/src/bar.rs`, the variant `PartKind::Bar`, the field `Part::bar`, and the method `validate_parts` in `crates/thunderbox-core/src/dashboard.rs`, the panel `cores` in `crates/thunderbox/src/default.toml`, which ADR 0179 removed |
+| Tests | the tests `a_bar_part_*` and `from_part_reads_each_field_of_a_bar_part` in `grid.rs`, the tests `a_bar_part_*` and `validate_returns_an_error_for_*bar*` in `dashboard.rs`; the five tests of the panel `cores` in `crates/thunderbox/tests/default_dashboard.rs` left with that panel (ADR 0179) |
 | Related | [ADR 0108](0108-a-gradient-can-colour-a-number-by-its-value.md), [ADR 0117](0117-a-chart-of-one-row-colours-each-character-by-its-own-value.md), [ADR 0118](0118-a-part-of-a-grid-can-state-its-smallest-width.md) |
 
 ## Context

@@ -2465,7 +2465,7 @@ mod tests {
     fn the_dashboard_inside_the_program_is_correct() {
         let dash = load_dashboard(None).expect("The default dashboard must be correct.");
         assert_eq!(dash.title, "thunderbox");
-        assert_eq!(dash.panels.len(), 7);
+        assert_eq!(dash.panels.len(), 6);
     }
 
     #[test]
@@ -2501,10 +2501,10 @@ mod tests {
     /// instead.
     ///
     /// The list also leaves out the bar gauge panel. The panel `cores` was a bar
-    /// gauge panel. It is now a grid panel with a bar part (ADR 0121 in
-    /// `docs/contributor/adr`), so that its bars stand in up to three columns.
-    /// The scene `half_bars` and `dashboards/` demonstrate the bar gauge panel
-    /// instead.
+    /// gauge panel. It became a grid panel with a bar part (ADR 0121 in
+    /// `docs/contributor/adr`). It then left the default dashboard, because the
+    /// grid `core charts` shows the same load (ADR 0179). The scene `half_bars`
+    /// and `dashboards/` demonstrate the bar gauge panel instead.
     ///
     /// The list also leaves out the gauge panel. The gauge `memory` left the
     /// default dashboard, and the strip panel `memory` took its place (ADR 0152
