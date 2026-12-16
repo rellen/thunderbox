@@ -1,0 +1,21 @@
+[package]
+name = "store-size"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "A prototype that measures how many bytes the samples of the data source sysinfo take in each of several file formats."
+
+# This package stands outside the workspace of the repository, so the checks of
+# the repository do not build it. ADR 0182 in docs/contributor/adr states the
+# question that it measures.
+[workspace]
+
+[dependencies]
+thunderbox-core = { path = "../../crates/thunderbox-core" }
+thunderbox-source = { path = "../../crates/thunderbox-source" }
+thunderbox-source-sysinfo = { path = "../../crates/thunderbox-source-sysinfo" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+flate2 = "1.1"
+pco = "1.1"
+tsz = "0.1.4"

@@ -264,6 +264,7 @@
   - [ADR 0179: The built-in dashboard shows no bar of each core](contributor/adr/0179-the-built-in-dashboard-shows-no-bar-of-each-core.md)
   - [ADR 0180: The list of the processes shows the CPU time of each process](contributor/adr/0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md)
   - [ADR 0181: A column of text can stand at the right with its header](contributor/adr/0181-a-column-of-text-can-stand-at-the-right-with-its-header.md)
+  - [ADR 0182: The store of the data source sysinfo keeps its samples in memory alone](contributor/adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)
