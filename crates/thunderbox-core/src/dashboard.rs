@@ -177,6 +177,10 @@ impl Dashboard {
     ///   `widths`;
     /// - a panel states a width for a column that has an empty name;
     /// - a panel states the width 0 for a column;
+    /// - a panel that is not a table panel or a top panel states the field
+    ///   `sortable`. An empty list counts, because it states that the keys
+    ///   of the sort select no column;
+    /// - a panel states a `sortable` column that has an empty name;
     /// - a panel that is not a time series panel or a strip panel states the
     ///   field `value_labels`;
     /// - a panel that is not a time series panel or a strip panel states the
@@ -439,6 +443,25 @@ impl Dashboard {
                 if panel.left.iter().any(|name| name.trim().is_empty()) {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states a left column with an empty name",
+                        panel.title
+                    )));
+                }
+            }
+            if let Some(sortable) = &panel.sortable {
+                // A panel of another kind puts no rows in order. A person who
+                // writes the field on such a panel expects keys that the
+                // panel never reads. An empty list counts too, because it
+                // states that the keys select no column.
+                if !matches!(panel.kind, PanelKind::Table | PanelKind::Top) {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field sortable. Only a panel of the kind \
+                         table or top reads that field",
+                        panel.title
+                    )));
+                }
+                if sortable.iter().any(|name| name.trim().is_empty()) {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states a sortable column with an empty name",
                         panel.title
                     )));
                 }
@@ -1449,10 +1472,13 @@ pub struct Panel {
     pub reduce: Reduce,
     /// The name of the column that puts the rows of a top panel in order.
     ///
-    /// The panel puts the row that holds the largest number of that column
-    /// first. The name is the text that the header of the column shows. A top
-    /// panel that states no column puts its rows in order by its first column
-    /// of numbers.
+    /// The name is the text that the header of the column shows. A column of
+    /// numbers puts the row that holds the largest number first. A column of
+    /// text puts its text in the order from A to Z. A top panel that states no
+    /// column puts its rows in order by its first column of numbers that is
+    /// not an identifier. A key of the sort can choose another column while
+    /// the program runs, and the field `sortable` limits the keys. ADR 0188
+    /// in `docs/contributor/adr` records the rules.
     ///
     /// Only a panel of the kind [`PanelKind::Top`] reads this field.
     /// [`Dashboard::validate`] rejects the field on every other kind of panel.
@@ -1485,6 +1511,21 @@ pub struct Panel {
     /// empty.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub widths: BTreeMap<String, u16>,
+    /// The headers of the columns that a key of the sort can select.
+    ///
+    /// A person puts the rows of a table panel or a top panel in order by
+    /// another column with the keys `,` and `.`. A panel that states no list
+    /// lets the keys select every column. A list limits the keys to the
+    /// columns of its headers, in the order of the columns on the screen. An
+    /// empty list turns the keys off for the panel. Each name is the text
+    /// that the header of a column shows. A name that no header shows has no
+    /// effect. ADR 0188 in `docs/contributor/adr` records the rules.
+    ///
+    /// Only a panel of the kind [`PanelKind::Table`] or [`PanelKind::Top`]
+    /// reads this field. [`Dashboard::validate`] rejects the field on every
+    /// other kind of panel. It also rejects a name that is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sortable: Option<Vec<String>>,
     /// States whether a row panel starts collapsed.
     ///
     /// A collapsed row panel hides the panels that it holds, and the panels
@@ -3281,6 +3322,75 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
             .unwrap_err()
             .to_string();
         assert!(err.contains("empty name"), "The message is wrong. {err}");
+    }
+
+    #[test]
+    fn a_table_panel_and_a_top_panel_read_the_columns_that_a_key_of_the_sort_selects() {
+        for kind in ["table", "top"] {
+            let dash = Dashboard::from_toml(&one_panel(kind, r#"sortable = ["cpu", "name"]"#))
+                .expect("The reader must accept a panel that names its sortable columns.");
+            assert_eq!(
+                dash.panels[0].sortable,
+                Some(vec!["cpu".to_string(), "name".to_string()])
+            );
+            let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
+            assert_eq!(round, dash, "The columns must survive a round trip.");
+        }
+    }
+
+    #[test]
+    fn an_empty_list_of_sortable_columns_turns_the_keys_off_and_survives_a_round_trip() {
+        let dash = Dashboard::from_toml(&one_panel("top", "sortable = []"))
+            .expect("An empty list turns the keys of the sort off.");
+        assert_eq!(dash.panels[0].sortable, Some(Vec::new()));
+        let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
+        assert_eq!(round, dash, "The empty list must survive a round trip.");
+    }
+
+    #[test]
+    fn a_panel_that_states_no_sortable_column_writes_no_field() {
+        let dash = Dashboard::from_toml(&one_panel("table", "")).unwrap();
+        assert_eq!(dash.panels[0].sortable, None);
+        let written = dash.to_toml().unwrap();
+        assert!(
+            !written.contains("sortable"),
+            "The writer leaves out a field that the panel does not state. {written}"
+        );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_sortable_list_on_a_panel_that_is_not_a_table_or_a_top() {
+        for (kind, list) in [
+            ("timeseries", r#"["cpu"]"#),
+            ("stat", "[]"),
+            ("gauge", r#"["cpu"]"#),
+            ("bargauge", "[]"),
+        ] {
+            let err = Dashboard::from_toml(&one_panel(kind, &format!("sortable = {list}")))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                err,
+                "The dashboard is not correct. panel \"processes\" states the field sortable. \
+                 Only a panel of the kind table or top reads that field",
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_sortable_column_with_an_empty_name() {
+        for names in [r#"[""]"#, r#"["cpu", "  "]"#] {
+            let err = Dashboard::from_toml(&one_panel("top", &format!("sortable = {names}")))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                err,
+                "The dashboard is not correct. panel \"processes\" states a sortable column \
+                 with an empty name",
+                "{names}"
+            );
+        }
     }
 
     #[test]

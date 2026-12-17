@@ -188,8 +188,13 @@ The panel `processes` holds six columns:
 | `cputime` | The CPU time that the process used since it started, summed over all cores. The form is `H:MM:SS`, as in `0:03:07`. From 1000 hours the column shows the hours and the letter `h`, as in `1234h`. |
 | `MemB` | The memory that the process holds, in bytes. The panel writes the letter of the scale alone, as in `855Mi`. |
 
-A line under the header `cpu` marks the column that gives the order. The bottom
-border counts the rows that do not fit, for example `74 rows do not fit.`
+A line and the arrow `▼` beside the header `cpu` mark the column that gives the
+order. The bottom border counts the rows that do not fit, for example
+`74 rows do not fit.` Press `Tab` until the cyan border reaches the panel. The
+key `.` then puts the rows in order by the next column, and the key `,` by the
+column before. The guide
+[Sort the processes by memory](../how-to/sort-the-processes-by-memory.md)
+states these keys.
 
 ## Step 6: Read the grid of the cores
 

@@ -1,7 +1,8 @@
 # Table panel
 
 The kind `table` draws every value of the answer, in rows and columns. The panel
-reduces no column to one number.
+reduces no column to one number. The keys `,` and `.` put the rows in order by
+one column while the program runs.
 
 The example below is a part of a dashboard file, and it does not load alone.
 The file also needs a `title`, and a table `[source.machine]` of the kind
@@ -44,10 +45,66 @@ each column holds one value for each row.
 - The panel shows the most recent rows that fit, and it drops the oldest rows.
   It writes no note for the rows that it drops.
 - The panel keeps the order of the data, so the newest row stands at the
-  bottom.
+  bottom. A key of the sort changes this order, as the section
+  [Keys of the sort](#keys-of-the-sort) states.
 - Two frames can hold a different number of rows. The panel puts the last row
   of each frame at the bottom. The symbol `—` fills the cells above the rows of
   the shorter frame.
+
+## Keys of the sort
+
+The keys put the rows in order by one column while the program runs. They act
+on the selected panel, which the key `Tab` selects, and on the panel that the
+key `z` shows on the whole screen. With any other panel selected, the keys do
+nothing.
+
+| key | what the key does |
+|---|---|
+| `,` or `<` | Put the rows in order by the sortable column at the left of the column that gives the order now. From the order of the data, select the last sortable column. |
+| `.` or `>` | Put the rows in order by the sortable column at the right of the column that gives the order now. From the order of the data, select the first sortable column. |
+
+- The order of the data is one more place in the list of the keys. The key `.`
+  on the last sortable column returns to the order of the data. The key `,` on
+  the first sortable column does the same.
+- A column of numbers puts the row that holds the largest number first. An
+  identifier is a column of numbers, so it does the same.
+- A time column puts the newest time first.
+- A column of text puts its text in the order from A to Z. The order compares the
+  Unicode code points of the two texts, one character at a time. A capital
+  letter of English therefore comes before each small letter: `Zed` comes
+  before `apple`. A column of `true` and `false` puts `false` first.
+- No key changes the direction of a column.
+- Two rows that hold the same value keep the order of the data. A row that
+  holds no value in that column comes last. A row of a shorter frame holds no
+  value in the columns of that frame above its first row.
+- A line under the header marks the column that gives the order. The arrow
+  `▼` beside the header marks a column that puts its largest value first, and
+  the arrow `▲` marks a column of text. The panel in the order of the data
+  draws no line and no arrow.
+- In the order of a column, the panel shows the first rows of that order that
+  fit. It drops the rows at the end of the order. A note at the right of the
+  bottom border counts them, as the note of the [top panel](top.md) does:
+  `1 row does not fit.`, `N rows do not fit.`, or `+N` where the sentence does
+  not fit.
+- Every column is sortable by default. The field `sortable` names the columns
+  that the keys select, by the text of their headers, as in
+  `sortable = ["core", "usage"]`. The keys follow the order of the columns on
+  the screen, and not the order of the list. A name that no header shows has
+  no effect. The field `sortable = []` turns the keys off for the panel.
+- The header of each sortable column keeps one cell for the arrow. The cell
+  stays empty while the column gives no order, so no header moves when the
+  order moves. The cell stands after a header at the left of its column, and
+  before a header at the right of its column.
+- The program keeps the order of each panel in memory. The key `0` and the key
+  `r` keep it. The program never writes the order to the dashboard file, so a
+  new start of the program shows the order of the data again.
+- The status row shows the hint `,. sort` while the selected panel takes the
+  keys. The page [The command line](../command-line.md#status-row) states where
+  the hint fits.
+
+The settings of the panel apply to every column, in each order.
+[Architecture decision record 0188](../../../contributor/adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)
+records the keys.
 
 ## Cells
 
@@ -155,7 +212,9 @@ The panel gives the width in these steps:
 - A short column can hold empty cells, and a long text takes a share that is
   too small. The panel cuts a text that is too long. A full stop marks the cut.
 - The panel cuts a header that is too long in the same way. A header that is
-  wider than a fixed column loses its end.
+  wider than a fixed column loses its end. The header of a sortable column
+  keeps one cell for the arrow of the sort, so its text has one cell less than
+  the column.
 - The panel never cuts a number. A number that does not fit its column loses
   decimal places, one at each step, until it fits. The number `12.3M` in a column
   of 4 cells shows `12M`. The panel never drops a digit of the whole part, a
@@ -180,6 +239,7 @@ The panel gives the width in these steps:
 | `bits` | The panel writes a count of bytes in bits when the value is `true`. |
 | `left` | The panel keeps the columns of these headers at the left. |
 | `widths` | The panel gives the columns of these headers a fixed number of cells. |
+| `sortable` | The keys of the sort select the columns of these headers alone. An empty list turns the keys off. |
 | `[[panel.threshold]]` | The panel colours each number with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
 | `gradient` | The panel colours each number with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
 | `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
@@ -187,7 +247,8 @@ The panel gives the width in these steps:
 | `max` | The upper end of the range of the gradient. A panel with no gradient ignores this field. |
 | `[[panel.target]]` | The panel shows the columns of the answer of each target. |
 
-The panel ignores the field `reduce`.
+The panel ignores the field `reduce`. The program rejects the field `sort` on a
+table panel. The keys of the sort give the order of a table panel.
 
 ## Texts that the panel can draw
 
@@ -198,12 +259,15 @@ The panel ignores the field `reduce`.
 | `no data` | Every frame holds no row. |
 | `—` | A cell holds a hole, a value that is not finite, or a number that does not fit. |
 | `+N` | The panel drops columns at the right. `N` is the number of columns that the panel dropped. |
+| `1 row does not fit.` or `N rows do not fit.` | A key of the sort put the rows in order by one column, and the panel shows fewer rows than the frames hold. The sentence stands in the bottom border, and the form `+N` stands there when the sentence does not fit. |
+| `▼` or `▲` beside a header | A key of the sort put the rows in order by this column. |
 
 ## The panel at a small size
 
 - A panel under 3 cells wide or under 3 cells high draws nothing. The renderer,
   which is the part of thunderbox that draws the panels, drops it.
-- A shorter panel shows fewer rows. It keeps the most recent rows.
+- A shorter panel shows fewer rows. It keeps the most recent rows, or the
+  first rows of the order that a key of the sort chose.
 - A narrower panel drops the columns at the right first.
 
 ## Pages that give the reason

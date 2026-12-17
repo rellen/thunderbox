@@ -420,7 +420,8 @@ kind.
 | `max` | number | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The largest value of the axis, of the small chart, or of the meter. It is also the upper end of the range of a gradient, and a table panel and a top panel read it for that range alone. The value counts bits when the panel states `bits = true`. |
 | `max_percentile` | number more than 0 and not more than 100 | none | `timeseries`, `strip` | The percentile of the values in the window that sets the top of the axis of values. The value `90` puts the top at 1.2 times the 90th percentile in the first frame, in place of the round number above the largest value. The top then grows at once when the percentile passes it, and it shrinks when the percentile falls below half of it. A value above the top draws at the top, and the top cell of its column takes another colour. The value `100` gives the axis of a panel that states no field. The page [Time series panel](panels/timeseries.md#top-at-a-percentile) states the rules. |
 | `reduce` | text | `"last"` | `stat`, `gauge`, `bargauge` | The step that reduces a column of numbers to one number. |
-| `sort` | text | none | `top` | The header of the column that puts the rows in order. |
+| `sort` | text | none | `top` | The header of the column that puts the rows in order. A column of numbers puts its largest number first, and a column of text puts its text in the order from A to Z. |
+| `sortable` | array of text | every column | `table`, `top` | The headers of the columns that the keys `,` and `.` select. An empty list turns the keys off. |
 | `left` | array of text | empty | `table`, `top` | The headers of the columns that stand at the left. Each name is the text that the header of a column shows. |
 | `widths` | table of whole numbers | empty | `table`, `top` | The number of cells of each named column. Each key is the text that the header of a column shows. Each value is 1 or more. The columns that state no width share the rest of the panel in equal parts. |
 | `value_labels` | `"left"` or `"right"` | `"right"` | `timeseries`, `strip` | The side of the label column where the labels of the axis of values stand. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. |
@@ -459,7 +460,9 @@ These rules apply to the fields of a panel:
 - The program matches the field `unit` against the five names exactly. The
   name `Percent` is a fault, and so is an empty name.
 - A top panel applies `unit`, `decimals`, and the thresholds to one column
-  alone. That column is the column that puts the rows in order. The panel
+  alone. That column is the column that `sort` names, or the first column of
+  numbers of a panel that states no `sort` field. A key of the sort moves the
+  order to another column, and the settings stay with that column. The panel
   applies `scale`, `short`, and `bits` to every column.
 - A panel that states `bits = true` states `min`, `max`, and its thresholds in
   bits. A range or a threshold that a data source attaches to a column stays
@@ -468,7 +471,8 @@ These rules apply to the fields of a panel:
   replaces that width for each column that it names.
 - A panel ignores a field that its kind does not read, with these exceptions.
   The program rejects `sort` on a panel that is not a top panel. It rejects
-  `left` and `widths` on a panel that is not a table panel or a top panel. It rejects
+  `left`, `widths`, and `sortable` on a panel that is not a table panel or a
+  top panel. It rejects
   `value_labels`, `axis`, `time_labels`, `step`, `marker`, `stack_series`,
   `max_percentile`, and `label_width` on a panel that is not a time series
   panel or a strip panel. It rejects `legend` and `legend_decimals` on a panel that is not a time
@@ -840,6 +844,8 @@ table `[time]`. Both texts name the same moment.
 | A panel that is not a table panel or a top panel states the field `widths`. | `panel "NAME" states the field widths. Only a panel of the kind table or top reads that field` |
 | A panel states a width for a column that has an empty name. | `panel "NAME" states a width for a column with an empty name` |
 | A panel states the width 0 for a column. | `panel "NAME" states the width 0 for the column "COLUMN". A width must be 1 or more` |
+| A panel that is not a table panel or a top panel states the field `sortable`, also as an empty list. | `panel "NAME" states the field sortable. Only a panel of the kind table or top reads that field` |
+| A panel states a `sortable` column that has an empty name. | `panel "NAME" states a sortable column with an empty name` |
 | A panel that is not a time series panel or a strip panel states the field `value_labels`. | `panel "NAME" states the field value_labels. Only a panel of the kind timeseries or strip reads that field` |
 | A panel that is not a time series panel or a strip panel states the field `axis`. | `panel "NAME" states the field axis. Only a panel of the kind timeseries or strip reads that field` |
 | A panel states `value_labels` and an `axis` that is not `"full"`. | `panel "NAME" states the field value_labels, and its axis is inside the chart. Such a chart has no label column` |

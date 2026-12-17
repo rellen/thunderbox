@@ -23,38 +23,106 @@
 //! The two panels draw a sheet with one function, so they share one layout.
 //! The module `sheet_panel` holds the struct of both panels.
 
-use std::cmp::Ordering;
-
 use thunderbox_core::{Field, Frame, Values};
 
+use crate::order::{SortKey, compare, key_of, largest_first as largest_value_first};
 use crate::sheet_panel::Selected;
 use crate::table::{Column, Sheet, entry, missing_entry, plain, weight_of};
 use crate::{ClockZone, PanelOptions, Theme};
 
-/// Returns the number that one row holds in one column.
-///
-/// The function returns `None` for a hole, for a value that is not finite, and
-/// for a column that holds no numbers. Such a row comes last.
-fn number(field: Option<&Field>, row: usize) -> Option<f64> {
-    field?
-        .values
-        .as_f64()?
-        .get(row)
-        .copied()
-        .flatten()
-        .filter(|v| v.is_finite())
-}
-
 /// Puts the larger number first, and a row that holds no number last.
 ///
 /// Two rows that hold the same number compare as equal. A stable sort then
-/// keeps the order of the data for those two rows.
-fn largest_first(a: Option<f64>, b: Option<f64>) -> Ordering {
-    match (a, b) {
-        (Some(a), Some(b)) => b.partial_cmp(&a).unwrap_or(Ordering::Equal),
-        (Some(_), None) => Ordering::Less,
-        (None, Some(_)) => Ordering::Greater,
-        (None, None) => Ordering::Equal,
+/// keeps the order of the data for those two rows. The module `order` holds
+/// the rule of every direction, and this function states the rule of a
+/// column of numbers.
+#[cfg(test)]
+fn largest_first(a: Option<f64>, b: Option<f64>) -> std::cmp::Ordering {
+    let key = |value: Option<f64>| value.map_or(SortKey::Missing, SortKey::Number);
+    compare(&key(a), &key(b))
+}
+
+/// One column of a top panel, before the panel builds its cells.
+#[derive(Debug, Clone)]
+pub(crate) struct Header {
+    /// The text of the header.
+    pub(crate) text: String,
+    /// This field is `true` when a field of the column holds numbers.
+    pub(crate) numbers: bool,
+    /// This field is `true` when a field of the column is a series, which is
+    /// a column of numbers that is not an identifier.
+    pub(crate) series: bool,
+    /// This field is `true` when a field of the column holds numbers or
+    /// times. The column then puts its largest value first. The module
+    /// `order` states the rule.
+    pub(crate) largest_first: bool,
+}
+
+/// The columns of a top panel, and the field of each column in each frame.
+///
+/// The second value holds one list for each frame. A frame that holds no
+/// field of a header holds `None` in the place of that header, and the first
+/// field of a header wins.
+pub(crate) type Columns<'f> = (Vec<Header>, Vec<Vec<Option<&'f Field>>>);
+
+/// Returns the columns of a top panel, in the order in which the headers
+/// first appear.
+///
+/// A column of one frame joins the column of another frame that shows the
+/// same header.
+pub(crate) fn columns_of(frames: &[Frame]) -> Columns<'_> {
+    let mut headers: Vec<Header> = Vec::new();
+    let mut lookup: Vec<Vec<Option<&Field>>> = Vec::with_capacity(frames.len());
+    for frame in frames {
+        let mut fields: Vec<Option<&Field>> = vec![None; headers.len()];
+        for field in &frame.fields {
+            let text = plain(&field.display_name());
+            let index = match headers.iter().position(|h| h.text == text) {
+                Some(index) => index,
+                None => {
+                    headers.push(Header {
+                        text,
+                        numbers: false,
+                        series: false,
+                        largest_first: false,
+                    });
+                    fields.push(None);
+                    headers.len() - 1
+                }
+            };
+            headers[index].numbers |= matches!(field.values, Values::F64(_));
+            headers[index].series |= field.is_numeric();
+            headers[index].largest_first |= largest_value_first(&field.values);
+            if fields[index].is_none() {
+                fields[index] = Some(field);
+            }
+        }
+        lookup.push(fields);
+    }
+    // A frame that came before a new header holds no field of that header.
+    for fields in &mut lookup {
+        fields.resize(headers.len(), None);
+    }
+    (headers, lookup)
+}
+
+/// Returns the column of the dashboard, which is the column that `sort`
+/// names, or the first series when `sort` is `None`.
+///
+/// The panel draws its settings in this column. The function returns `None`
+/// when the frames hold no series and `sort` is `None`.
+///
+/// # Errors
+///
+/// The function returns the text of an error when `sort` names a header that
+/// no column shows.
+pub(crate) fn home_column(headers: &[Header], sort: Option<&str>) -> Result<Option<usize>, String> {
+    match sort {
+        Some(name) => match headers.iter().position(|h| h.text == name) {
+            Some(index) => Ok(Some(index)),
+            None => Err(format!("No column shows the header {name:?}.")),
+        },
+        None => Ok(headers.iter().position(|h| h.series)),
     }
 }
 
@@ -62,9 +130,16 @@ fn largest_first(a: Option<f64>, b: Option<f64>) -> Ordering {
 ///
 /// The function builds one column for each header that a field of the frames
 /// shows, in the order in which the headers first appear. It puts the rows of
-/// every frame into one list, and it puts that list in order by the column
-/// that `sort` names. A frame that holds no field for a header shows the
-/// symbol of a value that is not there in that column.
+/// every frame into one list, and it puts that list in order by one column. A
+/// frame that holds no field for a header shows the symbol of a value that is
+/// not there in that column.
+///
+/// The column that `sort` names is the column of the dashboard. The first
+/// series is the column of the dashboard when `sort` is `None`. The settings
+/// of the panel describe that column. A person can choose another column with
+/// a key, and `chosen` then names it. That column gives the order, and the
+/// settings of the panel stay with the column of the dashboard. A `chosen`
+/// header that no column shows has no effect.
 ///
 /// The `limit` argument states how many rows the panel can show. The function
 /// builds the first `limit` rows only, and it counts the rest.
@@ -76,10 +151,12 @@ fn largest_first(a: Option<f64>, b: Option<f64>) -> Ordering {
 /// # Errors
 ///
 /// The function returns the text of an error when `sort` names a header that
-/// no column of numbers shows.
+/// no column shows.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn rank(
     frames: &[Frame],
     sort: Option<&str>,
+    chosen: Option<&str>,
     options: &PanelOptions<'_>,
     theme: &Theme,
     limit: usize,
@@ -90,69 +167,34 @@ pub(crate) fn rank(
         return Ok(None);
     }
 
-    // The header of each column, whether a field of that column holds numbers,
-    // and whether a field of that column is a series. An identifier holds
-    // numbers, so it stands at the right. It is not a series, so it never
-    // gives the order.
-    let mut headers: Vec<(String, bool, bool)> = Vec::new();
-    // For each frame, the field of each column. A frame that holds no such
-    // field holds `None`, and the first field of a header wins.
-    let mut lookup: Vec<Vec<Option<&Field>>> = Vec::with_capacity(frames.len());
-    for frame in frames {
-        let mut fields: Vec<Option<&Field>> = vec![None; headers.len()];
-        for field in &frame.fields {
-            let header = plain(&field.display_name());
-            let index = match headers.iter().position(|(h, _, _)| *h == header) {
-                Some(index) => index,
-                None => {
-                    headers.push((header, false, false));
-                    fields.push(None);
-                    headers.len() - 1
-                }
-            };
-            headers[index].1 |= matches!(field.values, Values::F64(_));
-            headers[index].2 |= field.is_numeric();
-            if fields[index].is_none() {
-                fields[index] = Some(field);
-            }
-        }
-        lookup.push(fields);
-    }
-    // A frame that came before a new header holds no field of that header.
-    for fields in &mut lookup {
-        fields.resize(headers.len(), None);
-    }
+    let (headers, lookup) = columns_of(frames);
+    let home = home_column(&headers, sort)?;
+    let key = chosen
+        .and_then(|name| headers.iter().position(|h| h.text == name))
+        .or(home);
+    let direction = key.is_some_and(|k| headers[k].largest_first);
 
-    let key = match sort {
-        Some(name) => {
-            let found = headers
-                .iter()
-                .position(|(header, _, series)| *series && header == name);
-            match found {
-                Some(index) => Some(index),
-                None => return Err(format!("No column of numbers shows the header {name:?}.")),
-            }
-        }
-        None => headers.iter().position(|(_, _, series)| *series),
-    };
-
-    // One place for each row: the index of the frame, and the row inside it.
-    let mut places: Vec<(Option<f64>, usize, usize)> = Vec::with_capacity(total);
+    // One place for each row: the key, the index of the frame, and the row
+    // inside it.
+    let mut places: Vec<(SortKey<'_>, usize, usize)> = Vec::with_capacity(total);
     for (index, frame) in frames.iter().enumerate() {
         for row in 0..frame.len() {
-            let value = key.and_then(|k| number(lookup[index][k], row));
+            let value = match key {
+                Some(k) => key_of(lookup[index][k], row, direction),
+                None => SortKey::Missing,
+            };
             places.push((value, index, row));
         }
     }
-    // `sort_by` is a stable sort. Two rows that hold the same number therefore
+    // `sort_by` is a stable sort. Two rows that hold the same value therefore
     // keep the order of the data, and a list that refreshes stays calm.
-    places.sort_by(|a, b| largest_first(a.0, b.0));
+    places.sort_by(|a, b| compare(&a.0, &b.0));
 
     let shown = total.min(limit);
     // The scale, the short form, and the form in bits describe a count of
     // bytes, and a column of another unit ignores all three. They therefore
     // reach every column. The gradient and its range describe one column, as
-    // the unit does, so they stay with the column that gives the order.
+    // the unit does, so they stay with the column of the dashboard.
     let plain_options = PanelOptions {
         scale: options.scale,
         short: options.short,
@@ -162,14 +204,18 @@ pub(crate) fn rank(
     let columns = headers
         .into_iter()
         .enumerate()
-        .map(|(column, (header, right, _))| {
-            let sorted = key == Some(column);
+        .map(|(column, header)| {
             // The unit and the decimal places of the panel describe the column
-            // that gives the order. Every other column keeps the settings of
-            // its data source.
-            let settings = if sorted { options } else { &plain_options };
+            // of the dashboard. Every other column keeps the settings of its
+            // data source. A key that moves the order leaves the settings
+            // where they are. ADR 0188 in docs/contributor/adr records why.
+            let settings = if home == Some(column) {
+                options
+            } else {
+                &plain_options
+            };
             Column {
-                header,
+                header: header.text,
                 entries: places[..shown]
                     .iter()
                     .map(|(_, frame, row)| match lookup[*frame][column] {
@@ -177,7 +223,7 @@ pub(crate) fn rank(
                         None => missing_entry(theme),
                     })
                     .collect(),
-                right,
+                right: header.numbers,
                 left: false,
                 // The first field of a header states whether a column of text
                 // stands at the right, as it states the width.
@@ -195,7 +241,9 @@ pub(crate) fn rank(
                     .iter()
                     .find_map(|fields| fields[column])
                     .map_or(1, |field| weight_of(&field.config)),
-                sorted,
+                sorted: key == Some(column),
+                sortable: true,
+                largest_first: header.largest_first,
             }
         })
         .collect();
@@ -216,6 +264,7 @@ mod tests {
     use ratatui_core::layout::Rect;
     use ratatui_core::style::{Color, Modifier};
     use ratatui_core::widgets::Widget;
+    use std::cmp::Ordering;
     use std::collections::BTreeMap;
     use thunderbox_core::{FieldConfig, Threshold, Values};
 
@@ -447,11 +496,11 @@ mod tests {
     fn the_panel_reports_a_sort_column_that_the_data_does_not_hold() {
         let theme = Theme::default();
         let f = processes();
-        for name in ["threads", "name"] {
+        for name in ["threads", "Name"] {
             let p = TopPanel::new("processes", PanelData::Frames(&f), &theme).sort_by(name);
             let out = text(&render(&p, 70, 8));
             assert!(
-                out.contains("No column of numbers shows the header"),
+                out.contains("No column shows the header"),
                 "The panel must name the fault. {name} {out}"
             );
             assert!(
@@ -829,6 +878,7 @@ mod tests {
         let ranked = rank(
             &f,
             Some("cpu"),
+            None,
             &PanelOptions::default(),
             &theme,
             3,
@@ -911,14 +961,15 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_returns_an_error_for_a_sort_column_that_is_an_identifier() {
+    fn a_sort_column_that_is_an_identifier_puts_the_largest_number_first() {
         let theme = Theme::default();
         let f = processes_with_identifiers();
         let p = TopPanel::new("processes", PanelData::Frames(&f), &theme).sort_by("pid");
-        let out = text(&render(&p, 70, 8));
-        assert!(
-            out.contains("No column of numbers shows the header"),
-            "{out}"
+        let buf = render(&p, 70, 8);
+        assert!(!text(&buf).contains("No column"), "{}", text(&buf));
+        assert_eq!(
+            names_in_order(&buf),
+            vec!["editor", "cargo", "shell", "init"]
         );
     }
 
@@ -954,9 +1005,10 @@ mod tests {
         let p = TopPanel::new("top", PanelData::Frames(&f), &theme);
         for w in [31_u16, 40, 50] {
             let header: Vec<char> = line(&render(&p, w, 8), 1).chars().collect();
-            assert_eq!(
-                header[usize::from(w) - 2],
-                'y',
+            // The header keeps one cell for the arrow of the order, so a
+            // narrow panel cuts it, and its full stop ends the text then.
+            assert!(
+                matches!(header[usize::from(w) - 2], 'y' | '.'),
                 "The header memory ends at the last inner cell. {header:?}"
             );
         }
@@ -1194,20 +1246,22 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_returns_an_error_for_a_sort_column_that_holds_text() {
+    fn a_sort_column_that_holds_text_puts_the_text_from_a_to_z() {
         let theme = Theme::default();
         let f = processes_with_users(&["root", "build"]);
         let by_user = TopPanel::new("processes", PanelData::Frames(&f), &theme).sort_by("user");
         let out = text(&render(&by_user, 70, 8));
+        assert!(!out.contains("No column"), "{out}");
+        let lines: Vec<&str> = out.lines().collect();
         assert!(
-            out.contains("No column of numbers shows the header"),
-            "A column of text never gives the order. {out}"
+            lines[2].contains("build") && lines[3].contains("root"),
+            "The text build comes before the text root. {out}"
         );
         let by_default = TopPanel::new("processes", PanelData::Frames(&f), &theme);
-        let out = text(&render(&by_default, 70, 8));
+        let header = line(&render(&by_default, 70, 8), 1);
         assert!(
-            !out.contains("No column of numbers"),
-            "A panel that names no column takes the column cpu. {out}"
+            header.contains("\u{25bc}cpu"),
+            "A panel that names no column takes the column cpu. {header}"
         );
     }
 

@@ -192,7 +192,7 @@ dashboard:
 
 The program reads a key when a person presses it. Two parts of the code bind the
 keys. The program binds most keys itself. The crate `thunderbox-dashboard` binds
-four keys, and it uses them inside the dashboard. It also takes every key
+eight keys, and it uses them inside the dashboard. It also takes every key
 while the menu of the groups is open.
 
 ### The keys that the program binds
@@ -243,6 +243,8 @@ The type `DashboardView` of the crate `thunderbox-dashboard` uses these keys:
 | `Shift+Tab` | Select the panel before. This key also skips each hidden panel. |
 | `m` | Change the marker of the dashboard, which is the glyph that a chart draws a point with. The key selects braille, octant, half block, block, line, and heavy line, in that order. Braille then follows heavy line. The program starts with the marker that the field `marker` of the dashboard file states, or with braille. A time series panel that states its own `marker` keeps it. |
 | `Enter` | Open the menu of the groups of the selected panel, when that panel states `group_by`. On the full screen, open the menu of the panel on the screen. The section [Menu of the groups](#menu-of-the-groups) states its keys. |
+| `,`, `<` | Put the rows of the selected table panel or top panel in order by the sortable column at the left of the column that gives the order now. On the full screen, act on the panel on the screen. The section [Rules of the keys of the sort](#rules-of-the-keys-of-the-sort) states the rules. |
+| `.`, `>` | Put the rows of the selected table panel or top panel in order by the sortable column at the right of the column that gives the order now. On the full screen, act on the panel on the screen. |
 
 The border of the selected panel is cyan. The guide
 [Change the glyph of a chart](../how-to/change-the-glyph-of-a-chart.md)
@@ -251,6 +253,28 @@ describes each glyph.
 On the full screen, the program passes `Tab` and `Shift+Tab` to
 `full_screen_key` first, and that function takes them. The type
 `DashboardView` therefore reads neither key on the full screen.
+
+### Rules of the keys of the sort
+
+- The keys act only on a table panel or a top panel. With any other panel
+  selected, the keys do nothing.
+- The keys `<` and `>` need the shift key on most keyboards. They do what the
+  keys `,` and `.` do.
+- A column of numbers puts its largest number first, and a time column puts
+  its newest time first. A column of text puts its text in the order from A
+  to Z.
+  No key changes the direction of a column.
+- On a top panel, the key `.` on the last sortable column selects the first,
+  and the key `,` on the first selects the last. A table panel also holds the
+  order of the data. The key reaches that order after the last sortable column
+  and before the first.
+- The field `sortable` of a panel names the columns that the keys select. The
+  field `sortable = []` turns the keys off for that panel.
+- The program keeps the order of each panel in memory. The keys `0` and `r`
+  keep it, and the program never writes it to the dashboard file.
+- The pages [Table panel](panels/table.md#keys-of-the-sort) and
+  [Top panel](panels/top.md#keys-of-the-sort) state the order of each kind of
+  column, and the arrow beside the header.
 
 ### Rules of the keys of the time range
 
@@ -635,19 +659,32 @@ rule.
   also fit. The list and the hint need 92 columns. The list and the hints
   `enter fold` and `enter group` need 104 columns.
 - The row adds the hint `z full screen` after the list of the keys, and after
-  the hints `enter fold` and `enter group` when they show. Two spaces stand
+  the hints `enter fold`, `enter group`, and `,. sort` when they show. Two spaces stand
   before the hint. The longer row must also fit. The list and the hint need 94
   columns. The list and the hints `enter fold` and `z full screen` need 106
   columns. With the hint `enter group` as well, they need 119 columns.
-- Each hint is longer than the hint before it. A row that is too narrow for one
-  hint is therefore too narrow for each later hint.
+- The row adds the hint `,. sort` while the selected panel is a table panel or
+  a top panel that takes the keys of the sort. The hint follows the list of
+  the keys, and the hint `enter fold` when that hint shows. Two spaces stand
+  before the hint. The longer row must also fit. The list and the hint need 88
+  columns. The list and the hints `enter fold` and `,. sort` need 100
+  columns. The list and the hints `,. sort` and `z full screen` need 103
+  columns, and with the hint `enter fold` as well, they need 115 columns. A
+  panel that states `group_by` is a time series panel, so the hints
+  `enter group` and `,. sort` never show together.
+- The hints `enter fold`, `enter group`, and `z full screen` are each longer
+  than the hint before it. A row that is too narrow for one of them is
+  therefore too narrow for each later one. The hint `,. sort` is shorter than
+  the hint `enter fold`. A row of 88 to 90 columns can therefore show
+  `,. sort` without `enter fold`.
 - On the full screen, the row adds neither `enter fold` nor `z full screen`.
   The list of the keys starts with `esc back`, and it holds 85 characters. A
   terminal of 80 columns therefore cuts the end of that list when the list is
   the only text of the row. Beside a sentence, the list gives way as a whole,
   as the list of the dashboard does. A panel on the full screen that states
   `group_by` adds the hint `enter group` after that list. The two need 98
-  columns.
+  columns. A table panel or a top panel on the full screen adds the hint
+  `,. sort` after that list, and the two need 94 columns.
 - While the menu of the groups is open, the row adds no hint.
 
 ### Held window on a local clock

@@ -20,6 +20,7 @@ fn facts(row_panel: bool, full_screen: bool, groups: bool, menu: bool) -> Status
         row_panel,
         full_screen,
         groups,
+        sorts: false,
         menu,
         footprint: "",
     }

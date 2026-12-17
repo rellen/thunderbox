@@ -28,7 +28,9 @@ use ratatui_widgets::block::Block;
 use ratatui_widgets::table::{Cell, Row, Table};
 use thunderbox_core::{Field, Frame, Values};
 
+use crate::order::{SortKey, compare, key_of, largest_first};
 use crate::panel::clip;
+use crate::sheet_panel::Selected;
 use crate::smallchart::bounds_of;
 use crate::{ClockZone, MISSING, NumberFormat, PanelOptions, Theme};
 
@@ -99,11 +101,23 @@ pub(crate) struct Column {
     pub(crate) flex: usize,
     /// This field is `true` for the column that puts the rows in order.
     ///
-    /// The top panel sets this field, and [`draw_sheet`] then draws a line
-    /// under the header of that column. A reader therefore sees which column
-    /// gives the order. The table panel keeps the order of the data, so it
-    /// sets the field on no column.
+    /// [`draw_sheet`] then draws a line under the header of that column, and
+    /// an arrow beside it. A reader therefore sees which column gives the
+    /// order. The table panel keeps the order of the data until a person
+    /// presses a key of the sort. Until then, it sets the field on no column.
     pub(crate) sorted: bool,
+    /// This field is `true` for a column that a key of the sort can select.
+    ///
+    /// The header of such a column keeps one cell for the arrow, and the
+    /// header of the column that gives the order keeps it too. The cell stays
+    /// empty while the column gives no order. No header therefore moves when
+    /// the order moves to another column. ADR 0188 in `docs/contributor/adr`
+    /// records the rule.
+    pub(crate) sortable: bool,
+    /// This field is `true` for a column that puts its largest value first.
+    /// The arrow is then `▼`. A column that puts its text in the order from A to Z
+    /// draws `▲`. The module `order` states the direction of each column.
+    pub(crate) largest_first: bool,
 }
 
 /// Returns the weight that a column states for its share of the free room.
@@ -183,6 +197,20 @@ impl Sheet {
     pub(crate) fn keep_left(&mut self, headers: &[String]) {
         for column in &mut self.columns {
             column.left = headers.contains(&column.header);
+        }
+    }
+}
+
+impl Sheet {
+    /// Marks each column that a key of the sort can select.
+    ///
+    /// The value `None` marks every column. A list marks each column whose
+    /// header the list holds, and an empty list marks no column. The panel
+    /// compares each name with the text that the header shows, as
+    /// [`Sheet::keep_left`] does.
+    pub(crate) fn mark_sortable(&mut self, headers: Option<&[String]>) {
+        for column in &mut self.columns {
+            column.sortable = headers.is_none_or(|list| list.contains(&column.header));
         }
     }
 }
@@ -359,13 +387,61 @@ pub(crate) fn entry(
     }
 }
 
+/// Returns the header of each column of a table panel, in the order of the
+/// frames and then of the fields.
+///
+/// The header of a column is the display name of the field. The function puts
+/// the name of the frame and a full stop in front of that name when more than
+/// one frame holds a column. Two fields that carry the same name therefore
+/// stay apart.
+pub(crate) fn headers_of(frames: &[Frame]) -> Vec<String> {
+    let named = frames.iter().filter(|f| !f.fields.is_empty()).count() > 1;
+    frames
+        .iter()
+        .flat_map(|frame| {
+            frame
+                .fields
+                .iter()
+                .map(move |field| header_of(frame, field, named))
+        })
+        .collect()
+}
+
+/// Returns the header of one field of a table panel. [`headers_of`] states
+/// the rule.
+fn header_of(frame: &Frame, field: &Field, named: bool) -> String {
+    let name = field.display_name();
+    let header = match &frame.name {
+        Some(frame_name) if named => format!("{frame_name}.{name}"),
+        _ => name,
+    };
+    plain(&header)
+}
+
+/// The rows of a table panel, in the order that the panel draws them.
+enum Rows<'f> {
+    /// The order of the data, from this row of the sheet.
+    Data(usize),
+    /// The order of one column. Each item holds the key of the row and the
+    /// row of the sheet.
+    Sorted(Vec<(SortKey<'f>, usize)>),
+}
+
+impl Rows<'_> {
+    /// Returns the row of the sheet that the panel draws at the place `n`.
+    fn at(&self, n: usize) -> usize {
+        match self {
+            Self::Data(first) => first + n,
+            Self::Sorted(places) => places[n].1,
+        }
+    }
+}
+
 /// Returns the table that the panel draws.
 ///
 /// The function builds one column for each field of each frame, in the order of
-/// the frames and then of the fields. The header of a column is the display
-/// name of the field. The function puts the name of the frame and a full stop
-/// in front of that name when more than one frame holds a column. Two fields
-/// that carry the same name therefore stay apart.
+/// the frames and then of the fields. [`headers_of`] states the header of each
+/// column.
 ///
 /// The longest frame states the number of rows. The function puts the last row
 /// of each frame at the bottom. A frame that holds fewer rows therefore shows
@@ -374,56 +450,100 @@ pub(crate) fn entry(
 /// the row that it holds. The other columns of that frame describe the same
 /// rows, so the column must not move.
 ///
-/// The `limit` argument states how many rows the panel can show. The function
-/// builds the last `limit` rows only, and it keeps them in the order of the
-/// data.
+/// The `limit` argument states how many rows the panel can show. With no
+/// `sort`, the function builds the last `limit` rows only, and it keeps them in
+/// the order of the data. It drops the oldest rows and counts none of them.
+///
+/// The argument `sort` names the header of the column that a person chose with
+/// a key. The function then puts the rows of the sheet in order by that
+/// column, as the module `order` states. It builds the first `limit` rows of
+/// that order, and it counts the rest. A header that no column shows has no
+/// effect. ADR 0188 in `docs/contributor/adr` records the rule.
 ///
 /// The function returns `None` when the frames hold no column, or when every
 /// column holds no row. The panel then reports that it holds no data.
 pub(crate) fn collect(
     frames: &[Frame],
+    sort: Option<&str>,
     options: &PanelOptions<'_>,
     theme: &Theme,
     limit: usize,
     clock: ClockZone<'_>,
-) -> Option<Sheet> {
+) -> Option<Selected> {
     let total = frames.iter().map(Frame::len).max().unwrap_or(0);
     if total == 0 {
         return None;
     }
     let rows = total.min(limit);
-    let first = total - rows;
     let named = frames.iter().filter(|f| !f.fields.is_empty()).count() > 1;
 
-    let mut columns = Vec::new();
-    for frame in frames {
-        // The frame ends at the last row of the panel. A frame that holds fewer
-        // rows therefore starts later than the longest frame.
-        let offset = total.saturating_sub(frame.len());
-        for field in &frame.fields {
-            let name = field.display_name();
-            let header = match &frame.name {
-                Some(frame_name) if named => format!("{frame_name}.{name}"),
-                _ => name,
-            };
-            columns.push(Column {
-                header: plain(&header),
-                entries: (first..total)
-                    .map(|row| match row.checked_sub(offset) {
-                        Some(index) => entry(field, index, options, theme, clock),
-                        None => missing_entry(theme),
-                    })
-                    .collect(),
-                right: matches!(field.values, Values::F64(_)),
-                left: false,
-                align_right: field.config.align_right,
-                width: field.config.width.map(|w| usize::from(w).max(1)),
-                flex: weight_of(&field.config),
-                sorted: false,
-            });
+    // The field of each column, the offset of its frame, and its header. The
+    // frame ends at the last row of the panel. A frame that holds fewer rows
+    // therefore starts later than the longest frame. The function walks the
+    // fields again for each use, so the order of the data keeps no list of
+    // them. ADR 0176 in docs/contributor/adr holds the count of the
+    // allocations of a frame.
+    let fields = || {
+        frames.iter().flat_map(move |frame| {
+            let offset = total.saturating_sub(frame.len());
+            frame
+                .fields
+                .iter()
+                .map(move |field| (field, offset, header_of(frame, field, named)))
+        })
+    };
+    let key = sort.and_then(|name| fields().position(|(.., header)| header == name));
+    let key_field = key.and_then(|k| fields().nth(k));
+
+    let order = match key_field {
+        None => Rows::Data(total - rows),
+        Some((field, offset, _)) => {
+            let direction = largest_first(&field.values);
+            let mut places: Vec<(SortKey<'_>, usize)> = (0..total)
+                .map(|row| {
+                    let value = match row.checked_sub(offset) {
+                        Some(index) => key_of(Some(field), index, direction),
+                        None => SortKey::Missing,
+                    };
+                    (value, row)
+                })
+                .collect();
+            // `sort_by` is a stable sort, so two rows that hold the same value
+            // keep the order of the data.
+            places.sort_by(|a, b| compare(&a.0, &b.0));
+            places.truncate(rows);
+            Rows::Sorted(places)
         }
-    }
-    Some(Sheet { columns, rows })
+    };
+
+    let columns = fields()
+        .enumerate()
+        .map(|(index, (field, offset, header))| Column {
+            header,
+            entries: (0..rows)
+                .map(|n| match order.at(n).checked_sub(offset) {
+                    Some(row) => entry(field, row, options, theme, clock),
+                    None => missing_entry(theme),
+                })
+                .collect(),
+            right: matches!(field.values, Values::F64(_)),
+            left: false,
+            align_right: field.config.align_right,
+            width: field.config.width.map(|w| usize::from(w).max(1)),
+            flex: weight_of(&field.config),
+            sorted: key == Some(index),
+            sortable: true,
+            largest_first: largest_first(&field.values),
+        })
+        .collect();
+    let dropped = match order {
+        Rows::Data(_) => 0,
+        Rows::Sorted(_) => total - rows,
+    };
+    Some(Selected {
+        sheet: Sheet { columns, rows },
+        dropped,
+    })
 }
 
 /// Returns the width of each column that shares `room` cells, in the ratio of
@@ -464,6 +584,49 @@ fn cell(text: String, style: Style, right: bool) -> Cell<'static> {
         Alignment::Left
     };
     Cell::new(Line::from(Span::styled(text, style)).alignment(alignment))
+}
+
+/// The arrow beside the header of a column that puts its largest value first.
+pub(crate) const DESCENDING: &str = "\u{25bc}";
+
+/// The arrow beside the header of a column that puts its text in the order from
+/// A to Z.
+pub(crate) const ASCENDING: &str = "\u{25b2}";
+
+/// Returns the cell of the header of one column, in a column of `width` cells.
+///
+/// The header of the column that gives the order carries a line under its
+/// text. A column that a key of the sort can select, and the column that gives
+/// the order, keep one cell for an arrow. The text then takes one cell fewer.
+/// The arrow is [`DESCENDING`] for a column that puts its largest value first,
+/// and [`ASCENDING`] for a column of text. The cell holds a space while the
+/// column gives no order. The cell stands at the side of the text that faces
+/// the middle of the column: after a text at the left, and before a text at
+/// the right. The text therefore keeps its cells when the order moves, and a
+/// header at the right still ends at the last digit of its numbers. ADR 0188
+/// in `docs/contributor/adr` records the rule.
+fn header_cell(column: &Column, width: usize, theme: &Theme, right: bool) -> Cell<'static> {
+    let style = if column.sorted {
+        theme.header.add_modifier(Modifier::UNDERLINED)
+    } else {
+        theme.header
+    };
+    if !column.sortable && !column.sorted {
+        return cell(clip_cells(&column.header, width), style, right);
+    }
+    let text = Span::styled(clip_cells(&column.header, width.saturating_sub(1)), style);
+    let mark = match (column.sorted, column.largest_first) {
+        (true, true) => DESCENDING,
+        (true, false) => ASCENDING,
+        (false, _) => " ",
+    };
+    let mark = Span::styled(mark, theme.header);
+    let (spans, alignment) = if right {
+        (vec![mark, text], Alignment::Right)
+    } else {
+        (vec![text, mark], Alignment::Left)
+    };
+    Cell::new(Line::from(spans).alignment(alignment))
 }
 
 /// Returns the text of one cell, in a column of `width` cells.
@@ -836,15 +999,7 @@ pub(crate) fn draw_sheet(
 
     let header = Row::new(
         columns()
-            .map(|(width, column)| {
-                let text = clip_cells(&column.header, *width);
-                let style = if column.sorted {
-                    theme.header.add_modifier(Modifier::UNDERLINED)
-                } else {
-                    theme.header
-                };
-                cell(text, style, at_right(column))
-            })
+            .map(|(width, column)| header_cell(column, *width, theme, at_right(column)))
             .collect::<Vec<Cell<'_>>>(),
     )
     .style(theme.header);
@@ -1280,8 +1435,10 @@ mod tests {
             .collect();
         let f = vec![Frame::new(fields)];
         let p = TablePanel::new("CPU", PanelData::Frames(&f), &theme);
+        // Two columns of 4 cells fit. Each header keeps one cell for the
+        // arrow of the order, so its text takes 3 cells.
         let out = text(&render(&p, 14, 4));
-        assert!(out.contains("col"), "The first column must stay. {out}");
+        assert!(out.contains("co."), "The first column must stay. {out}");
         assert!(
             !out.contains("column7"),
             "The last column has no room. {out}"
@@ -1416,9 +1573,11 @@ mod tests {
             vec![Some(1.0)],
         )])];
         let p = TablePanel::new("CPU", PanelData::Frames(&f), &theme);
+        // The column takes the 10 cells inside the border. The header keeps
+        // one cell for the arrow of the order, so its text takes 9 cells.
         let out = text(&render(&p, 12, 4));
         assert!(
-            out.contains("a_very_lo."),
+            out.contains("a_very_l."),
             "The panel must mark the name that it cut. {out}"
         );
     }
@@ -1540,9 +1699,9 @@ mod tests {
     fn collect_returns_none_for_frames_that_hold_no_row() {
         let theme = Theme::default();
         let options = PanelOptions::default();
-        assert!(collect(&[], &options, &theme, 10, ClockZone::Utc).is_none());
+        assert!(collect(&[], None, &options, &theme, 10, ClockZone::Utc).is_none());
         let f = vec![Frame::new(vec![Field::f64("x", vec![])])];
-        assert!(collect(&f, &options, &theme, 10, ClockZone::Utc).is_none());
+        assert!(collect(&f, None, &options, &theme, 10, ClockZone::Utc).is_none());
     }
 
     #[test]
@@ -1550,8 +1709,9 @@ mod tests {
         let theme = Theme::default();
         let options = PanelOptions::default();
         let f = frames(vec![Some(1.0), Some(2.0), Some(3.0)]);
-        let sheet =
-            collect(&f, &options, &theme, 2, ClockZone::Utc).expect("The frames hold rows.");
+        let sheet = collect(&f, None, &options, &theme, 2, ClockZone::Utc)
+            .expect("The frames hold rows.")
+            .sheet;
         assert_eq!(sheet.rows, 2);
         assert_eq!(sheet.columns.len(), 2);
         assert_eq!(sheet.columns[1].entries[0].text, "2");
@@ -1563,8 +1723,9 @@ mod tests {
         let theme = Theme::default();
         let options = PanelOptions::default();
         let f = frames(vec![Some(1.0)]);
-        let sheet =
-            collect(&f, &options, &theme, 0, ClockZone::Utc).expect("The frames hold rows.");
+        let sheet = collect(&f, None, &options, &theme, 0, ClockZone::Utc)
+            .expect("The frames hold rows.")
+            .sheet;
         assert_eq!(sheet.rows, 0);
         assert_eq!(sheet.columns[0].entries.len(), 0);
     }
@@ -1956,7 +2117,10 @@ mod tests {
             .map(|i| Field::f64(format!("col{i}"), vec![Some(f64::from(i))]))
             .collect();
         let f = vec![Frame::new(fields)];
-        let p = TablePanel::new("T", PanelData::Frames(&f), &theme);
+        // A key of the sort can select no column, so no header keeps a cell
+        // for the arrow. Each header of four characters then fits its column.
+        let none: Vec<String> = Vec::new();
+        let p = TablePanel::new("T", PanelData::Frames(&f), &theme).sortable(&none);
         // The panel holds 22 inner cells. Four columns, one gap, and the note
         // `+4` need 19 + 1 + 2 = 22 cells.
         let out = text(&render(&p, 24, 4));

@@ -107,6 +107,10 @@ Keys:
     v         Select the next variable of the dashboard.
     ]         Take the choice that follows, on the variable that you selected.
     [         Take the choice before it, on the variable that you selected.
+    ,  <      Put the rows of the selected table panel or top panel in order
+              by the column at the left of the column that gives the order now.
+    .  >      Put the rows of the selected table panel or top panel in order
+              by the column at the right of the column that gives the order now.
     Enter     Collapse or expand the row panel that you selected. On a chart
               that shows groups of series, open the menu of the groups.
     Space     Collapse or expand the row panel that you selected, as Enter
@@ -125,6 +129,14 @@ Menu:
     menu, Enter shows the group under the cursor, and Esc closes the menu
     with no change. Every other key does nothing, and Ctrl+C still stops the
     program.
+
+Sort:
+    A column of numbers puts the largest number first, and a column of text
+    puts its text from A to Z. An arrow beside the header shows the order.
+    After its last column, a table panel returns to the order of the data,
+    and a top panel returns to its first column. The field sortable of a
+    panel lists the columns that the keys select. The program keeps the
+    order until it stops, and it never writes the dashboard file.
 ";
 
 /// The part of the sentence of a window that follows the clock behind, which
@@ -187,6 +199,18 @@ const FULL_SCREEN_KEY: &str = "z full screen";
 /// adds the hint only while it fits. [`with_group_key`] holds the rule, and
 /// ADR 0169 in `docs/contributor/adr` records it.
 const GROUP_KEY: &str = "enter group";
+
+/// The hint of the keys of the sort, which the status row can add.
+///
+/// The row adds the hint while the selected panel is a table panel or a top
+/// panel whose keys of the sort are on.
+/// The keys `,` and `.` move the order of the rows to the column at the left
+/// or at the right. The keys `<` and `>` do the same, so the hint names the
+/// two keys that need no shift key. The row adds this hint after
+/// [`ROW_KEY`], in the place of [`GROUP_KEY`], and before [`FULL_SCREEN_KEY`].
+/// It adds the hint only while it fits. [`with_sort_key`] holds the rule, and
+/// ADR 0188 in `docs/contributor/adr` records it.
+const SORT_KEY: &str = ",. sort";
 
 /// The list of the keys while the menu of the groups is open.
 ///
@@ -780,6 +804,7 @@ fn status_text(
         row_panel: false,
         full_screen: false,
         groups: false,
+        sorts: false,
         menu: false,
         footprint: "",
     };
@@ -837,13 +862,45 @@ fn with_group_key(text: String, groups: bool, width: u16) -> String {
     }
 }
 
+/// Adds the hint of the keys of the sort to the end of the status row.
+///
+/// The function adds [`SORT_KEY`] when three conditions hold:
+///
+/// - the panel that a key reaches is a table panel or a top panel whose keys
+///   of the sort are on, so `sorts` is `true`;
+/// - the row still ends with one of three texts: the list of the keys of the
+///   dashboard, that list and the hint of [`with_row_key`], or the list of
+///   the full screen;
+/// - the longer row fits the width.
+///
+/// The hint then reads as one more part of that list. It stands in the place
+/// of the hint of [`with_group_key`], because a panel of groups is a time
+/// series panel and never sorts. The hint is shorter than the hint of a row
+/// panel. A row that is too narrow for the hint of a row panel can therefore
+/// still hold this hint after the list of the keys. ADR 0188 in
+/// `docs/contributor/adr` records the rule.
+fn with_sort_key(text: String, sorts: bool, width: u16) -> String {
+    let after_the_keys = text.ends_with(KEYS)
+        || text.ends_with(&format!("{KEYS}  {ROW_KEY}"))
+        || text.ends_with(&full_screen_keys());
+    if !sorts || !after_the_keys {
+        return text;
+    }
+    let longer = format!("{text}  {SORT_KEY}");
+    if longer.chars().count() <= usize::from(width) {
+        longer
+    } else {
+        text
+    }
+}
+
 /// Adds the hint of the key of the full screen to the end of the status row.
 ///
 /// The function adds [`FULL_SCREEN_KEY`] when three conditions hold:
 ///
 /// - the screen shows every panel, so `full_screen` is `false`;
 /// - the row still ends with the list of the keys, or with the list and the
-///   hints of [`with_row_key`] and [`with_group_key`];
+///   hints of [`with_row_key`], [`with_group_key`], and [`with_sort_key`];
 /// - the longer row fits the width.
 ///
 /// The hint then reads as one more part of that list. It follows the hint of a
@@ -856,6 +913,8 @@ fn with_full_screen_key(text: String, full_screen: bool, width: u16) -> String {
         format!("{KEYS}  {ROW_KEY}"),
         format!("{KEYS}  {GROUP_KEY}"),
         format!("{KEYS}  {ROW_KEY}  {GROUP_KEY}"),
+        format!("{KEYS}  {SORT_KEY}"),
+        format!("{KEYS}  {ROW_KEY}  {SORT_KEY}"),
     ]
     .iter()
     .any(|list| text.ends_with(list.as_str()));
@@ -984,6 +1043,10 @@ struct StatusFacts<'a> {
     /// `true` while the panel that a key reaches holds groups of series. The
     /// row then adds the hint [`GROUP_KEY`] while it fits.
     groups: bool,
+    /// `true` while the panel that a key reaches is a table panel or a top
+    /// panel whose keys of the sort are on. The row then adds the hint
+    /// [`SORT_KEY`] while it fits.
+    sorts: bool,
     /// `true` while the menu of the groups is open. The list of the keys is
     /// then [`MENU_KEYS`], and the row shows no hint.
     menu: bool,
@@ -994,20 +1057,21 @@ struct StatusFacts<'a> {
 
 /// Returns the whole text of the status row for one width.
 ///
-/// The function writes the five parts of the row in the order of their rank:
+/// The function writes the six parts of the row in the order of their rank:
 ///
 /// 1. [`status_text_of`] writes each sentence and the list of the keys.
 /// 2. [`with_row_key`] adds the hint of the key of a row panel.
 /// 3. [`with_group_key`] adds the hint of the menu of the groups.
-/// 4. [`with_full_screen_key`] adds the hint of the key of the full screen.
-/// 5. [`with_footprint`] adds the footprint of the program at the right end,
+/// 4. [`with_sort_key`] adds the hint of the keys of the sort.
+/// 5. [`with_full_screen_key`] adds the hint of the key of the full screen.
+/// 6. [`with_footprint`] adds the footprint of the program at the right end,
 ///    in its whole form or in its short form.
 ///
 /// Each step reads the whole width of the row. The status text therefore takes
 /// the form that it takes with no footprint, and the footprint gets only the
-/// room that stays. The three hints come before the footprint, so they take
-/// their room first as well. ADR 0127, ADR 0133, ADR 0139, and ADR 0169 in
-/// `docs/contributor/adr` record the rule. The function draws nothing. The
+/// room that stays. The four hints come before the footprint, so they take
+/// their room first as well. ADR 0127, ADR 0133, ADR 0139, ADR 0169, and ADR
+/// 0188 in `docs/contributor/adr` record the rule. The function draws nothing. The
 /// caller draws the text.
 fn status_row(facts: &StatusFacts<'_>, width: u16) -> String {
     let text = status_text_of(facts, width);
@@ -1016,6 +1080,7 @@ fn status_row(facts: &StatusFacts<'_>, width: u16) -> String {
     // text of the list of the full screen.
     let text = with_row_key(text, facts.row_panel && !facts.full_screen, width);
     let text = with_group_key(text, facts.groups, width);
+    let text = with_sort_key(text, facts.sorts, width);
     let text = with_full_screen_key(text, facts.full_screen, width);
     with_footprint(text, facts.footprint, width)
 }
@@ -2332,6 +2397,7 @@ fn draw_frame(
                 row_panel: has_rows,
                 full_screen: snapshot.full_screen.is_some(),
                 groups: view.selection_has_groups(dashboard, snapshot),
+                sorts: view.selection_sorts(dashboard, snapshot),
                 menu: view.menu_is_open(),
                 footprint: &rows.footprint,
             },
@@ -2494,6 +2560,10 @@ async fn draw_loop(
 #[cfg(test)]
 #[path = "group_tests.rs"]
 mod group_tests;
+
+#[cfg(test)]
+#[path = "sort_tests.rs"]
+mod sort_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3683,6 +3753,7 @@ mod tests {
             row_panel: false,
             full_screen: false,
             groups: false,
+            sorts: false,
             menu: false,
             footprint: "",
         }
@@ -6796,6 +6867,7 @@ mod footprint_tests {
             row_panel: false,
             full_screen: false,
             groups: false,
+            sorts: false,
             menu: false,
             footprint: FOOTPRINT,
         }
@@ -7328,6 +7400,7 @@ mod full_screen_row_tests {
             row_panel,
             full_screen,
             groups: false,
+            sorts: false,
             menu: false,
             footprint,
         }
@@ -7499,6 +7572,7 @@ mod full_screen_row_tests {
                 &StatusFacts {
                     full_screen: false,
                     groups: false,
+                    sorts: false,
                     menu: false,
                     ..error
                 },

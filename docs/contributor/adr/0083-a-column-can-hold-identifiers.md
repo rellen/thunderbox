@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0188](0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md) replaces the rule for the order of a top panel by an identifier. |
 | Recorded | 2026-11-27 |
 | Source | [ADR 0049](0049-the-number-of-a-process-is-text.md) |
 | Code | `crates/thunderbox-core/src/frame.rs`, `crates/thunderbox-widgets/src/panel.rs`, `crates/thunderbox-widgets/src/top.rs`, `crates/thunderbox-source-sysinfo/src/process.rs` |

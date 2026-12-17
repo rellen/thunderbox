@@ -14,6 +14,12 @@
 //! A type parameter marks the rule, so a method that only one rule can use
 //! exists for that rule alone. ADR 0174 in `docs/contributor/adr` records the
 //! decision.
+//!
+//! A person can put the rows of either panel in order by another column with
+//! a key. The program keeps the choice, and it gives the choice to
+//! [`SheetPanel::choose_sort`]. [`SheetPanel::order_after`] returns the order
+//! that the next key chooses. ADR 0188 in `docs/contributor/adr` records the
+//! rules.
 
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
@@ -23,9 +29,10 @@ use ratatui_core::layout::Rect;
 use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
 
+use crate::order::{RowOrder, SortStep, step_from};
 use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
-use crate::table::{Counted, Sheet, collect, draw_sheet, dropped_text};
-use crate::top::rank;
+use crate::table::{Counted, Sheet, collect, draw_sheet, dropped_text, headers_of};
+use crate::top::{columns_of, home_column, rank};
 use crate::{ClockZone, PanelData, PanelOptions, Theme, draws_a_panel};
 
 /// The rows that a row rule selects, and the count of the rows that it drops.
@@ -51,11 +58,18 @@ pub struct Ranked;
 /// The row rule of a panel.
 #[derive(Debug, Clone, Copy)]
 enum Rule<'a> {
-    /// Keep the order of the data, and show the last rows that fit.
-    Recent,
+    /// Keep the order of the data, and show the last rows that fit. A person
+    /// can choose a column with a key, and `chosen` then names it. The rows
+    /// then follow the order of that column, and the panel shows the first
+    /// rows that fit.
+    Recent { chosen: Option<&'a str> },
     /// Put the rows in order by the column that `sort` names, or by the first
-    /// column of numbers when `sort` is `None`.
-    Largest { sort: Option<&'a str> },
+    /// series when `sort` is `None`. A column that a person chose with a key
+    /// wins over both, and `chosen` names it.
+    Largest {
+        sort: Option<&'a str>,
+        chosen: Option<&'a str>,
+    },
 }
 
 /// A panel that draws a sheet, which is a list of rows and columns.
@@ -80,6 +94,9 @@ pub struct SheetPanel<'a, K> {
     left: &'a [String],
     /// The number of cells of each column that the dashboard file names.
     widths: Option<&'a BTreeMap<String, u16>>,
+    /// The headers of the columns that a key of the sort can select. The
+    /// value `None` gives every column.
+    sortable: Option<&'a [String]>,
     /// The border changes colour when a person selects the panel.
     focused: bool,
     /// The clock that writes each cell of a time column.
@@ -142,6 +159,7 @@ impl<'a, K> SheetPanel<'a, K> {
             rule,
             left: &[],
             widths: None,
+            sortable: None,
             focused: false,
             clock: ClockZone::Utc,
             kind: PhantomData,
@@ -152,7 +170,7 @@ impl<'a, K> SheetPanel<'a, K> {
 impl<'a> SheetPanel<'a, Recent> {
     /// Returns a panel that uses the default settings.
     pub fn new(title: &'a str, data: PanelData<'a>, theme: &'a Theme) -> Self {
-        Self::with_rule(title, data, theme, Rule::Recent)
+        Self::with_rule(title, data, theme, Rule::Recent { chosen: None })
     }
 }
 
@@ -160,25 +178,131 @@ impl<'a> SheetPanel<'a, Ranked> {
     /// Returns a panel that puts its rows in order by its first column of
     /// numbers.
     pub fn new(title: &'a str, data: PanelData<'a>, theme: &'a Theme) -> Self {
-        Self::with_rule(title, data, theme, Rule::Largest { sort: None })
+        Self::with_rule(
+            title,
+            data,
+            theme,
+            Rule::Largest {
+                sort: None,
+                chosen: None,
+            },
+        )
     }
 
-    /// Sets the column that puts the rows in order.
+    /// Sets the column that puts the rows in order, which is the column of
+    /// the dashboard.
     ///
-    /// The name is the text that the header of the column shows. The panel
-    /// puts the row that holds the largest number of that column first. Two
-    /// rows that hold the same number keep the order of the data. A row that
-    /// holds no number in that column comes last.
+    /// The name is the text that the header of the column shows. A column of
+    /// numbers puts the row that holds the largest number first. A time
+    /// column puts the newest time first. Every other column puts its text in
+    /// the order from A to Z, by the Unicode code points. Two rows that hold the
+    /// same value keep the order of the data. A row that holds no value in
+    /// that column comes last.
     ///
-    /// The panel draws an error in place of the rows when no column of numbers
-    /// shows this header.
+    /// The settings of [`SheetPanel::options`] describe this column, also
+    /// while a key gives the order to another column.
+    ///
+    /// The panel draws an error in place of the rows when no column shows this
+    /// header.
     pub fn sort_by(mut self, column: &'a str) -> Self {
-        self.rule = Rule::Largest { sort: Some(column) };
+        if let Rule::Largest { chosen, .. } = self.rule {
+            self.rule = Rule::Largest {
+                sort: Some(column),
+                chosen,
+            };
+        }
         self
     }
 }
 
 impl<'a, K> SheetPanel<'a, K> {
+    /// Sets the column that a person chose with a key of the sort.
+    ///
+    /// The name is the text that the header of the column shows. The rows
+    /// follow the order of this column, with the rule of
+    /// [`TopPanel::sort_by`]. The panel shows the first rows that fit, and a
+    /// note at the right of the bottom border counts the rest. The table
+    /// panel then leaves the order of the data. A name that no column shows
+    /// has no effect: the table panel keeps the order of the data, and the
+    /// top panel keeps the column of the dashboard. ADR 0188 in
+    /// `docs/contributor/adr` records the rules.
+    pub fn choose_sort(mut self, column: &'a str) -> Self {
+        self.rule = match self.rule {
+            Rule::Recent { .. } => Rule::Recent {
+                chosen: Some(column),
+            },
+            Rule::Largest { sort, .. } => Rule::Largest {
+                sort,
+                chosen: Some(column),
+            },
+        };
+        self
+    }
+
+    /// Limits the columns that a key of the sort can select to the columns
+    /// of these headers.
+    ///
+    /// Each name is the text that the header of a column shows. A panel that
+    /// never calls this method lets a key select every column. An empty list
+    /// lets a key select no column. A name that no column shows has no
+    /// effect. The keys follow the order of the columns on the screen, and
+    /// not the order of this list.
+    ///
+    /// The header of each such column keeps one cell for the arrow of the
+    /// order, so no header moves when the order moves.
+    pub fn sortable(mut self, headers: &'a [String]) -> Self {
+        self.sortable = Some(headers);
+        self
+    }
+
+    /// Returns `true` when a key of the sort can select the column of this
+    /// header.
+    fn is_sortable(&self, header: &str) -> bool {
+        self.sortable
+            .is_none_or(|list| list.iter().any(|name| name == header))
+    }
+
+    /// Returns the order that a key of the sort chooses next.
+    ///
+    /// The key `.` and the key `>` give [`SortStep::Right`]. The key `,` and
+    /// the key `<` give [`SortStep::Left`]. The key selects the next sortable
+    /// column in its direction, from the column that gives the order now. The
+    /// table panel holds one more place, the order of the data. It reaches
+    /// that place after its last sortable column and before its first. The
+    /// top panel has no such place, so the key goes from its last column to
+    /// its first, and the other way.
+    ///
+    /// The method returns `None` when the panel holds no frames, and when a
+    /// key can select no column. The key then changes nothing.
+    pub fn order_after(&self, step: SortStep) -> Option<RowOrder> {
+        let PanelData::Frames(frames) = self.data else {
+            return None;
+        };
+        let position = |headers: &[String], name: &str| headers.iter().position(|h| h == name);
+        let (headers, current, data) = match self.rule {
+            Rule::Recent { chosen } => {
+                let headers = headers_of(frames);
+                let current = chosen.and_then(|name| position(&headers, name));
+                (headers, current, true)
+            }
+            Rule::Largest { sort, chosen } => {
+                let (columns, _) = columns_of(frames);
+                let home = home_column(&columns, sort).ok().flatten();
+                let headers: Vec<String> = columns.into_iter().map(|c| c.text).collect();
+                let current = chosen.and_then(|name| position(&headers, name)).or(home);
+                (headers, current, false)
+            }
+        };
+        let sortable: Vec<usize> = (0..headers.len())
+            .filter(|index| self.is_sortable(&headers[*index]))
+            .collect();
+        let next = step_from(&sortable, current, data, step)?;
+        Some(match next {
+            Some(index) => RowOrder::Column(headers[index].clone()),
+            None => RowOrder::Data,
+        })
+    }
+
     /// Sets the clock that writes each cell of a time column.
     ///
     /// The default is [`ClockZone::Utc`]. A cell holds the form `HH:MM:SS`
@@ -262,10 +386,19 @@ impl<K> Widget for &SheetPanel<'_, K> {
         // The header takes one row. The data takes every other row.
         let limit = usize::from(inner.height).saturating_sub(1);
         let selected = match self.rule {
-            Rule::Recent => collect(frames, &self.options, self.theme, limit, self.clock)
-                .map(|sheet| Selected { sheet, dropped: 0 }),
-            Rule::Largest { sort } => {
-                match rank(frames, sort, &self.options, self.theme, limit, self.clock) {
+            Rule::Recent { chosen } => {
+                collect(frames, chosen, &self.options, self.theme, limit, self.clock)
+            }
+            Rule::Largest { sort, chosen } => {
+                match rank(
+                    frames,
+                    sort,
+                    chosen,
+                    &self.options,
+                    self.theme,
+                    limit,
+                    self.clock,
+                ) {
                     Ok(selected) => selected,
                     Err(text) => {
                         return render_message(block, &text, self.theme.error, area, buf);
@@ -277,6 +410,7 @@ impl<K> Widget for &SheetPanel<'_, K> {
             return render_message(block, NO_DATA, self.theme.muted, area, buf);
         };
         sheet.keep_left(self.left);
+        sheet.mark_sortable(self.sortable);
         if let Some(widths) = self.widths {
             sheet.fix_widths(widths);
         }
@@ -297,3 +431,7 @@ impl<K> Widget for &SheetPanel<'_, K> {
         draw_sheet(&sheet, block, self.theme, area, buf);
     }
 }
+
+#[cfg(test)]
+#[path = "sort_tests.rs"]
+mod sort_tests;

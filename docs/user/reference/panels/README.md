@@ -33,6 +33,7 @@ and `grid`.
 | `max` | x | x | x | x | | | | x | |
 | `reduce` | | x | x | x | | | | | |
 | `sort` | | | | | | x | | | |
+| `sortable` | | | | | x | x | | | |
 | `by` | | | | | | | x | | |
 | `order` | | | | | | | x | | |
 | `columns` | | | | | | | x | | |
