@@ -182,7 +182,7 @@ shape of the list of the data source `sysinfo`, so a top panel can draw it.
 | `name` | The name of the process. | text | none, weight 3 | none |
 | `user` | An invented name of the user who owns the process. | text | none | none, weight 1 |
 | `cpu` | A share of the processor that moves slowly. | numbers | `percent` | 4 cells |
-| `cputime` | An invented CPU time that grows during the day. | text, in the form `H:MM:SS` | none | 9 cells |
+| `cputime` | An invented CPU time that grows during the day. | numbers, in whole seconds | `duration` | 9 cells |
 | `MemB` | An amount of memory that moves slowly, in bytes. | numbers | `bytes`, in the short form | 5 cells |
 
 The list holds these processes, in this order:
@@ -207,8 +207,10 @@ The list holds these processes, in this order:
   name of a person or of this machine.
 - A share of 100 is one whole core. The process `compiler` therefore reaches
   almost two cores.
-- The column `cputime` has the form, the width, and the place at the right of
-  the list of the data source `sysinfo`. Each process starts the day with an invented CPU time, and
+- The column `cputime` has the unit `duration` and the width of the list of
+  the data source `sysinfo`. A panel writes it in the form `H:MM:SS`, as in
+  `0:03:07`. The column holds whole seconds, and it drops the part of a second.
+  Each process starts the day with an invented CPU time, and
   it adds half of its largest share of the processor. The CPU time returns to
   its start at the end of the day of the invented machine. The process
   `database` shows more than 1000 hours, as in `1027h`.

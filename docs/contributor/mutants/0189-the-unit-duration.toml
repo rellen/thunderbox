@@ -1,0 +1,144 @@
+# The mutants of ADR 0189 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0189-the-unit-duration.toml
+#
+# The file states no command, so the script runs `cargo nextest run --workspace`.
+
+[[mutant]]
+rule = "the unit duration has a rule of its own"
+file = "crates/thunderbox-widgets/src/value.rs"
+find = "            Some(\"duration\") => duration_parts(v),\n"
+replace = ""
+
+[[mutant]]
+rule = "a duration drops the part of a second"
+file = "crates/thunderbox-widgets/src/value.rs"
+find = "let seconds = v.abs().trunc();"
+replace = "let seconds = v.abs().round();"
+
+[[mutant]]
+rule = "a duration writes the minutes with two digits"
+file = "crates/thunderbox-widgets/src/value.rs"
+find = "\"{sign}{}:{:02}:{:02}\""
+replace = "\"{sign}{}:{}:{:02}\""
+
+[[mutant]]
+rule = "a duration of 1000 hours or more writes the hours and the letter h"
+file = "crates/thunderbox-widgets/src/value.rs"
+find = "const DURATION_HOURS_FORM: f64 = 1_000.0;"
+replace = "const DURATION_HOURS_FORM: f64 = 2_000.0;"
+
+[[mutant]]
+rule = "the letter h of a long duration is the unit text"
+file = "crates/thunderbox-widgets/src/value.rs"
+find = "return (format!(\"{sign}{hours}\"), \"h\".into());"
+replace = "return (format!(\"{sign}{hours}h\"), String::new());"
+
+[[mutant]]
+rule = "a very large duration stops at 99999999 hours"
+file = "crates/thunderbox-widgets/src/value.rs"
+find = "let hours = hours.min(DURATION_MAX_HOURS) as u64;"
+replace = "let hours = hours as u64;"
+
+[[mutant]]
+rule = "a negative duration takes a minus sign"
+file = "crates/thunderbox-widgets/src/value.rs"
+find = "let sign = if v < 0.0 && seconds > 0.0 { \"-\" } else { \"\" };"
+replace = "let sign = \"\";"
+
+[[mutant]]
+rule = "a duration that drops to 0 seconds takes no sign"
+file = "crates/thunderbox-widgets/src/value.rs"
+find = "let sign = if v < 0.0 && seconds > 0.0 { \"-\" } else { \"\" };"
+replace = "let sign = if v < 0.0 { \"-\" } else { \"\" };"
+
+[[mutant]]
+rule = "the widest text of a duration takes 9 cells"
+file = "crates/thunderbox-widgets/src/value.rs"
+find = "pub(crate) const DURATION_WIDTH: u16 = 9;"
+replace = "pub(crate) const DURATION_WIDTH: u16 = 8;"
+
+[[mutant]]
+rule = "the plan of a range of durations reads the size of one hour"
+file = "crates/thunderbox-widgets/src/value.rs"
+find = "Some(\"duration\") => (1.0, vec![1.0, HOUR_SECONDS]),"
+replace = "Some(\"duration\") => (1.0, vec![1.0]),"
+
+[[mutant]]
+rule = "the label of a long duration rounds in whole hours"
+file = "crates/thunderbox-widgets/src/value.rs"
+find = "Some(\"duration\") if v.abs() >= DURATION_HOURS_FORM * HOUR_SECONDS => (HOUR_SECONDS, 0),"
+replace = "Some(\"duration\") if v.abs() >= DURATION_HOURS_FORM * HOUR_SECONDS => (1.0, 0),"
+
+[[mutant]]
+rule = "a table panel builds no shorter form of a duration"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "    if !format.reads_decimals() {\n        return Vec::new();\n    }\n"
+replace = ""
+
+[[mutant]]
+rule = "the large font of a stat panel draws the colon"
+file = "crates/thunderbox-widgets/src/stat.rs"
+find = "!matches!(c, '0'..='9' | '.' | '-' | ':')"
+replace = "!matches!(c, '0'..='9' | '.' | '-')"
+
+[[mutant]]
+rule = "the colon of the large font has two dots"
+file = "crates/thunderbox-widgets/src/stat.rs"
+find = "(':', [\"   \", \" ▀ \", \" ▀ \"]),"
+replace = "(':', [\"   \", \"   \", \" ▀ \"]),"
+
+[[mutant]]
+rule = "a value part of a grid gives a duration 9 cells"
+file = "crates/thunderbox-widgets/src/grid.rs"
+find = "        Some(\"duration\") => DURATION_WIDTH,\n"
+replace = ""
+
+[[mutant]]
+rule = "the list of the units holds duration"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "\"percent\", \"bytes\", \"bytes/s\", \"seconds\", \"celsius\", \"duration\","
+replace = "\"percent\", \"bytes\", \"bytes/s\", \"seconds\", \"celsius\", \"celsius\","
+
+[[mutant]]
+rule = "a panel of the unit duration takes no input unit"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "UNITS.contains(&unit) && !matches!(unit, \"bytes\" | \"bytes/s\")"
+replace = "UNITS.contains(&unit) && !matches!(unit, \"bytes\" | \"bytes/s\" | \"duration\")"
+
+[[mutant]]
+rule = "the column cputime of sysinfo holds the unit duration"
+file = "crates/thunderbox-source-sysinfo/src/process.rs"
+find = "unit: Some(\"duration\".to_string()),"
+replace = "unit: None,"
+
+[[mutant]]
+rule = "the column cputime of sysinfo drops the part of a second"
+file = "crates/thunderbox-source-sysinfo/src/process.rs"
+find = ".map(|r| Some((r.cpu_time / 1_000) as f64))"
+replace = ".map(|r| Some(r.cpu_time as f64 / 1_000.0))"
+
+[[mutant]]
+rule = "the column cputime of sysinfo takes the planned width of the unit"
+file = "crates/thunderbox-source-sysinfo/src/process.rs"
+find = "const CPU_TIME_WIDTH: u16 = 9;"
+replace = "const CPU_TIME_WIDTH: u16 = 8;"
+
+[[mutant]]
+rule = "the column cputime of testdata holds the unit duration"
+file = "crates/thunderbox-source-testdata/src/lib.rs"
+find = "unit: Some(\"duration\".into()),"
+replace = "unit: None,"
+
+[[mutant]]
+rule = "the column cputime of testdata drops the part of a second"
+file = "crates/thunderbox-source-testdata/src/lib.rs"
+find = "cpu_time.push(Some(((base * 1_000 + grown) / 1_000) as f64));"
+replace = "cpu_time.push(Some((base * 1_000 + grown) as f64 / 1_000.0));"
+
+[[mutant]]
+rule = "the column cputime of testdata takes the planned width of the unit"
+file = "crates/thunderbox-source-testdata/src/lib.rs"
+find = "const CPU_TIME_WIDTH: u16 = 9;"
+replace = "const CPU_TIME_WIDTH: u16 = 8;"

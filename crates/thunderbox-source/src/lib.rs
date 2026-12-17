@@ -257,37 +257,6 @@ impl std::fmt::Debug for Registry {
     }
 }
 
-/// The width of the text that [`format_cpu_time`] returns, in cells.
-///
-/// The text `999:59:59` fills the width. The text `99999999h` fills it too.
-pub const CPU_TIME_WIDTH: u16 = 9;
-
-/// The largest count of hours that [`format_cpu_time`] writes with the letter
-/// `h`. A larger count would not fit the width [`CPU_TIME_WIDTH`].
-const CPU_TIME_MAX_HOURS: u64 = 99_999_999;
-
-/// Returns the text of a CPU time, from a count of milliseconds.
-///
-/// The text always holds [`CPU_TIME_WIDTH`] cells, with spaces at the left.
-/// A column of such texts keeps one width at each refresh, and it stands at the
-/// right.
-///
-/// - The function drops the part of a second, so 59 999 ms gives `0:00:59`.
-/// - Below 1000 hours the form is `H:MM:SS`, as in `0:03:07` and `12:41:09`.
-/// - From 1000 hours the form is the whole hours and the letter `h`, as in
-///   `1234h`.
-/// - A count above 99 999 999 hours gives `99999999h`.
-pub fn format_cpu_time(milliseconds: u64) -> String {
-    let seconds = milliseconds / 1_000;
-    let hours = seconds / 3_600;
-    let text = if hours >= 1_000 {
-        format!("{}h", hours.min(CPU_TIME_MAX_HOURS))
-    } else {
-        format!("{hours}:{:02}:{:02}", seconds / 60 % 60, seconds % 60)
-    };
-    format!("{text:>width$}", width = usize::from(CPU_TIME_WIDTH))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -409,51 +378,6 @@ mod tests {
             if let Poll::Ready(v) = fut.as_mut().poll(&mut cx) {
                 return v;
             }
-        }
-    }
-
-    #[test]
-    fn the_cpu_time_drops_the_part_of_a_second() {
-        assert_eq!(format_cpu_time(0), "  0:00:00");
-        assert_eq!(format_cpu_time(999), "  0:00:00");
-        assert_eq!(format_cpu_time(1_000), "  0:00:01");
-        assert_eq!(format_cpu_time(59_999), "  0:00:59");
-    }
-
-    #[test]
-    fn the_cpu_time_writes_the_minutes_and_the_seconds_with_two_digits() {
-        assert_eq!(format_cpu_time(60_000), "  0:01:00");
-        assert_eq!(format_cpu_time(187_000), "  0:03:07");
-        assert_eq!(format_cpu_time(3_599_999), "  0:59:59");
-        assert_eq!(format_cpu_time(45_669_000), " 12:41:09");
-    }
-
-    #[test]
-    fn the_cpu_time_writes_the_hours_with_no_leading_zero() {
-        assert_eq!(format_cpu_time(3_600_000), "  1:00:00");
-        assert_eq!(format_cpu_time(3_599_999_000), "999:59:59");
-    }
-
-    #[test]
-    fn the_cpu_time_of_1000_hours_or_more_writes_the_hours_and_the_letter_h() {
-        assert_eq!(format_cpu_time(3_600_000_000), "    1000h");
-        assert_eq!(format_cpu_time(4_445_000_000), "    1234h");
-    }
-
-    #[test]
-    fn a_very_large_cpu_time_stops_at_the_largest_count_of_hours() {
-        assert_eq!(format_cpu_time(99_999_999 * 3_600_000), "99999999h");
-        assert_eq!(format_cpu_time(u64::MAX), "99999999h");
-    }
-
-    #[test]
-    fn the_cpu_time_always_fills_the_planned_width() {
-        for ms in [0, 59_999, 3_599_999_000, 3_600_000_000, u64::MAX] {
-            assert_eq!(
-                format_cpu_time(ms).chars().count(),
-                usize::from(CPU_TIME_WIDTH),
-                "The width must not depend on the value. {ms}"
-            );
         }
     }
 }

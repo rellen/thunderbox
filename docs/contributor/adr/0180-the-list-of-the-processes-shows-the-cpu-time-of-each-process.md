@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted. [ADR 0188](0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md) replaces the rule for the order of a top panel by the column `cputime`. |
+| Status | Accepted. [ADR 0188](0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md) replaces the rule for the order of a top panel by the column `cputime`. [ADR 0189](0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md) replaces rule 6: the column `cputime` holds whole seconds with the unit `duration`, and not text. |
 | Recorded | 2026-12-16 |
 | Source | new |
 | Code | `crates/thunderbox-source/src/lib.rs`, `crates/thunderbox-source-sysinfo/src/process.rs`, `crates/thunderbox-source-testdata/src/lib.rs`, `crates/thunderbox-dashboard/tests/allocations.rs` |

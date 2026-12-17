@@ -83,6 +83,20 @@ fn a_chart_with_no_limit_takes_the_next_round_number_as_the_top_of_its_axis() {
     );
 }
 
+/// A duration takes the round numbers of a count of seconds: 1, 2, and 5 times
+/// a power of 10. The labels write those seconds in the form `H:MM:SS`.
+#[test]
+fn a_chart_of_durations_takes_the_round_numbers_of_the_seconds() {
+    let labels = labels_of("duration", 310.0, PanelOptions::default());
+    // The top is 500 seconds, the middle is 250 seconds, and the bottom is 0.
+    // The text after them is a label of the axis of time.
+    assert_eq!(
+        labels.get(..3),
+        Some(&["0:08:20", "0:04:10", "0:00:00"].map(String::from)[..]),
+        "{labels:?}"
+    );
+}
+
 #[test]
 fn a_chart_with_a_stated_max_keeps_the_end_that_the_panel_states() {
     let options = PanelOptions {
@@ -265,6 +279,7 @@ fn the_label_column_keeps_its_width_when_the_labels_change() {
         ("percent", 3.0, 63.0),
         ("celsius", 3.0, 63.0),
         ("seconds", 0.03, 31.0),
+        ("duration", 30.0, 400_000.0),
         ("", 3.0, 500.0),
         ("bytes/s", 3.0, 700.0 * MI),
     ] {
@@ -280,7 +295,13 @@ fn the_label_column_keeps_its_width_when_the_labels_change() {
 
 #[test]
 fn the_label_column_of_a_unit_holds_the_width_of_its_widest_label() {
-    for (unit, width) in [("percent", 4), ("celsius", 5), ("seconds", 6), ("", 6)] {
+    for (unit, width) in [
+        ("percent", 4),
+        ("celsius", 5),
+        ("seconds", 6),
+        ("duration", 9),
+        ("", 6),
+    ] {
         let buf = drawn(unit, 3.0, PanelOptions::default());
         assert_eq!(
             axis_column(&buf),

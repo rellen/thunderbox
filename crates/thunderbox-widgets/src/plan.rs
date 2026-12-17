@@ -377,6 +377,24 @@ mod tests {
         assert_eq!(range(&NumberFormat::default(), 0.0, 1500.0), 4);
     }
 
+    /// The width of a duration grows with the count of the digits of the
+    /// hours. The plan finds the widest text of the range through the sizes 1
+    /// and 3600 of [`NumberFormat::letters`].
+    #[test]
+    fn a_range_of_durations_follows_the_digits_of_the_hours() {
+        let duration = of_unit("duration");
+        assert_eq!(range(&duration, 0.0, 400.0), 7, "0:06:40");
+        assert_eq!(range(&duration, 0.0, 40_000.0), 8, "11:06:40");
+        assert_eq!(
+            range(&duration, 0.0, 400_000.0),
+            9,
+            "99:00:00 and 111:06:40"
+        );
+        assert_eq!(range(&duration, 0.0, 7_200_000.0), 9, "999:00:00");
+        assert_eq!(range(&duration, 3_600_000.0, 36_000_000.0), 6, "10000h");
+        assert_eq!(range(&duration, -400.0, 0.0), 8, "-0:06:39");
+    }
+
     #[test]
     fn the_ends_of_a_range_can_stand_in_either_order() {
         let percent = of_unit("percent");

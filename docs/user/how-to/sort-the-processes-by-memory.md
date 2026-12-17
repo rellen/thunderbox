@@ -16,8 +16,9 @@ first. The same keys work on each table panel and on each top panel.
    row then ends with `,. sort`.
 3. Press `.` two times.
 
-The first `.` puts the rows in order by `cputime`. The second `.` puts the rows
-in order by `MemB`, so the process that holds the most memory comes first. The
+The first `.` puts the rows in order by `cputime`, so the process that used the
+most CPU time comes first. The second `.` puts the rows in order by `MemB`, so
+the process that holds the most memory comes first. The
 header `MemB` then carries a line and the arrow `▼`.
 
 ![The panel processes over invented processes. The key Tab selects the panel, and the status row ends with ,. sort. The key . moves the arrow from cpu to cputime and then to MemB, and the key , moves it back to cputime and to cpu.](../../media/sort.gif)
@@ -36,11 +37,10 @@ and `.`, so a key with the shift key also works.
 ## Read the order of each column
 
 - A column of numbers puts the largest number first. The columns `pid`, `cpu`,
-  and `MemB` are such columns.
+  `cputime`, and `MemB` are such columns. The column `cputime` holds seconds,
+  and the panel writes them in the form `H:MM:SS`.
 - A column of text puts its text in the order from A to Z. The columns `name` and
   `user` are such columns, and a capital letter comes before each small letter.
-- The column `cputime` holds text with spaces at its left. Its order is the
-  order of that text, and not the order of the times.
 - The arrow `▼` marks the largest value first, and the arrow `▲` marks text in
   the order from A to Z.
 

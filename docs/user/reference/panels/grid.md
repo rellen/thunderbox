@@ -191,7 +191,8 @@ number only. A machine of 8 cores kept its bars of 8 cells.
 - A value has a fixed width, and its text stands at the right of its cells. A
   number that changes moves no other part. A value that states neither
   `width` nor `flex` takes 4 cells for the unit `percent`. It takes 5 cells for
-  the unit `celsius`, and 6 cells for each other unit.
+  the unit `celsius`, 9 cells for the unit `duration`, and 6 cells for each
+  other unit.
 - A value takes the unit of the key `unit`. A value that states no unit takes
   the unit of the column that the data source sends.
 - The panel rounds a number to fit its width, as a cell of a table does. A

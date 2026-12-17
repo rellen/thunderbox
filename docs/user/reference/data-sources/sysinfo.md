@@ -779,7 +779,7 @@ The query `processes` reads no store. Its answer holds one frame, named
 | `name` | The short name of the program that the process runs. | text | none, weight 3 | none |
 | `user` | The name of the user who owns the process. | text | none | none, weight 1 |
 | `cpu` | The share of the processor since the list before. That time is 2 seconds by default. A value of 100 is one whole core, as in the program `top`. | numbers | `percent` | 4 cells |
-| `cputime` | The CPU time that the process used since it started, summed over all cores. | text, in the form `H:MM:SS` | none | 9 cells |
+| `cputime` | The CPU time that the process used since it started, summed over all cores. | numbers, in whole seconds | `duration` | 9 cells |
 | `MemB` | The memory that the process holds in physical memory, in bytes. | numbers | `bytes`, in the short form | 5 cells |
 
 - The frame holds no time column, because a row describes a process and not a
@@ -808,20 +808,25 @@ The query `processes` reads no store. Its answer holds one frame, named
   cuts a name that does not fit, and it ends the cut text with a full stop. The field `sort = "user"` and the keys
   of the sort put the names in the order from A to Z. The page
   [The top panel](../panels/top.md) states that order.
-- The column `cputime` holds text of 9 cells, with spaces at the left. The text
-  stands at the right, and the column keeps its width at each refresh.
-  The value is the CPU time that the process used since it started, summed over
-  all cores. A process that runs on two cores for one second adds two seconds.
-  The data source drops the part of a second. The form is `H:MM:SS`, with two
-  digits for the minutes and for the seconds, as in `0:03:07` and `12:41:09`.
-  A value of 1000 hours or more shows the whole hours and the letter `h`, as in
-  `1234h`. A value above 99999999 hours shows `99999999h`. The column holds
-  text. The field `sort = "cputime"` and the keys of the sort therefore put the
-  text in the order from A to Z. The spaces at its left count in that order. That order is not the
-  order of the times: `1033h` comes before `0:14:51`. The column states that its
-  header and its text stand at the right. The header therefore stands over the
-  right end of each time. The field `left` of a panel still keeps the column at
+- The column `cputime` holds numbers. Each number is the CPU time that the
+  process used since it started, in whole seconds, summed over all cores. A
+  process that runs on two cores for one second adds two seconds. The data
+  source drops the part of a second, as the program `ps` does.
+- The column `cputime` states the unit `duration` and a width of 9 cells. A
+  panel writes the form `H:MM:SS`, with two digits for the minutes and for the
+  seconds, as in `0:03:07` and `12:41:09`. A value of 1000 hours or more shows
+  the whole hours and the letter `h`, as in `1234h`. A value above 99999999
+  hours shows `99999999h`. The page
+  [Numbers and units](../numbers-and-units.md#duration) states the rules of the
+  unit.
+- Each time of `cputime` takes the 9 cells of the column at each refresh, with
+  spaces at its left. The column and its header stand at the right, as each
+  column of numbers does. The field `left` of a panel still keeps the column at
   the left.
+- The field `sort = "cputime"` and the keys of the sort put the largest CPU
+  time first, with the arrow `▼`, as for each column of numbers. A top panel
+  that states no `sort` field still takes the column `cpu` for its order. The
+  column `cpu` is its first column of numbers that is not an identifier.
 - The column `MemB` holds bytes. It states the unit `bytes` and the short form.
   A panel writes the letter of the scale alone, as in `855Mi` and `2.1Gi`. The
   column states no scale, so the panel chooses it, and the default is the IEC

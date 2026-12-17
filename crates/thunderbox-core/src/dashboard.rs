@@ -34,9 +34,23 @@ pub const GRID_COLUMNS: u16 = 24;
 /// use thunderbox_core::UNITS;
 /// assert!(UNITS.contains(&"bytes/s"));
 /// assert!(UNITS.contains(&"celsius"));
+/// assert!(UNITS.contains(&"duration"));
 /// assert!(!UNITS.contains(&"Percent"));
 /// ```
-pub const UNITS: [&str; 5] = ["percent", "bytes", "bytes/s", "seconds", "celsius"];
+pub const UNITS: [&str; 6] = [
+    "percent", "bytes", "bytes/s", "seconds", "celsius", "duration",
+];
+
+/// Returns `true` for a name of [`UNITS`] that is not a count of bytes.
+///
+/// An input unit turns the numbers of a target into bytes. A panel, a chart,
+/// or a value part of such a unit would draw those bytes in the wrong form.
+/// It would draw them as a share, a time, or a temperature. Each check of an
+/// input unit reads this function, so the list of these units stays in one
+/// place. ADR 0189 in `docs/contributor/adr` added the unit `duration` to it.
+pub(crate) fn is_not_bytes(unit: &str) -> bool {
+    UNITS.contains(&unit) && !matches!(unit, "bytes" | "bytes/s")
+}
 
 /// A dashboard document.
 ///
@@ -868,7 +882,7 @@ impl Dashboard {
                 if let Some(input) = &target.input
                     && panel.kind != PanelKind::Strip
                     && let Some(unit) = panel.unit.as_deref()
-                    && matches!(unit, "percent" | "seconds" | "celsius")
+                    && is_not_bytes(unit)
                 {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states the unit {unit}, and a target of it states the \
@@ -1210,7 +1224,7 @@ impl Dashboard {
                 .find(|t| t.name.as_deref() == Some(target))
                 .and_then(|t| t.input.as_deref());
             if let Some(input) = input
-                && matches!(unit, "percent" | "seconds" | "celsius")
+                && is_not_bytes(unit)
             {
                 return Err(Error::Dashboard(format!(
                     "{place} states the unit {unit}, and its target {target:?} states the \
@@ -4519,7 +4533,7 @@ expr = "q"
 
     #[test]
     fn validate_returns_an_error_for_a_scale_or_a_short_form_on_a_unit_without_bytes() {
-        for unit in ["percent", "seconds", "celsius"] {
+        for unit in ["percent", "seconds", "celsius", "duration"] {
             for (field, noun, line) in [
                 ("scale", "scale", "scale = \"iec\""),
                 ("short", "short form", "short = true"),
@@ -4581,7 +4595,7 @@ expr = "q"
 
     #[test]
     fn validate_returns_an_error_for_the_bits_field_on_a_unit_without_bytes() {
-        for unit in ["percent", "seconds", "celsius"] {
+        for unit in ["percent", "seconds", "celsius", "duration"] {
             let error = Dashboard::from_toml(&unit_and_line(Some(unit), "bits = true"))
                 .expect_err("A unit that is not a count of bytes has no form in bits.")
                 .to_string();
@@ -4757,7 +4771,7 @@ expr = "q"
 
     #[test]
     fn validate_returns_an_error_for_an_input_unit_on_a_panel_of_percent_or_seconds() {
-        for unit in ["percent", "seconds"] {
+        for unit in ["percent", "seconds", "duration"] {
             let error = Dashboard::from_toml(&unit_and_input(unit))
                 .expect_err("An input unit gives bytes, and the panel states another unit.")
                 .to_string();
@@ -6592,7 +6606,7 @@ expr = "temperature.cores"
 
     #[test]
     fn validate_returns_an_error_for_a_scale_on_a_value_that_is_not_a_count_of_bytes() {
-        for unit in ["percent", "seconds", "celsius"] {
+        for unit in ["percent", "seconds", "celsius", "duration"] {
             for (field, noun) in [
                 ("scale = \"si\"", "scale"),
                 ("short = true", "short form"),
@@ -6617,21 +6631,39 @@ expr = "temperature.cores"
 
     #[test]
     fn validate_returns_an_error_for_an_input_unit_under_a_value_of_a_share_or_a_time() {
-        let text = grid_text(
-            "",
-            "[[panel.part]]\nkind = \"value\"\ntarget = \"load\"\nunit = \"celsius\"\n",
-        )
-        .replace(
-            "expr = \"cpu.cores\"",
-            "expr = \"cpu.cores\"\ninput = \"MiB\"",
-        );
-        assert_eq!(
-            Dashboard::from_toml(&text).unwrap_err().to_string(),
-            is(
-                "part 1 of panel \"cores\" states the unit celsius, and its target \"load\" \
-                states the input unit \"MiB\". An input unit gives a count of bytes"
+        for unit in ["celsius", "duration"] {
+            let text = grid_text(
+                "",
+                &format!(
+                    "[[panel.part]]\nkind = \"value\"\ntarget = \"load\"\nunit = \"{unit}\"\n"
+                ),
             )
-        );
+            .replace(
+                "expr = \"cpu.cores\"",
+                "expr = \"cpu.cores\"\ninput = \"MiB\"",
+            );
+            assert_eq!(
+                Dashboard::from_toml(&text).unwrap_err().to_string(),
+                is(&format!(
+                    "part 1 of panel \"cores\" states the unit {unit}, and its target \"load\" \
+                    states the input unit \"MiB\". An input unit gives a count of bytes"
+                ))
+            );
+        }
+    }
+
+    /// The units that are not a count of bytes follow the list of the known
+    /// units. They hold no unit that no rule knows.
+    #[test]
+    fn each_known_unit_except_a_count_of_bytes_is_not_bytes() {
+        for unit in UNITS {
+            assert_eq!(
+                is_not_bytes(unit),
+                !matches!(unit, "bytes" | "bytes/s"),
+                "The unit {unit}."
+            );
+        }
+        assert!(!is_not_bytes("furlongs"), "A unit that no rule knows.");
     }
 
     #[test]

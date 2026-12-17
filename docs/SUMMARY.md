@@ -273,6 +273,7 @@
   - [ADR 0186: One script of the project takes each rule out of the code and reports the tests that fail](contributor/adr/0186-one-script-of-the-project-takes-each-rule-out-of-the-code-and-reports-the-tests-that-fail.md)
   - [ADR 0187: The built-in dashboard keeps one day, and the write of the store file holds the lock only for a snapshot](contributor/adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md)
   - [ADR 0188: The keys of the sort put the rows of a table panel or a top panel in order by another column](contributor/adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)
+  - [ADR 0189: The column cputime holds seconds, and the unit duration writes them as H:MM:SS](contributor/adr/0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md)
   - [ADR 0191: The values of the footprint are whole numbers of at most three digits and take a fixed width](contributor/adr/0191-the-values-of-the-footprint-are-whole-numbers-of-at-most-three-digits-and-take-a-fixed-width.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)

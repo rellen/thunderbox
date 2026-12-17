@@ -53,10 +53,10 @@ const CHART_MAX_ROWS: u16 = 4;
 /// The large form of each character that a number holds.
 ///
 /// Each entry holds [`GLYPH_ROWS`] rows, and each row holds [`GLYPH_WIDTH`]
-/// characters. The table covers the digits 0 to 9, the full stop, and the minus
-/// sign. It covers no other character. A number that holds another character
-/// falls back to plain text.
-const FONT: [(char, [&str; GLYPH_ROWS]); 12] = [
+/// characters. The table covers the digits 0 to 9, the full stop, the minus
+/// sign, and the colon of a duration such as `0:03:07`. It covers no other
+/// character. A number that holds another character takes the plain text.
+const FONT: [(char, [&str; GLYPH_ROWS]); 13] = [
     ('0', ["▄▄▄", "█ █", "█▄█"]),
     ('1', ["▄▄ ", " █ ", "▄█▄"]),
     ('2', ["▄▄▄", "▄▄█", "█▄▄"]),
@@ -69,6 +69,9 @@ const FONT: [(char, [&str; GLYPH_ROWS]); 12] = [
     ('9', ["▄▄▄", "█▄█", "▄▄█"]),
     ('.', ["   ", "   ", " ▄ "]),
     ('-', ["   ", "▄▄▄", "   "]),
+    // The two dots of the colon stand at the same distance above and below
+    // the bar of the minus sign (ADR 0189 in docs/contributor/adr).
+    (':', ["   ", " ▀ ", " ▀ "]),
 ];
 
 /// Returns the large form of one character.
@@ -252,8 +255,8 @@ fn plan_size(grid: &Grid) -> (u16, u16) {
 /// The two parts of a number that the panel draws in the large form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Large<'t> {
-    /// The digits, the full stop, and the minus sign. The font covers each of
-    /// these characters.
+    /// The digits, the full stop, the minus sign, and the colon. The font
+    /// covers each of these characters.
     head: &'t str,
     /// The unit and the letter of the scale. The panel draws this part as plain
     /// text. It draws the part in the colour of the digits only when the panel
@@ -267,12 +270,12 @@ struct Large<'t> {
 
 /// Returns the number, cut into the part that the font covers and the rest.
 ///
-/// The function cuts the text at the first character that is not a digit, not a
-/// full stop, and not a minus sign.
+/// The function cuts the text at the first character that the font does not
+/// cover. The font covers a digit, a full stop, a minus sign, and a colon.
 fn split_number(text: &str) -> (&str, &str) {
     let at = text
         .char_indices()
-        .find(|(_, c)| !matches!(c, '0'..='9' | '.' | '-'))
+        .find(|(_, c)| !matches!(c, '0'..='9' | '.' | '-' | ':'))
         .map_or(text.len(), |(index, _)| index);
     text.split_at(at)
 }
@@ -792,7 +795,12 @@ mod tests {
     fn the_font_holds_the_shape_of_each_digit() {
         assert_eq!(glyph('8'), Some(&["▄▄▄", "█▄█", "█▄█"]));
         assert_eq!(glyph('1'), Some(&["▄▄ ", " █ ", "▄█▄"]));
-        for c in "0123456789.-".chars() {
+        assert_eq!(
+            glyph(':'),
+            Some(&["   ", " ▀ ", " ▀ "]),
+            "The colon holds two dots, one above and one below the bar of the minus sign."
+        );
+        for c in "0123456789.-:".chars() {
             let rows = glyph(c).unwrap_or_else(|| panic!("The font must hold {c}."));
             for row in rows {
                 assert_eq!(
@@ -842,6 +850,42 @@ mod tests {
             cells(&buf, 5, 1, 3),
             "▄ ▄",
             "The panel must draw the digit four."
+        );
+    }
+
+    /// A duration such as `0:03:07` draws each digit and each colon in the
+    /// large form. The letter `h` of a long duration stands beside it.
+    #[test]
+    fn the_panel_draws_a_duration_in_the_large_form_with_its_colons() {
+        let theme = Theme::default();
+        let options = PanelOptions {
+            unit: Some("duration"),
+            ..Default::default()
+        };
+        let large = |text: &str| -> Vec<String> {
+            (0..GLYPH_ROWS)
+                .map(|row| {
+                    text.chars()
+                        .map(|c| glyph(c).map_or("", |rows| rows[row]))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect()
+        };
+        let f = frames(vec![Some(187.0)]);
+        let p = StatPanel::new("n", PanelData::Frames(&f), &theme).options(options);
+        let out = text(&render(&p, 40, 8));
+        for row in large("0:03:07") {
+            assert!(out.contains(&row), "The panel must draw {row:?}.\n{out}");
+        }
+        let f = frames(vec![Some(4_445_000.0)]);
+        let p = StatPanel::new("n", PanelData::Frames(&f), &theme).options(options);
+        let out = text(&render(&p, 40, 8));
+        let rows = large("1234");
+        assert!(
+            out.lines()
+                .any(|line| line.contains(&format!("{} h", rows[2]))),
+            "The letter h stands one cell after the large hours.\n{out}"
         );
     }
 
@@ -1138,6 +1182,8 @@ mod tests {
         assert_eq!(split_number("42%"), ("42", "%"));
         assert_eq!(split_number("-1.5K"), ("-1.5", "K"));
         assert_eq!(split_number("7"), ("7", ""));
+        assert_eq!(split_number("0:03:07"), ("0:03:07", ""));
+        assert_eq!(split_number("1234h"), ("1234", "h"));
         assert_eq!(split_number(crate::MISSING), ("", crate::MISSING));
         assert_eq!(split_number(""), ("", ""));
     }

@@ -413,7 +413,8 @@ fn validate_returns_an_error_for_a_unit_of_a_chart_that_no_rule_knows() {
         err,
         format!(
             "{NOT_CORRECT}chart 1 of panel \"memory\" states the unit \"Bytes\", and no rule \
-             knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius."
+             knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius, \
+             duration."
         )
     );
 }
@@ -550,16 +551,15 @@ fn validate_returns_an_error_for_a_stack_and_a_gradient_on_one_chart() {
 
 #[test]
 fn validate_returns_an_error_for_an_input_unit_on_a_target_of_a_chart_of_a_share() {
-    for (panel, ram) in [("", "unit = \"percent\""), ("unit = \"seconds\"", "")] {
+    for (panel, ram, unit) in [
+        ("", "unit = \"percent\"", "percent"),
+        ("unit = \"seconds\"", "", "seconds"),
+        ("", "unit = \"duration\"", "duration"),
+    ] {
         let text = board(panel, ram, "unit = \"bytes/s\"").replace(
             "expr = \"memory.cache\"\n",
             "expr = \"memory.cache\"\ninput = \"KiB\"\n",
         );
-        let unit = if panel.is_empty() {
-            "percent"
-        } else {
-            "seconds"
-        };
         let err = error_of(&text);
         assert_eq!(
             err,

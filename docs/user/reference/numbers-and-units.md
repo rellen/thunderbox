@@ -18,7 +18,7 @@ writes `1.1GiB` in place of `1234567890`.
 ## Units
 
 The field `unit` of a panel names the unit. The name must be `percent`,
-`bytes`, `bytes/s`, `seconds`, or `celsius`. The match is exact, so the program rejects
+`bytes`, `bytes/s`, `seconds`, `celsius`, or `duration`. The match is exact, so the program rejects
 `Percent` and `byte`. A data source can also attach a unit to a column, and the
 field of the panel replaces it.
 
@@ -29,21 +29,22 @@ field of the panel replaces it.
 | `bytes/s` | The number with a letter of the scale, and then `B/s`. The short form leaves out the `B`. | `1.2MiB/s`, `8.3GiB/s`, `1.2Mi/s` |
 | `seconds` | The number, and then `s`. The number takes two decimal places or fewer by default, and it takes no letter of the scale. | `1.5s`, `0.12s`, `3600s` |
 | `celsius` | The number, and then `°C`. The number takes no decimal place by default, and it takes no letter of the scale. | `49°C`, `-4°C`, `48.6°C` with `decimals = 1` |
+| `duration` | A number of seconds in the form `H:MM:SS`. The minutes and the seconds have two digits. From 1000 hours the text is the whole hours and `h`. The section [Duration](#duration) states the rules. | `0:03:07`, `12:41:09`, `1234h` |
 | a name of a data source that no rule knows | The number with a letter of the SI scale. The panel writes no name of a unit. | `1.5K`, `150K` |
 | no unit | The number with a letter of the SI scale. | `43`, `150K`, `-1.5K` |
 
-The panel knows these five names alone: `percent`, `bytes`, `bytes/s`,
-`seconds`, and `celsius`. The program returns an error for a panel that states any other name,
-and it writes the five names in that error. A data source can still attach any
+The panel knows these six names alone: `percent`, `bytes`, `bytes/s`,
+`seconds`, `celsius`, and `duration`. The program returns an error for a panel that states any other name,
+and it writes the six names in that error. A data source can still attach any
 name to a column. No check reads that name, so such a column takes the format
 of no unit.
 
 A panel that states `unit = "byte"` therefore stops the program before it
 draws:
 
-![The terminal holds the error of the dashboard wrong-unit.toml. The panel cpu states the unit byte, and the message lists the five known units.](../../media/wrong_unit.gif)
+![The terminal holds the error of the dashboard wrong-unit.toml. The panel cpu states the unit byte, and the message lists the six known units.](../../media/wrong_unit.gif)
 
-Two rules of format need care:
+Four rules of format need care:
 
 - The unit `percent` does not multiply the number. A number must already run
   from 0 to 100. A ratio of 0.42 therefore draws `0%`. Multiply the ratio by
@@ -55,6 +56,49 @@ Two rules of format need care:
   degrees Celsius. Convert a number in kelvin or in degrees Fahrenheit in the
   query. The panel writes the degree sign, and then the letter `C`, with no
   space. A negative number keeps its minus sign, as in `-4°C`.
+- The unit `duration` counts seconds, as the unit `seconds` does. It writes
+  them as a time on a clock, and not as a number with `s`. The section
+  [Duration](#duration) states the rules.
+
+### Duration
+
+The unit `duration` writes a number of seconds in the form `H:MM:SS`. The data
+sources `sysinfo` and `testdata` attach this unit to the column `cputime` of
+the list of the processes. Any panel can also state `unit = "duration"`.
+
+| seconds | text |
+|---|---|
+| 0 | `0:00:00` |
+| 59.9 | `0:00:59` |
+| 187 | `0:03:07` |
+| 45669 | `12:41:09` |
+| 3599999 | `999:59:59` |
+| 3600000 | `1000h` |
+| 4445000 | `1234h` |
+| 1e12 | `99999999h` |
+| -187 | `-0:03:07` |
+| -0.5 | `0:00:00` |
+
+- The unit drops the part of a second. The number 59.9 writes `0:00:59`, as
+  the program `ps` does.
+- The minutes and the seconds have two digits. The hours have no zero before
+  the first digit.
+- A number of 1000 hours or more writes the whole hours and the letter `h`.
+  The letter is the unit text, so it takes the colour of the unit. The colons
+  of the form `H:MM:SS` belong to the number.
+- The unit writes at most `99999999h`. A larger number writes `99999999h`, so
+  the text of a number of one sign never needs more than 9 cells.
+- A negative number takes a minus sign before the text of its size, as in
+  `-0:03:07`. A number that drops to 0 seconds takes no sign.
+- A number that is not finite shows the symbol `—`.
+- The unit ignores the field `decimals`. It writes whole seconds, or whole
+  hours, for each value of the field.
+- The unit has no scale, no short form, and no form in bits.
+- A threshold, a gradient, `min`, and `max` compare the number of seconds. A
+  threshold of 3600 colours a duration of one hour or more.
+- The stat panel draws the colons in its large font, beside the digits.
+- A table panel and a top panel never remove a digit of a duration. A duration
+  that does not fit its column shows the symbol `—`.
 
 ### Scales of a count of bytes
 
@@ -70,7 +114,7 @@ value is `iec` or `si`. The default is `iec`.
   `bytes` or the unit `bytes/s`.
 - A number with no unit keeps the SI scale. A number with a unit that no rule
   knows also keeps the SI scale. A count of things has no scale of 1024.
-- The units `percent`, `seconds`, and `celsius` have no scale.
+- The units `percent`, `seconds`, `celsius`, and `duration` have no scale.
 - Tools such as `top` count memory in steps of 1024. The default scale
   therefore shows the same number as such a tool.
 
@@ -108,8 +152,8 @@ the form. The value is `true` or `false`. The default is `false`.
 - The column stays in bytes. The panel multiplies each number by 8 when it
   writes the number.
 - The field applies to a count of bytes alone. A count of bytes is the unit
-  `bytes` or the unit `bytes/s`. The units `percent`, `seconds`, and `celsius`, a number
-  with no unit, and an identifier ignore the field.
+  `bytes` or the unit `bytes/s`. The units `percent`, `seconds`, `celsius`,
+  and `duration`, a number with no unit, and an identifier ignore the field.
 - The panel then applies the rules of the scale to the product with no change.
   The default scale is `iec`, as for bytes. The value `scale = "si"` selects
   steps of 1000. The product of a number can reach 1000, and the panel then
@@ -159,7 +203,7 @@ form, and the count stays in bytes. A panel can state one field and leave the
 other fields to the column.
 
 The program returns an error for a panel that states `scale`, `short`, or
-`bits` when its unit is `percent` or `seconds`. No count of bytes can reach
+`bits` when its unit is `percent`, `seconds`, `celsius`, or `duration`. No count of bytes can reach
 such a panel. The error reads `panel "net" states the field scale, and its unit
 is percent. Only a count of bytes has a scale`. The error for `bits` ends with
 `Only a count of bytes has a form in bits`. A panel that states no unit can
@@ -206,7 +250,12 @@ round numbers depend on the unit:
 | `bytes` or `bytes/s`, scale `iec` | 1, 2, 4, 8, 16, 32, 64, 128, 256, and 512 times a power of 1024 |
 | `bytes` or `bytes/s`, scale `si` | 1, 2, and 5 times a power of 10 |
 | `percent` | 1, 2, and 5 times a power of 10, and the top stops at 100 for data that does not pass 100 |
-| `seconds`, `celsius`, and no unit | 1, 2, and 5 times a power of 10 |
+| `seconds`, `celsius`, `duration`, and no unit | 1, 2, and 5 times a power of 10 |
+
+The unit `duration` takes the round numbers of its seconds. An axis of 310
+seconds therefore ends at 500 seconds, and its labels read `0:08:20`,
+`0:04:10`, and `0:00:00`. The program has no round numbers of a clock, such
+as 15 minutes or 6 hours.
 
 A panel that shows a count of bytes in bits takes the round number of the bits.
 A rate of 3 MiB/s is 24 Mibit/s, so the top is 32 Mibit/s. The panel computes
@@ -221,9 +270,10 @@ depends on the unit and on the form of the number, as the width of a table
 column does. The page
 [The time series panel](panels/timeseries.md#the-label-column) holds the
 widths. A `percent` takes 4 cells, a `celsius` 5, and `seconds` and a number
-with no unit take 6. A count of bytes takes 7 to 12 cells by its scale, its
+with no unit take 6. A `duration` takes 9 cells, as `999:59:59` and
+`99999999h` do. A count of bytes takes 7 to 12 cells by its scale, its
 form, and its unit. A panel that states `decimals` takes 3 whole digits and the stated
-places.
+places. A `duration` ignores `decimals`, so it keeps 9 cells.
 
 ## Input unit
 
@@ -338,8 +388,8 @@ The runtime applies the factor in this way:
   example, 1e300 with `input = "TB"` gives `The target states the input unit
   "TB", and a number of the column "used" does not fit after the conversion.`
   A number that is not finite before the factor stays as it is.
-- A panel that states the unit `percent` or the unit `seconds` cannot hold a
-  target that states `input`. The input unit gives a count of bytes, and the
+- A panel that states the unit `percent`, `seconds`, `celsius`, or
+  `duration` cannot hold a target that states `input`. The input unit gives a count of bytes, and the
   unit of the panel would replace that unit. The program returns the error
   `panel "NAME" states the unit UNIT, and a target of it states the input unit
   "TEXT". An input unit gives a count of bytes`.
@@ -355,13 +405,15 @@ whole number from 0 to 255. A data source can also attach a number to a column,
 and the field of the panel replaces it.
 
 When the panel or the column states a number, the text holds exactly that number
-of decimal places. The panel removes no zero.
+of decimal places. The panel removes no zero. The unit `duration` is the one
+exception, because it ignores the field.
 
 | value | unit | `decimals` | text |
 |---|---|---|---|
 | 42 | `percent` | 2 | `42.00%` |
 | 1536 | `bytes` | 2 | `1.50KiB` |
 | 2.6 | `seconds` | 0 | `3s` |
+| 187.6 | `duration` | 2 | `0:03:07` |
 | 7 | none | 1 | `7.0` |
 
 When neither states a number, the panel selects the number itself:
@@ -370,6 +422,7 @@ When neither states a number, the panel selects the number itself:
 |---|---|
 | `percent` | 0 |
 | `seconds` | 2 or fewer |
+| `duration` | 0, as whole seconds or whole hours |
 | a number with no letter of the scale | 0 |
 | a number with a letter of the scale, under 100 | 1 or fewer |
 | a number with a letter of the scale, 100 or more | 0 |
@@ -531,8 +584,14 @@ a gradient to a panel.
 ## Colour of the unit
 
 A number and its unit form one text, for example `53°C`. The unit is the part
-of the text after the digits. It is `°C`, `%`, the letter of the scale, the
-unit of a count of bytes, or the suffix `/s` of a rate. A gradient, a threshold,
+of the text after the digits. It is one of these:
+
+- `°C` or `%`;
+- the letter of the scale, or the unit of a count of bytes;
+- the suffix `/s` of a rate;
+- the letter `h` of a long duration.
+
+The colons of a duration in the form `H:MM:SS` belong to the digits. A gradient, a threshold,
 or the colour of the series colours the digits. The unit takes the colour of
 plain text.
 
@@ -631,4 +690,7 @@ finite, so they never draw the symbol.
   states why a panel can write a count of bytes in bits.
 - [Architecture decision record 0083](../../contributor/adr/0083-a-column-can-hold-identifiers.md)
   states why a column can hold identifiers.
+- [Architecture decision record 0189](../../contributor/adr/0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md)
+  states why the unit `duration` exists, and why the column `cputime` holds
+  seconds.
 - [The panels](panels/README.md) lists the fields that each kind reads.

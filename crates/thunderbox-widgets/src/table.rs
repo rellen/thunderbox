@@ -284,11 +284,18 @@ pub(crate) fn shorter_texts(value: f64, format: NumberFormat<'_>, full: &str) ->
 ///
 /// The `full_width` argument is the width in cells of the text that no decimal
 /// place has left out.
+///
+/// A format that reads no decimal place, such as the unit `duration`, has no
+/// shorter form. The function then returns the empty list at once, and it
+/// makes no allocation (ADR 0176 and ADR 0189 in `docs/contributor/adr`).
 pub(crate) fn shorter_pieces(
     value: f64,
     format: NumberFormat<'_>,
     full_width: usize,
 ) -> Vec<(String, String)> {
+    if !format.reads_decimals() {
+        return Vec::new();
+    }
     let most = format.decimals.unwrap_or(2);
     let mut kept: Vec<(String, String)> = Vec::new();
     let mut width = full_width;
@@ -2230,6 +2237,24 @@ mod tests {
             shorter_texts(855.0 * 1_048_576.0, format(Some("bytes"), None), "855MiB").is_empty()
         );
         assert!(shorter_texts(98_765.0, format(Some("percent"), Some(0)), "98765%").is_empty());
+    }
+
+    /// A duration writes whole seconds whatever `decimals` states, so it has
+    /// no shorter form. A duration that does not fit its column therefore
+    /// shows the symbol of a value that the panel cannot show.
+    #[test]
+    fn a_duration_has_no_shorter_text_and_never_takes_a_cut() {
+        for decimals in [None, Some(2)] {
+            assert!(
+                shorter_texts(187.4, format(Some("duration"), decimals), "0:03:07").is_empty(),
+                "{decimals:?}"
+            );
+        }
+        assert_eq!(cell_text("0:03:07", &[], 6, true), None);
+        assert_eq!(
+            cell_text("0:03:07", &[], 7, true).as_deref(),
+            Some("0:03:07")
+        );
     }
 
     #[test]

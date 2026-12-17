@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0189](0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md) replaces rule 7: the column `cputime` holds numbers, so it stands at the right with no `align_right`. |
 | Recorded | 2026-12-16 |
 | Source | A request of the owner of the project, on 2026-12-16. |
 | Code | `FieldConfig::align_right` in `crates/thunderbox-core/src/frame.rs`; `Column::align_right` and the closure `at_right` in `crates/thunderbox-widgets/src/table.rs`; the columns of `crates/thunderbox-widgets/src/top.rs`; the column `cputime` in `crates/thunderbox-source-sysinfo/src/process.rs` and in `crates/thunderbox-source-testdata/src/lib.rs` |

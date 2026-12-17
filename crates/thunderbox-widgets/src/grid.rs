@@ -28,6 +28,7 @@ use crate::table::{
     COLUMN_GAP, Counted, MIN_COLUMN, display_width, dropped_text, room_needed_with,
     share_with_minimums, shorter_pieces,
 };
+use crate::value::DURATION_WIDTH;
 use crate::{MISSING, Marker, PanelData, PanelOptions, Theme, draws_a_panel};
 
 pub use crate::cells::Order as GridOrder;
@@ -71,7 +72,8 @@ const PERCENT_WIDTH: u16 = 4;
 /// `100°C`.
 const CELSIUS_WIDTH: u16 = 5;
 
-/// The width of a value in every other unit, in cells.
+/// The width of a value in every other unit, in cells. The unit `duration`
+/// is the one exception, and it takes [`DURATION_WIDTH`].
 const VALUE_WIDTH: u16 = 6;
 
 /// One part of a cell.
@@ -293,11 +295,13 @@ impl<'a> GridPart<'a> {
 /// Returns the width that a value of this unit takes, in cells.
 ///
 /// A value takes a fixed width, so a number that changes moves no other part.
-/// The widths are 4 for `percent`, 5 for `celsius`, and 6 for each other unit.
+/// The widths are 4 for `percent`, 5 for `celsius`, 9 for `duration`, and 6 for
+/// each other unit.
 fn default_value_width(unit: Option<&str>) -> u16 {
     match unit {
         Some("percent") => PERCENT_WIDTH,
         Some("celsius") => CELSIUS_WIDTH,
+        Some("duration") => DURATION_WIDTH,
         _ => VALUE_WIDTH,
     }
 }
@@ -2144,6 +2148,7 @@ mod tests {
         assert_eq!(default_value_width(Some("celsius")), 5);
         assert_eq!(default_value_width(Some("bytes")), 6);
         assert_eq!(default_value_width(Some("seconds")), 6);
+        assert_eq!(default_value_width(Some("duration")), 9);
         assert_eq!(default_value_width(None), 6);
     }
 
@@ -2595,6 +2600,30 @@ mod tests {
             .targets(&TARGETS);
         let lines = rows(&draw(&panel, 12, 3));
         assert!(lines[1].starts_with("│100°C"), "{lines:?}");
+    }
+
+    #[test]
+    fn a_duration_fills_a_value_of_9_cells() {
+        // The heat of core 0 is 40, and the part reads it as 40 seconds. The
+        // text `0:00:40` takes 7 of the 9 cells, and it stands at the right.
+        let frames = cores_frames(1);
+        let parts = [GridPart::Value {
+            target: "heat",
+            options: PanelOptions {
+                unit: Some("duration"),
+                ..PanelOptions::default()
+            },
+            width: None,
+            flex: None,
+            min_width: None,
+        }];
+        let theme = Theme::default();
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .targets(&TARGETS);
+        let lines = rows(&draw(&panel, 13, 3));
+        assert!(lines[1].starts_with("│  0:00:40 "), "{lines:?}");
     }
 
     #[test]

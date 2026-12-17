@@ -46,7 +46,7 @@ use async_trait::async_trait;
 use thunderbox_core::{
     Error, Field, FieldConfig, Frame, QueryRequest, Result, SourceDecl, TimeGrid, Timestamp, Values,
 };
-use thunderbox_source::{CPU_TIME_WIDTH, DataSource, SourceDescriptor, format_cpu_time};
+use thunderbox_source::{DataSource, SourceDescriptor};
 
 /// The type name that a dashboard writes in the `kind` field.
 pub const KIND: &str = "testdata";
@@ -304,6 +304,11 @@ const PROCESS_TABLE: [(&str, &str, f64, f64, u64); 12] = [
     ("terminal", "guest", 8.0, 90.0, 12),
 ];
 
+/// The width of the column `cputime`, in cells. It is the width of the list of
+/// the sysinfo data source, and the unit `duration` writes its widest text in
+/// it (ADR 0189 in docs/contributor/adr).
+const CPU_TIME_WIDTH: u16 = 9;
+
 /// The length of the day of the invented machine, in milliseconds. The CPU time
 /// of a process grows from its start of the day, and it returns to that start at
 /// the end of the day.
@@ -545,7 +550,7 @@ impl TestData {
     /// - `pid` as an identifier;
     /// - `name` and `user` as text with the weights 3 and 1;
     /// - `cpu` as a share;
-    /// - `cputime` as text of a fixed width;
+    /// - `cputime` as whole seconds with the unit `duration`;
     /// - `MemB` in bytes, in the short form.
     ///
     /// The CPU time grows during the day with half of the peak share of the
@@ -575,21 +580,21 @@ impl TestData {
             memory.push(Some(megabytes * 1_000_000.0 * swing));
             // The process uses half of its peak share on average. A share of
             // 100 is one core, so each millisecond adds `peak / 200` ms.
+            // The column drops the part of a second, as the sysinfo list does.
             let grown = (day * peak / 200.0) as u64;
-            cpu_time.push(Some(format_cpu_time(base * 1_000 + grown)));
+            cpu_time.push(Some(((base * 1_000 + grown) / 1_000) as f64));
         }
         let text = |name: &str, values: Vec<Option<String>>| Field {
             name: name.into(),
             values: Values::Str(values),
             ..Default::default()
         };
-        // The text has the width of the sysinfo list, so the column keeps its
-        // width at each refresh.
-        let cpu_time = text("cputime", cpu_time).with_config(FieldConfig {
+        // The column has the unit and the width of the sysinfo list, so it
+        // keeps its width at each refresh.
+        let cpu_time = Field::f64("cputime", cpu_time).with_config(FieldConfig {
+            unit: Some("duration".into()),
+            min: Some(0.0),
             width: Some(CPU_TIME_WIDTH),
-            // The header stands at the right, over the right end of each time
-            // (ADR 0181 in docs/contributor/adr).
-            align_right: true,
             ..Default::default()
         });
         let cpu = Field::f64("cpu", cpu).with_config(FieldConfig {
@@ -1694,43 +1699,40 @@ mod tests {
         );
     }
 
-    /// The column `cputime` has the form and the width of the sysinfo list.
+    /// The column `cputime` has the unit and the width of the sysinfo list.
     #[test]
-    fn processes_gives_each_row_a_cpu_time_of_one_width_that_grows_with_the_day() {
-        let at = |ms: i64| processes_at(&TestData::new(), 1_000_000 + ms);
-        let texts = |frame: &Frame| -> Vec<String> {
-            let Values::Str(values) = &frame.fields[4].values else {
-                panic!("The column cputime must hold text.");
+    fn processes_gives_each_row_a_cpu_time_in_seconds_that_grows_with_the_day() {
+        // The moment holds 123 ms more than a whole second. The CPU time of
+        // each process then holds a part of a second before the drop.
+        let at = |ms: i64| processes_at(&TestData::new(), 1_000_123 + ms);
+        let seconds = |frame: &Frame| -> Vec<f64> {
+            let Values::F64(values) = &frame.fields[4].values else {
+                panic!("The column cputime must hold numbers.");
             };
-            values.iter().map(|v| v.clone().expect("A text.")).collect()
+            values.iter().map(|v| v.expect("A number.")).collect()
         };
-        let early = texts(&at(0));
-        let late = texts(&at(3_600_000));
+        let early = seconds(&at(0));
+        let late = seconds(&at(3_600_000));
         assert_ne!(early, late, "The CPU time must grow while the time passes.");
+        let column = &at(0).fields[4];
+        assert_eq!(column.name, "cputime");
+        assert_eq!(column.config.unit.as_deref(), Some("duration"));
+        assert_eq!(column.config.width, Some(CPU_TIME_WIDTH));
         assert!(
-            at(0).fields[4].config.align_right,
-            "The header and the text must stand at the right, as in the sysinfo list."
+            early.iter().chain(&late).all(|s| s.fract() == 0.0),
+            "Each value is a whole number of seconds. {early:?}"
         );
-        for text in early.iter().chain(&late) {
-            assert_eq!(
-                text.chars().count(),
-                usize::from(CPU_TIME_WIDTH),
-                "{text:?}"
-            );
-        }
         assert!(
-            early.iter().any(|t| t.ends_with('h')),
+            early.iter().any(|s| *s >= 1_000.0 * 3_600.0),
             "One invented process runs for more than 1000 hours. {early:?}"
         );
         assert!(
-            early
-                .iter()
-                .any(|t| t.trim_start().matches(':').count() == 2),
-            "The other processes write the form H:MM:SS. {early:?}"
+            early.iter().any(|s| *s < 1_000.0 * 3_600.0),
+            "The other processes run for less. {early:?}"
         );
         assert_eq!(
             early[0],
-            format_cpu_time(41_000 + (1_000_000 % CPU_TIME_DAY_MS) as u64 / 100),
+            ((41_000 + (1_000_123 % CPU_TIME_DAY_MS) as u64 / 100) / 1_000) as f64,
             "The first process takes 2 percent of a core, so each ms adds 0.01 ms."
         );
     }

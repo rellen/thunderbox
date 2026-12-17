@@ -411,7 +411,7 @@ kind.
 | `title` | text | required | every kind | The name that the border of the panel shows. A row panel shows the name in its line. |
 | `kind` | text | required | every kind | The kind of the panel. The page [The panels](panels/README.md) lists each kind. |
 | `grid` | inline table | required | every kind | The place of the panel on the grid. |
-| `unit` | text | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The unit of each value. The value must be `percent`, `bytes`, `bytes/s`, `seconds`, or `celsius`. The page [Numbers and units](numbers-and-units.md) states the rule of each unit. |
+| `unit` | text | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The unit of each value. The value must be `percent`, `bytes`, `bytes/s`, `seconds`, `celsius`, or `duration`. The page [Numbers and units](numbers-and-units.md) states the rule of each unit. |
 | `decimals` | whole number from 0 to 255 | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The number of decimal places. |
 | `scale` | `"iec"` or `"si"` | `"iec"` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The scale that writes a count of bytes. The IEC scale counts in steps of 1024, with the letters `Ki`, `Mi`, and `Gi`. The SI scale counts in steps of 1000, with the letters `K`, `M`, and `G`. |
 | `short` | true or false | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The form of a count of bytes. The value `true` leaves out the letter `B`, so the text `1.5Ki` replaces `1.5KiB`. |
@@ -457,7 +457,7 @@ These rules apply to the fields of a panel:
 - Only a count of bytes reads `scale`, `short`, and `bits`. A count of bytes is
   the unit `bytes` or the unit `bytes/s`. The page [Numbers and units](numbers-and-units.md)
   states the rule.
-- The program matches the field `unit` against the five names exactly. The
+- The program matches the field `unit` against the six names exactly. The
   name `Percent` is a fault, and so is an empty name.
 - A top panel applies `unit`, `decimals`, and the thresholds to one column
   alone. That column is the column that `sort` names, or the first column of
@@ -656,7 +656,7 @@ not read.
 | `min` | number | none | `chart`, `bar`, `value` | The number at the bottom of a chart, and the number at the empty end of a bar. A chart that states none takes the smallest number of its series. A bar that states none takes the smallest last number of all the cells, and it adds 0 to that range. A value reads the key for the range of its gradient alone. |
 | `max` | number | none | `chart`, `bar`, `value` | The number at the top of a chart, and the number at the full end of a bar. A chart that states none takes the largest number of its series. A bar that states none takes the largest last number of all the cells, and it adds 0 to that range. A value reads the key for the range of its gradient alone. |
 | `bar` | `"full"`, `"half"`, `"third"`, or `"line"` | `"full"` | `bar` | The form of the bar. The four values are the values of the field `bar` of a bar gauge panel. The value `"full"` fills the whole height of the row. The other values draw a bar in the middle of the row. |
-| `unit` | text | none | `value` | The unit of the number. The value must be one of the five names of the field `unit` of a panel. |
+| `unit` | text | none | `value` | The unit of the number. The value must be one of the six names of the field `unit` of a panel. |
 | `decimals` | whole number from 0 to 255 | none | `value` | The number of decimal places. |
 | `scale` | `"iec"` or `"si"` | `"iec"` | `value` | The scale that writes a count of bytes. |
 | `short` | true or false | `false` | `value` | The short form of a count of bytes. |
@@ -680,7 +680,7 @@ the other, and the line of the value axis of every chart stands in one column.
 | `title` | text | required | The text at the start of the header row of the chart. An empty text is correct. |
 | `targets` | array of text | required | The names of the targets that the chart draws. Each name is the field `name` of a `[[panel.target]]` table of the same panel. The order of the list is the order of the series. The list must hold one name or more, and no name two times. |
 | `weight` | whole number from 1 to 65535 | `1` | The share of the spare rows of the panel that the chart takes. |
-| `unit` | text | the field of the panel | The unit of the chart. The value must be one of the five names of the field `unit` of a panel. |
+| `unit` | text | the field of the panel | The unit of the chart. The value must be one of the six names of the field `unit` of a panel. |
 | `decimals` | whole number from 0 to 255 | the field of the panel | The number of decimal places. |
 | `scale` | `"iec"` or `"si"` | the field of the panel | The scale that writes a count of bytes. |
 | `short` | true or false | the field of the panel | The short form of a count of bytes. |
@@ -719,7 +719,7 @@ The page [Strip panel](panels/strip.md) states how the panel draws its charts.
 - A target that states `name` marks each frame of its answer with that name. A target that states no name leaves its frames with no mark.
 - A target that states `input` converts the numbers of its own answer alone.
   A column that holds a unit already gives the panel an error. A panel that
-  states the unit `percent`, the unit `seconds`, or the unit `celsius` cannot hold such a target.
+  states the unit `percent`, `seconds`, `celsius`, or `duration` cannot hold such a target.
 - A target that states `below = true` moves the series of its own answer
   alone. Only a time series panel and a strip panel read the field. A panel with such a target
   draws a diverging chart, and it cannot state the field `min` or a gradient.
@@ -832,10 +832,10 @@ table `[time]`. Both texts name the same moment.
 | The field `refresh` holds a duration of 0, in any unit. | `The field refresh holds "TEXT". The value must be more than 0. A dashboard with no field refresh does not refresh on a clock.` |
 | A panel has a width or a height of 0. | `panel "NAME" has zero extent` |
 | A panel reaches past the right edge of the grid. | `panel "NAME" spans past the 24-column grid (x=X w=W)` |
-| A panel states a `unit` that is not one of the five names. | `The panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius.` |
-| A panel that is not a top panel or a strip panel states `scale`, and its unit is `percent`, `seconds`, or `celsius`. | `panel "NAME" states the field scale, and its unit is UNIT. Only a count of bytes has a scale` |
-| A panel that is not a top panel or a strip panel states `short`, and its unit is `percent`, `seconds`, or `celsius`. | `panel "NAME" states the field short, and its unit is UNIT. Only a count of bytes has a short form` |
-| A panel that is not a top panel or a strip panel states `bits`, and its unit is `percent`, `seconds`, or `celsius`. | `panel "NAME" states the field bits, and its unit is UNIT. Only a count of bytes has a form in bits` |
+| A panel states a `unit` that is not one of the six names. | `The panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius, duration.` |
+| A panel that is not a top panel or a strip panel states `scale`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field scale, and its unit is UNIT. Only a count of bytes has a scale` |
+| A panel that is not a top panel or a strip panel states `short`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field short, and its unit is UNIT. Only a count of bytes has a short form` |
+| A panel that is not a top panel or a strip panel states `bits`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field bits, and its unit is UNIT. Only a count of bytes has a form in bits` |
 | A panel states a `min` that is not smaller than its `max`. | `panel "NAME" has min MIN and max MAX; min must be smaller than max` |
 | A panel that is not a top panel states a `sort` column. | `panel "NAME" states the sort column "COLUMN". Only a panel of the kind top reads that field` |
 | A top panel states a `sort` column that has an empty name. | `panel "NAME" states a sort column with an empty name` |
@@ -889,7 +889,7 @@ table `[time]`. Both texts name the same moment.
 | A chart names a target that the panel does not hold. | `chart N of panel "NAME" names the target "TARGET", and no target of the panel has that name. The names of the targets are NAMES.` |
 | A chart names one target two times. | `chart N of panel "NAME" names the target "TARGET" two times. A chart draws each target once` |
 | A chart states the weight 0. | `chart N of panel "NAME" states the weight 0. A weight must be 1 or more` |
-| A chart states a unit that no rule knows. | `chart N of panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius.` |
+| A chart states a unit that no rule knows. | `chart N of panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius, duration.` |
 | A chart states `scale`, `short`, or `bits`, and the unit of the chart is not a count of bytes. | `chart N of panel "NAME" states the field FIELD, and its unit is UNIT. Only a count of bytes has a NOUN`, where NOUN is `scale`, `short form`, or `form in bits` |
 | A chart has a `min` that is not smaller than its `max`. | `chart N of panel "NAME" has min MIN and max MAX; min must be smaller than max` |
 | A chart states a `max_percentile` that is not more than 0, or that is more than 100. | `chart N of panel "NAME" states max_percentile = VALUE. The value must be more than 0 and not more than 100` |
@@ -899,7 +899,7 @@ table `[time]`. Both texts name the same moment.
 | A chart has a gradient, and one of its targets states `below = true`. | `chart N of panel "NAME" has a gradient, and a target of it draws below the zero line. That chart keeps the colour of each series` |
 | A chart has a stack, and one of its targets states `below = true`. | `chart N of panel "NAME" stacks its series, and a target of it draws below the zero line. A stack starts at the bottom of the axis` |
 | A chart has a stack and a gradient. | `chart N of panel "NAME" stacks its series and has a gradient. Each band of a stack keeps the colour of its series` |
-| A chart has the unit `percent`, `seconds`, or `celsius`, and one of its targets states an input unit. | `chart N of panel "NAME" has the unit UNIT, and its target "TARGET" states the input unit "INPUT". An input unit gives a count of bytes` |
+| A chart has the unit `percent`, `seconds`, `celsius`, or `duration`, and one of its targets states an input unit. | `chart N of panel "NAME" has the unit UNIT, and its target "TARGET" states the input unit "INPUT". An input unit gives a count of bytes` |
 | A target of a panel that is not a time series panel or a strip panel states `below = true`. | `panel "NAME" states the field below for a target. Only a panel of the kind timeseries or strip draws a series below a zero line` |
 | A panel states the field `min`, and one of its targets states `below = true`. | `panel "NAME" states the field min, and a target of it draws below the zero line. Each side of that chart starts at the zero line` |
 | A panel states a gradient, and one of its targets states `below = true`. | `panel "NAME" states a gradient, and a target of it draws below the zero line. That chart keeps the colour of each series` |
@@ -931,7 +931,7 @@ table `[time]`. Both texts name the same moment.
 | A target states an empty name, or a name of spaces alone, in the field `legend`. | `panel "NAME" states an empty name in the field legend of a target` |
 | A name of the list of the field `legend` takes as many cells as the name before it, or more. | `panel "NAME" states the legend names "LONGER" and "SHORTER" in this order. Each name of the list must take fewer cells than the name before it` |
 | A target states an `input` that is not one of the known texts. | `panel "NAME" states the input unit "TEXT". The known input units are B, kB, KB, MB, GB, TB, KiB, MiB, GiB, TiB, bit, kbit, Kbit, Mbit, Gbit, Tbit, Kibit, Mibit, Gibit, Tibit, each with or without /s` |
-| A target states an `input`, and its panel states the unit `percent`, the unit `seconds`, or the unit `celsius`. | `panel "NAME" states the unit UNIT, and a target of it states the input unit "TEXT". An input unit gives a count of bytes` |
+| A target states an `input`, and its panel states the unit `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the unit UNIT, and a target of it states the input unit "TEXT". An input unit gives a count of bytes` |
 | A part states a key that its kind does not read. | `part N of panel "NAME" is a KIND and states the field FIELD. A KIND does not read that field` |
 | A part states both `width` and `flex`. | `part N of panel "NAME" states both width and flex. A part states one of the two` |
 | A part states both `width` and `min_width`. | `part N of panel "NAME" states both width and min_width. A part with a fixed width does not shrink` |
@@ -946,9 +946,9 @@ table `[time]`. Both texts name the same moment.
 | A chart part, a bar part, or a value part states a gradient and a threshold. | `part N of panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
 | A chart part, a bar part, or a value part states a gradient that the check of a panel rejects. | `part N of panel "NAME" states` and the fault, as the five rows for a gradient above state it |
 | A label part, a chart part, or a bar part states `unit_color = true`. | `part N of panel "NAME" is a KIND and states the field unit_color. A KIND does not read that field`, as the row for a part that states a key that its kind does not read |
-| A value part states a `unit` that is not one of the five names. | `part N of panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius.` |
-| A value part states `scale`, `short`, or `bits`, and its unit is `percent`, `seconds`, or `celsius`. | `part N of panel "NAME" states the field FIELD, and its unit is UNIT. Only a count of bytes has a NOUN` |
-| A value part states the unit `percent`, `seconds`, or `celsius`, and its target states an `input`. | `part N of panel "NAME" states the unit UNIT, and its target "TARGET" states the input unit "TEXT". An input unit gives a count of bytes` |
+| A value part states a `unit` that is not one of the six names. | `part N of panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius, duration.` |
+| A value part states `scale`, `short`, or `bits`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `part N of panel "NAME" states the field FIELD, and its unit is UNIT. Only a count of bytes has a NOUN` |
+| A value part states the unit `percent`, `seconds`, `celsius`, or `duration`, and its target states an `input`. | `part N of panel "NAME" states the unit UNIT, and its target "TARGET" states the input unit "TEXT". An input unit gives a count of bytes` |
 
 The program checks every variable before it checks a panel. A dashboard can
 therefore declare a variable after the panel that refers to it.

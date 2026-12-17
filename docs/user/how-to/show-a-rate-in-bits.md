@@ -108,7 +108,8 @@ bits, and the limits that the data source states count bytes.
 ## Do not use the field on another unit
 
 Only a count of bytes has a form in bits. The program returns an error for a
-panel that states `bits` and the unit `percent`, `seconds`, or `celsius`:
+panel that states `bits` and the unit `percent`, `seconds`, `celsius`, or
+`duration`:
 
 ```
 panel "link" states the field bits, and its unit is percent. Only a count of bytes has a form in bits

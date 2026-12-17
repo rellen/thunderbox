@@ -185,7 +185,7 @@ The panel `processes` holds six columns:
 | `name` | The name of the program that the process runs. A panel gives this column three quarters of the free room. |
 | `user` | The name of the user who owns the process. A panel gives this column one quarter of the free room, and it ends a name that does not fit with a full stop. A user that the machine does not name shows as a number. |
 | `cpu` | The share of the processor that the process used since the list before. The data source takes a new list each 2 seconds, so the share covers 2 seconds. A value of 100 is one whole core. |
-| `cputime` | The CPU time that the process used since it started, summed over all cores. The form is `H:MM:SS`, as in `0:03:07`. From 1000 hours the column shows the hours and the letter `h`, as in `1234h`. |
+| `cputime` | The CPU time that the process used since it started, summed over all cores. The form is `H:MM:SS`, as in `0:03:07`. From 1000 hours the column shows the hours and the letter `h`, as in `1234h`. The column holds seconds, so a key of the sort puts the largest time first. |
 | `MemB` | The memory that the process holds, in bytes. The panel writes the letter of the scale alone, as in `855Mi`. |
 
 A line and the arrow `▼` beside the header `cpu` mark the column that gives the

@@ -16,6 +16,27 @@ const HOUR_MS: f64 = 3_600_000.0;
 /// A count of milliseconds in one day.
 const DAY_MS: f64 = 86_400_000.0;
 
+/// The width in cells of the widest text of the unit `duration`, for a value
+/// of one sign.
+///
+/// The text `999:59:59` fills the width, and the text `99999999h` fills it
+/// too. A value part of a grid and a label of an axis plan this width before
+/// the data arrives. The column `cputime` of each data source states the same
+/// width. ADR 0189 in `docs/contributor/adr` records the rule.
+pub(crate) const DURATION_WIDTH: u16 = 9;
+
+/// A count of seconds in one hour.
+const HOUR_SECONDS: f64 = 3_600.0;
+
+/// The count of hours from which the unit `duration` writes the whole hours
+/// and the letter `h`. A smaller count takes the form `H:MM:SS`.
+const DURATION_HOURS_FORM: f64 = 1_000.0;
+
+/// The largest count of hours that the unit `duration` writes. A larger count
+/// would not fit [`DURATION_WIDTH`], so the unit writes this count in its
+/// place.
+const DURATION_MAX_HOURS: f64 = 99_999_999.0;
+
 /// The text that a panel shows in place of a number that it cannot show.
 ///
 /// CLAUDE.md section 1.5 keeps this string. The em dash here is a symbol, and
@@ -60,8 +81,8 @@ pub const MISSING: &str = "—";
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct NumberFormat<'a> {
-    /// The name of the unit. The values `percent`, `bytes`, `bytes/s`, and
-    /// `seconds` have a rule of their own.
+    /// The name of the unit. The values `percent`, `bytes`, `bytes/s`,
+    /// `seconds`, `celsius`, and `duration` have a rule of their own.
     pub unit: Option<&'a str>,
     /// The number of decimal places. The format selects a number of places
     /// itself when this field is `None`.
@@ -106,10 +127,16 @@ impl NumberFormat<'_> {
     ///
     /// The join of the two texts is exactly the text that
     /// [`NumberFormat::text`] returns. The number holds the sign, the digits,
-    /// and the decimal point. The unit holds every other character: the
-    /// letter of the scale, the unit of a count of bytes, the suffix of a rate,
-    /// the sign `%`, and the symbol `°C`. A number that has no unit has an
-    /// empty unit text.
+    /// and the decimal point. The unit holds every other character:
+    ///
+    /// - the letter of the scale;
+    /// - the unit of a count of bytes;
+    /// - the suffix of a rate;
+    /// - the sign `%` and the symbol `°C`;
+    /// - the letter `h` of a long duration.
+    ///
+    /// A number that has no unit has an empty unit text. The colons of a
+    /// duration in the form `H:MM:SS` belong to the number.
     ///
     /// A value that is not finite returns [`MISSING`] and an empty unit text.
     /// The symbol [`MISSING`] states that no number exists, so it is not a unit.
@@ -137,6 +164,7 @@ impl NumberFormat<'_> {
             Some("bytes/s") => self.bytes(v, "/s"),
             Some("seconds") => (places(v, self.decimals, 2), "s".into()),
             Some("celsius") => (places(v, self.decimals, 0), "°C".into()),
+            Some("duration") => duration_parts(v),
             _ => {
                 let (number, letter) = with_letter(v, self.decimals, Scale::Si);
                 (number, letter.into())
@@ -155,6 +183,8 @@ impl NumberFormat<'_> {
     /// - `percent` takes 4 cells, as `100%` does.
     /// - `celsius` takes 5 cells, as `100°C` does.
     /// - `seconds` takes 6 cells, as `59.99s` does.
+    /// - `duration` takes 9 cells, as `999:59:59` and `99999999h` do. It
+    ///   ignores `decimals`.
     /// - A number with no unit takes 6 cells, as `999.9K` does.
     /// - A count of bytes takes the number, the letter of the scale, the unit,
     ///   and the suffix. The text `999.9Mi/s` takes 9 cells.
@@ -193,6 +223,9 @@ impl NumberFormat<'_> {
         match self.unit {
             Some("percent") => number(0) + 1,
             Some("celsius") => number(0) + 2,
+            // A duration writes no decimal place, so its width depends on the
+            // unit alone.
+            Some("duration") => DURATION_WIDTH,
             // An automatic number of seconds holds 2 whole digits, the decimal
             // point, and 2 places.
             Some("seconds") => {
@@ -227,7 +260,8 @@ impl NumberFormat<'_> {
     /// [`BITS_IN_A_BYTE`]. Each other format gives the factor 1. The sizes
     /// start at the letter of no size, which is 1, and they follow the scale
     /// of [`NumberFormat::parts`]. A unit that writes no letter, such as
-    /// `percent`, gives the one size 1.
+    /// `percent`, gives the one size 1. The unit `duration` gives the sizes 1
+    /// and 3600, because its long form counts whole hours.
     ///
     /// The plan of a range reads these facts to find the widest text between
     /// two numbers (ADR 0166 in `docs/contributor/adr`). This method and
@@ -245,6 +279,7 @@ impl NumberFormat<'_> {
         };
         match self.unit {
             Some("percent" | "seconds" | "celsius") => (1.0, vec![1.0]),
+            Some("duration") => (1.0, vec![1.0, HOUR_SECONDS]),
             Some("bytes" | "bytes/s") => {
                 let factor = if self.bits { BITS_IN_A_BYTE } else { 1.0 };
                 (factor, sizes(self.scale))
@@ -260,6 +295,8 @@ impl NumberFormat<'_> {
     /// writes as `520Ki` gives the size 1024. A count of bytes in bits gives
     /// one eighth of that size, because the text writes the bits. The count
     /// of the places is the count that [`NumberFormat::text`] writes for `v`.
+    /// A duration writes whole seconds below 1000 hours and whole hours from
+    /// 1000 hours, with no decimal place.
     /// The function `two_digits_up` of `axis.rs` rounds the end of an axis
     /// with this method, by the rule of ADR 0167 in `docs/contributor/adr`.
     pub(crate) fn label_unit(&self, v: f64) -> (f64, i32) {
@@ -271,6 +308,8 @@ impl NumberFormat<'_> {
         match self.unit {
             Some("percent" | "celsius") => (1.0, places(0)),
             Some("seconds") => (1.0, places(2)),
+            Some("duration") if v.abs() >= DURATION_HOURS_FORM * HOUR_SECONDS => (HOUR_SECONDS, 0),
+            Some("duration") => (1.0, 0),
             Some("bytes" | "bytes/s") => {
                 let factor = if self.bits { BITS_IN_A_BYTE } else { 1.0 };
                 let (size, places) = lettered(v * factor, self.scale);
@@ -278,6 +317,17 @@ impl NumberFormat<'_> {
             }
             _ => lettered(v, Scale::Si),
         }
+    }
+
+    /// Returns `false` for a format whose text does not depend on the field
+    /// `decimals`.
+    ///
+    /// The unit `duration` writes whole seconds or whole hours, so it is the
+    /// one such format. A table panel then builds no shorter form of its
+    /// number, because each such form would equal the whole text (ADR 0189 in
+    /// `docs/contributor/adr`).
+    pub(crate) fn reads_decimals(&self) -> bool {
+        self.unit != Some("duration")
     }
 
     /// Returns the number and the unit of a count of bytes, in bytes or in
@@ -296,6 +346,42 @@ impl NumberFormat<'_> {
         };
         (number, format!("{letter}{unit}{suffix}"))
     }
+}
+
+/// Returns the number and the unit of a duration, from a count of seconds.
+///
+/// The function applies these rules (ADR 0189 in `docs/contributor/adr`):
+///
+/// - It drops the part of a second, so 59.9 gives `0:00:59`.
+/// - Below 1000 hours the number has the form `H:MM:SS`, as in `0:03:07` and
+///   `12:41:09`. The minutes and the seconds have two digits, and the hours
+///   have no zero before the first digit. The unit text is empty.
+/// - From 1000 hours the number is the whole hours, and the unit text is the
+///   letter `h`, as in `1234h`.
+/// - A count above 99 999 999 hours gives `99999999h`.
+/// - A negative value takes a minus sign before the text of its size, as in
+///   `-0:03:07`. A value that drops to 0 seconds takes no sign.
+///
+/// The caller passes a finite value.
+fn duration_parts(v: f64) -> (String, String) {
+    let seconds = v.abs().trunc();
+    let sign = if v < 0.0 && seconds > 0.0 { "-" } else { "" };
+    let hours = (seconds / HOUR_SECONDS).trunc();
+    if hours >= DURATION_HOURS_FORM {
+        let hours = hours.min(DURATION_MAX_HOURS) as u64;
+        return (format!("{sign}{hours}"), "h".into());
+    }
+    // The count is below 3 600 000 seconds here, so it fits a u64.
+    let seconds = seconds as u64;
+    (
+        format!(
+            "{sign}{}:{:02}:{:02}",
+            seconds / 3_600,
+            seconds / 60 % 60,
+            seconds % 60
+        ),
+        String::new(),
+    )
 }
 
 /// Returns the text of a number, in the form that the unit needs.
@@ -734,6 +820,115 @@ mod tests {
         assert_eq!(format_value(1_500.0, Some("furlongs"), None), "1.5K");
     }
 
+    #[test]
+    fn the_unit_duration_writes_the_hours_the_minutes_and_the_seconds() {
+        let text = |seconds: f64| format_value(seconds, Some("duration"), None);
+        assert_eq!(text(0.0), "0:00:00");
+        assert_eq!(text(60.0), "0:01:00");
+        assert_eq!(text(187.0), "0:03:07");
+        assert_eq!(text(3_600.0), "1:00:00");
+        assert_eq!(text(45_669.0), "12:41:09");
+        assert_eq!(text(3_599_999.0), "999:59:59");
+    }
+
+    #[test]
+    fn the_unit_duration_drops_the_part_of_a_second() {
+        let text = |seconds: f64| format_value(seconds, Some("duration"), None);
+        assert_eq!(text(0.999), "0:00:00");
+        assert_eq!(text(1.0), "0:00:01");
+        assert_eq!(text(59.999), "0:00:59");
+        assert_eq!(text(3_599_999.9), "999:59:59");
+    }
+
+    #[test]
+    fn the_unit_duration_of_1000_hours_or_more_writes_the_hours_and_the_letter_h() {
+        let format = format_of(Some("duration"));
+        assert_eq!(format.text(3_600_000.0), "1000h");
+        assert_eq!(format.text(4_445_000.0), "1234h");
+        assert_eq!(format.parts(4_445_000.0), pair("1234", "h"));
+        assert_eq!(format.parts(187.0), pair("0:03:07", ""));
+    }
+
+    #[test]
+    fn a_very_large_duration_stops_at_the_largest_count_of_hours() {
+        let format = format_of(Some("duration"));
+        assert_eq!(format.text(99_999_999.0 * 3_600.0), "99999999h");
+        assert_eq!(format.text(100_000_000.0 * 3_600.0), "99999999h");
+        assert_eq!(format.text(1e300), "99999999h");
+    }
+
+    #[test]
+    fn a_negative_duration_takes_a_minus_sign_and_a_duration_of_0_takes_none() {
+        let format = format_of(Some("duration"));
+        assert_eq!(format.text(-187.0), "-0:03:07");
+        assert_eq!(format.text(-4_445_000.0), "-1234h");
+        assert_eq!(format.parts(-4_445_000.0), pair("-1234", "h"));
+        assert_eq!(format.text(-0.5), "0:00:00");
+        assert_eq!(format.text(-0.0), "0:00:00");
+    }
+
+    #[test]
+    fn a_duration_that_is_not_finite_shows_the_symbol() {
+        let format = format_of(Some("duration"));
+        assert_eq!(format.text(f64::NAN), MISSING);
+        assert_eq!(format.text(f64::INFINITY), MISSING);
+        assert_eq!(format.text(f64::NEG_INFINITY), MISSING);
+    }
+
+    /// A duration writes whole seconds, so the field `decimals` changes no
+    /// text and no width.
+    #[test]
+    fn the_unit_duration_ignores_the_decimal_places() {
+        for decimals in [Some(0), Some(1), Some(3)] {
+            let format = NumberFormat {
+                unit: Some("duration"),
+                decimals,
+                ..NumberFormat::default()
+            };
+            assert_eq!(format.text(187.25), "0:03:07", "{decimals:?}");
+            assert_eq!(format.widest_label(), 9, "{decimals:?}");
+            assert_eq!(format.label_unit(187.25), (1.0, 0), "{decimals:?}");
+        }
+    }
+
+    #[test]
+    fn no_text_of_a_duration_of_one_sign_is_wider_than_9_cells() {
+        let format = format_of(Some("duration"));
+        for seconds in [
+            0.0,
+            59.9,
+            3_599.0,
+            35_999.0,
+            359_999.0,
+            3_599_999.0,
+            3_600_000.0,
+            36_000_000.0,
+            1e12,
+            1e300,
+        ] {
+            let text = format.text(seconds);
+            assert!(
+                text.chars().count() <= usize::from(format.widest_label()),
+                "The text {text} of {seconds} is wider than {}.",
+                format.widest_label()
+            );
+        }
+        assert_eq!(format.text(3_599_999.0).chars().count(), 9);
+        assert_eq!(format.text(1e300).chars().count(), 9);
+    }
+
+    /// The label of a duration writes whole seconds below 1000 hours, and
+    /// whole hours from 1000 hours. The end of an axis rounds in that unit.
+    #[test]
+    fn the_label_unit_of_a_duration_is_a_second_and_then_an_hour() {
+        let format = format_of(Some("duration"));
+        assert_eq!(format.label_unit(187.0), (1.0, 0));
+        assert_eq!(format.label_unit(3_599_999.0), (1.0, 0));
+        assert_eq!(format.label_unit(3_600_000.0), (3_600.0, 0));
+        assert_eq!(format.label_unit(-3_600_000.0), (3_600.0, 0));
+        assert_eq!(format.letters(), (1.0, vec![1.0, 3_600.0]));
+    }
+
     /// The list of the core and the rules of this function must name the same
     /// units. A name that the list holds and that no rule knows would pass
     /// `Dashboard::validate`, and it would then draw no letter of a unit.
@@ -915,6 +1110,7 @@ mod tests {
             Some("percent"),
             Some("seconds"),
             Some("celsius"),
+            Some("duration"),
         ] {
             let plain = NumberFormat {
                 unit,
@@ -1030,6 +1226,7 @@ mod tests {
             Some("percent"),
             Some("seconds"),
             Some("celsius"),
+            Some("duration"),
         ] {
             let plain = NumberFormat {
                 unit,
@@ -1334,6 +1531,7 @@ mod tests {
         assert_eq!(format_of(Some("percent")).widest_label(), 4);
         assert_eq!(format_of(Some("celsius")).widest_label(), 5);
         assert_eq!(format_of(Some("seconds")).widest_label(), 6);
+        assert_eq!(format_of(Some("duration")).widest_label(), 9);
         assert_eq!(format_of(None).widest_label(), 6);
         assert_eq!(format_of(Some("furlongs")).widest_label(), 6);
     }

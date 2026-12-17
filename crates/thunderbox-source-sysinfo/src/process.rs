@@ -10,10 +10,15 @@ use std::time::{Duration, Instant};
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, Users};
 use thunderbox_core::{Field, FieldConfig, Frame, Timestamp, Values};
-use thunderbox_source::{CPU_TIME_WIDTH, format_cpu_time};
 
 /// The text of the query that returns the processes of this machine.
 pub const PROCESSES: &str = "processes";
+
+/// The width of the column `cputime`, in cells. The unit `duration` of
+/// `thunderbox-widgets` writes its widest text, `999:59:59` or `99999999h`, in
+/// 9 cells. A test of `thunderbox-dashboard` holds the two widths together
+/// (ADR 0189 in docs/contributor/adr).
+const CPU_TIME_WIDTH: u16 = 9;
 
 /// One process, at the moment of the last sample.
 #[derive(Debug, Clone, PartialEq)]
@@ -410,18 +415,20 @@ impl ProcessList {
                 ..Default::default()
             })
         };
-        // The CPU time is text, because no unit of a number writes the form
-        // `H:MM:SS`. The text holds spaces at the left, so it has one width and
-        // it stands at the right, as a number does.
-        let cpu_time = text(
-            rows.iter().map(|r| format_cpu_time(r.cpu_time)).collect(),
+        // The CPU time is a number of whole seconds with the unit `duration`.
+        // A panel writes it in the form `H:MM:SS`, and a sort puts the largest
+        // time first. The column drops the part of a second, as the program
+        // `ps` does (ADR 0189 in docs/contributor/adr).
+        let cpu_time = Field::f64(
             "cputime",
+            rows.iter()
+                .map(|r| Some((r.cpu_time / 1_000) as f64))
+                .collect(),
         )
         .with_config(FieldConfig {
+            unit: Some("duration".to_string()),
+            min: Some(0.0),
             width: Some(CPU_TIME_WIDTH),
-            // The header stands at the right, over the right end of each time
-            // (ADR 0181 in docs/contributor/adr).
-            align_right: true,
             ..Default::default()
         });
         Frame::named(
@@ -540,27 +547,48 @@ mod tests {
     }
 
     #[test]
-    fn the_column_cputime_holds_text_of_one_width_and_no_unit() {
+    fn the_column_cputime_holds_whole_seconds_with_the_unit_duration() {
         let mut sampler = ProcessSampler::new();
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
         let column = &frame.fields[4];
         assert_eq!(column.name, "cputime");
-        let Values::Str(values) = &column.values else {
-            panic!("The column cputime must hold text. {column:?}");
+        assert!(column.is_numeric(), "The column is a series of numbers.");
+        assert_eq!(column.config.unit.as_deref(), Some("duration"));
+        assert_eq!(column.config.width, Some(CPU_TIME_WIDTH));
+        assert_eq!(column.config.min, Some(0.0));
+        let Values::F64(values) = &column.values else {
+            panic!("The column cputime must hold numbers. {column:?}");
         };
         assert!(
             !values.is_empty()
-                && values.iter().all(|v| v
-                    .as_deref()
-                    .is_some_and(|text| { text.chars().count() == usize::from(CPU_TIME_WIDTH) })),
-            "Each text must fill the planned width. {values:?}"
+                && values
+                    .iter()
+                    .all(|v| v.is_some_and(|seconds| seconds >= 0.0 && seconds.fract() == 0.0)),
+            "Each value must be a whole number of seconds. {values:?}"
         );
-        assert!(!column.is_numeric(), "The column is not a series.");
-        assert!(
-            column.config.align_right,
-            "The header and the text must stand at the right (ADR 0181)."
-        );
+    }
+
+    /// The frame drops the part of a second, as the program `ps` does.
+    #[test]
+    fn the_column_cputime_drops_the_part_of_a_second() {
+        let row = |cpu_time: u64| ProcessRow {
+            pid: 1,
+            name: "init".into(),
+            user: "root".into(),
+            cpu: 0.0,
+            cpu_time,
+            memory: 0.0,
+        };
+        let list = ProcessList {
+            rows: vec![row(0), row(999), row(59_999), row(187_000)],
+            taken_at: Some(1_000),
+        };
+        let frame = list.frame(0, 2_000);
+        let Values::F64(values) = &frame.fields[4].values else {
+            panic!("The column cputime must hold numbers.");
+        };
+        assert_eq!(values, &vec![Some(0.0), Some(0.0), Some(59.0), Some(187.0)]);
     }
 
     #[test]
