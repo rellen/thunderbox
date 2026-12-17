@@ -1364,7 +1364,7 @@ each group:
 
 | group | function | record |
 |---|---|---|
-| the time range | `time_key` | [0035](adr/0035-the-program-binds-each-key-of-the-time-range.md), [0093](adr/0093-a-person-can-follow-the-clock-behind-the-present.md), [0076](adr/0076-a-key-that-would-pass-the-limit-leaves-the-range-as-it-was.md) |
+| the time range | `time_key` | [0035](adr/0035-the-program-binds-each-key-of-the-time-range.md), [0093](adr/0093-a-person-can-follow-the-clock-behind-the-present.md), [0076](adr/0076-a-key-that-would-pass-the-limit-leaves-the-range-as-it-was.md), [0128](adr/0128-the-key-equals-makes-the-time-range-half-as-wide-as-the-key-plus-does.md), [0190](adr/0190-the-keys-minus-and-plus-move-the-width-of-the-time-range-along-a-list-of-steps.md) |
 | a variable | `variable_key` | [0043](adr/0043-the-program-binds-each-key-of-a-variable.md) |
 | a row panel | `row_key` | [0054](adr/0054-the-program-binds-enter-and-space.md) |
 | the full screen | `full_screen_key` | [0139](adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md) |
@@ -1373,6 +1373,18 @@ each group:
 keys change the view alone. On the full screen, `full_screen_key` takes `Tab`
 and `BackTab` first, because each one changes the panel that the runtime asks
 about.
+
+The keys `-` and `+` move the width of the time range along a list of steps.
+`RangeSteps` of `crates/thunderbox-core/src/range_steps.rs` holds the steps
+and the rule, and it draws nothing. `RangeSteps::wider` gives the narrowest
+step that is wider than the width now, or two times the width past the widest
+step. `RangeSteps::narrower` gives the widest step that is narrower, or half
+of the width past the narrowest step. The field `range_steps` of the dashboard
+chooses the steps, and `Dashboard::range_steps_in_effect` returns them.
+`time_key` takes them as a parameter, so a program that holds a dashboard
+passes the steps of that dashboard. `TimeRange::with_span_ms` still holds the
+limits of 1 second and 3650 days, and it holds the later end still
+([ADR 0190](adr/0190-the-keys-minus-and-plus-move-the-width-of-the-time-range-along-a-list-of-steps.md)).
 
 The view also owns the groups of a chart, because a group changes nothing that
 the runtime asks. A time series panel that states `group_by` draws one group of
@@ -1593,6 +1605,7 @@ documents of each feature that exists.
 | the title bar, which shows the title, the time range, the refresh rate, the load average, and the time now | [reference](../user/reference/command-line.md#title-bar), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0119, 0122 |
 | the footprint of the program, which the status row shows at its right end | [reference](../user/reference/command-line.md#footprint-of-the-program), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0122, 0127, 0133, 0191 |
 | the time range | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/time-ranges.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0035, 0036, 0037, 0038, 0073, 0074, 0075, 0076, 0077, 0091, 0092 |
+| the steps of the keys `-` and `+`, and the field `range_steps` that chooses them | [reference of the dashboard file](../user/reference/dashboard-file.md#field-range_steps), [time ranges](../user/reference/time-ranges.md#steps-of-the-width), [command line](../user/reference/command-line.md#rules-of-the-keys-of-the-time-range), [how-to](../user/how-to/choose-the-steps-of-the-keys-minus-and-plus.md) | 0128, 0190 |
 | the field `clock`, which shows each time of day in the local time of the machine | [reference of the dashboard file](../user/reference/dashboard-file.md#field-clock), [how-to](../user/how-to/show-the-local-time.md), [time ranges](../user/reference/time-ranges.md#clock-of-a-dashboard), [command line](../user/reference/command-line.md#title-bar), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0137 |
 | the stop signals `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGTERM`, which restore the terminal and return 128 plus the number of the signal | [reference](../user/reference/command-line.md#stop-signals) | 0151 |
 | the dialog that asks the person to confirm before the program stops, and the hint `q/esc quit` | [reference](../user/reference/command-line.md#dialog-that-confirms-the-stop), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md#answer-the-dialog-on-a-small-terminal), [tutorial](../user/tutorials/watch-this-machine.md) | 0156 |

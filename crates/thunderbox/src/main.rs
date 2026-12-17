@@ -100,8 +100,8 @@ Keys:
     r         Run the queries again.
     Left      Move the time range back by half of its width.
     Right     Move the time range forward by half of its width.
-    -         Make the time range twice as wide.
-    +, =      Make the time range half as wide.
+    -         Make the time range wider, to the next step.
+    +, =      Make the time range narrower, to the step before.
     0         Return to the time range that the dashboard states.
     f         Hold a time range that follows the clock behind, or make a held one follow it.
     v         Select the next variable of the dashboard.
@@ -137,6 +137,14 @@ Sort:
     and a top panel returns to its first column. The field sortable of a
     panel lists the columns that the keys select. The program keeps the
     order until it stops, and it never writes the dashboard file.
+
+Steps:
+    The keys - and + move the width of the time range along these steps:
+    1m, 2m, 5m, 10m, 15m, 20m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1d, 2d, 3d,
+    5d, and 7d. A width between two steps goes to the next step. After the
+    last step, - doubles the width, up to 3650 days. Before the first step,
+    + halves the width, down to 1 second. The field range_steps of a
+    dashboard file can state other steps.
 ";
 
 /// The part of the sentence of a window that follows the clock behind, which
@@ -2255,6 +2263,7 @@ fn apply_key(
         translated,
         dash.time_range(),
         &dash.dashboard().time,
+        dash.dashboard().range_steps_in_effect(),
         now_ms(),
     );
     if let Some(range) = asked {
@@ -2602,6 +2611,10 @@ mod group_tests;
 #[cfg(test)]
 #[path = "sort_tests.rs"]
 mod sort_tests;
+
+#[cfg(test)]
+#[path = "range_steps_tests.rs"]
+mod range_steps_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3329,7 +3342,14 @@ mod tests {
         const NOW: thunderbox_core::Timestamp = 1_000_000;
         let declared = thunderbox_core::TimeRange::default();
         let press = |code, range: &thunderbox_core::TimeRange| {
-            time_key(translate(code), range, &declared, NOW).expect("The key must move the range.")
+            time_key(
+                translate(code),
+                range,
+                &declared,
+                &thunderbox_core::RangeSteps::Default,
+                NOW,
+            )
+            .expect("The key must move the range.")
         };
 
         let back = press(KeyCode::Left, &declared);
@@ -3342,7 +3362,7 @@ mod tests {
         let wider = press(KeyCode::Char('-'), &declared);
         assert_eq!(wider.span_ms(NOW), 600_000);
         let narrower = press(KeyCode::Char('+'), &declared);
-        assert_eq!(narrower.span_ms(NOW), 150_000);
+        assert_eq!(narrower.span_ms(NOW), 120_000);
 
         assert_eq!(press(KeyCode::Char('='), &declared), narrower);
 
@@ -3355,7 +3375,13 @@ mod tests {
         assert_eq!(following.resolve(NOW), back.resolve(NOW));
         assert_eq!(press(KeyCode::Char('f'), &following), back);
         assert_eq!(
-            time_key(translate(KeyCode::Char('f')), &declared, &declared, NOW),
+            time_key(
+                translate(KeyCode::Char('f')),
+                &declared,
+                &declared,
+                &thunderbox_core::RangeSteps::Default,
+                NOW
+            ),
             None,
             "A live range already follows the clock."
         );
@@ -3372,7 +3398,13 @@ mod tests {
         let declared = thunderbox_core::TimeRange::default();
         for code in [KeyCode::Tab, KeyCode::BackTab, KeyCode::Char('m')] {
             assert_eq!(
-                time_key(translate(code), &declared, &declared, 1_000_000),
+                time_key(
+                    translate(code),
+                    &declared,
+                    &declared,
+                    &thunderbox_core::RangeSteps::Default,
+                    1_000_000
+                ),
                 None
             );
         }
@@ -3485,7 +3517,13 @@ mod tests {
         let declared = thunderbox_core::TimeRange::default();
         for code in [KeyCode::Char('v'), KeyCode::Char('['), KeyCode::Char(']')] {
             assert_eq!(
-                time_key(translate(code), &declared, &declared, 1_000_000),
+                time_key(
+                    translate(code),
+                    &declared,
+                    &declared,
+                    &thunderbox_core::RangeSteps::Default,
+                    1_000_000
+                ),
                 None
             );
         }
@@ -3513,8 +3551,8 @@ mod tests {
         for row in [
             "    Left      Move the time range back by half of its width.",
             "    Right     Move the time range forward by half of its width.",
-            "    -         Make the time range twice as wide.",
-            "    +, =      Make the time range half as wide.",
+            "    -         Make the time range wider, to the next step.",
+            "    +, =      Make the time range narrower, to the step before.",
             "    0         Return to the time range that the dashboard states.",
             "    f         Hold a time range that follows the clock behind, or make a held one follow it.",
         ] {
@@ -5602,17 +5640,26 @@ mod tests {
     fn the_label_names_the_range_after_each_key_that_moves_or_scales_it() {
         let declared = TimeRange::default();
         let label_after = |code, range: &TimeRange| {
-            let asked = time_key(translate(code), range, &declared, BAR_NOW)
-                .expect("The key must change the range.");
+            let asked = time_key(
+                translate(code),
+                range,
+                &declared,
+                &thunderbox_core::RangeSteps::Default,
+                BAR_NOW,
+            )
+            .expect("The key must change the range.");
             range_text(&asked, BAR_NOW, UTC)
         };
         assert_eq!(label_after(KeyCode::Char('-'), &declared), "now-10m to now");
-        assert_eq!(
-            label_after(KeyCode::Char('+'), &declared),
-            "now-150s to now"
-        );
-        let back = time_key(translate(KeyCode::Left), &declared, &declared, BAR_NOW)
-            .expect("The key must move the range.");
+        assert_eq!(label_after(KeyCode::Char('+'), &declared), "now-2m to now");
+        let back = time_key(
+            translate(KeyCode::Left),
+            &declared,
+            &declared,
+            &thunderbox_core::RangeSteps::Default,
+            BAR_NOW,
+        )
+        .expect("The key must move the range.");
         assert_eq!(
             range_text(&back, BAR_NOW, UTC),
             "13:55:52 to 14:00:52 UTC",
@@ -5963,8 +6010,14 @@ mod tests {
         let variables = Variables::default();
         let declared = TimeRange::default();
         let last = facts(&variables);
-        let moved = time_key(translate(KeyCode::Left), &declared, &declared, BAR_NOW)
-            .expect("The key must move the range.");
+        let moved = time_key(
+            translate(KeyCode::Left),
+            &declared,
+            &declared,
+            &thunderbox_core::RangeSteps::Default,
+            BAR_NOW,
+        )
+        .expect("The key must move the range.");
         let mut now = last.clone();
         now.bar = BarFacts::new(&moved, BAR_NOW, UTC);
         assert!(draws(&last, &now), "A new range must draw a frame.");

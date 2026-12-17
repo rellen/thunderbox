@@ -599,15 +599,27 @@ fn the_key_f_takes_a_local_held_range_to_the_unit_of_its_width_and_back() {
         range_text(&held_range(), NOW, clock),
         "01:00:00 to 01:02:00 +11:00"
     );
-    let moving = time_key(Key::Char('f'), &held_range(), &declared, NOW)
-        .expect("The key f must make the held range follow the clock.");
+    let moving = time_key(
+        Key::Char('f'),
+        &held_range(),
+        &declared,
+        &thunderbox_core::RangeSteps::Default,
+        NOW,
+    )
+    .expect("The key f must make the held range follow the clock.");
     assert_eq!(
         range_text(&moving, NOW, clock),
         "now-3m to now-1m",
         "The width is 2 minutes, and the ends are 202 and 82 seconds behind the present moment."
     );
-    let held = time_key(Key::Char('f'), &moving, &declared, NOW)
-        .expect("The key f must hold the range that follows the clock.");
+    let held = time_key(
+        Key::Char('f'),
+        &moving,
+        &declared,
+        &thunderbox_core::RangeSteps::Default,
+        NOW,
+    )
+    .expect("The key f must hold the range that follows the clock.");
     assert_eq!(
         range_text(&held, NOW, clock),
         "01:00:00 to 01:02:00 +11:00",

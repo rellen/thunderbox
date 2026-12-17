@@ -527,6 +527,7 @@ async fn run() -> io::Result<()> {
                 translated,
                 dash.time_range(),
                 &dash.dashboard().time,
+                dash.dashboard().range_steps_in_effect(),
                 now_ms(),
             );
             if let Some(range) = asked {

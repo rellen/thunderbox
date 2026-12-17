@@ -77,6 +77,7 @@ the field.
 | `title_bar_line` | text or inline table | the form of `title_padding` | The line that goes through the title bar. |
 | `marker` | text | `"braille"` | The marker that the charts draw with when the program starts. |
 | `clock` | text | `"utc"` | The clock that writes each time of day of the dashboard. |
+| `range_steps` | text or list of durations | `"default"` | The steps of the width that the keys `-` and `+` move the time range along. |
 | `[time]` | table | the last 5 minutes | The time range that every panel shares. |
 | `[source.NAME]` | table | none | One data source. The file holds one such table for each data source. |
 | `[[variable]]` | array of tables | none | One variable. The page [Variables](variables.md) states its fields. |
@@ -357,6 +358,48 @@ marker = "heavy line"
   1 part across asks for half the points of a braille panel of the same width.
 - The page [Change the glyph of a chart](../how-to/change-the-glyph-of-a-chart.md)
   shows the use of the field.
+
+### Field `range_steps`
+
+The key `-` makes the time range wider, and the keys `+` and `=` make it
+narrower. Each key moves the width to the next step. The field `range_steps`
+chooses the steps. The field takes one of three values:
+
+| value | the steps |
+|---|---|
+| `"default"` | 1m, 2m, 5m, 10m, 15m, 20m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1d, 2d, 3d, 5d, and 7d. A file with no field takes these steps. |
+| `"powers_of_two"` | 1m, 2m, 4m, 8m, 16m, 32m, 64m, and so on. Each step is two times the step before it, up to the last such width that is not wider than 3650 days. |
+| a list of durations | The widths that the list states. |
+
+```toml
+range_steps = "default"
+range_steps = "powers_of_two"
+range_steps = ["1m", "5m", "1h", "1d"]
+```
+
+- Each duration of a list has the form of a duration of the table `[time]`.
+  The page [Time ranges](time-ranges.md#form-of-a-duration) states the form.
+- A list must hold one width or more.
+- Each width must be 1 second or more, and 3650 days or less.
+- The list must go from the narrowest width to the widest width. The program
+  does not put the list in order. It returns an error, so that a list states
+  each step in the order that the keys reach it.
+- A width must appear one time only. The texts `"60m"` and `"1h"` state the
+  same width.
+- A name is exact. The program rejects each other name, and its message names
+  the two names.
+- The program writes a list again with each width in the largest unit that
+  divides it exactly. A list that holds `"60m"` therefore writes `"1h"`. A
+  file that states `"default"` writes `"default"`, and a file with no field
+  writes no field.
+- The field belongs to the top level. A program has no option and no variable
+  of the environment for it.
+- The page [Time ranges](time-ranges.md#steps-of-the-width) states how each
+  key moves along the steps, and what each key does past the ends.
+
+The guide
+[Choose the steps of the keys - and +](../how-to/choose-the-steps-of-the-keys-minus-and-plus.md)
+uses this field.
 
 ### Table `[time]`
 
@@ -768,6 +811,11 @@ The program rejects each of these faults:
 - the field `title_padding` holds a table that omits the key `left` or the key
   `right`;
 - the field `title_bar_line` holds a name that is not in its list;
+- the field `range_steps` holds a name that is not `"default"` or
+  `"powers_of_two"`;
+- the field `range_steps` holds a value that is not a text or a list;
+- the field `range_steps` holds a list with a value that is not a text;
+- the field `range_steps` holds a duration that the program cannot read;
 - the field `marker` of the top level or of a panel holds a text that is not one of the six texts;
 - the field `legend` of a panel holds a text that is not `"box"`, `"border"`,
   or `"none"`;
@@ -805,6 +853,16 @@ the field:
 The time value "20000000000w" is not correct. A duration cannot be larger than 9223372036854775807 milliseconds.
 ```
 
+The field `range_steps` gives these reasons in the same report. `NAME` and
+`TEXT` stand for a value of the file:
+
+| fault | the reason |
+|---|---|
+| The field holds a name that is not known. | `The name "NAME" is not a name of a set of steps. Use the name "default", the name "powers_of_two", or a list of widths such as ["1m", "5m", "1h"].` |
+| The field holds a value that is not a text or a list, such as `5`. | ``invalid type: integer `5`, expected the name "default", the name "powers_of_two", or a list of widths such as ["1m", "5m", "1h"]`` |
+| A list holds a value that is not a text, such as `60`. | ``invalid type: integer `60`, expected a string`` |
+| A list holds a duration that the program cannot read, such as `"1.5h"`. | `The time value "TEXT" is not correct.` and the reason, as for each other duration |
+
 ### Second step: `Dashboard::validate`
 
 The reason of a fault of this step starts with `The dashboard is not correct.`
@@ -824,6 +882,11 @@ table `[time]`. Both texts name the same moment.
 | The field `title_padding` states a text that holds a control character. | `The field title_padding is wrong. The text of the key KEY holds a control character. A control character draws no cell.` |
 | The field `title_bar_line` states a text of no character, or of more than 4 characters. | `The field title_bar_line is wrong. The text of the key KEY holds N characters. It must hold 1 to 4 characters.` |
 | The field `title_bar_line` states a text that holds a control character. | `The field title_bar_line is wrong. The text of the key KEY holds a control character. A control character draws no cell.` |
+| The field `range_steps` holds an empty list. | `The field range_steps is wrong. The list holds no width. The list must hold one width or more.` |
+| The field `range_steps` holds a width of less than 1 second. A width of 0 is such a width. | `The field range_steps is wrong. The width WIDTH is narrower than 1 second. Each width must be 1 second or more.` |
+| The field `range_steps` holds a width of more than 3650 days. | `The field range_steps is wrong. The width WIDTH is wider than 3650 days. Each width must be 3650 days or less.` |
+| The field `range_steps` holds one width two times. | `The field range_steps is wrong. The width WIDTH appears two times. Each width must appear one time only.` |
+| The field `range_steps` holds a width that is narrower than the width before it. | `The field range_steps is wrong. The width WIDTH follows the width BEFORE. The widths must go from the narrowest to the widest.` |
 | The title is empty, or it holds spaces alone. | `title must not be empty` |
 | The field `refresh` has a form that the program cannot read, or it holds a duration that does not fit. | `The time value "TEXT" is not correct.` and the reason |
 | The sum of the present moment and an offset of the table `[time]` does not fit in a count of milliseconds. | `` The `[time]` table holds a `FIELD` field of VALUE. The sum of the present moment and that value does not fit in a count of milliseconds. `` |

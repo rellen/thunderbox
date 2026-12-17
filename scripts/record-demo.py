@@ -1112,7 +1112,7 @@ SCENES = {
             (0.5, "\t"),  # Select the top panel, which lists the processes.
             (0.5, "\t"),  # Select the grid panel of the core charts.
             (0.6, "\t"),  # Return to the first panel.
-            (1.0, "-"),  # Make the time range twice as wide.
+            (1.0, "-"),  # Make the time range wider, from 2 minutes to 5 minutes.
             # Move the range back by half of its width. The status row names the
             # window in the past.
             (1.5, "\x1b[D"),
@@ -1506,17 +1506,18 @@ SCENES = {
         ],
     },
     # This scene gives thunderbox the option `--help`. The program writes the
-    # help text and stops. The help text holds 93 lines, and the row of the key
+    # help text and stops. The help text holds 101 lines, and the row of the key
     # `f` takes two rows of a terminal of 82 columns. The cursor then stands on
-    # one more row, so the terminal holds 95 rows. The help text holds 25 more
-    # lines since the options of the store file of ADR 0185, and 12 more lines
-    # since the keys of the sort of ADR 0188.
+    # one more row, so the terminal holds 103 rows. The help text holds 25 more
+    # lines since the options of the store file of ADR 0185, 12 more lines
+    # since the keys of the sort of ADR 0188, and 8 more lines since the steps
+    # of the keys - and + of ADR 0190.
     "help": {
         "program": "target/debug/thunderbox",
         "args": ["--help"],
         "dashboard": stack_dashboard(None),
         "cols": 82,
-        "rows": 95,
+        "rows": 103,
         "steps": [
             (2.0, ""),  # The program stops by itself.
         ],

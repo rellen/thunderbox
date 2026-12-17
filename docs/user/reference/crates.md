@@ -109,7 +109,7 @@ keeps its terminal and its event loop, and it binds its own keys.
 | `Consumed` | The answer of the view to a key: `Yes` or `No`. |
 | `Variables`, `VariableState` | The value and the choices of each variable. |
 | `CollapsedRows` | The row panels that are collapsed. |
-| `time_key` | The function that maps a key to a new time range. |
+| `time_key` | The function that maps a key to a new time range. It takes the steps of the keys `-` and `+` from its parameter `steps`. |
 | `variable_key` | The function that maps a key to a new choice of a variable. |
 | `row_key` | The function that maps a key to the row panel that it collapses or expands. |
 | `full_screen_key` | The function that maps a key to the full screen: the panel that fills the whole area of the panels, or every panel again. The program passes the answer to `DashboardRuntime::set_full_screen`. |
@@ -185,6 +185,7 @@ cargo run -p thunderbox-dashboard --example full_embed
 | `Marker` | The glyph that a chart draws a point with. The field `marker` of a `Dashboard` and the field `marker` of a time series `Panel` hold it, and `Dashboard::marker_in_effect` returns the marker that the dashboard starts with. The crate `thunderbox-widgets` exports the type again. |
 | `TimeRange`, `RelativeTime`, `TimeWindow`, `Timestamp` | The time range, a moment, a window, and a count of milliseconds after the Unix epoch. |
 | `MIN_SPAN_MS`, `MAX_SPAN_MS` | The narrowest and the widest time range that the keys give, and that `TimeRange::validate` accepts. |
+| `RangeSteps`, `DEFAULT_RANGE_STEPS` | The steps of the width that the keys `-` and `+` move the time range along: `Default`, `PowersOfTwo`, or `List`. The field `range_steps` of a dashboard states them, and `Dashboard::range_steps_in_effect` returns the steps that apply. The methods `wider` and `narrower` hold the rule of the keys. |
 | `now_ms`, `parse_duration_ms` | The functions that read the clock, and that read a duration. `parse_duration_ms` returns an error for a duration that does not fit. |
 | `legend` | The module that applies a pattern. |
 | `variable` | The module that puts the value of a variable into a query. |
