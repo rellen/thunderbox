@@ -323,9 +323,12 @@ of points that each panel asks for. A time series panel whose file states a
                        KeyCode::Char(c) => Key::Char(c),
                        _ => Key::Other,
                    };
-                   // A key of the time range asks for a new range.
+                   // A key of the time range asks for a new range. The keys
+                   // - and + follow the steps of the dashboard.
                    let declared = &dash.dashboard().time;
-                   if let Some(range) = time_key(translated, dash.time_range(), declared, now_ms()) {
+                   let steps = dash.dashboard().range_steps_in_effect();
+                   let asked = time_key(translated, dash.time_range(), declared, steps, now_ms());
+                   if let Some(range) = asked {
                        dash.set_time_range(range);
                        continue;
                    }

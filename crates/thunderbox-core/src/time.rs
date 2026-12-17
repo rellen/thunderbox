@@ -628,6 +628,18 @@ fn largest_exact_unit(ms: u64) -> (u64, &'static str) {
         .map_or((ms, "ms"), |(name, mult)| (ms / mult.unsigned_abs(), name))
 }
 
+/// Returns a count of milliseconds as the text of a duration.
+///
+/// The text holds a whole number of the largest unit that divides the count
+/// exactly, as `90s` or `1h`. [`parse_duration_ms`] reads such a text, and it
+/// returns the same count. A negative count starts with a minus sign, which
+/// [`parse_duration_ms`] does not read.
+pub(crate) fn duration_text(ms: i64) -> String {
+    let (count, unit) = largest_exact_unit(ms.unsigned_abs());
+    let sign = if ms < 0 { "-" } else { "" };
+    format!("{sign}{count}{unit}")
+}
+
 impl std::fmt::Display for RelativeTime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

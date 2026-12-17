@@ -1,8 +1,8 @@
 # Time ranges
 
 This page states the form of a moment and the form of a duration. It also
-states the limits of the width of a time range, and the form of a label of the
-axis of time. The program returns an error for a dashboard file that does not
+states the limits of the width of a time range and the steps of the keys `-`
+and `+`. It then states the form of a label of the axis of time. The program returns an error for a dashboard file that does not
 keep a limit of this page.
 
 A time range names two moments, a start and an end. A window holds three
@@ -113,7 +113,8 @@ The reference of each field states the place of the error:
 | `MAX_SPAN_MS` | 3650 days, which is about ten years |
 
 - The keys `-` and `+` keep the width of the time range between these two
-  limits.
+  limits. The section [Steps of the width](#steps-of-the-width) states how
+  each key changes the width.
 - The key `+` stops at 1 second. The key `-` stops at 3650 days.
 - The table `[time]` of a dashboard file must keep the same limits. A width of
   exactly 1 second is correct, and a width of exactly 3650 days is correct.
@@ -152,6 +153,39 @@ name the same moment.
 
 The page [The command line](command-line.md#rules-of-the-keys-of-the-time-range)
 states every rule of the keys of the time range.
+
+## Steps of the width
+
+The key `-` makes the time range wider, and the keys `+` and `=` make it
+narrower. Each key moves the width along a list of steps. The field
+`range_steps` at the top level of a dashboard file chooses the list:
+
+| value of `range_steps` | the steps |
+|---|---|
+| no field, or `"default"` | 1m, 2m, 5m, 10m, 15m, 20m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1d, 2d, 3d, 5d, and 7d. |
+| `"powers_of_two"` | 1 minute, and each step two times the step before it: 1m, 2m, 4m, 8m, 16m, 32m, 64m, and so on. The last step is 4194304 minutes, which is about 2913 days. The next power of two is wider than 3650 days. |
+| a list of widths, such as `["1m", "5m", "1h"]` | The widths of the list, in the order of the list. |
+
+Each key follows these rules:
+
+1. The key `-` goes to the narrowest step that is wider than the width now.
+   The key `+` goes to the widest step that is narrower than the width now.
+2. A width between two steps therefore goes to the next step in the direction
+   of the key. From 3 minutes, the key `-` goes to 5 minutes, and the key `+`
+   goes to 2 minutes. After one press, the width is a step.
+3. A width at the widest step or wider has no wider step. The key `-` then
+   doubles the width, up to 3650 days. A width at the narrowest step or
+   narrower has no narrower step. The key `+` then halves the width, down to
+   1 second.
+4. A width past an end is not a step, so rule 2 applies to it. From 14 days,
+   the key `+` goes to 7 days. From 28 days, it also goes to 7 days. From 30
+   seconds, the key `-` goes to 1 minute.
+
+The keys keep the mode of the range, and they hold the later end still. The
+page [The command line](command-line.md#rules-of-the-keys-of-the-time-range)
+states those rules. The page
+[The dashboard file](dashboard-file.md#field-range_steps) states each value of
+the field and each error.
 
 ## Labels of the axis of time
 

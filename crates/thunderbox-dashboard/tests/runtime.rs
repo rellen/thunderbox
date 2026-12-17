@@ -1463,6 +1463,7 @@ async fn a_key_that_the_program_binds_moves_the_time_range() {
         Key::Left,
         runtime.time_range(),
         &runtime.dashboard().time,
+        runtime.dashboard().range_steps_in_effect(),
         now,
     )
     .expect("The left key must move the range.");
@@ -1488,6 +1489,7 @@ async fn a_key_that_the_program_binds_moves_the_time_range() {
         Key::Char('0'),
         runtime.time_range(),
         &runtime.dashboard().time,
+        runtime.dashboard().range_steps_in_effect(),
         now,
     )
     .expect("The zero key must return the range of the dashboard.");
@@ -1514,6 +1516,7 @@ async fn a_key_that_changes_nothing_starts_no_set_of_queries() {
             Key::Right,
             runtime.time_range(),
             &runtime.dashboard().time,
+            runtime.dashboard().range_steps_in_effect(),
             thunderbox_core::now_ms(),
         );
         // The program passes a range to `set_time_range` here, and this key

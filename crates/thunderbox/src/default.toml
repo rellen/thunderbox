@@ -7,6 +7,11 @@ refresh = "2s"
 # Each title stands between two round corners of the border: ╭─╮cpu╭───╮.
 title_padding = "corners"
 # The title bar states no line, so it follows title_padding and draws corners.
+# The keys - and + move the width of the time range along the default steps,
+# from 1 minute to 7 days. A dashboard with no such field takes the same steps.
+# The field also takes "powers_of_two", or a list of widths such as
+# ["1m", "5m", "1h"]. ADR 0190 in docs/contributor/adr records the steps.
+range_steps = "default"
 
 [time]
 from = "now-2m"

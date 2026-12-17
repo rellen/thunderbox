@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    EmptyChart, Error, Gradient, INPUT_UNITS, InputUnit, Marker, Query, Reduce, Result, Scale,
-    StripChart, Threshold, TimeRange, variable,
+    EmptyChart, Error, Gradient, INPUT_UNITS, InputUnit, Marker, Query, RangeSteps, Reduce, Result,
+    Scale, StripChart, Threshold, TimeRange, variable,
 };
 
 /// The width of the layout grid, in grid columns.
@@ -99,6 +99,16 @@ pub struct Dashboard {
     /// ADR 0137 in `docs/contributor/adr` states the reason.
     #[serde(default, skip_serializing_if = "Clock::is_default")]
     pub clock: Clock,
+    /// The steps of the width that the keys `-` and `+` move the time range
+    /// along.
+    ///
+    /// The field takes the name `default`, the name `powers_of_two`, or a
+    /// list of widths. A dashboard that states no value takes
+    /// [`RangeSteps::Default`]. [`Dashboard::range_steps_in_effect`] returns
+    /// the steps that apply. ADR 0190 in `docs/contributor/adr` states the
+    /// reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range_steps: Option<RangeSteps>,
     /// The time range that every panel shares.
     #[serde(default)]
     pub time: TimeRange,
@@ -158,6 +168,18 @@ impl Dashboard {
         self.marker.unwrap_or_default()
     }
 
+    /// Returns the steps of the width that the keys `-` and `+` move the time
+    /// range along.
+    ///
+    /// The steps are the value of the field `range_steps`. A dashboard that
+    /// states no such field takes [`RangeSteps::Default`].
+    #[must_use]
+    pub fn range_steps_in_effect(&self) -> &RangeSteps {
+        /// The steps of a dashboard that states no field `range_steps`.
+        static DEFAULT_STEPS: RangeSteps = RangeSteps::Default;
+        self.range_steps.as_ref().unwrap_or(&DEFAULT_STEPS)
+    }
+
     /// Checks that the renderer can show this dashboard.
     ///
     /// # Errors
@@ -167,6 +189,8 @@ impl Dashboard {
     /// - the field `title_padding` states a text that holds no character, more
     ///   than [`MAX_TITLE_PADDING_CHARS`] characters, or a control character;
     /// - the field `title_bar_line` states a table with such a text;
+    /// - the field `range_steps` states a list that [`RangeSteps::check`]
+    ///   rejects;
     /// - the title is empty;
     /// - the refresh duration has a form that this crate cannot read;
     /// - the refresh duration does not fit in a count of milliseconds;
@@ -345,6 +369,11 @@ impl Dashboard {
         if let Some(line) = &self.title_bar_line {
             line.check().map_err(|reason| {
                 Error::Dashboard(format!("The field title_bar_line is wrong. {reason}"))
+            })?;
+        }
+        if let Some(steps) = &self.range_steps {
+            steps.check().map_err(|reason| {
+                Error::Dashboard(format!("The field range_steps is wrong. {reason}"))
             })?;
         }
         if self.title.trim().is_empty() {
@@ -6979,3 +7008,7 @@ mod legend_names_tests;
 #[cfg(test)]
 #[path = "group_by_tests.rs"]
 mod group_by_tests;
+
+#[cfg(test)]
+#[path = "range_steps_tests.rs"]
+mod range_steps_tests;

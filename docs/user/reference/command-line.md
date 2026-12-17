@@ -205,8 +205,8 @@ while the menu of the groups is open.
 | `r` | Run the queries again. The key stops a set of queries that still runs, and it starts a new set at once. |
 | `Left` | Move the time range back by half of its width. |
 | `Right` | Move the time range forward by half of its width. |
-| `-` | Make the time range twice as wide. |
-| `+`, `=` | Make the time range half as wide. Many keyboards send `=` for the key of `+` when you do not hold the shift key. |
+| `-` | Make the time range wider, to the next step. The section [Rules of the keys of the time range](#rules-of-the-keys-of-the-time-range) states the steps. |
+| `+`, `=` | Make the time range narrower, to the step before. Many keyboards send `=` for the key of `+` when you do not hold the shift key. |
 | `0` | Return to the time range that the dashboard states. |
 | `f` | Hold a time range that follows the clock behind the present moment. On a held time range, the key makes the time range follow the clock behind. On a live time range, the key does nothing. |
 | `v` | Select the next variable of the dashboard. |
@@ -289,6 +289,21 @@ On the full screen, the program passes `Tab` and `Shift+Tab` to
 - The key `f` makes a held range follow the clock behind. It holds a following
   range. It does nothing on a live range, because a live range already follows
   the clock.
+- The keys `-` and `+` move the width along a list of steps. The default
+  steps are 1m, 2m, 5m, 10m, 15m, 20m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1d, 2d,
+  3d, 5d, and 7d. The key `-` goes to the next wider step, and the key `+`
+  goes to the next narrower step. The key `=` does what the key `+` does.
+- A width between two steps goes to the next step in the direction of the key.
+  From 3 minutes, the key `-` goes to 5 minutes, and the key `+` goes to 2
+  minutes.
+- At the widest step and after it, the key `-` doubles the width. At the
+  narrowest step and before it, the key `+` halves the width. From 7 days, the
+  key `-` goes to 14 days. From 14 days, the key `+` goes to 7 days, because
+  7 days is a step.
+- The field `range_steps` of the dashboard file chooses the steps. The page
+  [The dashboard file](dashboard-file.md#field-range_steps) states its values,
+  and the page [Time ranges](time-ranges.md#steps-of-the-width) states the
+  steps of each value.
 - The keys `-` and `+` keep the mode of the range.
 - The keys `-` and `+` hold the later end of the time range still. They move
   the earlier end.

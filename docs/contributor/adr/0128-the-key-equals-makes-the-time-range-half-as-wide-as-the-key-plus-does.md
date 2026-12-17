@@ -2,11 +2,11 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0190](0190-the-keys-minus-and-plus-move-the-width-of-the-time-range-along-a-list-of-steps.md) replaces the width that the keys `+` and `=` give. The key `=` still does what the key `+` does. |
 | Recorded | 2026-12-01 |
 | Source | new |
 | Code | `crates/thunderbox-dashboard/src/time.rs` |
-| Tests | `the_equals_key_makes_the_range_half_as_wide_as_the_plus_key_does`, `the_zero_key_returns_the_range_that_the_dashboard_states`, `a_key_that_changes_nothing_asks_for_no_range`, `each_key_of_the_time_range_moves_the_range` |
+| Tests | `the_equals_key_makes_the_range_half_as_wide_as_the_plus_key_does`, `the_zero_key_returns_the_range_that_the_dashboard_states`, `a_key_that_changes_nothing_asks_for_no_range`, `each_key_of_the_time_range_moves_the_range`. ADR 0190 renamed `the_equals_key_makes_the_range_half_as_wide_as_the_plus_key_does` to `the_equals_key_makes_the_range_narrower_as_the_plus_key_does`. |
 | Related | [ADR 0035](0035-the-program-binds-each-key-of-the-time-range.md), [ADR 0093](0093-a-person-can-follow-the-clock-behind-the-present.md) |
 
 ## Context

@@ -1,0 +1,120 @@
+# The mutants of ADR 0190 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0190-the-steps-of-the-range.toml
+#
+# The file states no command, so the script runs `cargo nextest run --workspace`.
+
+[[mutant]]
+rule = "the key - goes to the narrowest step that is wider than the width now"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = ".find(|width| *width > span_ms)"
+replace = ".find(|width| *width >= span_ms)"
+
+[[mutant]]
+rule = "the key + goes to the widest step that is narrower than the width now"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = ".find(|width| *width < span_ms)"
+replace = ".find(|width| *width <= span_ms)"
+
+[[mutant]]
+rule = "past the widest step, the key - doubles the width"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = ".unwrap_or_else(|| span_ms.saturating_mul(WIDTH_FACTOR))"
+replace = ".unwrap_or_else(|| span_ms)"
+
+[[mutant]]
+rule = "past the narrowest step, the key + halves the width"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = ".unwrap_or(span_ms / WIDTH_FACTOR)"
+replace = ".unwrap_or(span_ms)"
+
+[[mutant]]
+rule = "the default steps hold the widths that the owner chose"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = "    5 * 60_000,\n"
+replace = "    4 * 60_000,\n"
+
+[[mutant]]
+rule = "the powers of two start at one minute"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = "const FIRST_POWER_OF_TWO_MS: i64 = 60_000;"
+replace = "const FIRST_POWER_OF_TWO_MS: i64 = 30_000;"
+
+[[mutant]]
+rule = "the powers of two stop at the widest width that is not wider than 3650 days"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = ".take_while(|width| *width <= MAX_SPAN_MS)"
+replace = ".take_while(|width| *width <= MAX_SPAN_MS / 2)"
+
+[[mutant]]
+rule = "a list must hold one width or more"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = "if widths.is_empty() {"
+replace = "if false {"
+
+[[mutant]]
+rule = "each width of a list must be 1 second or more"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = "if width < MIN_SPAN_MS {"
+replace = "if width < 0 {"
+
+[[mutant]]
+rule = "each width of a list must be 3650 days or less"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = "if width > MAX_SPAN_MS {"
+replace = "if false {"
+
+[[mutant]]
+rule = "a width must appear one time only"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = "if after == before {"
+replace = "if false {"
+
+[[mutant]]
+rule = "a list must go from the narrowest width to the widest width"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = "if after < before {"
+replace = "if false {"
+
+[[mutant]]
+rule = "the writer writes the name default for the default steps"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = "Self::Default => serializer.serialize_str(Self::NAMES[0]),"
+replace = "Self::Default => serializer.serialize_str(Self::NAMES[1]),"
+
+[[mutant]]
+rule = "the name powers_of_two states the powers of two"
+file = "crates/thunderbox-core/src/range_steps.rs"
+find = "\"powers_of_two\" => Some(Self::PowersOfTwo),"
+replace = "\"powers_of_two\" => Some(Self::Default),"
+
+[[mutant]]
+rule = "Dashboard::validate checks the list of the field range_steps"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "if let Some(steps) = &self.range_steps {"
+replace = "if let Some(steps) = None::<&RangeSteps> {"
+
+[[mutant]]
+rule = "a dashboard with a field takes the steps of that field"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "self.range_steps.as_ref().unwrap_or(&DEFAULT_STEPS)"
+replace = "&DEFAULT_STEPS"
+
+[[mutant]]
+rule = "the key - of time_key follows the steps"
+file = "crates/thunderbox-dashboard/src/time.rs"
+find = "Key::Char('-') => range.with_span_ms(now, steps.wider(span)),"
+replace = "Key::Char('-') => range.with_span_ms(now, span.saturating_mul(2)),"
+
+[[mutant]]
+rule = "the keys + and = of time_key follow the steps"
+file = "crates/thunderbox-dashboard/src/time.rs"
+find = "Key::Char('+') | Key::Char('=') => range.with_span_ms(now, steps.narrower(span)),"
+replace = "Key::Char('+') | Key::Char('=') => range.with_span_ms(now, span / 2),"
+
+[[mutant]]
+rule = "the program passes the steps of the dashboard to time_key"
+file = "crates/thunderbox/src/main.rs"
+find = "        dash.dashboard().range_steps_in_effect(),\n"
+replace = "        &thunderbox_core::RangeSteps::Default,\n"
