@@ -209,6 +209,25 @@ xctrace gave 83 to 88 percent, and perf gave 72 percent. perf and xctrace attach
 after the start of the program, so their samples do not hold the start. The
 cause of the rest of the difference is not known.
 
+**The template CPU Profiler.** xctrace 27.3 also holds the template CPU
+Profiler. It takes a sample each 1,000,000 processor cycles of a thread, and
+the weight of each sample is a count of cycles. A copy of the script read its
+table `cpu-profile` for 60 seconds with each dashboard. The trace states
+`callstack="user"` for that table. The samples held no time of a system call:
+
+| template | dashboard | processor time in the samples over the processor time of the system | share of the stacks with the size of the terminal | share of the stacks with the list of the processes |
+|---|---|---|---|---|
+| Time Profiler | `dashboards/variables.toml` | 88 percent | 42 percent | 0 percent |
+| CPU Profiler | `dashboards/variables.toml` | 52 percent | 0 percent | 0 percent |
+| Time Profiler | the built-in dashboard | 83 percent | 9 percent | 51 percent |
+| CPU Profiler | the built-in dashboard | 29 percent | 0 percent | 4 percent |
+
+The function `__open` held 36 percent of the samples of Time Profiler with
+`dashboards/variables.toml`, and no sample of CPU Profiler. For CPU Profiler,
+the copy counted 1000 cycles as 1 microsecond. The rate of the cycles changes
+from one kind of core to the other, so the third column of CPU Profiler is not
+exact.
+
 **The self test.** `python3 scripts/profile.py --selftest` ran 50 checks, and
 each check passed. It took 4.8 seconds on macOS, and 3.3 seconds on Linux in
 a container of the image `rust:1.100.1` with Python 3.13.5.
@@ -295,6 +314,12 @@ the value with the value of `wait4`.
   option for Linux alone. On macOS, the command `samply setup` must first sign
   samply before it attaches to a process. The script starts the program
   through samply, which needs no such step.
+- **The template CPU Profiler of xctrace.** Its samples hold only the code of
+  the user, and not the time of each system call. The section
+  "Measurements" shows that this time is a large part of the processor time
+  of this program. Its weight is also a count of cycles and not a time. The
+  script therefore uses Time Profiler. A person can still open CPU Profiler in
+  Instruments to compare two functions of the program alone.
 - **A weight of one for each sample.** The program waits for most of each
   second, so a wait call would top each table. The section "Context" states
   this fault.

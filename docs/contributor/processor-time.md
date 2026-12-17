@@ -81,6 +81,10 @@ The template Time Profiler of xctrace sets its own rate, so xctrace takes no
 not hold the start. xctrace gives a program that it starts no terminal, so the
 script starts the program itself.
 
+The script uses the template Time Profiler, and not the template CPU Profiler.
+CPU Profiler records no time of a system call, and this program spends a large
+part of its processor time in system calls. ADR 0193 gives the measurement.
+
 ### With samply
 
 The shell of the flake holds no samply. This command takes samply from the
