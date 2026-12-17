@@ -9,6 +9,7 @@ person who uses thunderbox reads [the user documentation](../user/README.md).
 | [The architecture](architecture.md) | The parts of the program, and how they fit together. |
 | [The decision records](adr/README.md) | One record for each decision, and for each question that remains open. |
 | [Make the pictures again](pictures.md) | The scenes, and the commands that record a picture of each one. |
+| [Find where the program spends its processor time](processor-time.md) | The commands that profile the program on macOS and on Linux, and how to read the tables. |
 | [The research](research.md) | The evidence for the choice of each library. |
 | [The open findings](open-findings.md) | The faults that a sweep of the repository found, and that no record holds yet. |
 | [Rules of the project](rules.md) | The full rules of CLAUDE.md. These rules bind every contributor. |

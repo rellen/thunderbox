@@ -1,0 +1,303 @@
+# The rules of scripts/profile.py, and one mutant for each rule. Section 4.3 of
+# CLAUDE.md asks that a test fails when a rule goes. The test of each rule here
+# is the self test of the script, which writes its checks in the form of
+# libtest. ADR 0193 in docs/contributor/adr gives the table of the results.
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0193-the-script.toml
+#
+# Two rules read the processor time of a process in a different way on macOS
+# and on Linux. This file holds no mutant of them, because one mutant gives a
+# different result on each system. ADR 0193 records the check of those rules.
+
+command = "python3 scripts/profile.py --selftest"
+
+[[mutant]]
+rule = "a short name removes the `::` before a list of generic arguments"
+file = "scripts/profile.py"
+find = '''
+        if turbofish:
+            del out[-2:]'''
+replace = '''
+        if turbofish:
+            pass'''
+
+[[mutant]]
+rule = "a list of generic arguments can follow the name of a closure"
+file = "scripts/profile.py"
+find = 'out[-1] in "_}"'
+replace = 'out[-1] in "_"'
+
+[[mutant]]
+rule = "a short name keeps a `<` at the start of a name, which starts `<Type as Trait>`"
+file = "scripts/profile.py"
+find = 'generic = char == "<" and (turbofish or'
+replace = 'generic = char == "<" and (True or'
+
+[[mutant]]
+rule = "the arrow `->` inside a list of generic arguments ends no list"
+file = "scripts/profile.py"
+find = 'name[index - 1] != "-"'
+replace = 'True'
+
+[[mutant]]
+rule = "the script removes the hash of a crate from a name"
+file = "scripts/profile.py"
+find = 'CRATE_HASH.sub("", LEGACY_HASH.sub("", result.get(name, name)))'
+replace = 'LEGACY_HASH.sub("", result.get(name, name))'
+
+[[mutant]]
+rule = "the script removes the hash at the end of a name of the older form"
+file = "scripts/profile.py"
+find = 'LEGACY_HASH.sub("", result.get(name, name))'
+replace = 'result.get(name, name)'
+
+[[mutant]]
+rule = "the reader of samply reads the threads of the program alone"
+file = "scripts/profile.py"
+find = 'if pid is not None and str(thread.get("pid")).split(".")[0] != str(pid):'
+replace = 'if False:'
+
+[[mutant]]
+rule = "the reader of samply ignores the suffix of the id of a process on Linux"
+file = "scripts/profile.py"
+find = 'str(thread.get("pid")).split(".")[0] != str(pid)'
+replace = 'str(thread.get("pid")) != str(pid)'
+
+[[mutant]]
+rule = "a sample with no processor time gets no weight"
+file = "scripts/profile.py"
+find = 'if stack is None or delta <= 0:'
+replace = 'if stack is None:'
+
+[[mutant]]
+rule = "the weight of a sample of samply is its processor time, and not its count"
+file = "scripts/profile.py"
+find = 'delta * scale'
+replace = 'data["weight"][index] * 1000.0'
+
+[[mutant]]
+rule = "a profile of samply with no processor time returns an error"
+file = "scripts/profile.py"
+find = 'if deltas is None:'
+replace = 'if False:'
+
+[[mutant]]
+rule = "the reader of samply puts each inlined function above its symbol"
+file = "scripts/profile.py"
+find = 'names = [strings[frame["function"]] for frame in frames[:-1]] + names'
+replace = 'pass'
+
+[[mutant]]
+rule = "a frame with no name keeps its address and its library"
+file = "scripts/profile.py"
+find = '''return [f"{text} in {info.get('name', 'a library')}"]'''
+replace = 'return [text]'
+
+[[mutant]]
+rule = "the reader of xctrace follows each reference"
+file = "scripts/profile.py"
+find = 'return ids[element.attrib["ref"]]'
+replace = 'return element'
+
+[[mutant]]
+rule = "the reader of xctrace drops a row of a thread that does not run"
+file = "scripts/profile.py"
+find = 'if state is not None and (state.text or state.get("fmt")) != "Running":'
+replace = 'if False:'
+
+[[mutant]]
+rule = "the reader of xctrace reads the threads of the program alone"
+file = "scripts/profile.py"
+find = '''
+        if pid is not None:
+            process = resolve(thread.find("process"))'''
+replace = '''
+        if False:
+            process = resolve(thread.find("process"))'''
+
+[[mutant]]
+rule = "the reader of xctrace puts the first function of the thread first"
+file = "scripts/profile.py"
+find = 'samples.append((name, tid, tuple(reversed(names)), int(weight.text) / XCTRACE_UNIT))'
+replace = 'samples.append((name, tid, tuple(names), int(weight.text) / XCTRACE_UNIT))'
+
+[[mutant]]
+rule = "the weight of xctrace holds nanoseconds"
+file = "scripts/profile.py"
+find = 'XCTRACE_UNIT = 1000.0'
+replace = 'XCTRACE_UNIT = 1.0'
+
+[[mutant]]
+rule = "the period of perf holds nanoseconds"
+file = "scripts/profile.py"
+find = 'PERF_UNIT = 1000.0'
+replace = 'PERF_UNIT = 1.0'
+
+[[mutant]]
+rule = "the reader of perf keeps the name of the symbol and drops the last inlined function"
+file = "scripts/profile.py"
+find = 'names.extend(inlined[:-1])'
+replace = 'names.extend(inlined)'
+
+[[mutant]]
+rule = "the name of a thread of perf can hold a space"
+file = "scripts/profile.py"
+find = 'parts = line.rsplit(None, 2)'
+replace = 'parts = line.split(None, 2)'
+
+[[mutant]]
+rule = "a frame of perf with no name keeps its address and its file"
+file = "scripts/profile.py"
+find = 'if name in ("", "[unknown]"):'
+replace = 'if False:'
+
+[[mutant]]
+rule = "a line of perf script that the reader cannot read returns an error"
+file = "scripts/profile.py"
+find = 'if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():'
+replace = 'if len(parts) != 3:'
+
+[[mutant]]
+rule = "the total time of a function counts each sample one time"
+file = "scripts/profile.py"
+find = 'for name in set(stack):'
+replace = 'for name in stack:'
+
+[[mutant]]
+rule = "the share of the wait calls holds the samples with a wait call at the top"
+file = "scripts/profile.py"
+find = 'if top in WAIT_CALLS:'
+replace = 'if False:'
+
+[[mutant]]
+rule = "a folded stack holds no `;` inside a name"
+file = "scripts/profile.py"
+find = 'name.replace(";", ",")'
+replace = 'name'
+
+[[mutant]]
+rule = "a folded stack starts with the name of the thread"
+file = "scripts/profile.py"
+find = 'names = [thread, *stack]'
+replace = 'names = list(stack)'
+
+[[mutant]]
+rule = "the processor share divides the processor time by the time of the wall clock"
+file = "scripts/profile.py"
+find = "{100 * seconds / info['wall']:.2f}"
+replace = "{100 * seconds:.2f}"
+
+[[mutant]]
+rule = "the report adds the note only for a large share of the wait calls"
+file = "scripts/profile.py"
+find = 'if total and 100 * analysis["waits"] / total > WAIT_NOTE:'
+replace = 'if total:'
+
+[[mutant]]
+rule = "a table ranks the functions by their time"
+file = "scripts/profile.py"
+find = 'key=lambda item: (-item[1], item[0])'
+replace = 'key=lambda item: item[0]'
+
+[[mutant]]
+rule = "the table of the threads counts the ids of each name"
+file = "scripts/profile.py"
+find = '{len(ids)}'
+replace = '1'
+
+[[mutant]]
+rule = "xctrace takes no --rate"
+file = "scripts/profile.py"
+find = 'if options["backend"] == "xctrace" and "--rate" in given:'
+replace = 'if False:'
+
+[[mutant]]
+rule = "the stated time must be more than 0"
+file = "scripts/profile.py"
+find = 'if options["seconds"] <= 0:'
+replace = 'if options["seconds"] < 0:'
+
+[[mutant]]
+rule = "the script takes the path of exactly one program"
+file = "scripts/profile.py"
+find = 'if len(programs) != 1:'
+replace = 'if not programs:'
+
+[[mutant]]
+rule = "a back-end that does not exist returns the code 3"
+file = "scripts/profile.py"
+find = 'if not (os.path.isfile(path) and os.access(path, os.X_OK)):'
+replace = 'if False:'
+
+[[mutant]]
+rule = "a back-end on an operating system that does not have it returns an error"
+file = "scripts/profile.py"
+find = 'if system not in SYSTEMS[name]:'
+replace = 'if False:'
+
+[[mutant]]
+rule = "the program is the child process of samply"
+file = "scripts/profile.py"
+find = 'target = found[0]'
+replace = 'target = pid'
+
+[[mutant]]
+rule = "the script removes each file that it made"
+file = "scripts/profile.py"
+find = 'shutil.rmtree(workdir, ignore_errors=True)'
+replace = 'pass'
+
+[[mutant]]
+rule = "the option --keep keeps the files of the back-end in its folder"
+file = "scripts/profile.py"
+find = '''
+        workdir = os.path.abspath(options["keep"])
+        os.makedirs(workdir, exist_ok=True)'''
+replace = '''
+        workdir = tempfile.mkdtemp(prefix="keep-")'''
+
+[[mutant]]
+rule = "the option --folded writes the folded stacks"
+file = "scripts/profile.py"
+find = 'if options["folded"]:'
+replace = 'if False:'
+
+[[mutant]]
+rule = "a back-end that returns an error gives an error"
+file = "scripts/profile.py"
+find = 'if process.returncode != 0:'
+replace = 'if False:'
+
+[[mutant]]
+rule = "an exit code of samply that is not 0 gives an error"
+file = "scripts/profile.py"
+find = '''
+    if code != 0:
+        raise RunFault(
+            f"The back-end or the program returned an error.'''
+replace = '''
+    if False:
+        raise RunFault(
+            f"The back-end or the program returned an error.'''
+
+[[mutant]]
+rule = "an exit code of the program under xctrace or perf that is not 0 gives an error"
+file = "scripts/profile.py"
+find = '''
+    if code != 0:
+        raise RunFault(f"The program returned an error.'''
+replace = '''
+    if False:
+        raise RunFault(f"The program returned an error.'''
+
+[[mutant]]
+rule = "an error of a program that stops early holds the last text of the terminal"
+file = "scripts/profile.py"
+find = 'return "The terminal holds: " + " | ".join(lines[-6:])'
+replace = 'return "The terminal holds some text."'
+
+[[mutant]]
+rule = "an error of a back-end holds the last lines of its log"
+file = "scripts/profile.py"
+find = 'return "The back-end wrote: " + " | ".join(line.strip() for line in lines[-8:])'
+replace = 'return "The back-end wrote some lines."'
