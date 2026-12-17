@@ -566,6 +566,8 @@ expr = "random_walk"
 legend = "walk {{series}}"
 ```
 
+![Three charts whose data passes the end of the axis. At the left, three series lie in one stack. The band of the top series fills the plot up to 150% where the sum passes it. At the top right, two filled series pass the top of 60% and fill up to it. At the bottom right, both sides of a diverging chart pass the end of 60% and fill up to their ends.](../../../media/past_the_top.gif)
+
 The field `max_percentile` clips each value above the top that it sets. The
 section [Top at a percentile](#top-at-a-percentile) states that rule.
 [ADR 0192](../../../contributor/adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md) records the rules of this section.
