@@ -65,9 +65,12 @@ reads no threshold.
 
 - Each large character takes 3 cells across and 3 rows. One empty column stands
   between two large characters.
-- The large form covers the digits, the decimal point, and the minus sign.
+- The large form covers the digits, the decimal point, the minus sign, and
+  the colon. A duration such as `0:03:07` therefore takes the large form in
+  full.
 - The panel writes the unit and the letter of the scale as plain text. That
-  text stands on the bottom row, beside the large characters.
+  text stands on the bottom row, beside the large characters. The letter `h`
+  of a duration such as `1234h` is such a unit.
 - The panel writes plain text for a number that starts with another character.
   The symbol `—` is an example.
 

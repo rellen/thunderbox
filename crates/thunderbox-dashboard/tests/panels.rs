@@ -608,3 +608,80 @@ grid = { x = 0, y = 0, w = 24, h = 10 }
         "The columns must not move when the rows change."
     );
 }
+
+/// The column `cputime` of each data source states the width that the unit
+/// `duration` plans for its widest text. The widths of the two lists and of
+/// the unit then stay together (ADR 0189 in docs/contributor/adr).
+#[tokio::test]
+async fn the_column_cputime_of_each_data_source_takes_the_planned_width_of_the_unit_duration() {
+    let planned = thunderbox_widgets::NumberFormat {
+        unit: Some("duration"),
+        ..Default::default()
+    }
+    .widest_label();
+    assert_eq!(planned, 9);
+    let at = 1_000_000;
+    let request = QueryRequest::new(
+        Query {
+            source: "machine".into(),
+            expr: "processes".into(),
+        },
+        &TimeRange {
+            from: RelativeTime::Absolute(at - 60_000),
+            to: RelativeTime::Absolute(at),
+        },
+        at,
+        10,
+    );
+    let sysinfo = thunderbox_source_sysinfo::SysinfoSource::new()
+        .query(request)
+        .await
+        .expect("The query must answer.");
+    for (name, frames) in [("testdata", process_list().await), ("sysinfo", sysinfo)] {
+        let column = frames[0]
+            .fields
+            .iter()
+            .find(|field| field.name == "cputime")
+            .unwrap_or_else(|| panic!("The list of {name} must hold the column cputime."));
+        assert!(column.is_numeric(), "{name}");
+        assert_eq!(column.config.unit.as_deref(), Some("duration"), "{name}");
+        assert_eq!(column.config.width, Some(planned), "{name}");
+    }
+}
+
+/// A key of the sort that selects `cputime` puts the largest CPU time first,
+/// with the arrow `▼`. Each time takes the 9 cells of the column, with
+/// spaces at the left (ADR 0189 in docs/contributor/adr).
+#[tokio::test]
+async fn a_top_panel_in_the_order_of_cputime_puts_the_largest_time_first() {
+    let file = r#"
+title = "one panel"
+
+[[panel]]
+title = "processes"
+kind = "top"
+grid = { x = 0, y = 0, w = 24, h = 10 }
+"#;
+    let dashboard = Dashboard::from_toml(file).expect("The test dashboard must be correct.");
+    let mut snapshot = Snapshot::loading(1, TimeRange::default());
+    snapshot.panels[0] = PanelState::Ready(Arc::new(process_list().await));
+    let mut view = DashboardView::new();
+    view.set_sort(0, Some("cputime"));
+    let area = Rect::new(0, 0, 52, 8);
+    let mut buf = Buffer::empty(area);
+    view.render(&dashboard, &snapshot, area, &mut buf);
+    let out = text(&buf);
+    let lines: Vec<Vec<char>> = out.lines().map(|line| line.chars().collect()).collect();
+    let at = |row: usize, start: usize, count: usize| -> String {
+        lines[row][start..start + count].iter().collect()
+    };
+    // The column `cputime` takes the cells 36 to 44, as in the test of the
+    // widths above. The arrow stands before a header at the right.
+    assert_eq!(at(1, 36, 9), " ▼cputime", "{out}");
+    // The process `database` holds more than 1000 hours, so it comes first.
+    // The next process holds fewer hours, and its time takes the form
+    // H:MM:SS. Each text ends at the last cell of the column.
+    assert_eq!(at(2, 36, 9), "    1027h", "{out}");
+    assert_eq!(at(3, 36, 9), "170:10:45", "{out}");
+    assert_eq!(at(4, 36, 9), " 43:15:50", "{out}");
+}

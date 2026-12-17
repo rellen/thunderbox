@@ -988,6 +988,7 @@ The widths of rule 3:
 | `percent` | 4 | `100%` |
 | `celsius` | 5 | `100°C` |
 | `seconds` | 6 | `59.99s` |
+| `duration` | 9 | `999:59:59` and `99999999h` |
 | no unit | 6 | `999.9K` |
 | `bytes/s`, scale `iec`, short form | 9 | `999.9Mi/s` |
 | `bytes/s`, scale `iec`, long form | 10 | `999.9MiB/s` |
@@ -998,6 +999,7 @@ The scale `si` takes one cell less than the scale `iec`, because its letters
 hold one character. A count of bytes in bits takes the cells of the word `bit`
 in place of the cells of the word `B`, which are 3 and 1. A panel that states
 `decimals` takes 3 whole digits and the stated places, with the decimal point.
+The unit `duration` ignores `decimals`, so it keeps 9 cells.
 
 A chart that writes its time labels below the line writes its first time label
 below the column. The column then also holds that label less one cell. A chart

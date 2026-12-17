@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0189](0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md) replaces the consequence about the column `cputime`: the column holds seconds, so the keys put the largest CPU time first. |
 | Recorded | 2026-12-17 |
 | Source | A request of the owner of the project, on 2026-12-17. |
 | Code | `crates/thunderbox-widgets/src/order.rs`, `crates/thunderbox-widgets/src/sheet_panel.rs`, `crates/thunderbox-widgets/src/table.rs`, `crates/thunderbox-widgets/src/top.rs`, `crates/thunderbox-core/src/dashboard.rs`, `crates/thunderbox-dashboard/src/view.rs`, `SORT_KEY`, `with_sort_key`, `with_full_screen_key`, `status_row`, and `HELP` in `crates/thunderbox/src/main.rs` |

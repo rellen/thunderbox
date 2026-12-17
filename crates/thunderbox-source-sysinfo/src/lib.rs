@@ -161,10 +161,11 @@
 //! - `cpu`, the share of the processor since the sample before. A value of 100
 //!   is one whole core, as in the program `top`;
 //! - `cputime`, the CPU time that the process used since it started, summed
-//!   over all cores. The column holds text of 9 cells in the form `H:MM:SS`,
-//!   as in `0:03:07`, with spaces at the left. A value of 1000 hours or more
-//!   shows the hours and the letter `h`, as in `1234h`. ADR 0180 in
-//!   `docs/contributor/adr` records the rule;
+//!   over all cores. The column holds whole seconds with the unit `duration`
+//!   and the width of 9 cells. A panel writes the form `H:MM:SS`, as in
+//!   `0:03:07`, or the hours and the letter `h` from 1000 hours, as in
+//!   `1234h`. The column drops the part of a second. ADR 0180 and ADR 0189 in
+//!   `docs/contributor/adr` record the rule;
 //! - `MemB`, the memory that the process holds in physical memory, in bytes. The
 //!   column states the unit `bytes` and the short form, so a panel writes the
 //!   letter of the scale alone, as in `855Mi`. The column leaves the scale to

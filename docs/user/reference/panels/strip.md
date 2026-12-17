@@ -246,6 +246,7 @@ A chart with no known range takes the widest label of its unit:
 |---|---|---|
 | `percent` | `100%` | 4 |
 | `celsius` | `100°C` | 5 |
+| `duration` | `999:59:59` | 9 |
 | `bytes` with `short = true` | `999.9Gi` | 7 |
 | `bytes/s` with `short = true` | `999.9Gi/s` | 9 |
 | `bytes/s` with `bits = true` and `short = true` | `999.9Gib/s` | 10 |

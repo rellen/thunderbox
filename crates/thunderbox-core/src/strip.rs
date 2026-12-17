@@ -410,7 +410,7 @@ fn check_chart(place: &str, chart: &StripChart, panel: &Panel, names: &[&str]) -
     // An input unit turns the numbers into bytes. A chart whose unit is a
     // share or a time would draw those bytes with that unit.
     if let Some(unit) = fields.unit
-        && matches!(unit, "percent" | "seconds" | "celsius")
+        && crate::dashboard::is_not_bytes(unit)
     {
         for target in &panel.targets {
             let Some(name) = target.name.as_deref() else {
