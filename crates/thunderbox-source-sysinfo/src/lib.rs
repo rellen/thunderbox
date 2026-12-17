@@ -218,6 +218,7 @@ mod macos_vm;
 mod memory;
 mod process;
 mod sample;
+mod stack;
 mod temperature;
 mod usage;
 // Only macOS builds the counts in product code. The tests build them everywhere.
@@ -886,7 +887,7 @@ impl DataSource for SysinfoSource {
         }
         self.ready_store(req.now, first_temperature)?;
 
-        let store = self
+        let mut store = self
             .shared
             .store
             .lock()
@@ -894,12 +895,24 @@ impl DataSource for SysinfoSource {
 
         let names = signal.series_names(&store.history);
         let totals = store.totals;
+        // Each series of a stack group reads the samples that the first query
+        // of the group at this moment read (`Store::end_of_group`). The grid
+        // of the range keeps the width of the window.
+        let mut last = req.to;
+        for name in &names {
+            if let Some(group) = stack::group_of(name)
+                && let Some(end) = store.end_of_group(group, req.now)
+            {
+                last = last.min(end);
+            }
+        }
         let mut series: Vec<(&String, Vec<(Timestamp, f64)>)> = names
             .iter()
             .map(|name| {
-                let points = store
-                    .history
-                    .range(name, req.from, req.to, req.max_data_points);
+                let points =
+                    store
+                        .history
+                        .range_until(name, req.from, req.to, req.max_data_points, last);
                 (name, points)
             })
             .collect();
@@ -2848,6 +2861,47 @@ mod tests {
             .ask("cpu.system", 1_002_000)
             .expect("The query must answer.");
         assert_eq!(only_series(&system).0, vec![Some(10.0)]);
+    }
+
+    #[test]
+    fn the_queries_of_one_moment_read_the_same_samples_of_a_stack_group() {
+        let mut bench = Bench::new();
+        pretend_cpu(&mut bench, Some(cpu_ticks(100, 50, 1000)));
+        bench.sample(1_000_000);
+        pretend_cpu(&mut bench, Some(cpu_ticks(130, 60, 1100)));
+        bench.sample(1_001_000);
+        let now = 1_002_000;
+        let user = bench.ask("cpu.user", now).expect("The query must answer.");
+        assert_eq!(only_series(&user).0, vec![Some(30.0)]);
+        // The collector adds a sample between the two queries of one refresh.
+        // The sample gives 20 percent of user time and 40 percent of system
+        // time.
+        pretend_cpu(&mut bench, Some(cpu_ticks(150, 100, 1200)));
+        bench.sample(now);
+        let system = bench
+            .ask("cpu.system", now)
+            .expect("The query must answer.");
+        assert_eq!(
+            only_series(&system).0,
+            vec![Some(10.0)],
+            "The second query of the moment reads the sample of the first query alone."
+        );
+        let later = bench
+            .ask("cpu.system", now + 1_000)
+            .expect("The query must answer.");
+        assert_eq!(
+            only_series(&later).0,
+            vec![Some(10.0), Some(40.0)],
+            "A query of a later moment reads the new sample."
+        );
+        let memory = bench
+            .ask("memory.bytes", now)
+            .expect("The query must answer.");
+        assert_eq!(
+            memory[0].fields[0].len(),
+            3,
+            "The first query of another group reads each sample up to the end of the window."
+        );
     }
 
     #[test]

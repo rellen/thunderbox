@@ -816,6 +816,15 @@ cell of its own where the column has room for it. The stack draws `n + 3`
 charts for `n` series, and no chart of the lines.
 [ADR 0140](adr/0140-a-chart-can-stack-its-series.md) states the rules.
 
+The chart of ratatui draws no area for a segment that lies wholly past an end
+of the plot. `Plot::cut_to_the_axis` therefore cuts the upper edge of each area
+to the ends of the axis before the panel gives the points to ratatui. A point
+past an end moves onto that end, and a line that crosses an end gets a point
+where it crosses. The end that the base of the area lies on keeps each point
+past it. The panel cuts each area of a stacked chart, of a filled chart, and
+of a filled diverging chart, and it cuts no line.
+[ADR 0192](adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md) states the rules.
+
 A time series panel can write its legend in the top border of its panel. The
 field `legend` of a panel selects the place, and `ChartLegend` of
 `thunderbox-core` holds the three values: the box of ratatui, the border, and
@@ -927,6 +936,18 @@ the point limit. One step then keeps its value while the window moves. The
 largest sample of a window. The `testdata` data source puts each point on the
 first moment of a step. [ADR 0113](adr/0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md)
 records the decision.
+
+A stack group of the `sysinfo` data source takes another rule. A stack group is
+a set of series that one sample records together, such as `cpu.user` and
+`cpu.system`. `crates/thunderbox-source-sysinfo/src/stack.rs` names each group.
+Each step of a series of a group takes one sample of the step. That sample
+holds the largest sum of the ranked series of the group. Each part then takes its own
+value of that sample, so the sum of the parts of a step is the sum of one
+sample. `History::reduce_group` holds the rule. `Store::end_of_group` keeps
+the newest sample of each group at the first query of a moment. Each later
+query of that moment reads no later sample. The two queries of one panel
+therefore read the same samples.
+[ADR 0192](adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md) records the decision.
 
 The time series panel follows the same rule on the way from a sample to a dot.
 `crates/thunderbox-widgets/src/timecolumns.rs` holds the map from a moment to a
@@ -1129,7 +1150,7 @@ microseconds before the grid and 36 with it. A chart of 110 by 32 cells took
 [The research](research.md) records the evidence for each library. These
 records govern the data sources that exist:
 
-- sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md), [0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md), [0171](adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [0180](adr/0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md), [0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md), [0187](adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md), [0189](adr/0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md);
+- sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md), [0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md), [0171](adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [0180](adr/0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md), [0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md), [0187](adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md), [0189](adr/0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md), [0192](adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md);
 - prometheus: [0033](adr/0033-no-text-writes-the-password-of-an-address.md), [0064](adr/0064-plain-http-needs-no-ca-file.md), [0178](adr/0178-the-test-of-a-server-that-is-not-there-sends-its-query-to-port-0.md);
 - more than one data source on one dashboard: [0034](adr/0034-a-dashboard-reads-more-than-one-data-source.md).
 
@@ -1238,8 +1259,8 @@ reads that file at the start. These are the parts:
 - `History::restore` drops each saved sample that is older than the history
   or later than the time now. It adds a hole between the saved samples and the
   new samples. A chart then draws a gap for the time while the program did not
-  run. The reduced path of `History::range` returns a hole for a step of holes,
-  so a wide window keeps that gap.
+  run. The reduced path of `History::range_until` returns a hole for a step of
+  holes, so a wide window keeps that gap.
 - `SysinfoSource::open_store_file` opens the file for one data source. The
   field `store = false` of a declaration turns the file off for that data
   source.
@@ -1575,7 +1596,7 @@ documents of each feature that exists.
 | the field `gradient` of a panel of numbers | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [numbers and units](../user/reference/numbers-and-units.md#gradient-of-a-number), [how-to](../user/how-to/colour-a-number-by-its-value.md) | 0108 |
 | the field `unit_color` of a panel of numbers and of a part `value` | [numbers and units](../user/reference/numbers-and-units.md#colour-of-the-unit), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/colour-a-number-by-its-value.md#colour-the-unit-too) | 0129, 0134 |
 | the field `below` of a target, and the diverging chart | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [time series panel](../user/reference/panels/timeseries.md#diverging-chart), [how-to](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) | 0096, 0111 |
-| the field `stack_series` of a time series panel, and the stacked chart | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#stacked-chart), [how-to](../user/how-to/stack-the-series-of-a-chart.md) | 0140, 0141 |
+| the field `stack_series` of a time series panel, and the stacked chart | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#stacked-chart), [how-to](../user/how-to/stack-the-series-of-a-chart.md) | 0140, 0141, 0192 |
 | the field `legend` of a time series panel, which writes the legend in the top border of the panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#field-legend), [how-to](../user/how-to/name-each-series.md#show-the-names-in-the-top-border), [tutorial](../user/tutorials/watch-this-machine.md) | 0159 |
 | the width of each value of the legend in the top border and of the header of a strip chart, which a chart plans before the data arrives | [time series panel](../user/reference/panels/timeseries.md#width-of-each-value), [strip panel](../user/reference/panels/strip.md#header-row), [how-to](../user/how-to/name-each-series.md#show-the-names-in-the-top-border), [tutorial](../user/tutorials/watch-this-machine.md) | 0166 |
 | the list of shorter names in the field `legend` of a target | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [legend patterns](../user/reference/legend-patterns.md#shorter-names), [time series panel](../user/reference/panels/timeseries.md#shorter-names-in-the-border), [strip panel](../user/reference/panels/strip.md#total-in-the-header), [how-to](../user/how-to/name-each-series.md#give-each-name-a-shorter-form), [tutorial](../user/tutorials/watch-this-machine.md) | 0165 |
@@ -1622,7 +1643,7 @@ documents of each feature that exists.
 | the marker | [how-to](../user/how-to/change-the-glyph-of-a-chart.md) | 0009 |
 | the field `marker` of the dashboard and of a time series panel, which states the marker of a chart | [reference of the dashboard file](../user/reference/dashboard-file.md#field-marker), [reference of the panel](../user/reference/panels/timeseries.md#field-marker), [how-to](../user/how-to/change-the-glyph-of-a-chart.md#start-with-a-glyph-that-the-file-states), [reference](../user/reference/command-line.md) | 0138 |
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |
-| the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160, 0171, 0180, 0182, 0185, 0187, 0189 |
+| the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160, 0171, 0172, 0180, 0182, 0185, 0187, 0189, 0192 |
 | the store file of the data source sysinfo, which keeps the samples after a restart, the options `--no-store`, `--store-file`, and `--state-dir`, the variables of the store, and the field `store` | [how-to](../user/how-to/keep-move-or-turn-off-the-history.md), [store file](../user/reference/data-sources/sysinfo.md#store-file), [command line](../user/reference/command-line.md#store-file), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0185, 0187 |
 | the history of 24 hours of the built-in dashboard, and the growth of its footprint over the first day | [memory of the store](../user/reference/data-sources/sysinfo.md#memory-of-the-store), [how-to](../user/how-to/keep-move-or-turn-off-the-history.md#keep-a-shorter-history), [command line](../user/reference/command-line.md#footprint-of-the-program), [tutorial](../user/tutorials/watch-this-machine.md) | 0160, 0187 |
 | the option `history` of the data source sysinfo, which states how long the store keeps each sample | [reference](../user/reference/data-sources/sysinfo.md#options), [store of samples](../user/reference/data-sources/sysinfo.md#store-of-samples), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0160 |

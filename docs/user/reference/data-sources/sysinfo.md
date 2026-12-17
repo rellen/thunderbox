@@ -239,6 +239,9 @@ share.
 - The Linux rule is not measured. A person who owns a Linux machine can help.
   Report the first line of `/proc/stat` when a chart looks wrong.
 - The built-in dashboard stacks the two shares in its panel `user+system`.
+- The two shares form a stack group. A long window therefore gives both shares
+  of each step from one sample, and their sum never exceeds 100 there either.
+  The section [Stack groups](#stack-groups) states the rule.
 - On macOS, the call needs `unsafe` code. The same module as the memory
   statistics holds it, and [architecture decision record 0150](../../../contributor/adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md)
   states the rule.
@@ -535,6 +538,8 @@ so this data source keeps a store of samples.
   answer can hold one point more than the point limit, because both ends of the
   window belong to it. A step that holds no sample gives no point. A step that
   holds holes alone gives a hole, so a chart draws a gap there.
+- A series of a stack group takes another rule for each step. The section
+  [Stack groups](#stack-groups) states it.
 - A window can hold no more samples than the point limit. The query then
   returns each sample with its own time.
 - A series can hold two samples at one moment, for example when a program
@@ -544,7 +549,52 @@ so this data source keeps a store of samples.
   the samples, as a step does. A hole never wins over a number. Each later row
   keeps its own value.
   [ADR 0172](../../../contributor/adr/0172-a-moment-of-the-data-source-sysinfo-that-holds-several-samples-gives-the-largest-of-them.md)
-  records the rule.
+  records the rule. A series of a stack group gives the first sample of such a
+  moment in place of the largest.
+
+### Stack groups
+
+A stack group is a set of series that one sample records together. A panel
+adds the values of a group as the parts of one whole. The data source holds
+two groups:
+
+| group | series | the series that rank a sample |
+|---|---|---|
+| `cpu` | `cpu.user`, `cpu.system` | `cpu.user`, `cpu.system` |
+| `memory` | `memory.apps`, `memory.wired`, `memory.compressed`, `memory.bytes`, `memory.cache`, `memory.free` | `memory.bytes`, `memory.cache` |
+
+A series of a group follows these rules:
+
+- A window that holds more samples than the point limit divides into steps,
+  as for each other series. Each step takes the sample of the step where the
+  sum of the series that rank the group is the largest. Each series of the
+  group takes its own value of that sample. The first sample wins a tie.
+- The sum of the parts of a step is therefore the sum of one sample. A stack
+  of `cpu.user` and `cpu.system` never passes 100%, and a stack of the memory
+  never passes the whole memory of the machine.
+- A step keeps the peak of the sum of the group. The peak of one part by
+  itself can leave the answer. For example, a short peak of the user share
+  stays in the answer only when its sample holds the largest sum of the step.
+- A hole adds nothing to the sum. A step can hold no value of a series that
+  ranks the group. That step takes its largest value, as a series in no group
+  does.
+- The queries of one moment read the same samples of a group. A panel with
+  one target for `cpu.user` and one for `cpu.system` runs two queries. The
+  collector can store a new sample between them. The second query then reads
+  no sample after the newest sample of the group at the first query. The
+  newest value of each part in the legend therefore comes from one sample.
+
+The memory group ranks a sample by the memory in use and the cache, which is
+the memory that is not free. The series `memory.bytes`, `memory.cache`, and
+`memory.free` add up to the whole memory in each sample. A rank of the three
+would therefore give each sample the same rank.
+
+Each other series stays in no group, and each step keeps its largest sample.
+The series `swap.in` and `swap.out`, and `network.rx` and `network.tx`, are two
+directions and not the parts of one whole. A diverging chart draws each of them
+on its own side, so each side keeps its own peak.
+[ADR 0192](../../../contributor/adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md)
+records the rules.
 
 ## Store file
 

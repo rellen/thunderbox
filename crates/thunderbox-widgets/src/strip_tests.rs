@@ -2551,3 +2551,41 @@ fn a_chart_of_one_row_with_a_gradient_and_a_chart_of_one_series_end_in_the_same_
         );
     }
 }
+
+#[test]
+fn a_stacked_strip_chart_whose_sum_passes_the_stated_top_fills_up_to_the_top() {
+    // Two parts of 40Gi each stack to 80Gi, and the chart states a top of
+    // 64Gi. The top band fills each row of dots above the first band, as in a
+    // time series panel (ADR 0192 in docs/contributor/adr).
+    let theme = Theme::default();
+    let memory = flat(&[
+        ("apps", unit_max("bytes", 64.0 * GI), 40.0),
+        ("cache", unit_max("bytes", 64.0 * GI), 40.0),
+    ]);
+    let options = PanelOptions {
+        max: Some(64.0 * GI),
+        ..short()
+    };
+    let charts = [StripChart::new("ram", &["apps", "cache"])
+        .options(options)
+        .stack_series(true)];
+    let buf = draw_with(&memory, &charts, 40, 10, |panel| panel);
+    let rows = rows_of(&buf);
+    let header = rows
+        .iter()
+        .position(|row| row.contains("ram"))
+        .expect("The chart draws a header.");
+    let top = u16::try_from(header + 1).expect("The panel is small.");
+    let (corner_x, _) = (0..buf.area.height)
+        .flat_map(|y| (0..buf.area.width).map(move |x| (x, y)))
+        .find(|&(x, y)| buf[(x, y)].symbol() == "└")
+        .expect("The chart draws the two axes.");
+    for x in corner_x + 1..buf.area.width - 1 {
+        let cell = &buf[(x, top)];
+        assert_eq!(
+            (cell.symbol(), cell.fg),
+            ("⣿", theme.series_color(1)),
+            "The top row of the plot holds the band of cache in column {x}. {rows:#?}"
+        );
+    }
+}

@@ -114,8 +114,11 @@ cross a network:
   the window into steps of one width. The width does not depend on where the
   window stands. It returns the largest sample of each step, so a short peak
   does not vanish. The same moment therefore keeps its value while the window
-  moves. When the window holds fewer samples than the panel asks for, the data
-  source returns each sample.
+  moves. The user share and the system share of the processor are the parts
+  of one stack. Both take the sample of the step with the largest sum. Each part
+  then comes from one sample, and the stack never passes the whole. When the
+  window holds fewer samples than the panel asks for, the data source returns
+  each sample.
 - The testdata data source makes exactly the number of points that the panel
   asks for. It puts each point on the first moment of a step of the same kind.
 

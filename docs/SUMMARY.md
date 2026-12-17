@@ -277,6 +277,7 @@
   - [ADR 0189: The column cputime holds seconds, and the unit duration writes them as H:MM:SS](contributor/adr/0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md)
   - [ADR 0190: The keys `-` and `+` move the width of the time range along a list of steps](contributor/adr/0190-the-keys-minus-and-plus-move-the-width-of-the-time-range-along-a-list-of-steps.md)
   - [ADR 0191: The values of the footprint are whole numbers of at most three digits and take a fixed width](contributor/adr/0191-the-values-of-the-footprint-are-whole-numbers-of-at-most-three-digits-and-take-a-fixed-width.md)
+  - [ADR 0192: An area fills up to the end of its axis, and sysinfo reduces the parts of one stack from one sample](contributor/adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

@@ -35,6 +35,52 @@ pub struct Store {
     /// The totals of the newest sample. The answer of a query declares them as
     /// the top of an axis.
     pub totals: Totals,
+    /// The end of each stack group for the queries of one moment `now`, in
+    /// the order of [`crate::stack::GROUPS`]. [`Store::end_of_group`] states
+    /// the rule.
+    pub ends: [Option<GroupEnd>; crate::stack::GROUPS.len()],
+}
+
+/// The newest sample of a stack group that the first query of one moment
+/// `now` found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GroupEnd {
+    /// The moment `now` of the query.
+    pub now: Timestamp,
+    /// The moment of the newest sample of the group, or `None` when the group
+    /// held no sample.
+    pub newest: Option<Timestamp>,
+}
+
+impl Store {
+    /// Returns the moment of the newest sample of a stack group that the
+    /// queries of the moment `now` read.
+    ///
+    /// A panel sends one query for each series of a stack, one after the
+    /// other, with the same moment `now`. The collector can add a sample
+    /// between two of them, because each query takes the lock of the store by
+    /// itself. The first query of a group at a moment `now` therefore notes
+    /// the newest sample of the group. Each later query of that group at the
+    /// same moment reads no sample after that one. Every series of the stack
+    /// then reads the same samples, so the newest step of each series comes
+    /// from one sample. The collector adds each sample after the samples that
+    /// the store holds, so the later query reads each sample that the first
+    /// query read. ADR 0192 in `docs/contributor/adr` records the rule.
+    pub fn end_of_group(&mut self, group: usize, now: Timestamp) -> Option<Timestamp> {
+        let slot = self.ends.get_mut(group)?;
+        if let Some(end) = slot
+            && end.now == now
+        {
+            return end.newest;
+        }
+        let newest = crate::stack::GROUPS[group]
+            .members
+            .iter()
+            .filter_map(|member| self.history.newest(member))
+            .max();
+        *slot = Some(GroupEnd { now, newest });
+        newest
+    }
 }
 
 /// The part that the data source and its collector share.
@@ -60,6 +106,7 @@ impl Shared {
             store: Mutex::new(Store {
                 history,
                 totals: Totals::default(),
+                ends: [None; crate::stack::GROUPS.len()],
             }),
             sensors: AtomicBool::new(false),
             interfaces: AtomicBool::new(false),

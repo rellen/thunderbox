@@ -2545,7 +2545,13 @@ impl<'a> TimeSeriesPanel<'a> {
         if diverging::side_rows(count).1 == 0 {
             clipped.retain(|&(_, below)| !below);
         }
-        let diverged = diverge(&plot, &ends, &axis);
+        let mut diverged = diverge(&plot, &ends, &axis);
+        // A value past the end of its side fills that side up to the edge of
+        // the plot. The end of a side can lie below a value when the panel
+        // states `max`.
+        if self.filled && !self.marker.is_line() {
+            diverged.cut_to_the_axis();
+        }
         let cells = Some((columns.clone(), rows.clone()));
         let labels = self.diverging_labels(count, upper.clone(), zero.clone(), lower.clone());
         let mut parts = self.parts_with_labels(&diverged, now, area, block, labels);
@@ -2696,6 +2702,111 @@ impl Plot {
             (true, true) => LOWER_BASE,
         }
     }
+
+    /// Cuts the upper edge of each area to the ends of the axis of values.
+    ///
+    /// ratatui fills an area one pair of points at a time. It first cuts the
+    /// line between the two points to the plot. It fills nothing for a line
+    /// that lies wholly above the top of the axis. The band of a stack
+    /// whose sum passes the top would then leave a hole in place of a fill up
+    /// to the top. [`cut_edge`] holds the rule that keeps that fill. The
+    /// panel calls this method on a chart that draws areas, after it knows
+    /// the ends of the axis. ADR 0192 in `docs/contributor/adr` records the
+    /// rule.
+    fn cut_to_the_axis(&mut self) {
+        let bounds = self.y_bounds;
+        for k in 0..self.series.len() {
+            let base = self.base_of(&self.series[k]);
+            let series = &mut self.series[k];
+            if let Some(cut) = cut_edge(&series.points, &series.runs, bounds, base) {
+                series.points = cut.points;
+                series.runs = cut.runs;
+            }
+        }
+    }
+}
+
+/// Returns the points and the runs of the upper edge of an area, cut to the
+/// ends of the axis of values.
+///
+/// The area of a series lies between its edge and its base. `bounds` holds
+/// the bottom and the top of the axis. The function applies these rules to
+/// each end of the axis that the base does not lie on:
+///
+/// 1. A line between two points that crosses the end gets a new point where
+///    it crosses. The shape of the edge inside the plot stays the same.
+/// 2. A point that lies past the end moves onto the end. The area then fills
+///    the plot up to that end, as the area of the true value does.
+///
+/// An end that the base lies on keeps each point past it. The area of such a
+/// point lies outside the plot, so ratatui draws nothing for it. A point on
+/// that end would draw one row of dots, and no area holds those dots.
+///
+/// A new point keeps the run of its two points. A run of one point stays a
+/// run of one point.
+///
+/// The function returns `None` when no point lies past an end that it cuts.
+/// The edge then stays as it is, and the function allocates nothing. It also
+/// returns `None` for an axis that has no height.
+fn cut_edge(
+    points: &[(f64, f64)],
+    runs: &[Range<usize>],
+    [bottom, top]: [f64; 2],
+    base: f64,
+) -> Option<Runs> {
+    if top.partial_cmp(&bottom) != Some(std::cmp::Ordering::Greater) {
+        return None;
+    }
+    let base = base.clamp(bottom, top);
+    // The ends that the edge cuts. The base lies on the other end, or between
+    // the two ends.
+    let ends = [
+        (bottom != base).then_some(bottom),
+        (top != base).then_some(top),
+    ];
+    let moved = |y: f64| match ends {
+        [_, Some(top)] if y > top => top,
+        [Some(bottom), _] if y < bottom => bottom,
+        _ => y,
+    };
+    if points.iter().all(|&(_, y)| moved(y) == y) {
+        return None;
+    }
+    let mut cut = Vec::with_capacity(points.len() + 2 * runs.len());
+    let mut cut_runs = Vec::with_capacity(runs.len());
+    for run in runs {
+        let Some(run_points) = points.get(run.clone()) else {
+            continue;
+        };
+        let start = cut.len();
+        let mut before: Option<(f64, f64)> = None;
+        for &(x, y) in run_points {
+            if let Some((x0, y0)) = before {
+                // The places where the line from the point before crosses an
+                // end, in the order of time. A line that crosses both ends
+                // crosses the end nearer to its first point first.
+                let mut crossings = ends.map(|end| {
+                    end.filter(|end| (y0 - end) * (y - end) < 0.0)
+                        .map(|end| ((end - y0) / (y - y0), end))
+                });
+                if let [Some(a), Some(b)] = crossings
+                    && b.0 < a.0
+                {
+                    crossings = [Some(b), Some(a)];
+                }
+                for (share, end) in crossings.into_iter().flatten() {
+                    cut.push((x0 + (x - x0) * share, end));
+                }
+            }
+            cut.push((x, moved(y)));
+            before = Some((x, y));
+        }
+        cut_runs.push(start..cut.len());
+    }
+    Some(Runs {
+        points: cut,
+        runs: cut_runs,
+    })
 }
 
 /// One series of the chart.
@@ -3435,6 +3546,12 @@ impl<'a> TimeSeriesPanel<'a> {
         self.write_the_ends_of_a_short_plot(&mut settled, now, area, &block);
         let top = settled.plot.y_bounds[1];
         let clipped = self.clip(&mut settled.plot, &|_| Some(top));
+        // An area fills up to the end of the axis where its edge passes that
+        // end. A stacked chart is a filled chart, whatever `filled` holds. A
+        // line marker draws no fill (ADR 0123 in docs/contributor/adr).
+        if (self.filled || settled.plot.stacked) && !self.marker.is_line() {
+            settled.plot.cut_to_the_axis();
+        }
         let (plot, parts) = (&settled.plot, &settled.parts);
         if self.marker.is_line() {
             let gradient = self.gradient_of(plot);
@@ -7599,6 +7716,109 @@ ________________________________________________________________________________
         let colours = marked(&cells);
         assert_eq!(colours.first(), Some(&Color::Blue));
         assert_eq!(colours.last(), Some(&Color::White));
+    }
+
+    // The tests below hold the rule that cuts the edge of an area to the ends
+    // of the axis of values. ADR 0192 in docs/contributor/adr records the rule.
+
+    /// Returns the options of an axis from 0 to 100.
+    fn zero_to_100() -> PanelOptions<'static> {
+        PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            ..PanelOptions::default()
+        }
+    }
+
+    #[test]
+    fn a_filled_chart_of_one_series_above_the_top_fills_each_cell_of_the_plot() {
+        let theme = Theme::default();
+        let f = frame_with(vec![Field::f64("cpu", flat(150.0, 60))]);
+        let p = TimeSeriesPanel::new("cpu", PanelData::Frames(&f), &theme)
+            .options(zero_to_100())
+            .filled(true);
+        let buf = render(&p, 40, 10);
+        let (_, axis_y) = corner(&buf);
+        for x in plot_columns(&buf) {
+            for y in 1..axis_y {
+                assert_eq!(buf[(x, y)].symbol(), "⣿", "cell ({x}, {y})\n{}", text(&buf));
+            }
+        }
+    }
+
+    #[test]
+    fn a_filled_chart_of_two_series_above_the_top_shows_the_lower_series_below_the_higher() {
+        // The first series is 150 and the second series is 50, on an axis from
+        // 0 to 100. The fill of the first series reaches the top, and the
+        // second series lies in front of it in the lower half.
+        let theme = Theme::default();
+        let f = frame_with(vec![
+            Field::f64("high", flat(150.0, 60)),
+            Field::f64("low", flat(50.0, 60)),
+        ]);
+        let p = TimeSeriesPanel::new("cpu", PanelData::Frames(&f), &theme)
+            .options(zero_to_100())
+            .filled(true)
+            .show_legend(false);
+        let buf = render(&p, 40, 10);
+        let x = middle_column(&buf);
+        let colours = column_colours(&buf, x);
+        assert_eq!(
+            colours.first(),
+            Some(&Some(theme.series_color(0))),
+            "The top cell belongs to the series above the top.\n{}",
+            text(&buf)
+        );
+        assert_eq!(
+            colours.last(),
+            Some(&Some(theme.series_color(1))),
+            "The bottom cell belongs to the lower series.\n{}",
+            text(&buf)
+        );
+        assert!(
+            colours.iter().all(Option::is_some),
+            "Each cell of the column holds a mark.\n{}",
+            text(&buf)
+        );
+    }
+
+    #[test]
+    fn each_side_of_a_diverging_chart_fills_up_to_its_end_for_a_value_past_the_stated_max() {
+        let f = down_and_up(flat(150.0, 60), flat(150.0, 60));
+        let buf = chart_with(&f, max_of(100.0), 60, 12);
+        let (upper, lower) = sides(&buf);
+        for x in plot_columns(&buf) {
+            assert_eq!(
+                marked_rows(&buf, x, upper.clone()),
+                upper.clone().collect::<Vec<_>>(),
+                "The upper side of column {x} must be full.\n{}",
+                text(&buf)
+            );
+            assert_eq!(
+                marked_rows(&buf, x, lower.clone()),
+                lower.clone().collect::<Vec<_>>(),
+                "The lower side of column {x} must be full.\n{}",
+                text(&buf)
+            );
+        }
+    }
+
+    #[test]
+    fn a_chart_that_is_not_filled_draws_no_line_above_the_top() {
+        // A line marks a value. The panel cuts no line to the top, so a line
+        // above the top leaves the plot empty, as before ADR 0192.
+        let theme = Theme::default();
+        let f = frame_with(vec![Field::f64("cpu", flat(150.0, 60))]);
+        let p = TimeSeriesPanel::new("cpu", PanelData::Frames(&f), &theme)
+            .options(zero_to_100())
+            .filled(false);
+        let buf = render(&p, 40, 10);
+        let (_, axis_y) = corner(&buf);
+        for x in plot_columns(&buf) {
+            for y in 1..axis_y {
+                assert_eq!(buf[(x, y)].symbol(), " ", "cell ({x}, {y})\n{}", text(&buf));
+            }
+        }
     }
 }
 
