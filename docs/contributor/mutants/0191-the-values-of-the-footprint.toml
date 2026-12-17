@@ -1,0 +1,48 @@
+# The mutants of ADR 0191 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0191-the-values-of-the-footprint.toml
+#
+# The file states no command, so the script runs `cargo nextest run --workspace`.
+
+[[mutant]]
+rule = "the share of the processor is a whole number"
+file = "crates/thunderbox/src/main.rs"
+find = "format_value(cpu, Some(\"percent\"), Some(0))"
+replace = "format_value(cpu, Some(\"percent\"), Some(1))"
+
+[[mutant]]
+rule = "the memory is a whole number of at most three digits"
+file = "crates/thunderbox/src/main.rs"
+find = "            decimals: Some(0),\n            short: true,"
+replace = "            decimals: Some(1),\n            short: true,"
+
+[[mutant]]
+rule = "the value of the share takes 4 cells"
+file = "crates/thunderbox/src/main.rs"
+find = "const CPU_VALUE_CELLS: usize = 4;"
+replace = "const CPU_VALUE_CELLS: usize = 3;"
+
+[[mutant]]
+rule = "the value of the memory takes 5 cells"
+file = "crates/thunderbox/src/main.rs"
+find = "const MEM_VALUE_CELLS: usize = 5;"
+replace = "const MEM_VALUE_CELLS: usize = 4;"
+
+[[mutant]]
+rule = "a share above 999 percent shows as 999 percent"
+file = "crates/thunderbox/src/main.rs"
+find = "let cpu = if usage.cpu > CPU_CAP {"
+replace = "let cpu = if false {"
+
+[[mutant]]
+rule = "the cap of the share is 999 percent"
+file = "crates/thunderbox/src/main.rs"
+find = "const CPU_CAP: f64 = 999.0;"
+replace = "const CPU_CAP: f64 = 999.9;"
+
+[[mutant]]
+rule = "a value takes spaces at its left"
+file = "crates/thunderbox/src/main.rs"
+find = "format!(\"{}{text}\", \" \".repeat(width.saturating_sub(cells(text))))"
+replace = "format!(\"{text}{}\", \" \".repeat(width.saturating_sub(cells(text))))"

@@ -115,12 +115,12 @@ fn the_status_row_lists_the_keys_of_the_menu_while_the_menu_is_open() {
         format!("1 panel holds an error.    {MENU_KEYS}")
     );
     let footprint = StatusFacts {
-        footprint: "thunderbox footprint: cpu 0.8%  mem 24Mi",
+        footprint: "thunderbox footprint: cpu  17%  mem  32Mi",
         ..facts(false, false, true, true)
     };
     let row = status_row(&footprint, 100);
     assert!(
-        row.starts_with(MENU_KEYS) && row.ends_with("thunderbox footprint: cpu 0.8%  mem 24Mi"),
+        row.starts_with(MENU_KEYS) && row.ends_with("thunderbox footprint: cpu  17%  mem  32Mi"),
         "The footprint keeps its place. {row:?}"
     );
 }

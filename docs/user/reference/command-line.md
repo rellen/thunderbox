@@ -714,7 +714,7 @@ The panels hold 01:00:00 to 01:02:00 +11:00. Press f to follow the clock behind,
   each clock.
 - The hints of the keys and the footprint follow the rules of this page on a
   local clock too. Beside the complete local sentence, the whole footprint
-  needs 138 columns, and the short form of the footprint needs 116 columns.
+  needs 139 columns, and the short form of the footprint needs 117 columns.
   On the full screen, the complete local sentence and the list of the keys
   need 185 columns.
 
@@ -726,20 +726,20 @@ for a dashboard that declares a data source of the kind `sysinfo`. This row is
 an example at a width of 140 cells. The numbers are invented:
 
 ```
-q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen      thunderbox footprint: cpu 0.8%  mem 24Mi
+q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen     thunderbox footprint: cpu  17%  mem  32Mi
 ```
 
 This row is the same example at a width of 115 cells. The row holds the short
 form, because the whole footprint does not fit:
 
 ```
-q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen   cpu 0.8%  mem 24Mi
+q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen  cpu  17%  mem  32Mi
 ```
 
 This row is the same example on the full screen, at a width of 140 cells:
 
 ```
-esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range               thunderbox footprint: cpu 0.8%  mem 24Mi
+esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range              thunderbox footprint: cpu  17%  mem  32Mi
 ```
 
 The footprint holds three parts, in the order of this table:
@@ -747,8 +747,8 @@ The footprint holds three parts, in the order of this table:
 | order | part | example |
 |---|---|---|
 | 1 | The label. It names the program, and it does not name the title of the dashboard. | `thunderbox footprint:` |
-| 2 | The share of the processor that the program itself uses, with one decimal place. A value of 100 is one whole core, so the value can pass 100. | `cpu 0.8%` |
-| 3 | The memory that the program itself holds, in bytes on the IEC scale in the short form. | `mem 24Mi` |
+| 2 | The share of the processor that the program itself uses, as a whole number of at most three digits. A value of 100 is one whole core, so the value can pass 100. The value takes 4 cells, with spaces at its left. | `cpu  17%` |
+| 3 | The memory that the program itself holds, in bytes on the IEC scale in the short form, as a whole number of at most three digits. The value takes 5 cells, with spaces at its left. | `mem  32Mi` |
 
 The memory includes the store of samples of the data source sysinfo. The
 built-in dashboard keeps 24 hours of samples, so the memory grows over the
@@ -756,14 +756,22 @@ first day after a start with no store file. A full day of 56 series takes
 about 74 MiB of store. A start with a store file of a full day fills the store
 at once.
 [The data source sysinfo](data-sources/sysinfo.md#memory-of-the-store) states
-the sizes. The value `mem 24Mi` of the example is the memory of a short run.
-One machine of 10 cores showed `mem 90Mi` and more after a start with a store
+the sizes. The value `mem  32Mi` of the example is the memory of a short run.
+One machine of 10 cores showed `mem  90Mi` and more after a start with a store
 file of a full day.
 
 The footprint follows these rules:
 
 - One space stands after the label, and two spaces stand between the two
   values.
+- Each value is a whole number of at most three digits, as the rule
+  `legend_decimals = 0` writes a legend value. A share above 999 percent shows
+  as `999%`, and a share below one half of one percent shows as `0%`. A memory
+  that rounds to 1000 takes the next letter, so `999.6Mi` shows as `1Gi`.
+- Each value keeps its cells at each refresh. The share takes 4 cells, and the
+  memory takes 5 cells. The text `cpu   0%  mem 321Mi` is an example. The
+  footprint therefore never moves, and the text at its left never moves. A
+  value that stays alone keeps its cells, and the symbol `—` takes them too.
 - The footprint ends at the last cell of the row. Two spaces or more stand
   between the texts of the status row and the footprint.
 - The texts of the status row take their room first. The row writes them in the
@@ -777,14 +785,14 @@ The footprint follows these rules:
   2. The short form, when the row holds the other texts, two spaces, and the
      short form. The short form is the footprint with no label.
   3. No footprint, when the row holds neither form.
-- The short form of the example is `cpu 0.8%  mem 24Mi`. It takes 18 columns.
+- The short form of the example is `cpu  17%  mem  32Mi`. It takes 19 columns.
   It ends at the last cell of the row, and it takes the style of the row.
-- The footprint of the example takes 40 columns. The hints of the keys take
+- The footprint of the example takes 41 columns. The hints of the keys take
   their room before the footprint. The list of the keys, the hint
-  `z full screen`, and the short form need 114 columns. With the whole
-  footprint, they need 136 columns. With the hint `enter fold` as well, they
-  need 126 columns and 148 columns. On the full screen, they need 105 columns
-  and 127 columns.
+  `z full screen`, and the short form need 115 columns. With the whole
+  footprint, they need 137 columns. With the hint `enter fold` as well, they
+  need 127 columns and 149 columns. On the full screen, they need 106 columns
+  and 128 columns.
 - The program measures the width in cells. A wide character takes two cells.
 - A dashboard that reads test data alone or Prometheus alone shows no
   footprint. The status row of such a dashboard is the row with no footprint,

@@ -943,7 +943,7 @@ const FOOTPRINT_GAP: &str = "  ";
 /// Returns the footprint of the program, which the status row shows at its
 /// right end.
 ///
-/// The text `thunderbox footprint: cpu 0.8%  mem 24Mi` is an example. The
+/// The text `thunderbox footprint: cpu  17%  mem  32Mi` is an example. The
 /// argument `cpu` holds the text of the share of the processor, and `memory`
 /// holds the text of the memory. An empty text is a value that is not there,
 /// and the function writes nothing for it. The function returns an empty text
@@ -964,7 +964,7 @@ fn footprint_text(cpu: &str, memory: &str) -> String {
 /// Returns the short form of the footprint of the program.
 ///
 /// The short form is the footprint with no label. The text
-/// `cpu 0.8%  mem 24Mi` is an example. The argument `footprint` holds the text
+/// `cpu  17%  mem  32Mi` is an example. The argument `footprint` holds the text
 /// that [`footprint_text`] returns. The function returns an empty text when
 /// `footprint` is empty or holds no label. The short form keeps each value
 /// that the whole footprint holds, so one value stands alone when the other
@@ -1209,6 +1209,27 @@ fn unit_of_width(span_ms: i64) -> i64 {
         .unwrap_or(1_000)
 }
 
+/// The cells of the value of the share of the processor in the footprint. The
+/// widest text is `999%`. ADR 0191 in `docs/contributor/adr` records the rule.
+const CPU_VALUE_CELLS: usize = 4;
+
+/// The cells of the value of the memory in the footprint. The widest text of
+/// the scales up to `Ti` is `999Mi`, and the other letters take the same
+/// width. ADR 0191 in `docs/contributor/adr` records the rule.
+const MEM_VALUE_CELLS: usize = 5;
+
+/// The largest share of the processor that the footprint shows, in percent.
+/// A larger share shows as this value, so the text keeps three digits.
+const CPU_CAP: f64 = 999.0;
+
+/// Returns the text with spaces at its left, so that it takes `width` cells.
+///
+/// The function returns the text with no change when the text takes `width`
+/// cells or more.
+fn at_left(text: &str, width: usize) -> String {
+    format!("{}{text}", " ".repeat(width.saturating_sub(cells(text))))
+}
+
 /// The texts of the load average and of the usage of this program.
 ///
 /// The title bar shows the load average, and the status row shows the other two
@@ -1218,9 +1239,9 @@ fn unit_of_width(span_ms: i64) -> i64 {
 struct UsageTexts {
     /// The load average of the machine, for example `load 1.52 1.34 1.20`.
     load: String,
-    /// The share of the processor of this process, for example `cpu 0.8%`.
+    /// The share of the processor of this process, for example `cpu  17%`.
     cpu: String,
-    /// The memory of this process, for example `mem 24Mi`.
+    /// The memory of this process, for example `mem  32Mi`.
     memory: String,
 }
 
@@ -1233,8 +1254,16 @@ impl UsageTexts {
         let load = |value: f64| format_value(value, None, Some(2));
         let memory = NumberFormat {
             unit: Some("bytes"),
+            decimals: Some(0),
             short: true,
             ..NumberFormat::default()
+        };
+        // A share above the cap would take a fourth digit. A number that is
+        // not finite stays as it is, and it becomes the symbol `—`.
+        let cpu = if usage.cpu > CPU_CAP {
+            CPU_CAP
+        } else {
+            usage.cpu
         };
         Self {
             load: format!(
@@ -1243,8 +1272,17 @@ impl UsageTexts {
                 load(usage.load[1]),
                 load(usage.load[2])
             ),
-            cpu: format!("cpu {}", format_value(usage.cpu, Some("percent"), Some(1))),
-            memory: format!("mem {}", memory.text(usage.memory)),
+            cpu: format!(
+                "cpu {}",
+                at_left(
+                    &format_value(cpu, Some("percent"), Some(0)),
+                    CPU_VALUE_CELLS
+                )
+            ),
+            memory: format!(
+                "mem {}",
+                at_left(&memory.text(usage.memory), MEM_VALUE_CELLS)
+            ),
         }
     }
 
@@ -5964,8 +6002,8 @@ mod tests {
     fn invented_usage() -> Usage {
         Usage {
             load: [1.52, 1.34, 1.2],
-            cpu: 0.84,
-            memory: 25_165_824.0,
+            cpu: 17.2,
+            memory: 33_554_432.0,
         }
     }
 
@@ -5973,17 +6011,70 @@ mod tests {
     fn the_three_parts_of_the_usage_follow_the_form_of_the_title_bar() {
         let texts = UsageTexts::new(&invented_usage());
         assert_eq!(texts.load, "load 1.52 1.34 1.20");
-        assert_eq!(texts.cpu, "cpu 0.8%");
-        assert_eq!(texts.memory, "mem 24Mi");
+        assert_eq!(texts.cpu, "cpu  17%");
+        assert_eq!(texts.memory, "mem  32Mi");
     }
 
     #[test]
-    fn a_share_of_the_processor_above_one_core_keeps_its_value() {
+    fn a_share_of_the_processor_above_one_core_keeps_its_value_up_to_999_percent() {
         let texts = UsageTexts::new(&Usage {
             cpu: 150.0,
             ..invented_usage()
         });
-        assert_eq!(texts.cpu, "cpu 150.0%");
+        assert_eq!(texts.cpu, "cpu 150%");
+    }
+
+    /// The share of the processor never takes a fourth digit. A share above 999
+    /// percent shows as 999 percent, and a share that rounds to 1000 shows as
+    /// 999 percent too. ADR 0191 in `docs/contributor/adr` records the rule.
+    #[test]
+    fn a_share_of_the_processor_above_999_percent_shows_as_999_percent() {
+        for share in [999.4, 999.5, 1_000.0, 2_500.0, f64::MAX, f64::INFINITY] {
+            let texts = UsageTexts::new(&Usage {
+                cpu: share,
+                ..invented_usage()
+            });
+            assert_eq!(texts.cpu, "cpu 999%", "The share is {share}.");
+        }
+    }
+
+    /// A share below one half of one percent rounds to `0%`.
+    #[test]
+    fn a_share_of_the_processor_below_half_a_percent_shows_as_0_percent() {
+        for (share, text) in [(0.0, "cpu   0%"), (0.49, "cpu   0%"), (0.6, "cpu   1%")] {
+            let texts = UsageTexts::new(&Usage {
+                cpu: share,
+                ..invented_usage()
+            });
+            assert_eq!(texts.cpu, text, "The share is {share}.");
+        }
+    }
+
+    /// The value of the share takes 4 cells, and the value of the memory takes
+    /// 5 cells, so the two values keep their cells at each refresh.
+    #[test]
+    fn the_share_takes_4_cells_and_the_memory_takes_5_cells_for_each_value() {
+        const MI: f64 = 1_048_576.0;
+        for (share, memory, cpu_text, memory_text) in [
+            (0.0, 0.0, "cpu   0%", "mem     0"),
+            (7.0, 512.0, "cpu   7%", "mem   512"),
+            (17.2, 32.0 * MI, "cpu  17%", "mem  32Mi"),
+            (100.0, 321.0 * MI, "cpu 100%", "mem 321Mi"),
+            (999.0, 999.4 * MI, "cpu 999%", "mem 999Mi"),
+            (50.0, 999.6 * MI, "cpu  50%", "mem   1Gi"),
+            (50.0, 1_024.0 * MI, "cpu  50%", "mem   1Gi"),
+            (50.0, 64.0 * 1_024.0 * MI, "cpu  50%", "mem  64Gi"),
+        ] {
+            let texts = UsageTexts::new(&Usage {
+                load: [1.0; 3],
+                cpu: share,
+                memory,
+            });
+            assert_eq!(texts.cpu, cpu_text);
+            assert_eq!(texts.memory, memory_text);
+            assert_eq!(cells(&texts.cpu), 8, "{}", texts.cpu);
+            assert_eq!(cells(&texts.memory), 9, "{}", texts.memory);
+        }
     }
 
     #[test]
@@ -5994,8 +6085,8 @@ mod tests {
             memory: f64::NAN,
         });
         assert_eq!(texts.load, "load — 1.34 —");
-        assert_eq!(texts.cpu, "cpu —");
-        assert_eq!(texts.memory, "mem —");
+        assert_eq!(texts.cpu, "cpu    —");
+        assert_eq!(texts.memory, "mem     —");
     }
 
     #[test]
@@ -6810,14 +6901,14 @@ mod footprint_tests {
     use ratatui::widgets::Widget;
 
     /// The texts of the two values. They are invented values.
-    const CPU: &str = "cpu 0.8%";
-    const MEM: &str = "mem 24Mi";
-    /// The footprint of the two invented values. It takes 40 cells.
-    const FOOTPRINT: &str = "thunderbox footprint: cpu 0.8%  mem 24Mi";
-    /// The short form of that footprint, which has no label. It takes 18 cells.
-    const SHORT: &str = "cpu 0.8%  mem 24Mi";
+    const CPU: &str = "cpu  17%";
+    const MEM: &str = "mem  32Mi";
+    /// The footprint of the two invented values. It takes 41 cells.
+    const FOOTPRINT: &str = "thunderbox footprint: cpu  17%  mem  32Mi";
+    /// The short form of that footprint, which has no label. It takes 19 cells.
+    const SHORT: &str = "cpu  17%  mem  32Mi";
     /// The widest terminal that the tests measure.
-    const WIDEST: u16 = 160;
+    const WIDEST: u16 = 220;
 
     /// The facts of one status row, and a name for the messages of the tests.
     struct Case {
@@ -6974,23 +7065,44 @@ mod footprint_tests {
     #[test]
     fn the_footprint_names_the_program_and_puts_two_spaces_between_its_two_values() {
         assert_eq!(footprint_text(CPU, MEM), FOOTPRINT);
-        assert_eq!(cells(FOOTPRINT), 40);
+        assert_eq!(cells(FOOTPRINT), 41);
     }
 
     #[test]
     fn the_texts_of_one_read_give_the_footprint_with_the_share_first_and_the_memory_second() {
         let texts = UsageTexts::new(&Usage {
             load: [1.52, 1.34, 1.2],
-            cpu: 0.84,
-            memory: 25_165_824.0,
+            cpu: 17.2,
+            memory: 33_554_432.0,
         });
         assert_eq!(texts.footprint(), FOOTPRINT);
     }
 
     #[test]
     fn a_value_that_is_not_there_shows_nothing_for_that_value() {
-        assert_eq!(footprint_text(CPU, ""), "thunderbox footprint: cpu 0.8%");
-        assert_eq!(footprint_text("", MEM), "thunderbox footprint: mem 24Mi");
+        assert_eq!(footprint_text(CPU, ""), "thunderbox footprint: cpu  17%");
+        assert_eq!(footprint_text("", MEM), "thunderbox footprint: mem  32Mi");
+    }
+
+    /// The value that stays keeps its cells. The value is as wide as the same
+    /// value in the footprint of two values.
+    #[test]
+    fn a_value_that_stays_alone_keeps_its_cells() {
+        let texts = UsageTexts::new(&Usage {
+            load: [1.52, 1.34, 1.2],
+            cpu: 0.4,
+            memory: 1_024.0,
+        });
+        assert_eq!(
+            footprint_text(&texts.cpu, ""),
+            "thunderbox footprint: cpu   0%"
+        );
+        assert_eq!(
+            footprint_text("", &texts.memory),
+            "thunderbox footprint: mem   1Ki"
+        );
+        assert_eq!(cells(&texts.footprint()), 41);
+        assert_eq!(cells(short_footprint(&texts.footprint())), 19);
     }
 
     #[test]
@@ -7008,7 +7120,10 @@ mod footprint_tests {
             cpu: f64::NAN,
             memory: f64::NAN,
         });
-        assert_eq!(texts.footprint(), "thunderbox footprint: cpu —  mem —");
+        assert_eq!(
+            texts.footprint(),
+            "thunderbox footprint: cpu    —  mem     —"
+        );
     }
 
     #[test]
@@ -7047,13 +7162,13 @@ mod footprint_tests {
     #[test]
     fn the_short_form_of_the_footprint_is_the_footprint_with_no_label() {
         assert_eq!(short_footprint(FOOTPRINT), SHORT);
-        assert_eq!(cells(SHORT), 18);
+        assert_eq!(cells(SHORT), 19);
     }
 
     #[test]
     fn the_short_form_draws_one_value_alone_when_the_other_value_is_not_there() {
-        assert_eq!(short_footprint(&footprint_text(CPU, "")), "cpu 0.8%");
-        assert_eq!(short_footprint(&footprint_text("", MEM)), "mem 24Mi");
+        assert_eq!(short_footprint(&footprint_text(CPU, "")), "cpu  17%");
+        assert_eq!(short_footprint(&footprint_text("", MEM)), "mem  32Mi");
         assert_eq!(short_footprint(&footprint_text("", "")), "");
         assert_eq!(short_footprint(""), "");
     }
@@ -7065,54 +7180,54 @@ mod footprint_tests {
             cpu: f64::NAN,
             memory: f64::NAN,
         });
-        assert_eq!(short_footprint(&texts.footprint()), "cpu —  mem —");
+        assert_eq!(short_footprint(&texts.footprint()), "cpu    —  mem     —");
     }
 
     #[test]
     fn the_footprint_ends_at_the_last_cell_of_the_row() {
         let row = with_footprint(KEYS.to_string(), FOOTPRINT, 140);
-        assert_eq!(row, format!("{KEYS}{}{FOOTPRINT}", " ".repeat(21)));
+        assert_eq!(row, format!("{KEYS}{}{FOOTPRINT}", " ".repeat(20)));
         assert_eq!(cells(&row), 140);
         let buffer = drawn(&row, 140);
         assert_eq!(buffer[(139, 0)].symbol(), "i", "The last cell holds `i`.");
-        assert_eq!(buffer[(100, 0)].symbol(), "t", "The label starts here.");
+        assert_eq!(buffer[(99, 0)].symbol(), "t", "The label starts here.");
     }
 
     #[test]
     fn the_short_form_ends_at_the_last_cell_of_the_row() {
-        let row = with_footprint(KEYS.to_string(), FOOTPRINT, 100);
+        let row = with_footprint(KEYS.to_string(), FOOTPRINT, 101);
         assert_eq!(row, format!("{KEYS}{}{SHORT}", " ".repeat(3)));
-        assert_eq!(cells(&row), 100);
-        let buffer = drawn(&row, 100);
-        assert_eq!(buffer[(99, 0)].symbol(), "i", "The last cell holds `i`.");
+        assert_eq!(cells(&row), 101);
+        let buffer = drawn(&row, 101);
+        assert_eq!(buffer[(100, 0)].symbol(), "i", "The last cell holds `i`.");
         assert_eq!(buffer[(82, 0)].symbol(), "c", "The short form starts here.");
     }
 
-    /// The list of the keys takes 79 cells and the footprint takes 40 cells, so
-    /// the two and two spaces need 121 cells.
+    /// The list of the keys takes 79 cells and the footprint takes 41 cells, so
+    /// the two and two spaces need 122 cells.
     #[test]
     fn two_spaces_or_more_stand_between_the_status_text_and_the_whole_footprint() {
         assert_eq!(
-            with_footprint(KEYS.to_string(), FOOTPRINT, 121),
+            with_footprint(KEYS.to_string(), FOOTPRINT, 122),
             format!("{KEYS}  {FOOTPRINT}")
         );
         assert_eq!(
-            with_footprint(KEYS.to_string(), FOOTPRINT, 120),
+            with_footprint(KEYS.to_string(), FOOTPRINT, 121),
             format!("{KEYS}{}{SHORT}", " ".repeat(23)),
             "One space is not enough for the whole footprint, so the short form draws."
         );
     }
 
-    /// The short form takes 18 cells, so the list of the keys, two spaces, and
-    /// the short form need 99 cells.
+    /// The short form takes 19 cells, so the list of the keys, two spaces, and
+    /// the short form need 100 cells.
     #[test]
     fn two_spaces_or_more_stand_between_the_status_text_and_the_short_form() {
         assert_eq!(
-            with_footprint(KEYS.to_string(), FOOTPRINT, 99),
+            with_footprint(KEYS.to_string(), FOOTPRINT, 100),
             format!("{KEYS}  {SHORT}")
         );
         assert_eq!(
-            with_footprint(KEYS.to_string(), FOOTPRINT, 98),
+            with_footprint(KEYS.to_string(), FOOTPRINT, 99),
             KEYS,
             "One space is not enough for the short form, so the footprint leaves."
         );
@@ -7120,16 +7235,16 @@ mod footprint_tests {
 
     #[test]
     fn the_whole_footprint_wins_when_it_fits_and_the_short_form_wins_when_only_it_fits() {
-        for width in 0..99 {
+        for width in 0..100 {
             let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
             assert_eq!(row, KEYS, "Width {width}.");
         }
-        for width in 99..121 {
+        for width in 100..122 {
             let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
             assert!(row.ends_with(SHORT), "Width {width}: {row}");
             assert!(!row.contains("thunderbox"), "Width {width}: {row}");
         }
-        for width in 121..=WIDEST {
+        for width in 122..=WIDEST {
             let row = with_footprint(KEYS.to_string(), FOOTPRINT, width);
             assert!(row.ends_with(FOOTPRINT), "Width {width}: {row}");
         }
@@ -7154,7 +7269,7 @@ mod footprint_tests {
 
     /// The status row of a held window drops the list of the keys below 172
     /// cells. The sentence takes 93 cells, so the sentence, two spaces, and the
-    /// whole footprint need 135 cells. The short form needs 113 cells.
+    /// whole footprint need 136 cells. The short form needs 114 cells.
     #[test]
     fn the_status_text_keeps_its_form_and_the_footprint_takes_the_room_that_stays() {
         let held = StatusFacts {
@@ -7163,23 +7278,23 @@ mod footprint_tests {
         };
         let sentence = "The panels hold 14:00:00 to 14:02:00 UTC. \
                         Press f to follow the clock behind, or 0 to return.";
-        assert_eq!(status_row(&held, 135), format!("{sentence}  {FOOTPRINT}"));
+        assert_eq!(status_row(&held, 136), format!("{sentence}  {FOOTPRINT}"));
         assert_eq!(
-            status_row(&held, 134),
+            status_row(&held, 135),
             format!("{sentence}{}{SHORT}", " ".repeat(23)),
             "The short form draws, and the sentence keeps its complete form."
         );
-        assert_eq!(status_row(&held, 113), format!("{sentence}  {SHORT}"));
+        assert_eq!(status_row(&held, 114), format!("{sentence}  {SHORT}"));
         assert_eq!(
-            status_row(&held, 112),
+            status_row(&held, 113),
             sentence,
             "The footprint leaves, and the sentence keeps its complete form."
         );
     }
 
     /// The list of the keys, the hint of a row panel, and the hint of the full
-    /// screen take 106 cells. The row with the whole footprint then needs 148
-    /// cells, and the row with the short form needs 126 cells. ADR 0139 in
+    /// screen take 106 cells. The row with the whole footprint then needs 149
+    /// cells, and the row with the short form needs 127 cells. ADR 0139 in
     /// `docs/contributor/adr` added the hint of the full screen, and ADR 0156
     /// made the list of the keys 4 cells longer.
     #[test]
@@ -7189,11 +7304,11 @@ mod footprint_tests {
             ..quiet()
         };
         assert_eq!(
-            status_row(&facts, 148),
+            status_row(&facts, 149),
             format!("{KEYS}  {ROW_KEY}  {FULL_SCREEN_KEY}  {FOOTPRINT}")
         );
         assert_eq!(
-            status_row(&facts, 147),
+            status_row(&facts, 148),
             format!(
                 "{KEYS}  {ROW_KEY}  {FULL_SCREEN_KEY}{}{SHORT}",
                 " ".repeat(23)
@@ -7201,11 +7316,11 @@ mod footprint_tests {
             "The hints stay, and the short form draws."
         );
         assert_eq!(
-            status_row(&facts, 126),
+            status_row(&facts, 127),
             format!("{KEYS}  {ROW_KEY}  {FULL_SCREEN_KEY}  {SHORT}")
         );
         assert_eq!(
-            status_row(&facts, 125),
+            status_row(&facts, 126),
             format!("{KEYS}  {ROW_KEY}  {FULL_SCREEN_KEY}"),
             "The hints stay, and the footprint leaves."
         );
@@ -7216,7 +7331,7 @@ mod footprint_tests {
     /// screen, the list with both hints, and a held window. A held window
     /// takes no hint, because its sentence ends the row.
     #[test]
-    fn the_form_of_the_footprint_changes_at_114_and_136_cells_and_at_126_and_148_with_a_row_panel()
+    fn the_form_of_the_footprint_changes_at_115_and_137_cells_and_at_127_and_149_with_a_row_panel()
     {
         let form = |facts: &StatusFacts<'_>, width| {
             let row = status_row(facts, width);
@@ -7238,7 +7353,7 @@ mod footprint_tests {
             ..quiet()
         };
         for (facts, short_at, whole_at) in
-            [(plain, 114, 136), (row_panel, 126, 148), (held, 113, 135)]
+            [(plain, 115, 137), (row_panel, 127, 149), (held, 114, 136)]
         {
             assert_eq!(form(&facts, short_at - 1), "none");
             assert_eq!(form(&facts, short_at), "short");
@@ -7248,7 +7363,7 @@ mod footprint_tests {
     }
 
     #[test]
-    fn the_status_row_holds_the_status_text_and_the_whole_footprint_or_the_short_form_or_no_footprint_at_every_width_from_0_to_160()
+    fn the_status_row_holds_the_status_text_and_the_whole_footprint_or_the_short_form_or_no_footprint_at_every_width_from_0_to_220()
      {
         for case in cases() {
             let (mut whole, mut short, mut hidden) = (0, 0, 0);
@@ -7302,28 +7417,28 @@ mod footprint_tests {
     }
 
     /// Each of the six wide characters takes two cells. The text takes 12
-    /// cells, so the row with the whole footprint needs 54 cells and the row
-    /// with the short form needs 32 cells. A count of characters gives 48 and
-    /// 26.
+    /// cells, so the row with the whole footprint needs 55 cells and the row
+    /// with the short form needs 33 cells. A count of characters gives 49 and
+    /// 27.
     #[test]
     fn the_status_row_counts_cells_and_a_text_of_wide_characters_never_passes_the_row() {
         let text = "中央処理装置";
         assert_eq!(
-            with_footprint(text.to_string(), FOOTPRINT, 54),
+            with_footprint(text.to_string(), FOOTPRINT, 55),
             format!("{text}  {FOOTPRINT}")
         );
         assert_eq!(
-            with_footprint(text.to_string(), FOOTPRINT, 32),
+            with_footprint(text.to_string(), FOOTPRINT, 33),
             format!("{text}  {SHORT}")
         );
-        for width in 0..32 {
+        for width in 0..33 {
             assert_eq!(
                 with_footprint(text.to_string(), FOOTPRINT, width),
                 text,
                 "Width {width}."
             );
         }
-        for width in 32..=WIDEST {
+        for width in 33..=WIDEST {
             let row = with_footprint(text.to_string(), FOOTPRINT, width);
             assert_eq!(cells(&row), usize::from(width), "{row}");
         }
@@ -7355,12 +7470,12 @@ mod footprint_tests {
         let last = |width| status_row(&quiet(), width);
         assert_eq!(
             last(140),
-            "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen      thunderbox footprint: cpu 0.8%  mem 24Mi"
+            "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen     thunderbox footprint: cpu  17%  mem  32Mi"
         );
         assert_eq!(
             last(100),
             "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  z full screen",
-            "The hint takes its room first, and the short form needs 114 cells."
+            "The hint takes its room first, and the short form needs 115 cells."
         );
         assert_eq!(
             last(70),
@@ -7377,10 +7492,10 @@ mod footprint_tests {
 mod full_screen_row_tests {
     use super::*;
 
-    /// The footprint of two invented values. It takes 40 cells.
-    const FOOTPRINT: &str = "thunderbox footprint: cpu 0.8%  mem 24Mi";
-    /// The short form of that footprint. It takes 18 cells.
-    const SHORT: &str = "cpu 0.8%  mem 24Mi";
+    /// The footprint of two invented values. It takes 41 cells.
+    const FOOTPRINT: &str = "thunderbox footprint: cpu  17%  mem  32Mi";
+    /// The short form of that footprint. It takes 19 cells.
+    const SHORT: &str = "cpu  17%  mem  32Mi";
     /// The widest terminal that these tests measure.
     const WIDEST: u16 = 180;
     /// The list of the keys of the full screen. It takes 85 cells.
@@ -7433,7 +7548,7 @@ mod full_screen_row_tests {
         assert_eq!(
             status_row(&facts(true, false, FOOTPRINT), 150),
             "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range  \
-             enter fold  z full screen    thunderbox footprint: cpu 0.8%  mem 24Mi"
+             enter fold  z full screen   thunderbox footprint: cpu  17%  mem  32Mi"
         );
         assert_eq!(
             status_row(&facts(false, false, ""), 150),
@@ -7449,7 +7564,7 @@ mod full_screen_row_tests {
         assert_eq!(
             status_row(&facts(true, true, FOOTPRINT), 150),
             "esc back  q quit  tab next panel  m marker  r refresh  arrows move  -+ width  \
-             0 range                         thunderbox footprint: cpu 0.8%  mem 24Mi"
+             0 range                        thunderbox footprint: cpu  17%  mem  32Mi"
         );
         assert_eq!(
             status_row(&facts(false, true, ""), 150),
@@ -7511,9 +7626,9 @@ mod full_screen_row_tests {
     #[test]
     fn the_footprint_takes_its_three_results_after_the_hints_at_every_width_from_0_to_180() {
         for (row_panel, full_screen, short_at, whole_at) in [
-            (false, false, 114, 136),
-            (true, false, 126, 148),
-            (true, true, 105, 127),
+            (false, false, 115, 137),
+            (true, false, 127, 149),
+            (true, true, 106, 128),
         ] {
             let facts = facts(row_panel, full_screen, FOOTPRINT);
             for width in 0..=WIDEST {
