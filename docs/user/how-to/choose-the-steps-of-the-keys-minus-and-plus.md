@@ -45,6 +45,14 @@ source = "test"
 expr = "sine"
 ```
 
+![The title bar of a dashboard with five steps. The key minus moves the range from 5 minutes to 15 minutes, 1 hour, 1 day, and 2 days. The key plus then moves it to 1 day, 1 hour, 15 minutes, 5 minutes, 1 minute, and 30 seconds.](../../media/range_steps.gif)
+
+The picture starts at 5 minutes, which is a step. The key `-` goes to 15
+minutes, 1 hour, and 1 day. 1 day is the widest step, so the next key `-`
+doubles the width to 2 days. The key `+` then goes to 1 day, 1 hour, 15
+minutes, 5 minutes, and 1 minute. 1 minute is the narrowest step, so the last
+key `+` halves the width to 30 seconds.
+
 ## Use the powers of two
 
 The name `"powers_of_two"` gives the steps 1m, 2m, 4m, 8m, 16m, 32m, 64m, and

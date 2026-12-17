@@ -49,6 +49,8 @@ own list of keys. The scenes are these:
     groups          A chart of the network that states `group_by`. The key
                     Enter opens the menu of its groups, and the arrows and
                     Enter choose an interface.
+    range_steps     A dashboard that states five steps. The keys - and +
+                    move the width of the time range along them.
 
 A scene can also hold a dashboard of its own. The script writes that dashboard
 to a file, and it gives the path of that file to the program.
@@ -1008,6 +1010,32 @@ source = "machine"
 expr = "processes"
 """
 
+# The dashboard of the scene `range_steps`. It is the dashboard of the how-to
+# guide `Choose the steps of the keys - and +`. The field `range_steps` states
+# five steps, and the time range starts at the step of 5 minutes. ADR 0190 in
+# docs/contributor/adr records the rules.
+RANGE_STEPS_DASHBOARD = """
+title = "steps"
+refresh = "1s"
+range_steps = ["1m", "5m", "15m", "1h", "1d"]
+
+[time]
+from = "now-5m"
+to = "now"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "wave"
+kind = "timeseries"
+grid = { x = 0, y = 0, w = 24, h = 9 }
+
+[[panel.target]]
+source = "test"
+expr = "sine"
+"""
+
 # The dashboard of the scene `groups`.
 #
 # The chart `network` draws the queries of the network of testdata in the form
@@ -1629,6 +1657,32 @@ SCENES = {
             (2.0, ","),  # Put the rows in order by `cputime` again.
             (1.5, ","),  # Put the rows in order by `cpu` again.
             (2.0, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
+        ],
+    },
+    # This scene records the steps of the keys `-` and `+`. The dashboard states
+    # the steps 1m, 5m, 15m, 1h, and 1d, and the title bar names the range after
+    # each key. The key `-` moves the range from 5 minutes to 15 minutes, 1 hour,
+    # and 1 day. 1 day is the widest step, so the next key doubles the width to
+    # 2 days. The key `+` then moves the range back along each step. 1 minute is
+    # the narrowest step, so the last key halves the width to 30 seconds.
+    "range_steps": {
+        "program": "target/debug/thunderbox",
+        "dashboard": RANGE_STEPS_DASHBOARD,
+        "cols": 80,
+        "rows": 12,
+        "steps": [
+            (1.5, "-"),  # 15 minutes.
+            (1.0, "-"),  # 1 hour.
+            (1.0, "-"),  # 1 day.
+            (1.0, "-"),  # 2 days, because 1 day is the widest step.
+            (1.2, "+"),  # 1 day.
+            (1.0, "+"),  # 1 hour.
+            (1.0, "+"),  # 15 minutes.
+            (1.0, "+"),  # 5 minutes.
+            (1.0, "+"),  # 1 minute.
+            (1.0, "+"),  # 30 seconds, because 1 minute is the narrowest step.
+            (1.5, "q"),  # Open the dialog that asks whether to stop the program.
             (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
