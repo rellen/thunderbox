@@ -389,6 +389,7 @@ fn the_whole_status_row_holds_the_local_sentence_of_a_held_window() {
         row_panel: false,
         full_screen: false,
         groups: false,
+        sorts: false,
         menu: false,
         footprint: "",
     };
@@ -438,6 +439,7 @@ fn local_held(full_screen: bool, footprint: &'static str) -> StatusFacts<'static
         row_panel: false,
         full_screen,
         groups: false,
+        sorts: false,
         menu: false,
         footprint,
     }

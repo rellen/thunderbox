@@ -47,6 +47,10 @@ The data source `sysinfo` keeps no list from the past. The panel therefore shows
 
 ## Put the process with the most memory first
 
+The keys `,` and `.` change the order while the program runs. The guide
+[Sort the processes by memory](sort-the-processes-by-memory.md) states them.
+To start the panel in the order by memory, follow these steps:
+
 1. Change the field `sort` to `"MemB"`.
 2. Change the bound of the threshold to a count of bytes:
 

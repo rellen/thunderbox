@@ -1,0 +1,216 @@
+# The mutants of ADR 0188 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0188-the-keys-of-the-sort.toml
+#
+# The file states no command, so the script runs `cargo nextest run --workspace`.
+
+[[mutant]]
+rule = "a column of numbers puts the largest number first"
+file = "crates/thunderbox-widgets/src/order.rs"
+find = "(SortKey::Number(a), SortKey::Number(b)) => b.partial_cmp(a)"
+replace = "(SortKey::Number(a), SortKey::Number(b)) => a.partial_cmp(b)"
+
+[[mutant]]
+rule = "a time column puts the newest time first"
+file = "crates/thunderbox-widgets/src/order.rs"
+find = "(SortKey::Time(a), SortKey::Time(b)) => b.cmp(a),"
+replace = "(SortKey::Time(a), SortKey::Time(b)) => a.cmp(b),"
+
+[[mutant]]
+rule = "a column of text puts its text in the order from A to Z"
+file = "crates/thunderbox-widgets/src/order.rs"
+find = "(SortKey::Text(a), SortKey::Text(b)) => a.cmp(b),"
+replace = "(SortKey::Text(a), SortKey::Text(b)) => b.cmp(a),"
+
+[[mutant]]
+rule = "a row with no value comes last"
+file = "crates/thunderbox-widgets/src/order.rs"
+find = "(SortKey::Missing, _) => Ordering::Greater,"
+replace = "(SortKey::Missing, _) => Ordering::Less,"
+
+[[mutant]]
+rule = "a time column puts its largest value first"
+file = "crates/thunderbox-widgets/src/order.rs"
+find = "matches!(values, Values::F64(_) | Values::Time(_))"
+replace = "matches!(values, Values::F64(_))"
+
+[[mutant]]
+rule = "a column of true and false compares the two words"
+file = "crates/thunderbox-widgets/src/order.rs"
+find = "Some(true) => SortKey::Text(\"true\"),"
+replace = "Some(true) => SortKey::Missing,"
+
+[[mutant]]
+rule = "a key from the order of the data selects the first column or the last"
+file = "crates/thunderbox-widgets/src/order.rs"
+find = "        return Some(Some(match step {\n            SortStep::Right => first,\n            SortStep::Left => last,"
+replace = "        return Some(Some(match step {\n            SortStep::Right => last,\n            SortStep::Left => first,"
+
+[[mutant]]
+rule = "the table panel passes through the order of the data, and the top panel wraps"
+file = "crates/thunderbox-widgets/src/order.rs"
+find = "None if data => None,"
+replace = "None if !data => None,"
+
+[[mutant]]
+rule = "the column that a person chose gives the order of a top panel"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = """    let key = chosen
+        .and_then(|name| headers.iter().position(|h| h.text == name))
+        .or(home);"""
+replace = """    let key = chosen
+        .and_then(|_| None::<usize>)
+        .or(home);"""
+
+[[mutant]]
+rule = "the settings of a top panel stay with the column of the dashboard"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "let settings = if home == Some(column) {"
+replace = "let settings = if key == Some(column) {"
+
+[[mutant]]
+rule = "the field sort of a top panel can name a column that is not a series"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "Some(name) => match headers.iter().position(|h| h.text == name) {"
+replace = "Some(name) => match headers.iter().position(|h| h.series && h.text == name) {"
+
+[[mutant]]
+rule = "the column of the order of a top panel takes the direction of its type"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "let direction = key.is_some_and(|k| headers[k].largest_first);"
+replace = "let direction = key.is_some_and(|_| true);"
+
+[[mutant]]
+rule = "a table panel puts its rows in order by the column that a person chose"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "let key = sort.and_then(|name| fields().position(|(.., header)| header == name));"
+replace = "let key = sort.and_then(|_| None::<usize>);"
+
+[[mutant]]
+rule = "a sorted table panel counts the rows that do not fit"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "Rows::Sorted(_) => total - rows,"
+replace = "Rows::Sorted(_) => 0,"
+
+[[mutant]]
+rule = "a sortable header keeps one cell for the arrow"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "clip_cells(&column.header, width.saturating_sub(1))"
+replace = "clip_cells(&column.header, width)"
+
+[[mutant]]
+rule = "a header that no key can select keeps no cell for the arrow"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "if !column.sortable && !column.sorted {"
+replace = "if false {"
+
+[[mutant]]
+rule = "a sortable header keeps its cell while it gives no order"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "if !column.sortable && !column.sorted {"
+replace = "if !column.sorted {"
+
+[[mutant]]
+rule = "a column of numbers draws the arrow that points down"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "(true, true) => DESCENDING,"
+replace = "(true, true) => ASCENDING,"
+
+[[mutant]]
+rule = "the arrow of a header at the right stands at the left of its text"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "(vec![mark, text], Alignment::Right)"
+replace = "(vec![text, mark], Alignment::Right)"
+
+[[mutant]]
+rule = "the line marks the text of the header and not the arrow"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "let mark = Span::styled(mark, theme.header);"
+replace = "let mark = Span::styled(mark, style);"
+
+[[mutant]]
+rule = "the list sortable marks the columns that keep a cell for the arrow"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "column.sortable = headers.is_none_or(|list| list.contains(&column.header));"
+replace = "column.sortable = headers.is_none_or(|_| true);"
+
+[[mutant]]
+rule = "the keys select only the columns of the list sortable"
+file = "crates/thunderbox-widgets/src/sheet_panel.rs"
+find = ".is_none_or(|list| list.iter().any(|name| name == header))"
+replace = ".is_none_or(|_| true)"
+
+[[mutant]]
+rule = "an empty list sortable turns the keys off"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "&& panel.sortable.as_ref().is_none_or(|list| !list.is_empty())"
+replace = "&& panel.sortable.as_ref().is_none_or(|_| true)"
+
+[[mutant]]
+rule = "the keys with the shift key move the order as the keys without it do"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "Key::Char(',' | '<') => Some(SortStep::Left),"
+replace = "Key::Char(',') => Some(SortStep::Left),"
+
+[[mutant]]
+rule = "a key of the sort reaches the panel of the full screen"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = """        let index = self.key_panel(snapshot);
+        let Some(panel) = dashboard.panels.get(index) else {
+            return;
+        };"""
+replace = """        let index = self.selected;
+        let Some(panel) = dashboard.panels.get(index) else {
+            return;
+        };"""
+
+[[mutant]]
+rule = "the view draws a table panel in the order that a key chose"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = """                if let Some(column) = self.sort(index) {
+                    table = table.choose_sort(column);
+                }
+                sheet(table"""
+replace = """                if let Some(column) = None::<&str> {
+                    table = table.choose_sort(column);
+                }
+                sheet(table"""
+
+[[mutant]]
+rule = "the view gives the list sortable to the panel that it draws"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "Some(list) => sheet.sortable(list),"
+replace = "Some(_) => sheet,"
+
+[[mutant]]
+rule = "the reader rejects the field sortable on a panel of another kind"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "if let Some(sortable) = &panel.sortable {"
+replace = "if let Some(sortable) = panel.sortable.as_ref().filter(|_| false) {"
+
+[[mutant]]
+rule = "the reader rejects a sortable column with an empty name"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "if sortable.iter().any(|name| name.trim().is_empty()) {"
+replace = "if false {"
+
+[[mutant]]
+rule = "the status row adds the hint of the sort"
+file = "crates/thunderbox/src/main.rs"
+find = "let text = with_sort_key(text, facts.sorts, width);"
+replace = "let text = with_sort_key(text, false, width);"
+
+[[mutant]]
+rule = "the hint of the full screen follows the hint of the sort"
+file = "crates/thunderbox/src/main.rs"
+find = "        format!(\"{KEYS}  {SORT_KEY}\"),\n        format!(\"{KEYS}  {ROW_KEY}  {SORT_KEY}\"),\n"
+replace = ""
+
+[[mutant]]
+rule = "the program asks the view whether the selected panel sorts"
+file = "crates/thunderbox/src/main.rs"
+find = "sorts: view.selection_sorts(dashboard, snapshot),"
+replace = "sorts: false,"
+expect = "missed"
+reason = "draw_frame writes to the terminal of the program through ratatui::DefaultTerminal, and no test calls it. The line groups of ADR 0169 has the same gap. The tests of the view hold DashboardView::selection_sorts, and the tests of the status row hold the field sorts."

@@ -18,6 +18,7 @@
 
 - [Install thunderbox](user/how-to/install-thunderbox.md)
 - [Show the busiest processes](user/how-to/show-the-busiest-processes.md)
+- [Sort the processes by memory](user/how-to/sort-the-processes-by-memory.md)
 - [Show one row of small charts for each core](user/how-to/show-one-row-of-small-charts-for-each-core.md)
 - [Group panels under row panels](user/how-to/group-panels-under-row-panels.md)
 - [Let a person select a value](user/how-to/let-a-person-select-a-value.md)
@@ -271,6 +272,7 @@
   - [ADR 0185: The store of sysinfo saves its samples to a file and reads them at the start](contributor/adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md)
   - [ADR 0186: One script of the project takes each rule out of the code and reports the tests that fail](contributor/adr/0186-one-script-of-the-project-takes-each-rule-out-of-the-code-and-reports-the-tests-that-fail.md)
   - [ADR 0187: The built-in dashboard keeps one day, and the write of the store file holds the lock only for a snapshot](contributor/adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md)
+  - [ADR 0188: The keys of the sort put the rows of a table panel or a top panel in order by another column](contributor/adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Libraries that this project examined](contributor/research.md)

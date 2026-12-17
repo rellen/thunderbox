@@ -401,7 +401,8 @@ impl ProcessList {
         };
         // The number of a process is a name, and not a quantity. The column
         // is an identifier, so a panel writes every digit of 1234 and never
-        // writes `1.2K`. A top panel never puts the rows in order by it.
+        // writes `1.2K`. A top panel that states no `sort` field does not take
+        // it for its order.
         let identifier = |values: Vec<f64>, name: &str| {
             Field::f64(name, values.into_iter().map(Some).collect()).with_config(FieldConfig {
                 identifier: true,

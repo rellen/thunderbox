@@ -147,7 +147,8 @@
 //!
 //! - `pid`, the number of the process. This column holds numbers and is an
 //!   identifier, so a panel writes every digit of 1234 and never writes
-//!   `1.2K`. A top panel never puts the rows in order by this column;
+//!   `1.2K`. A top panel that states no `sort` field does not take this
+//!   column for its order;
 //! - `name`, the short name of the program that the process runs. The column
 //!   holds text. It has the weight 3 for its share of the free room;
 //! - `user`, the name of the user who owns the process. The column holds text,

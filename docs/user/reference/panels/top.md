@@ -3,7 +3,8 @@
 The kind `top` draws a list of rows in order by one column, with the largest
 value first. The program `top` shows the processes of a machine in this form.
 The panel knows nothing of a process. A row can describe a process, a disk, or
-any other thing.
+any other thing. The keys `,` and `.` put the rows in order by another column
+while the program runs.
 
 The example below is a part of a dashboard file, and it does not load alone.
 The file also needs a `title`, and a table `[source.machine]` of the kind
@@ -41,40 +42,90 @@ each column holds one value for each row.
   `legend` field. A column of one frame joins the column of another frame that
   shows the same header.
 - The header row is bold, and the data rows are not bold. The header of the
-  column that gives the order also carries a line under its text.
+  column that gives the order also carries a line under its text, and an
+  arrow beside it.
 - A frame that holds no column for a header shows `—` in that column.
 - The panel shows `no data` when every frame holds no row.
 
 ## Order of the rows
 
 - The field `sort` names the column that gives the order. The name is the text
-  of the header of that column.
+  of the header of that column. Any column can give the order: a column of
+  numbers, a column of text, a time column, and an identifier.
 - A panel that states no `sort` field takes its first column of numbers that is
-  not an identifier. An identifier cannot give the order, because it names a
-  thing and does not measure it. The column `pid` of the data source `sysinfo`
-  is an identifier.
-- A column of text never gives the order. A field `sort = "user"` therefore
-  shows the text `No column of numbers shows the header "user".` in place of
-  the rows. The column `user` of the data source `sysinfo` is a column of text.
-- The row that holds the largest number comes first.
-- Two rows that hold the same number keep the order of the data. Such rows
+  not an identifier. An identifier names a thing and does not measure it, so
+  the panel does not take it by default. The column `pid` of the data source
+  `sysinfo` is an identifier.
+- A column of numbers puts the row that holds the largest number first. An
+  identifier is a column of numbers, so the field `sort = "pid"` puts the
+  largest number first too.
+- A time column puts the newest time first.
+- A column of text puts its text in the order from A to Z. The order compares the
+  Unicode code points of the two texts, one character at a time. A capital
+  letter of English therefore comes before each small letter: `Zed` comes
+  before `apple`. A letter outside the English alphabet, such as `Ä`, comes
+  after both. A column of `true` and `false` puts `false` first.
+- Two rows that hold the same value keep the order of the data. Such rows
   therefore stay in their places on each refresh.
-- A row that holds no number in that column comes last.
-- A line under the header marks the column that gives the order.
+- A row that holds no value in that column comes last.
+- A line under the header marks the column that gives the order. The arrow
+  `▼` beside the header marks a column that puts its largest value first, and
+  the arrow `▲` marks a column of text.
 - The panel shows the first rows that fit. A note at the right of the bottom
   border counts the rows that do not fit.
 
-The panel shows an error in place of the rows when no column of numbers shows
-the header that `sort` names. The error reads
-`No column of numbers shows the header "NAME".` A `sort` field that names an
-identifier returns the same error.
+The panel shows an error in place of the rows when no column shows the header
+that `sort` names. The error reads `No column shows the header "NAME".`
 
 The header holds the name after the pattern of the `legend` field. The field
 `sort` names that header. The page [Legend patterns](../legend-patterns.md)
 states the pattern.
 
+## Keys of the sort
+
+The keys move the order to another column while the program runs. They act on
+the selected panel, which the key `Tab` selects, and on the panel that the key
+`z` shows on the whole screen. With any other panel selected, the keys do
+nothing.
+
+| key | what the key does |
+|---|---|
+| `,` or `<` | Put the rows in order by the sortable column at the left of the column that gives the order now. |
+| `.` or `>` | Put the rows in order by the sortable column at the right of the column that gives the order now. |
+
+- Each column takes its own direction, as the section
+  [Order of the rows](#order-of-the-rows) states. No key changes the direction.
+- After the last sortable column, the key `.` selects the first sortable
+  column. Before the first, the key `,` selects the last.
+- Every column is sortable by default. The field `sortable` names the columns
+  that the keys select, by their headers, as in `sortable = ["cpu", "MemB"]`.
+  The keys follow the order of the columns on the screen, and not the order of
+  the list. A name that no header shows has no effect.
+- The field `sortable = []` turns the keys off for the panel.
+- The header of each sortable column keeps one cell for the arrow. The cell
+  stays empty while the column gives no order, so no header moves when the
+  order moves. The cell stands after a header at the left of its column, and
+  before a header at the right of its column. The header of the column that
+  `sort` names keeps the cell too.
+- The program keeps the order of each panel in memory. The key `0` and the key
+  `r` keep it. The program never writes the order to the dashboard file, so a
+  new start of the program shows the order of the file again.
+- The settings of the panel stay with the column that `sort` names. A panel
+  that states no `sort` field keeps them with its first column of numbers. The section
+  [Configuration of the columns](#configuration-of-the-columns) states them.
+- The status row shows the hint `,. sort` while the selected panel takes the
+  keys. The page [The command line](../command-line.md#status-row) states where
+  the hint fits.
+
+[Architecture decision record 0188](../../../contributor/adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)
+records the keys.
+
 ## Configuration of the columns
 
+- In this section, the column that gives the order is the column that the
+  field `sort` names. For a panel that states no `sort` field, it is the first
+  column of numbers. A key of the sort moves the order to another column, and the
+  settings of this section stay with the first column.
 - The fields `unit` and `decimals` and the thresholds of the panel apply to the
   column that gives the order. They apply to no other column.
 - The field `gradient` of the panel, with the fields `min` and `max` that give
@@ -162,6 +213,7 @@ The panel shares the layout of the [table panel](table.md):
 | field | what the panel does with it |
 |---|---|
 | `sort` | The panel puts the rows in order by the column of this header. |
+| `sortable` | The keys of the sort select the columns of these headers alone. An empty list turns the keys off. |
 | `left` | The panel keeps the columns of these headers at the left. |
 | `widths` | The panel gives the columns of these headers a fixed number of cells. |
 | `unit` | The panel writes the column that gives the order in this unit. |
@@ -177,8 +229,9 @@ The panel shares the layout of the [table panel](table.md):
 | `[[panel.target]]` | The panel puts the rows of the answer of each target into the list. |
 
 The panel ignores the field `reduce`. The program rejects
-the field `sort` on a panel of every other kind. It rejects the fields `left`
-and `widths` on a panel of every kind except `table` and `top`.
+the field `sort` on a panel of every other kind. It rejects the fields `left`,
+`widths`, and `sortable` on a panel of every kind except `table` and `top`. It
+also rejects a name of `sortable` that is empty.
 
 ## Texts that the panel can draw
 
@@ -186,21 +239,23 @@ and `widths` on a panel of every kind except `table` and `top`.
 |---|---|
 | `loading…` | The data source has not answered yet. |
 | the text of the error | The data source returned an error. |
-| `No column of numbers shows the header "NAME".` | No column of numbers shows the header that `sort` names. |
+| `No column shows the header "NAME".` | No column shows the header that `sort` names. |
 | `no data` | Every frame holds no row. |
 | `—` | A cell holds a hole, a value that is not finite, or a number that does not fit. |
 | `1 row does not fit.` or `N rows do not fit.` | The panel shows fewer rows than the list holds, and the sentence fits the bottom border. |
 | `+N` in the header row | The panel drops columns at the right. `N` is the number of columns that the panel dropped. |
 | `+N` in the bottom border | The sentence about the rows does not fit. |
+| `▼` beside a header | The column puts its largest value first, and it gives the order. |
+| `▲` beside a header | The column puts its text in the order from A to Z, and it gives the order. |
 
-The panel writes the text `No column of numbers shows the header "NAME".` in
-red, as it writes every error.
+The panel writes the text `No column shows the header "NAME".` in red, as it
+writes every error.
 
 ## The panel at a small size
 
 - A panel under 3 cells wide or under 3 cells high draws nothing. The renderer,
   which is the part of thunderbox that draws the panels, drops it.
-- A shorter panel shows fewer rows. It keeps the rows with the largest numbers.
+- A shorter panel shows fewer rows. It keeps the first rows of the order.
 - A narrower panel drops the columns at the right first.
 - A panel that is too narrow for one column and its note draws the first
   column and no note. That column takes the whole width.

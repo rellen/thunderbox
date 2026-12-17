@@ -9,8 +9,8 @@ use ratatui_core::widgets::Widget;
 use thunderbox_core::{Align, Clock, Dashboard, Frame, GridPos, Panel, PanelKind, group};
 use thunderbox_widgets::{
     BarGaugePanel, ClockZone, GaugePanel, GridPanel, GridPart, GroupMenu, Marker, PanelData,
-    PanelOptions, RowPanel, SheetPanel, StatPanel, StripChart, StripPanel, TablePanel, Theme,
-    TimeLabels, TimeSeriesPanel, TopPanel, Zone, draws_a_panel, group_title,
+    PanelOptions, RowOrder, RowPanel, SheetPanel, SortStep, StatPanel, StripChart, StripPanel,
+    TablePanel, Theme, TimeLabels, TimeSeriesPanel, TopPanel, Zone, draws_a_panel, group_title,
 };
 
 use crate::grid::{hidden, owners, places_of_screen};
@@ -63,6 +63,10 @@ pub struct DashboardView {
     groups: BTreeMap<usize, String>,
     /// The menu of the groups, while it is open.
     menu: Option<Menu>,
+    /// The header of the column that a person chose with a key of the sort.
+    /// The map holds one header for each such panel, by its position. A
+    /// panel that is not in the map keeps the order of the dashboard file.
+    sorts: BTreeMap<usize, String>,
 }
 
 /// The menu of the groups of one panel, while it is open.
@@ -85,6 +89,7 @@ impl Default for DashboardView {
             kept: KeptAxes::default(),
             groups: BTreeMap::new(),
             menu: None,
+            sorts: BTreeMap::new(),
         }
     }
 }
@@ -215,6 +220,97 @@ impl DashboardView {
         }
     }
 
+    /// Returns the header of the column that a person chose with a key of the
+    /// sort, for the panel at this position.
+    ///
+    /// The value `None` is the order of the dashboard file. A top panel then
+    /// follows its field `sort`, or its first column of numbers. A table panel
+    /// then keeps the order of the data. ADR 0188 in `docs/contributor/adr`
+    /// records the rules.
+    pub fn sort(&self, panel: usize) -> Option<&str> {
+        self.sorts.get(&panel).map(String::as_str)
+    }
+
+    /// Chooses the column that gives the order of the rows of the panel at
+    /// this position.
+    ///
+    /// The name is the text that the header of the column shows. The value
+    /// `None` returns the panel to the order of the dashboard file. A name
+    /// that no column of the panel shows has no effect on the screen. A
+    /// program can call this method to start a panel in an order of its own
+    /// choice. The view never writes the dashboard file.
+    pub fn set_sort(&mut self, panel: usize, column: Option<&str>) {
+        match column {
+            Some(column) => {
+                self.sorts.insert(panel, column.to_string());
+            }
+            None => {
+                self.sorts.remove(&panel);
+            }
+        }
+    }
+
+    /// Returns `true` when a key of the sort can act on the panel that a key
+    /// reaches.
+    ///
+    /// That panel must be a table panel or a top panel whose keys are on.
+    ///
+    /// The key reaches the panel of the full screen while the snapshot names
+    /// one, and the selected panel at every other time. A panel that states
+    /// `sortable = []` turns the keys off, and the method then returns
+    /// `false`. A program reads this method for a hint that names the keys.
+    pub fn selection_sorts(&self, dashboard: &Dashboard, snapshot: &Snapshot) -> bool {
+        dashboard
+            .panels
+            .get(self.key_panel(snapshot))
+            .is_some_and(sorts)
+    }
+
+    /// Applies a key of the sort to the panel that a key reaches.
+    ///
+    /// The method builds the panel as [`DashboardView::render`] builds it,
+    /// and it asks the panel for the order that the key chooses. A panel that
+    /// holds no frames changes nothing.
+    fn sort_key(&mut self, step: SortStep, dashboard: &Dashboard, snapshot: &Snapshot) {
+        let index = self.key_panel(snapshot);
+        let Some(panel) = dashboard.panels.get(index) else {
+            return;
+        };
+        let data = self.data(index, snapshot);
+        let chosen = self.sort(index);
+        let order = match panel.kind {
+            PanelKind::Table => {
+                let mut table = TablePanel::new(&panel.title, data, &self.theme);
+                if let Some(column) = chosen {
+                    table = table.choose_sort(column);
+                }
+                if let Some(list) = &panel.sortable {
+                    table = table.sortable(list);
+                }
+                table.order_after(step)
+            }
+            PanelKind::Top => {
+                let mut top = TopPanel::new(&panel.title, data, &self.theme);
+                if let Some(column) = panel.sort.as_deref() {
+                    top = top.sort_by(column);
+                }
+                if let Some(column) = chosen {
+                    top = top.choose_sort(column);
+                }
+                if let Some(list) = &panel.sortable {
+                    top = top.sortable(list);
+                }
+                top.order_after(step)
+            }
+            _ => None,
+        };
+        match order {
+            Some(RowOrder::Column(column)) => self.set_sort(index, Some(&column)),
+            Some(RowOrder::Data) => self.set_sort(index, None),
+            None => {}
+        }
+    }
+
     /// Returns `true` while the menu of the groups is open.
     ///
     /// The menu takes every key while it is open. A program therefore passes
@@ -342,6 +438,9 @@ impl DashboardView {
     /// - `m` changes the glyph that a chart draws a point with;
     /// - `Enter` opens the menu of the groups of the panel that the key
     ///   reaches, when that panel states the field `group_by`;
+    /// - `,` and `<` move the order of the rows to the sortable column at the
+    ///   left, and `.` and `>` move it to the right. They act on a table panel
+    ///   or a top panel whose keys of the sort are on;
     /// - every key while the menu of the groups is open.
     ///
     /// The menu lists the group `all` and each group that the answer of the
@@ -352,6 +451,14 @@ impl DashboardView {
     /// program. The key reaches the panel of the full screen while the
     /// snapshot names one. ADR 0169 in `docs/contributor/adr` records the
     /// rules.
+    ///
+    /// The keys of the sort reach the panel of the full screen while the
+    /// snapshot names one, as `Enter` does. [`DashboardView::selection_sorts`]
+    /// states which panels take them. The method reports that it used the key
+    /// on such a panel, also when the panel holds no frames yet. It reports
+    /// that it did not use the key on every other panel. The view keeps the
+    /// order of each panel in memory alone, and [`DashboardView::sort`]
+    /// returns it. ADR 0188 in `docs/contributor/adr` records the rules.
     ///
     /// The selection skips each panel that a collapsed row panel hides.
     /// The snapshot states which row panels are collapsed, so this method
@@ -397,6 +504,18 @@ impl DashboardView {
             // The cursor starts on the group that the panel draws.
             let cursor = group::in_effect(&values, self.group(panel)).map(str::to_string);
             self.menu = Some(Menu { panel, cursor });
+            return Consumed::Yes;
+        }
+        let step = match key {
+            Key::Char(',' | '<') => Some(SortStep::Left),
+            Key::Char('.' | '>') => Some(SortStep::Right),
+            _ => None,
+        };
+        if let Some(step) = step {
+            if !self.selection_sorts(dashboard, snapshot) {
+                return Consumed::No;
+            }
+            self.sort_key(step, dashboard, snapshot);
             return Consumed::Yes;
         }
         let count = dashboard.panels.len().max(1);
@@ -853,19 +972,21 @@ impl DashboardView {
                 .focused(selected)
                 .render(area, buf),
             PanelKind::Table => {
-                sheet(
-                    TablePanel::new(title, data, &self.theme),
-                    panel,
-                    options,
-                    clock,
-                    selected,
-                )
-                .render(area, buf);
+                let mut table = TablePanel::new(title, data, &self.theme);
+                // A key of the sort chose this column (ADR 0188 in
+                // docs/contributor/adr).
+                if let Some(column) = self.sort(index) {
+                    table = table.choose_sort(column);
+                }
+                sheet(table, panel, options, clock, selected).render(area, buf);
             }
             PanelKind::Top => {
                 let mut top = TopPanel::new(title, data, &self.theme);
                 if let Some(column) = panel.sort.as_deref() {
                     top = top.sort_by(column);
+                }
+                if let Some(column) = self.sort(index) {
+                    top = top.choose_sort(column);
                 }
                 sheet(top, panel, options, clock, selected).render(area, buf);
             }
@@ -972,7 +1093,8 @@ pub enum Key {
 /// Sets the builder methods that the table panel and the top panel share.
 ///
 /// The two panels are one struct, so one chain of calls serves both. The
-/// widths and the left columns come from the panel of the dashboard file.
+/// widths, the left columns, and the sortable columns come from the panel of
+/// the dashboard file.
 fn sheet<'p, K>(
     sheet: SheetPanel<'p, K>,
     panel: &'p Panel,
@@ -980,12 +1102,26 @@ fn sheet<'p, K>(
     clock: ClockZone<'p>,
     selected: bool,
 ) -> SheetPanel<'p, K> {
-    sheet
+    let sheet = sheet
         .options(options)
         .clock(clock)
         .left(&panel.left)
         .widths(&panel.widths)
-        .focused(selected)
+        .focused(selected);
+    match &panel.sortable {
+        Some(list) => sheet.sortable(list),
+        None => sheet,
+    }
+}
+
+/// Returns `true` for a table panel or a top panel whose keys of the sort
+/// are on.
+///
+/// A panel that states `sortable = []` turns the keys off. ADR 0188 in
+/// `docs/contributor/adr` records the rule.
+fn sorts(panel: &Panel) -> bool {
+    matches!(panel.kind, PanelKind::Table | PanelKind::Top)
+        && panel.sortable.as_ref().is_none_or(|list| !list.is_empty())
 }
 
 /// Returns the name of the target of each frame of the data.
@@ -1361,3 +1497,7 @@ grid = { x = 0, y = 13, w = 24, h = 6 }
 #[cfg(test)]
 #[path = "group_tests.rs"]
 mod group_tests;
+
+#[cfg(test)]
+#[path = "sort_tests.rs"]
+mod sort_tests;

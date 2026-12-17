@@ -409,8 +409,10 @@ on it:
 | `gradient` | none, so the identifier keeps its usual colour |
 
 An identifier is not a series. The panels `stat`, `gauge`, `bargauge`, and
-`timeseries` skip it, and a `legend` pattern never renames it. A `top` panel
-never puts the rows in order by an identifier. The table panel and the top
+`timeseries` skip it, and a `legend` pattern never renames it. A `top` panel that
+states no `sort` field does not take an identifier for its order. The field
+`sort` and the keys of the sort can still name an identifier, and the panel
+then puts the largest number first. The table panel and the top
 panel stand an identifier at the right of its column, as they do for every
 column of numbers.
 

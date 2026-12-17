@@ -635,6 +635,14 @@ A column of numbers stands at the right of its cells. A column of text stands at
 the left, unless its configuration states `align_right`. The header of a column
 stands at the same side as its values
 ([ADR 0181](adr/0181-a-column-of-text-can-stand-at-the-right-with-its-header.md)).
+`crates/thunderbox-widgets/src/order.rs` holds the order of the rows that a
+key of the sort chooses. `compare` puts the largest number and the newest time
+first. It puts a text in the order of its code points, and a row with no value
+last.
+`step_from` gives the next column of a key, and it passes through the order of
+the data on a table panel. The header of each sortable column keeps one cell
+for the arrow `▼` or `▲`, so no width depends on the order
+([ADR 0188](adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)).
 `crates/thunderbox-widgets/src/cells.rs` holds the planner that places equal
 cells in an area. The planner draws nothing. It takes the area and the count of cells. It
 also takes the smallest width and the height of one cell. It takes the gap between
@@ -1371,6 +1379,17 @@ menu is open, after `Ctrl+C` and the dialog.
 [ADR 0169](adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md)
 records the rules.
 
+The view also owns the order that the keys of the sort choose. The keys `,`,
+`<`, `.`, and `>` reach a table panel or a top panel whose field `sortable` is
+not an empty list. `handle_key` builds the panel, and `SheetPanel::order_after`
+gives the next order from the columns that the frames hold. `DashboardView`
+keeps the header of the chosen column of each panel in the map `sorts`, and
+`render` passes it to `SheetPanel::choose_sort`. The runtime asks for every
+target at each refresh, so a key starts no set of queries. The settings of a
+top panel stay with the column that `sort` names. `with_sort_key` of `main.rs`
+adds the hint `,. sort` to the status row
+([ADR 0188](adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)).
+
 The full screen is the state in which one panel fills the whole area of the
 panels. The runtime owns that state, as it owns the collapse, and each snapshot
 carries it. `places_of_screen` of `grid.rs` gives that panel the whole area and
@@ -1541,8 +1560,9 @@ documents of each feature that exists.
 | the grid of time of a chart, and the field `step` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#grid-of-time), [explanation](../user/explanation/why-each-panel-asks-for-its-own-points.md) | 0113, 0158 |
 | the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065, 0155 |
 | the field `bar` of a bar gauge panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [bar gauge panel](../user/reference/panels/bargauge.md), [how-to](../user/how-to/draw-thin-bars-with-space-between-them.md) | 0115 |
-| the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087 |
-| the top panel | [how-to](../user/how-to/show-the-busiest-processes.md), [reference](../user/reference/panels/top.md) | 0046, 0047, 0048, 0049, 0063, 0065, 0083, 0084, 0085, 0086, 0087, 0120, 0180 |
+| the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087, 0188 |
+| the top panel | [how-to](../user/how-to/show-the-busiest-processes.md), [reference](../user/reference/panels/top.md) | 0046, 0047, 0048, 0049, 0063, 0065, 0083, 0084, 0085, 0086, 0087, 0120, 0180, 0188 |
+| the keys `,`, `<`, `.`, and `>`, which put the rows of a table panel or a top panel in order by another column, the arrow beside the header, the field `sortable`, and the hint `,. sort` | [table panel](../user/reference/panels/table.md#keys-of-the-sort), [top panel](../user/reference/panels/top.md#keys-of-the-sort), [command line](../user/reference/command-line.md#rules-of-the-keys-of-the-sort), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/sort-the-processes-by-memory.md) | 0188 |
 | the field `left` of a table panel and a top panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-the-busiest-processes.md) | 0085 |
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |
 | the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107, 0155, 0158 |

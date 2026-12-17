@@ -785,8 +785,9 @@ The query `processes` reads no store. Its answer holds one frame, named
 - The frame holds no time column, because a row describes a process and not a
   moment.
 - The column `pid` holds numbers, and it is an identifier. A panel writes the
-  process 1234 as `1234`, and never as `1.2K`. A top panel never puts the rows
-  in order by this column. The page [Numbers and units](../numbers-and-units.md)
+  process 1234 as `1234`, and never as `1.2K`. A top panel that states no
+  `sort` field does not take this column for its order. The field
+  `sort = "pid"` and the keys of the sort put the largest number first. The page [Numbers and units](../numbers-and-units.md)
   states the rules for an identifier.
 - The column `user` holds the name of the user who owns the process. The data
   source reads the list of the users of the machine at the first sample. The
@@ -804,8 +805,9 @@ The query `processes` reads no store. Its answer holds one frame, named
 - The column `user` shows an empty cell for a process that has no number of a
   user. The column has the weight 1, and the column `name` has the
   weight 3. They share the free room of a panel in the ratio 3 to 1. A panel
-  cuts a name that does not fit, and it ends the cut text with a full stop. A top panel never puts the rows in order by this column. The page
-  [The top panel](../panels/top.md) states what happens when a panel names it.
+  cuts a name that does not fit, and it ends the cut text with a full stop. The field `sort = "user"` and the keys
+  of the sort put the names in the order from A to Z. The page
+  [The top panel](../panels/top.md) states that order.
 - The column `cputime` holds text of 9 cells, with spaces at the left. The text
   stands at the right, and the column keeps its width at each refresh.
   The value is the CPU time that the process used since it started, summed over
@@ -814,8 +816,9 @@ The query `processes` reads no store. Its answer holds one frame, named
   digits for the minutes and for the seconds, as in `0:03:07` and `12:41:09`.
   A value of 1000 hours or more shows the whole hours and the letter `h`, as in
   `1234h`. A value above 99999999 hours shows `99999999h`. The column holds
-  text, so it gives no order: the field `sort = "cputime"` shows the text `No
-  column of numbers shows the header "cputime".` The column states that its
+  text. The field `sort = "cputime"` and the keys of the sort therefore put the
+  text in the order from A to Z. The spaces at its left count in that order. That order is not the
+  order of the times: `1033h` comes before `0:14:51`. The column states that its
   header and its text stand at the right. The header therefore stands over the
   right end of each time. The field `left` of a panel still keeps the column at
   the left.
