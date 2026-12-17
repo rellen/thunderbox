@@ -419,11 +419,11 @@ fn a_window_that_follows_the_clock_names_no_time_of_day_on_any_clock() {
     );
 }
 
-/// The footprint of two invented values. It takes 40 cells.
-const FOOTPRINT: &str = "thunderbox footprint: cpu 0.8%  mem 24Mi";
+/// The footprint of two invented values. It takes 41 cells.
+const FOOTPRINT: &str = "thunderbox footprint: cpu  17%  mem  32Mi";
 
-/// The short form of that footprint, which has no label. It takes 18 cells.
-const SHORT_FOOTPRINT: &str = "cpu 0.8%  mem 24Mi";
+/// The short form of that footprint, which has no label. It takes 19 cells.
+const SHORT_FOOTPRINT: &str = "cpu  17%  mem  32Mi";
 
 /// Returns the facts of a status row that names the held window of
 /// [`held_window`] on the local clock of [`AHEAD`].
@@ -447,7 +447,7 @@ fn local_held(full_screen: bool, footprint: &'static str) -> StatusFacts<'static
 
 /// The footprint takes only the room that the status text leaves. The
 /// sentence of a local clock holds 96 characters, so the whole footprint needs
-/// 138 cells, and the short form needs 116 cells. A row under 96 cells holds
+/// 139 cells, and the short form needs 117 cells. A row under 96 cells holds
 /// the short form of the window, and the short footprint fits beside it.
 /// ADR 0127 and ADR 0133 in `docs/contributor/adr` record the rules of the
 /// footprint.
@@ -455,34 +455,34 @@ fn local_held(full_screen: bool, footprint: &'static str) -> StatusFacts<'static
 fn the_footprint_takes_the_room_that_the_local_sentence_of_a_held_window_leaves() {
     let facts = local_held(false, FOOTPRINT);
     assert_eq!(
-        status_row(&facts, 138),
+        status_row(&facts, 139),
         format!("{LOCAL_SENTENCE}  {FOOTPRINT}")
     );
     assert_eq!(
-        status_row(&facts, 137),
+        status_row(&facts, 138),
         format!("{LOCAL_SENTENCE}{}{SHORT_FOOTPRINT}", " ".repeat(23)),
         "The short footprint draws, and the sentence keeps its complete form."
     );
     assert_eq!(
-        status_row(&facts, 116),
+        status_row(&facts, 117),
         format!("{LOCAL_SENTENCE}  {SHORT_FOOTPRINT}")
     );
     assert_eq!(
-        status_row(&facts, 115),
+        status_row(&facts, 116),
         LOCAL_SENTENCE,
         "The footprint leaves, and the sentence keeps its complete form."
     );
     assert_eq!(status_row(&facts, 96), LOCAL_SENTENCE);
     assert_eq!(
         status_row(&facts, 95),
-        format!("{LOCAL_SHORT}{}{SHORT_FOOTPRINT}", " ".repeat(22)),
+        format!("{LOCAL_SHORT}{}{SHORT_FOOTPRINT}", " ".repeat(21)),
         "The window takes its short form, and the short footprint fits beside it."
     );
     assert_eq!(
-        status_row(&facts, 75),
+        status_row(&facts, 76),
         format!("{LOCAL_SHORT}  {SHORT_FOOTPRINT}")
     );
-    assert_eq!(status_row(&facts, 74), LOCAL_SHORT);
+    assert_eq!(status_row(&facts, 75), LOCAL_SHORT);
 }
 
 /// The status text of a local clock takes the form that it takes with no
@@ -537,11 +537,11 @@ fn the_full_screen_row_names_the_local_held_window_before_the_key_esc() {
     );
     let with_footprint = local_held(true, FOOTPRINT);
     assert_eq!(
-        status_row(&with_footprint, 227),
+        status_row(&with_footprint, 228),
         format!("{whole}  {FOOTPRINT}")
     );
     assert_eq!(
-        status_row(&with_footprint, 226),
+        status_row(&with_footprint, 227),
         format!("{whole}{}{SHORT_FOOTPRINT}", " ".repeat(23))
     );
     let dashboard = local_held(false, "");

@@ -1458,7 +1458,7 @@ fn a_dashboard_that_reads_this_machine_shows_the_load_average_in_the_first_row_a
 ///
 /// ADR 0156 made the list of the keys 4 cells longer, so the terminal of the
 /// test grew from 115 to 119 columns. The short form of the invented values
-/// `cpu 0.8%  mem 24Mi` then needs 114 columns. The values of this machine can
+/// `cpu  17%  mem  32Mi` then needs 114 columns. The values of this machine can
 /// take more cells than the invented values. The test therefore keeps 5 spare
 /// cells, as the terminal of 115 columns did before.
 #[test]

@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted. [ADR 0139](0139-a-key-shows-the-selected-panel-on-the-whole-screen.md) replaces the rule for the text before the footprint. |
+| Status | Accepted. [ADR 0191](0191-the-values-of-the-footprint-are-whole-numbers-of-at-most-three-digits-and-take-a-fixed-width.md) replaces the widths of the two forms. [ADR 0139](0139-a-key-shows-the-selected-panel-on-the-whole-screen.md) replaces the rule for the text before the footprint. |
 | Recorded | 2026-12-03 |
 | Source | new |
 | Code | `short_footprint`, `with_footprint`, and `status_row` in `crates/thunderbox/src/main.rs`, `crates/thunderbox/tests/cli.rs`, `CLAUDE.md` |

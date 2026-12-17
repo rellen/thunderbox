@@ -99,7 +99,7 @@ The status row also drops the list of the keys first when a sentence needs the
 room. A dashboard that reads this machine shows the footprint of the program at
 the right end of the status row. The row shows the whole footprint when it holds
 every other text of that width and the whole footprint. Otherwise it shows the
-short form, `cpu 0.8%  mem 24Mi`, when that form fits. A row that holds neither
+short form, `cpu  17%  mem  32Mi`, when that form fits. A row that holds neither
 form shows no footprint.
 
 ## Pages for the facts and the reasons

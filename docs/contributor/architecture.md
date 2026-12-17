@@ -1311,8 +1311,11 @@ footprint at the right end. It draws the whole footprint when the row holds the
 other texts, two spaces, and the whole footprint. Otherwise it draws the short
 form of `short_footprint`, which has no label, when that form fits. The
 footprint is the share of the processor and the memory that the program takes,
-after the label `thunderbox footprint:`. `status_widget` draws the row as one
-text in one style. [ADR 0127](adr/0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md)
+after the label `thunderbox footprint:`. `UsageTexts::new` writes each value as
+a whole number of at most three digits with the formatter of ADR 0173. It gives
+the share 4 cells and the memory 5 cells. The footprint therefore keeps its
+width at each refresh ([ADR 0191](adr/0191-the-values-of-the-footprint-are-whole-numbers-of-at-most-three-digits-and-take-a-fixed-width.md)).
+`status_widget` draws the row as one text in one style. [ADR 0127](adr/0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md)
 and [ADR 0133](adr/0133-the-footprint-of-the-program-takes-a-short-form-on-a-narrow-terminal.md)
 record the rule. [ADR 0139](adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md)
 adds the hint `z full screen`, and the footprint takes the room that the hints
@@ -1579,7 +1582,7 @@ documents of each feature that exists.
 | the full screen, on which the key `z` shows the selected panel alone | [how-to](../user/how-to/show-one-panel-on-the-whole-screen.md), [reference](../user/reference/command-line.md#rules-of-the-keys-of-the-full-screen), [explanation](../user/explanation/two-ways-into-another-program.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0139 |
 | the field `title_bar_line`, which draws a line through the title bar | [reference of the dashboard file](../user/reference/dashboard-file.md#field-title_bar_line), [how-to](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md#draw-a-line-through-the-title-bar), [reference](../user/reference/command-line.md#title-bar) | 0124 |
 | the title bar, which shows the title, the time range, the refresh rate, the load average, and the time now | [reference](../user/reference/command-line.md#title-bar), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0119, 0122 |
-| the footprint of the program, which the status row shows at its right end | [reference](../user/reference/command-line.md#footprint-of-the-program), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0122, 0127, 0133 |
+| the footprint of the program, which the status row shows at its right end | [reference](../user/reference/command-line.md#footprint-of-the-program), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/how-thunderbox-works.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0122, 0127, 0133, 0191 |
 | the time range | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/time-ranges.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0035, 0036, 0037, 0038, 0073, 0074, 0075, 0076, 0077, 0091, 0092 |
 | the field `clock`, which shows each time of day in the local time of the machine | [reference of the dashboard file](../user/reference/dashboard-file.md#field-clock), [how-to](../user/how-to/show-the-local-time.md), [time ranges](../user/reference/time-ranges.md#clock-of-a-dashboard), [command line](../user/reference/command-line.md#title-bar), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0137 |
 | the stop signals `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGTERM`, which restore the terminal and return 128 plus the number of the signal | [reference](../user/reference/command-line.md#stop-signals) | 0151 |

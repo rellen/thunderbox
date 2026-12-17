@@ -66,9 +66,9 @@ This dashboard reads your machine. Its title bar therefore also shows the load
 average of the machine. The last line of the screen is the status row. On a
 wide terminal, the right end of that row shows the footprint of thunderbox. The
 footprint is the share of the processor and the memory that thunderbox itself
-takes. The text `thunderbox footprint: cpu 0.8%  mem 24Mi` is an example. The
-row needs 136 columns for the list of the keys, the hint `z full screen`, and
-the footprint of that example. A terminal of 114 columns or more shows the
+takes. The text `thunderbox footprint: cpu  17%  mem  32Mi` is an example. The
+row needs 137 columns for the list of the keys, the hint `z full screen`, and
+the footprint of that example. A terminal of 115 columns or more shows the
 short form, which holds no label. The picture shows test data, so it holds none
 of these three values.
 
