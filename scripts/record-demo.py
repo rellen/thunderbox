@@ -896,6 +896,80 @@ source = "test"
 expr = "swap.in"
 """
 
+# The dashboard of the scene `past_the_top`.
+#
+# Each of the three panels states a top that its data passes. The panel at the
+# left stacks three series of the query `random_walk`. Each series stays between
+# 0 and 100, so the sum passes the top of 150 in some columns. The panel at the
+# top right fills two series with no stack, and each passes the top of 60. The
+# panel at the bottom right diverges, and both sides pass the end of 60. Each
+# band and each area fills up to the end of its axis, and no dot lies outside
+# a plot. ADR 0192 in docs/contributor/adr states the rule. The dashboard names
+# the fixed window of the scene `max_percentile`, so the scene draws the same
+# values each time. All panels read the data source testdata, so the scene
+# shows no data of this machine.
+PAST_THE_TOP_DASHBOARD = """
+title = "past the top"
+refresh = "1s"
+
+[time]
+from = "1767930240000"
+to = "1767930360000"
+
+[source.test]
+kind = "testdata"
+
+[source.three]
+kind = "testdata"
+series = 3
+seed = 7
+
+[[panel]]
+title = "a stack past the top"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 150
+stack_series = true
+grid = { x = 0, y = 0, w = 12, h = 16 }
+[[panel.target]]
+source = "three"
+expr = "random_walk"
+legend = "walk {{series}}"
+
+[[panel]]
+title = "two areas past the top"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 60
+grid = { x = 12, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "random_walk"
+legend = "walk"
+[[panel.target]]
+source = "test"
+expr = "sine"
+legend = "sine"
+
+[[panel]]
+title = "two sides past the end"
+kind = "timeseries"
+unit = "percent"
+max = 60
+grid = { x = 12, y = 8, w = 12, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "random_walk"
+legend = "up"
+[[panel.target]]
+source = "test"
+expr = "sine"
+legend = "down"
+below = true
+"""
+
 # The panel user+system of the short_names scene, as a template of its place
 # on the grid.
 CPU_PANEL = """
@@ -1592,6 +1666,21 @@ SCENES = {
         # The terminal holds 16 lines, so each plot holds 10 rows of cells. A
         # reader then sees the usual values of the second chart fill its plot.
         "rows": 16,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so each chart is full from the first frame.
+            (3.0, ""),
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
+        ],
+    },
+    # This scene records three charts whose data passes the top of the axis.
+    # The scene sends only the keys that stop the program.
+    "past_the_top": {
+        "program": "target/debug/thunderbox",
+        "dashboard": PAST_THE_TOP_DASHBOARD,
+        "cols": 100,
+        "rows": 30,
         "steps": [
             # The testdata data source builds the points of the whole window at
             # once, so each chart is full from the first frame.
