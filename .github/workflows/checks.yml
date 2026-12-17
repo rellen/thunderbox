@@ -1,4 +1,4 @@
-# The checks that this project runs. CLAUDE.md section 4 lists the eleven
+# The checks that this project runs. CLAUDE.md section 4 lists the twelve
 # commands of the newest job, and that job runs them in the same order.
 #
 # The matrix has two axes, so each run holds four jobs:
@@ -195,6 +195,15 @@ jobs:
         if: matrix.rust == 'newest'
         timeout-minutes: 5
         run: python3 scripts/mutate.py --selftest
+
+      # The tool that tells where the program spends its processor time. Its
+      # self test needs no build and no profiler. It reads a small profile of
+      # each back-end, and it runs two scripts of the shell /bin/sh in place of
+      # samply and perf. ADR 0193 in docs/contributor/adr records the decision.
+      - name: Confirm that each check of the profile tool works
+        if: matrix.rust == 'newest'
+        timeout-minutes: 5
+        run: python3 scripts/profile.py --selftest
 
       - name: Check the format
         if: matrix.rust == 'newest'

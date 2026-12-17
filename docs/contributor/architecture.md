@@ -453,6 +453,28 @@ noise took 1.6 seconds for one write of 24 hours of 56 series, which is about
 2.7 percent of one processor. The write holds no lock while it encodes, so the
 draw loop and the collector do not wait for it.
 
+### The functions that use the processor time
+
+The tool above measures the processor time of a whole run. The tool
+`scripts/profile.py` tells which function uses that time. A profiler is a
+program that stops another program many times each second and records the
+stack of each thread. The tool runs one of three profilers: xctrace or samply
+on macOS, and perf or samply on Linux. It starts the program in a
+pseudo-terminal with the runner of `scripts/measure.py`. It writes the
+processor share and the count of context switches. It then writes the top
+functions by self time and by total time, for the whole program and for each
+thread.
+
+The loop of this section waits for most of each second. A profiler that counts
+each sample would therefore put most of the time on a wait call, such as
+`kevent` or `epoll_wait`. The tool gives each sample its processor time
+instead, so a thread that waits gets no share. samply on macOS still puts a
+large share on a wait call, and the report then writes a note.
+[Find where the program spends its processor time](processor-time.md) gives
+the commands, and
+[ADR 0193](adr/0193-one-script-of-the-project-tells-where-the-program-spends-its-processor-time.md)
+records the decisions.
+
 ### A signal stops the loop
 
 The program registers a handler for `SIGHUP`, `SIGINT`, `SIGQUIT`, and

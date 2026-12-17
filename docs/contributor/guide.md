@@ -53,7 +53,7 @@ command inside this directory tree. The pin holds the output of clippy and of
 test` instead, or use a shell that direnv loaded.
 
 The workflow `checks` runs two jobs for each operating system. The newest job
-runs the eleven commands of section 4 of [CLAUDE.md](../../CLAUDE.md). The oldest
+runs the twelve commands of section 4 of [CLAUDE.md](../../CLAUDE.md). The oldest
 job compiles the workspace and runs the tests with the oldest release. It runs
 nothing else. Section 4.1 of [CLAUDE.md](../../CLAUDE.md) gives the command that
 runs the oldest check on a machine that holds no rustup.
@@ -114,7 +114,7 @@ Every page follows the style of section 1 of [CLAUDE.md](../../CLAUDE.md).
 
 ## Check a change
 
-Run the eleven commands of section 4 of [CLAUDE.md](../../CLAUDE.md) before each
+Run the twelve commands of section 4 of [CLAUDE.md](../../CLAUDE.md) before each
 commit. The newest job of the workflow `checks` runs the same commands in the
 same order. It runs the last two commands on Linux alone. The oldest job runs
 the tests with the oldest release.
@@ -157,6 +157,11 @@ machine. A processor time compares only with a processor time of the same
 machine. Section 5.1 of [the architecture](architecture.md) gives the command
 and the measurements of 2026-12-16. Write the result into the description of the
 pull request.
+
+The tool `scripts/profile.py` tells which function of the program uses the
+processor time. It runs xctrace or samply on macOS, and perf or samply on
+Linux. [Find where the program spends its processor time](processor-time.md)
+gives the commands.
 
 A change to a Nix file, to `flake.lock`, to `Cargo.lock`, or to
 `rust-toolchain.toml` also runs `nix flake check`. Section 4.4 of

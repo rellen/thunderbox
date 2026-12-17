@@ -421,6 +421,7 @@ python3 scripts/ste-lint.py --selftest
 python3 scripts/ste-lint.py
 python3 scripts/measure.py --selftest
 python3 scripts/mutate.py --selftest
+python3 scripts/profile.py --selftest
 cargo fmt --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo nextest run --workspace
@@ -430,7 +431,7 @@ cargo xtask site check
 cargo xtask site build
 ```
 
-`.github/workflows/checks.yml` runs these eleven checks in the newest job, and it
+`.github/workflows/checks.yml` runs these twelve checks in the newest job, and it
 runs them in this order. Section 4.1 states the oldest job. The two commands of
 `scripts/ste-lint.py` come first, so one fault in one Markdown file ends the
 run before the workflow compiles anything. The third command runs the self test
@@ -438,10 +439,13 @@ of the tool that measures the frames and the processor time of the program.
 Section 5.1 of `docs/contributor/architecture.md` names the tool, and ADR 0183
 in `docs/contributor/adr` records the decision. The fourth command runs the
 self test of the tool that takes each rule out of the code. Section 4.3 names
-that tool, and ADR 0186 in `docs/contributor/adr` records the decision. Neither
-tool needs a build, so both run before the workflow compiles anything. The
-workflow sets `RUSTDOCFLAGS` for every step, so the command
-`cargo doc --no-deps` there carries no such prefix.
+that tool, and ADR 0186 in `docs/contributor/adr` records the decision. The
+fifth command runs the self test of the tool that tells where the program
+spends its processor time. `docs/contributor/processor-time.md` states how to
+use the tool, and ADR 0193 in `docs/contributor/adr` records the decision. No
+self test of the three tools needs a build, so each runs before the workflow
+compiles anything. The workflow sets `RUSTDOCFLAGS` for every step, so the
+command `cargo doc --no-deps` there carries no such prefix.
 
 nextest is a test runner that another project publishes. It runs each test in a
 process of its own. `.config/nextest.toml` gives each test a limit of time, and
@@ -499,7 +503,7 @@ ADR 0095 in `docs/contributor/adr` records the decision.
 
 The workflow runs a matrix of the operating system and the release, so each run
 holds four jobs. Each operating system gets a newest job and an oldest job. The
-newest job runs the eleven commands above. The oldest job installs the oldest
+newest job runs the twelve commands above. The oldest job installs the oldest
 release, and it runs these three commands and nothing else:
 
 ```
@@ -621,7 +625,7 @@ section 4.
 installs the program. ADR 0055 and ADR 0056 record the decisions of the flake.
 
 `nix develop` starts the shell. The flake reads the release of Rust from
-`rust-toolchain.toml`, so the eleven commands above then run with the newest
+`rust-toolchain.toml`, so the twelve commands above then run with the newest
 release. A machine that holds no rustup otherwise runs them with another
 release, and it reports nothing.
 
