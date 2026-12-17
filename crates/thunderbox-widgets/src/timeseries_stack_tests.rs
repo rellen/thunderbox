@@ -914,3 +914,225 @@ fn a_stacked_chart_with_the_time_labels_in_the_line_draws_the_axis_line_and_the_
         );
     }
 }
+
+// The tests below hold the rule that cuts the edge of a band to the ends of
+// the axis of values. ADR 0192 in docs/contributor/adr records the rule.
+
+/// Returns each cell of the buffer that lies outside the plot.
+fn outside_the_plot(buf: &Buffer) -> Vec<(u16, u16, String)> {
+    let (columns, rows) = plot_of(buf);
+    (0..buf.area.height)
+        .flat_map(|y| (0..buf.area.width).map(move |x| (x, y)))
+        .filter(|(x, y)| !columns.contains(x) || !rows.contains(y))
+        .map(|(x, y)| (x, y, format!("{:?}", buf[(x, y)])))
+        .collect()
+}
+
+#[test]
+fn a_band_whose_edge_lies_above_the_top_of_the_axis_fills_up_to_the_top() {
+    // The sum is 120 on an axis from 0 to 100. The first area ends at the row
+    // of dots 8 (60 percent). The second area passes the top, so it fills
+    // each row of dots above the first area.
+    let theme = Theme::default();
+    let f = frame_of(&[("user", flat(60.0, 30)), ("system", flat(60.0, 30))]);
+    let buf = render(&stacked(&f, &theme), 20, 9);
+    assert_each_column(
+        &buf,
+        &theme,
+        &["⣿1", "⣿1", "⣿0", "⣿0", "⣿0"],
+        "a sum above the top",
+    );
+    let low = frame_of(&[("user", flat(10.0, 30)), ("system", flat(10.0, 30))]);
+    assert_eq!(
+        outside_the_plot(&buf),
+        outside_the_plot(&render(&stacked(&low, &theme), 20, 9)),
+        "The chart must draw no dot outside the plot."
+    );
+}
+
+#[test]
+fn a_band_whose_edge_crosses_the_top_fills_up_to_the_top_from_that_place() {
+    // The first series stays at 50, and the second series rises from 0 to
+    // 100. The sum passes the top of the axis in the middle of the window.
+    // Each column after that place holds the second band up to the top.
+    let theme = Theme::default();
+    let rise: Vec<Option<f64>> = (0..31).map(|i| Some(f64::from(i) * 100.0 / 30.0)).collect();
+    let f = frame_of(&[("user", flat(50.0, 31)), ("system", rise)]);
+    let buf = render(&stacked(&f, &theme), 40, 9);
+    let (columns, rows) = plot_of(&buf);
+    let right = columns.end - 8..columns.end;
+    for x in right {
+        assert_eq!(
+            column_at(&buf, &theme, x)[0],
+            "⣿1",
+            "Column {x} must fill the top row with the second band.\n{:?}",
+            rows
+        );
+    }
+    let first = columns.start;
+    assert_eq!(
+        column_at(&buf, &theme, first)[0],
+        " .",
+        "The first column holds a sum of 50, so its top row stays empty."
+    );
+}
+
+#[test]
+fn a_band_whose_edge_lies_below_a_stated_min_draws_no_dot_and_the_band_above_fills_from_the_bottom()
+{
+    // The axis runs from 50 to 100. The first series is 30, below the axis,
+    // and the sum is 70. The base of the stack is the bottom of the axis, so
+    // the first band holds no dot. The second band fills from the bottom of
+    // the plot to 70.
+    let theme = Theme::default();
+    let f = frame_of(&[("user", flat(30.0, 30)), ("system", flat(40.0, 30))]);
+    let from_50 = PanelOptions {
+        min: Some(50.0),
+        max: Some(100.0),
+        ..PanelOptions::default()
+    };
+    let panel = |marker| {
+        TimeSeriesPanel::new("cpu", PanelData::Frames(&f), &theme)
+            .options(from_50)
+            .show_legend(false)
+            .stack_series(true)
+            .marker(marker)
+    };
+    // 20 rows of dots: the value 70 lies on the row round(30 * 19 / 50) = 11.
+    let buf = render(&panel(Marker::Braille), 20, 9);
+    assert_each_column(
+        &buf,
+        &theme,
+        &[" .", " .", "⣀1", "⣿1", "⣿1"],
+        "braille from 50",
+    );
+    // 5 rows of blocks: the value 70 lies on the row round(30 * 4 / 50) = 2.
+    // A dot of the first band on the bottom row would take that row.
+    let block = render(&panel(Marker::Block), 20, 9);
+    let (columns, rows) = plot_of(&block);
+    for x in columns {
+        let cells: Vec<String> = rows
+            .clone()
+            .map(|y| {
+                format!(
+                    "{}{}",
+                    block[(x, y)].symbol(),
+                    code(&theme, block[(x, y)].fg)
+                )
+            })
+            .collect();
+        assert_eq!(cells, [" .", " .", "█1", "█1", "█1"], "blocks, column {x}");
+    }
+}
+
+#[test]
+fn a_stacked_chart_of_three_series_above_the_top_draws_no_band_that_lies_wholly_above_it() {
+    // The sums are 75, 115, and 155. The third band lies wholly above the
+    // top, so it owns no dot. The second band fills from 75 to the top.
+    let theme = Theme::default();
+    let f = frame_of(&[
+        ("user", flat(75.0, 30)),
+        ("system", flat(40.0, 30)),
+        ("nice", flat(40.0, 30)),
+    ]);
+    let buf = render(&stacked(&f, &theme), 20, 9);
+    // The first area ends at the row of dots round(25 * 19 / 100) = 5. The
+    // second row of cells holds the rows of dots 4 to 7. It therefore holds
+    // one row of the second band and three rows of the first band.
+    assert_each_column(
+        &buf,
+        &theme,
+        &["⣿1", "⣿0", "⣿0", "⣿0", "⣿0"],
+        "three sums above the top",
+    );
+}
+
+/// Cuts the edge of one run that holds each point.
+fn cut_one(points: &[(f64, f64)], bounds: [f64; 2], base: f64) -> Option<Runs> {
+    cut_edge(
+        points,
+        std::slice::from_ref(&(0..points.len())),
+        bounds,
+        base,
+    )
+}
+
+#[test]
+fn the_cut_of_an_edge_adds_a_point_where_a_line_crosses_an_end_and_moves_each_point_past_it() {
+    let points = [(0.0, 50.0), (10.0, 150.0), (20.0, 150.0), (30.0, 50.0)];
+    let cut = cut_one(&points, [0.0, 100.0], 0.0).expect("Points pass the top.");
+    assert_eq!(
+        cut.points,
+        vec![
+            (0.0, 50.0),
+            (5.0, 100.0),
+            (10.0, 100.0),
+            (20.0, 100.0),
+            (25.0, 100.0),
+            (30.0, 50.0)
+        ]
+    );
+    assert_eq!(cut.runs, vec![0..6], "The new points stay in their run.");
+}
+
+#[test]
+fn the_cut_of_an_edge_keeps_each_run_apart() {
+    let points = [(0.0, 50.0), (10.0, 150.0), (20.0, 10.0), (30.0, 20.0)];
+    let cut = cut_edge(&points, &[0..2, 2..4], [0.0, 100.0], 0.0).expect("A point passes the top.");
+    assert_eq!(
+        cut.points,
+        vec![
+            (0.0, 50.0),
+            (5.0, 100.0),
+            (10.0, 100.0),
+            (20.0, 10.0),
+            (30.0, 20.0)
+        ]
+    );
+    assert_eq!(
+        cut.runs,
+        vec![0..3, 3..5],
+        "A hole between two runs stays a hole."
+    );
+}
+
+#[test]
+fn a_line_that_crosses_both_ends_gets_a_point_on_each_end_in_the_order_of_time() {
+    // The base lies in the middle of the axis, as the zero line of a
+    // diverging chart does. The line falls from above the top to below the
+    // bottom.
+    let points = [(0.0, 20.0), (40.0, -20.0)];
+    let cut = cut_one(&points, [-10.0, 10.0], 0.0).expect("Both points pass.");
+    assert_eq!(
+        cut.points,
+        vec![(0.0, 10.0), (10.0, 10.0), (30.0, -10.0), (40.0, -10.0)]
+    );
+    let back: Vec<(f64, f64)> = points.iter().rev().map(|&(x, y)| (40.0 - x, y)).collect();
+    let cut = cut_one(&back, [-10.0, 10.0], 0.0).expect("Both points pass.");
+    assert_eq!(
+        cut.points,
+        vec![(0.0, -10.0), (10.0, -10.0), (30.0, 10.0), (40.0, 10.0)]
+    );
+}
+
+#[test]
+fn the_cut_keeps_each_point_past_the_end_that_the_base_lies_on() {
+    // The base is the bottom of the axis. A point below the bottom therefore
+    // keeps its value, and the line gets no point on the bottom.
+    let points = [(0.0, 50.0), (10.0, -50.0)];
+    assert_eq!(
+        cut_one(&points, [0.0, 100.0], 0.0),
+        None,
+        "No point passes the top."
+    );
+    let points = [(0.0, 150.0), (10.0, -50.0)];
+    let cut = cut_one(&points, [0.0, 100.0], 0.0).expect("A point passes the top.");
+    assert_eq!(cut.points, vec![(0.0, 100.0), (2.5, 100.0), (10.0, -50.0)]);
+}
+
+#[test]
+fn the_cut_changes_nothing_on_an_axis_with_no_height() {
+    let points = [(0.0, 150.0)];
+    assert_eq!(cut_one(&points, [100.0, 100.0], 0.0), None);
+    assert_eq!(cut_one(&points, [f64::NAN, 100.0], 0.0), None);
+}

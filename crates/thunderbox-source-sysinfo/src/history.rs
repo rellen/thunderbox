@@ -6,6 +6,7 @@ use std::sync::Arc;
 use thunderbox_core::{TimeGrid, Timestamp};
 
 use crate::MIN_SAMPLE_GAP;
+use crate::stack;
 
 /// The history that a store keeps when the declaration states none, in
 /// milliseconds. The value is one hour.
@@ -404,6 +405,15 @@ impl History {
         kept
     }
 
+    /// Returns the moment of the newest sample of one series, or `None` for a
+    /// series that holds no sample.
+    pub fn newest(&self, name: &str) -> Option<Timestamp> {
+        self.series
+            .get(name)
+            .and_then(Samples::back)
+            .map(|(at, _)| at)
+    }
+
     /// Returns the name of every series that starts with a prefix.
     ///
     /// The name `cpu.core.` matches every core, and it matches no other series.
@@ -417,6 +427,23 @@ impl History {
 
     /// Returns the samples of one series that sit inside a range of time.
     ///
+    /// The method reads each sample up to `to`, and
+    /// [`History::range_until`] states the rules. The tests read the store
+    /// through it.
+    #[cfg(test)]
+    pub fn range(
+        &self,
+        name: &str,
+        from: Timestamp,
+        to: Timestamp,
+        budget: u32,
+    ) -> Vec<(Timestamp, f64)> {
+        self.range_until(name, from, to, budget, to)
+    }
+
+    /// Returns the samples of one series that sit inside a range of time, and
+    /// reads no sample after the moment `last`.
+    ///
     /// The `budget` is the count of points that the caller asks for. The
     /// answer depends on how many samples the range holds.
     ///
@@ -426,8 +453,20 @@ impl History {
     ///   a [`TimeGrid`]. The width of the grid is the width of the
     ///   range divided by `budget`, and the grid does not move with the range.
     ///   The method returns one point for each step that holds a sample. The
-    ///   value of the point is the largest sample of the step, and the time of
-    ///   the point is the first moment of the step.
+    ///   time of the point is the first moment of the step. The value of the
+    ///   point is the largest sample of the step, for a series in no stack
+    ///   group. A series in a stack group takes its value of one sample of the
+    ///   step, and the next paragraph states that sample.
+    ///
+    /// A stack group is a set of series that one sample records together
+    /// ([`crate::stack`]). Each series of a group gives each step the values of
+    /// the same sample: the sample where the sum of the series that rank the
+    /// group is the largest. The first such sample wins a tie. The sum of the
+    /// parts of a step is then the sum of one sample, so a stack of the parts
+    /// never passes the whole. A step where no sample holds a rank keeps the
+    /// rule of a series in no group. A moment that holds two samples of a
+    /// series in a group gives the first of them, in both cases above. ADR
+    /// 0192 in `docs/contributor/adr` records the rule.
     ///
     /// The range holds both of its ends, so the second case can return
     /// `budget + 1` points. A step that holds no sample gives no point. A step
@@ -436,35 +475,52 @@ impl History {
     /// The same moment has the same step for as long as the width of the range
     /// stays the same. A range that moves by one sample therefore keeps the
     /// value of each step that it still holds. The method never drops the
-    /// largest sample of the range, because that sample is the largest of its
+    /// peak of the range: the largest sample of a series in no group, and the
+    /// sample with the largest sum of a group. That sample is the peak of its
     /// own step. Only the newest step can change, while it fills.
+    ///
+    /// The grid takes the width from `from` to `to`, whatever `last` holds, so
+    /// a moment keeps its step. A query of a stack group passes as `last` the
+    /// newest sample that the group held at the first query of the same
+    /// moment ([`crate::collect::Store::end_of_group`]). Each other caller
+    /// passes `to`.
     ///
     /// A range with no grid keeps the old rule. A range has no grid in three
     /// cases: its width is 0 or less, its width does not fit in the type of
     /// the time, or a step is shorter than one millisecond. The method then takes
     /// `budget` samples at an even distance apart in the order of the samples,
     /// and it always takes the most recent sample.
-    pub fn range(
+    pub fn range_until(
         &self,
         name: &str,
         from: Timestamp,
         to: Timestamp,
         budget: u32,
+        last: Timestamp,
     ) -> Vec<(Timestamp, f64)> {
         let Some(series) = self.series.get(name) else {
             return Vec::new();
         };
-        let inside: Vec<(Timestamp, f64)> = series.between(from, to).collect();
+        let until = to.min(last);
+        let mut inside: Vec<(Timestamp, f64)> = series.between(from, until).collect();
 
         let budget = budget.max(1);
         if inside.len() <= budget as usize {
+            // A moment can hold two samples (ADR 0172 in docs/contributor/adr).
+            // A series of a stack group keeps the first of them, as each
+            // other series of its group does. The parts of the moment then
+            // come from one sample.
+            if stack::group_of(name).is_some() {
+                inside.dedup_by_key(|(at, _)| *at);
+            }
             return inside;
         }
         let grid = to
             .checked_sub(from)
             .and_then(|width| TimeGrid::exact(width, budget));
-        match grid {
-            Some(grid) => {
+        match (grid, stack::group_of(name)) {
+            (Some(grid), Some(group)) => self.reduce_group(&grid, &inside, group, from, until),
+            (Some(grid), None) => {
                 let samples: Vec<(Timestamp, Option<f64>)> =
                     inside.iter().map(|(at, v)| (*at, Some(*v))).collect();
                 // A step that holds only holes returns a hole, so a chart
@@ -474,8 +530,72 @@ impl History {
                     .map(|(at, value)| (at, value.unwrap_or(f64::NAN)))
                     .collect()
             }
-            None => Self::take_evenly(&inside, budget as usize),
+            (None, _) => Self::take_evenly(&inside, budget as usize),
         }
+    }
+
+    /// Reduces the samples of one series of a stack group to one point for
+    /// each step of the grid.
+    ///
+    /// `inside` holds the samples of the series inside the range, in the order
+    /// of time. The rank of a sample is the sum of the finite values that the
+    /// series of [`stack::StackGroup::ranked_by`] hold at the moment of that
+    /// sample. A sample whose moment no such series holds has no rank. Each
+    /// step takes the value of its first sample with the largest rank. A step
+    /// whose samples hold no rank takes its largest finite value, and a step
+    /// of holes alone takes a hole, as [`TimeGrid::reduce_to_largest`] does.
+    ///
+    /// The method reads the samples of each series of the rank once, beside
+    /// the samples of the series. It therefore costs one pass over each of
+    /// them.
+    fn reduce_group(
+        &self,
+        grid: &TimeGrid,
+        inside: &[(Timestamp, f64)],
+        group: usize,
+        from: Timestamp,
+        to: Timestamp,
+    ) -> Vec<(Timestamp, f64)> {
+        let mut ranked: Vec<_> = stack::GROUPS[group]
+            .ranked_by
+            .iter()
+            .filter_map(|part| self.series.get(*part))
+            .map(|part| part.between(from, to).peekable())
+            .collect();
+        let mut rank_at = |at: Timestamp| -> Option<f64> {
+            let mut sum = None;
+            for part in &mut ranked {
+                while part.next_if(|(moment, _)| *moment < at).is_some() {}
+                if let Some(&(moment, value)) = part.peek()
+                    && moment == at
+                    && value.is_finite()
+                {
+                    sum = Some(sum.unwrap_or(0.0) + value);
+                }
+            }
+            sum
+        };
+        let mut out = Vec::new();
+        let mut samples = inside.iter().peekable();
+        while let Some(&(first, _)) = samples.peek() {
+            let step = grid.step_of(*first);
+            // The sample of the largest rank, and the largest finite value.
+            let mut best: Option<(f64, f64)> = None;
+            let mut largest: Option<f64> = None;
+            while let Some(&(at, value)) = samples.next_if(|(at, _)| grid.step_of(*at) == step) {
+                if let Some(rank) = rank_at(at)
+                    && best.is_none_or(|(kept, _)| rank > kept)
+                {
+                    best = Some((rank, value));
+                }
+                if value.is_finite() {
+                    largest = Some(largest.map_or(value, |kept| kept.max(value)));
+                }
+            }
+            let value = best.map_or(largest.unwrap_or(f64::NAN), |(_, value)| value);
+            out.push((grid.start_of_step(step), value));
+        }
+        out
     }
 
     /// Takes `budget` samples at an even distance apart, counted from the
@@ -1240,6 +1360,228 @@ mod tests {
             history
                 .range("cpu", i64::MAX, i64::MIN, u32::MAX)
                 .is_empty()
+        );
+    }
+
+    // The tests below hold the reduce of a stack group. ADR 0192 in
+    // docs/contributor/adr records the rule.
+
+    /// Returns a store of 100 samples of the user time and the system time,
+    /// one each second from the moment 0. The function `shares` gives the
+    /// two values of each sample.
+    fn processor(shares: impl Fn(i64) -> (f64, f64)) -> History {
+        let mut history = History::new();
+        for i in 0..100 {
+            let (user, system) = shares(i);
+            history.push("cpu.user", i * 1000, user);
+            history.push("cpu.system", i * 1000, system);
+        }
+        history
+    }
+
+    /// Returns the values of a reduced answer of the window from 0 to 100
+    /// seconds, in 50 steps of 2 seconds. Each step holds two samples.
+    fn steps_of(history: &History, name: &str) -> Vec<f64> {
+        let out = history.range(name, 0, 100_000, 50);
+        assert_eq!(out.len(), 50, "The answer holds one point for each step.");
+        out.iter().map(|(_, value)| *value).collect()
+    }
+
+    #[test]
+    fn each_part_of_a_stack_group_takes_its_value_of_the_sample_with_the_largest_sum() {
+        // The first sample of each step gives 90 and 5, a sum of 95. The
+        // second sample gives 40 and 50, a sum of 90. The largest of each part
+        // by itself would give 90 and 50, a sum of 140.
+        let history = processor(|i| {
+            if i % 2 == 0 {
+                (90.0, 5.0)
+            } else {
+                (40.0, 50.0)
+            }
+        });
+        assert_eq!(steps_of(&history, "cpu.user"), vec![90.0; 50]);
+        assert_eq!(steps_of(&history, "cpu.system"), vec![5.0; 50]);
+        let other = processor(|i| {
+            if i % 2 == 0 {
+                (40.0, 50.0)
+            } else {
+                (90.0, 5.0)
+            }
+        });
+        assert_eq!(steps_of(&other, "cpu.user"), vec![90.0; 50]);
+        assert_eq!(steps_of(&other, "cpu.system"), vec![5.0; 50]);
+    }
+
+    #[test]
+    fn the_first_sample_wins_a_tie_of_the_sum_for_each_part_of_the_group() {
+        let history = processor(|i| {
+            if i % 2 == 0 {
+                (60.0, 20.0)
+            } else {
+                (20.0, 60.0)
+            }
+        });
+        assert_eq!(steps_of(&history, "cpu.user"), vec![60.0; 50]);
+        assert_eq!(steps_of(&history, "cpu.system"), vec![20.0; 50]);
+    }
+
+    #[test]
+    fn each_reduced_step_of_the_group_holds_one_sample_and_the_range_keeps_the_largest_sum() {
+        // Values that rise and fall, with a sum of 100 or less in each sample.
+        let share = |i: i64, by: f64| 50.0 + 45.0 * ((i as f64) / by).sin();
+        let history = processor(|i| {
+            let user = share(i, 3.0);
+            (user, (100.0 - user) * share(i, 7.0) / 100.0)
+        });
+        let users = steps_of(&history, "cpu.user");
+        let systems = steps_of(&history, "cpu.system");
+        let samples: Vec<(f64, f64)> = (0..100)
+            .map(|i| {
+                let at = i * 1000;
+                let value = |name| {
+                    history
+                        .range(name, at, at, u32::MAX)
+                        .first()
+                        .map(|(_, value)| *value)
+                        .expect("Each moment holds a sample.")
+                };
+                (value("cpu.user"), value("cpu.system"))
+            })
+            .collect();
+        for (step, (user, system)) in users.iter().zip(&systems).enumerate() {
+            let pair = &samples[2 * step..2 * step + 2];
+            assert!(
+                pair.contains(&(*user, *system)),
+                "Step {step} holds the values {user} and {system} of one sample: {pair:?}."
+            );
+            assert!(user + system <= 100.0, "Step {step} passes 100.");
+        }
+        let largest = |sums: &mut dyn Iterator<Item = f64>| sums.fold(f64::MIN, f64::max);
+        assert_eq!(
+            largest(&mut users.iter().zip(&systems).map(|(u, s)| u + s)),
+            largest(&mut samples.iter().map(|(u, s)| u + s)),
+            "The reduced answer keeps the largest sum of the range."
+        );
+    }
+
+    #[test]
+    fn the_memory_group_takes_the_sample_with_the_most_memory_that_is_not_free() {
+        // The first sample of each step holds 8 in use and 2 of cache, and
+        // the second sample holds 6 in use and 5 of cache. The second sample
+        // has more memory that is not free, so each part takes its value.
+        let mut history = History::new();
+        for i in 0..100 {
+            let (apps, used, cache, free) = if i % 2 == 0 {
+                (5.0, 8.0, 2.0, 6.0)
+            } else {
+                (4.0, 6.0, 5.0, 5.0)
+            };
+            for (name, value) in [
+                ("memory.apps", apps),
+                ("memory.bytes", used),
+                ("memory.cache", cache),
+                ("memory.free", free),
+            ] {
+                history.push(name, i * 1000, value);
+            }
+        }
+        assert_eq!(steps_of(&history, "memory.apps"), vec![4.0; 50]);
+        assert_eq!(steps_of(&history, "memory.bytes"), vec![6.0; 50]);
+        assert_eq!(steps_of(&history, "memory.cache"), vec![5.0; 50]);
+        assert_eq!(steps_of(&history, "memory.free"), vec![5.0; 50]);
+    }
+
+    #[test]
+    fn a_series_in_no_group_keeps_the_largest_sample_of_each_step_by_itself() {
+        let mut history = History::new();
+        for i in 0..100 {
+            let (cpu, memory) = if i % 2 == 0 {
+                (90.0, 5.0)
+            } else {
+                (40.0, 50.0)
+            };
+            history.push("cpu", i * 1000, cpu);
+            history.push("memory", i * 1000, memory);
+        }
+        assert_eq!(steps_of(&history, "cpu"), vec![90.0; 50]);
+        assert_eq!(steps_of(&history, "memory"), vec![50.0; 50]);
+    }
+
+    #[test]
+    fn a_step_of_a_group_with_no_rank_keeps_the_largest_value_or_the_hole() {
+        // The store holds no series that ranks the memory, so no sample holds
+        // a rank. The first 50 samples hold holes alone.
+        let mut history = History::new();
+        for i in 0..100 {
+            let value = match i {
+                0..50 => f64::NAN,
+                _ if i % 2 == 0 => 3.0,
+                _ => 7.0,
+            };
+            history.push("memory.apps", i * 1000, value);
+        }
+        let steps = steps_of(&history, "memory.apps");
+        assert!(steps[..25].iter().all(|value| value.is_nan()), "{steps:?}");
+        assert_eq!(steps[25..], vec![7.0; 25]);
+    }
+
+    #[test]
+    fn a_hole_of_the_parts_that_rank_a_group_gives_that_sample_no_rank() {
+        // The store puts a hole into each series after a restore. The hole has
+        // no rank, so the sample beside it gives the step its values.
+        let history = processor(|i| {
+            if i % 2 == 0 {
+                (f64::NAN, f64::NAN)
+            } else {
+                (30.0, 10.0)
+            }
+        });
+        assert_eq!(steps_of(&history, "cpu.user"), vec![30.0; 50]);
+        assert_eq!(steps_of(&history, "cpu.system"), vec![10.0; 50]);
+    }
+
+    #[test]
+    fn a_range_with_a_last_moment_reads_no_later_sample_and_keeps_the_grid_of_the_window() {
+        // The sum rises with each sample, so the last sample of each step
+        // gives the point of the step. The window of 100 seconds in 25 steps
+        // gives steps of 4 seconds. The step 12 starts at 48 seconds.
+        let history = processor(|i| (i as f64, 50.0));
+        let whole = history.range("cpu.user", 0, 100_000, 25);
+        let until = history.range_until("cpu.user", 0, 100_000, 25, 49_000);
+        assert_eq!(
+            until[..12],
+            whole[..12],
+            "Each earlier step stays the same."
+        );
+        assert_eq!(whole[12], (48_000, 51.0));
+        assert_eq!(
+            until[12],
+            (48_000, 49.0),
+            "The step keeps its moment and reads no sample after 49 seconds."
+        );
+        assert_eq!(until.len(), 13);
+    }
+
+    #[test]
+    fn a_moment_with_two_samples_of_a_group_gives_the_first_sample_to_each_part() {
+        // Two reads at one moment, as after the first query of a temperature
+        // (ADR 0172 in docs/contributor/adr). The first read gives 60 and 30,
+        // and the second read gives 70 and 20.
+        let mut history = History::new();
+        for (user, system) in [(60.0, 30.0), (70.0, 20.0)] {
+            history.push("cpu.user", 1_000, user);
+            history.push("cpu.system", 1_000, system);
+            history.push("cpu", 1_000, user + system - 5.0);
+        }
+        assert_eq!(history.range("cpu.user", 0, 2_000, 10), vec![(1_000, 60.0)]);
+        assert_eq!(
+            history.range("cpu.system", 0, 2_000, 10),
+            vec![(1_000, 30.0)]
+        );
+        assert_eq!(
+            history.range("cpu", 0, 2_000, 10).len(),
+            2,
+            "A series in no group keeps both samples."
         );
     }
 }

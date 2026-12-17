@@ -15,6 +15,11 @@ chooses one series for each cell, and it follows these rules:
 - Where two lines share a cell, the later series shows. The later series is the
   series that the legend lists later.
 - The legend, the axes, and the labels stay on top of the chart.
+- A value past an end of the axis fills the plot up to that end. The field
+  `max` or the field `min` of the panel can set such an end. The chart draws
+  no dot outside its plot. The section
+  [A value past an end of the axis](#a-value-past-an-end-of-the-axis) states
+  the rules.
 
 A chart of one series keeps every dot of its fill. Such a chart can also
 colour each cell by its height. The section [Gradient](#gradient) states that
@@ -411,6 +416,8 @@ the lower side. The chart follows these rules:
   two rows shows the two ends, and it shows no label for the value 0.
 - A number below 0 has no size on such a chart. The chart draws it on the zero
   line of its side.
+- A value past the end of its side fills that side up to its end. The field
+  `max` of the panel can set an end below the values.
 - Several series of one side follow the rules of a chart of several series.
   The lower side applies those rules as a mirror shows them. Each series there
   shows its fill from its line up to the next line above it.
@@ -471,6 +478,11 @@ The chart follows these rules:
   happen.
 - A number below 0 adds nothing to the stack. The parts of a whole are never
   below 0.
+- A sum past the top of the axis fills the plot up to the top. Each band keeps
+  its colour up to the top, and a band that lies wholly above the top draws no
+  dot. The legend still states the true value of each series. The section
+  [A value past an end of the axis](#a-value-past-an-end-of-the-axis) states
+  the rules.
 - The axis of values starts at 0. The field `max` of the panel sets the top.
   A panel can state no `max`. A largest value that the data source attaches to
   the columns then sets the top, as long as the sum stays at or below it. The
@@ -512,6 +524,51 @@ The chart follows these rules:
 
 The guide [Stack the series of a chart](../../how-to/stack-the-series-of-a-chart.md)
 shows a whole dashboard file.
+
+## A value past an end of the axis
+
+The field `max` sets the top of the axis, and the field `min` sets the bottom.
+The data can pass such an end. The panel then follows these rules:
+
+- An area fills up to the end that its values pass. A filled chart, a stacked
+  chart, and each side of a diverging chart follow this rule.
+- An edge that crosses an end fills up to that end from the place where it
+  crosses.
+- A band of a stacked chart whose upper edge passes the top fills up to the
+  top. A band that lies wholly above the top draws no dot, because the plot
+  has no room for it.
+- A band whose upper edge lies below a stated `min` draws no dot. The band
+  above it fills from the bottom of the plot.
+- A chart with no fill draws its line inside the plot alone. The glyphs `line`
+  and `heavy line` follow this rule too.
+- The chart draws no dot outside its plot.
+- The legend and the label of each value state the true value. Only the
+  picture of the area stops at the end.
+
+The example below is a part of a dashboard file, and it does not load alone.
+The file also needs a `title`, and a table `[source.three]` of the kind
+`testdata` that states `series = 3`. The three series stay between 0 and 100,
+so their sum can pass the top of 150:
+
+```toml
+[[panel]]
+title = "a stack past the top"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 150
+stack_series = true
+grid = { x = 0, y = 0, w = 12, h = 16 }
+
+[[panel.target]]
+source = "three"
+expr = "random_walk"
+legend = "walk {{series}}"
+```
+
+The field `max_percentile` clips each value above the top that it sets. The
+section [Top at a percentile](#top-at-a-percentile) states that rule.
+[ADR 0192](../../../contributor/adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md) records the rules of this section.
 
 ## Ends of the axis of values
 

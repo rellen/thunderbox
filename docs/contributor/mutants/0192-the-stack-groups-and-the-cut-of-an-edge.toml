@@ -1,0 +1,114 @@
+# The mutants of ADR 0192 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0192-the-stack-groups-and-the-cut-of-an-edge.toml
+#
+# The file states no command, so the script runs `cargo nextest run --workspace`.
+
+[[mutant]]
+rule = "a chart that draws areas cuts each edge to the ends of the axis"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "            settled.plot.cut_to_the_axis();"
+replace = "            let _ = &settled.plot;"
+
+[[mutant]]
+rule = "a filled diverging chart cuts each edge to the ends of the axis"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "            diverged.cut_to_the_axis();"
+replace = "            let _ = &diverged;"
+
+[[mutant]]
+rule = "a chart that draws no area cuts no line"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "        if (self.filled || settled.plot.stacked) && !self.marker.is_line() {"
+replace = "        if !self.marker.is_line() {"
+
+[[mutant]]
+rule = "a line that crosses an end gets a point where it crosses"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "                    cut.push((x0 + (x - x0) * share, end));"
+replace = "                    let _ = (share, end);"
+
+[[mutant]]
+rule = "a point past an end moves onto that end"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "            cut.push((x, moved(y)));"
+replace = "            cut.push((x, y));"
+
+[[mutant]]
+rule = "the end that the base lies on keeps each point past it"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "        (bottom != base).then_some(bottom),\n        (top != base).then_some(top),"
+replace = "        Some(bottom),\n        Some(top),"
+
+[[mutant]]
+rule = "a line that crosses both ends gets its two points in the order of time"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "                    && b.0 < a.0"
+replace = "                    && false"
+
+[[mutant]]
+rule = "a series of a stack group takes the reduce of its group"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "        match (grid, stack::group_of(name)) {"
+replace = "        match (grid, None::<usize>) {"
+
+[[mutant]]
+rule = "the rank of a sample is the sum of the series that rank the group"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "                    sum = Some(sum.unwrap_or(0.0) + value);"
+replace = "                    sum = Some(sum.unwrap_or(0.0_f64).max(value));"
+
+[[mutant]]
+rule = "each step takes the sample with the largest rank"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "                    && best.is_none_or(|(kept, _)| rank > kept)"
+replace = "                    && best.is_none_or(|(kept, _)| rank < kept)"
+
+[[mutant]]
+rule = "the first sample wins a tie of the rank"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "                    && best.is_none_or(|(kept, _)| rank > kept)"
+replace = "                    && best.is_none_or(|(kept, _)| rank >= kept)"
+
+[[mutant]]
+rule = "a hole has no rank"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "                    && moment == at\n                    && value.is_finite()"
+replace = "                    && moment == at"
+
+[[mutant]]
+rule = "a step with no rank keeps its largest value"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "            let value = best.map_or(largest.unwrap_or(f64::NAN), |(_, value)| value);"
+replace = "            let value = best.map_or(f64::NAN, |(_, value)| value);"
+
+[[mutant]]
+rule = "the grid takes the width of the window and not the last moment"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "        let grid = to\n            .checked_sub(from)"
+replace = "        let grid = until\n            .checked_sub(from)"
+
+[[mutant]]
+rule = "a moment with two samples of a group gives the first of them"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "                inside.dedup_by_key(|(at, _)| *at);"
+replace = "                let _ = &mut inside;"
+
+[[mutant]]
+rule = "the memory group ranks by the memory that is not free"
+file = "crates/thunderbox-source-sysinfo/src/stack.rs"
+find = "        ranked_by: &[\"memory.bytes\", \"memory.cache\"],"
+replace = "        ranked_by: &[\"memory.bytes\", \"memory.cache\", \"memory.free\"],"
+
+[[mutant]]
+rule = "the queries of one moment read no sample after the end of the group"
+file = "crates/thunderbox-source-sysinfo/src/lib.rs"
+find = "                last = last.min(end);"
+replace = "                let _ = end;"
+
+[[mutant]]
+rule = "a later query of the same moment keeps the end of the first query"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = "            && end.now == now"
+replace = "            && end.now != now"

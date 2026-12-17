@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0192](0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md) replaces the rule for a series of a stack group, which gives the first sample of the moment. |
 | Recorded | 2026-12-08 |
 | Source | The owner of the project ran the built-in dashboard and asked "where's all the data?" on 2026-12-08. The owner later wrote "it magically appeared after some time". |
 | Code | `values_at` in `crates/thunderbox-source-sysinfo/src/lib.rs` |
