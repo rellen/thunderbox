@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. On macOS, [ADR 0197](0197-on-macos-the-process-list-reads-the-kernel-with-its-own-code.md) replaces rule 5: the list of the kernel gives the number of the user of each process. |
 | Recorded | 2026-12-03 |
 | Source | The owner of the project answered "Name the system users" on 2026-12-03. |
 | Code | `lookup_user`, `read_users`, and `UserNames` in `crates/thunderbox-source-sysinfo/src/process.rs` |

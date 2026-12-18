@@ -847,11 +847,13 @@ The query `processes` reads no store. Its answer holds one frame, named
   hold. It starts the program `id` for this, one time for each number, and it
   keeps the answer. A process whose user has no name at all shows the number of
   the user, for example `241`.
-- On macOS, the operating system gives no user number for a process of another
-  user, when the program runs with no root rights. The cell of such a process
-  stays empty, and the data source does not look for the number by another way.
-  The column `user` therefore shows no name for the processes of other users
-  there. Linux gives each number.
+- On macOS, the data source reads the list of the processes from the kernel
+  with its own code. The list gives the user number of each process, also of a
+  process of another user. The column `user` therefore shows a name for each
+  process there, such as `root`. Linux also gives each number.
+- On macOS, a program with no root rights gets no share, no CPU time, and no
+  memory of a process of another user. Such a row shows 0 in the
+  columns `cpu`, `cputime`, and `MemB`.
 - The column `user` shows an empty cell for a process that has no number of a
   user. The column has the weight 1, and the column `name` has the
   weight 3. They share the free room of a panel in the ratio 3 to 1. A panel
@@ -922,7 +924,9 @@ The query `processes` reads no store. Its answer holds one frame, named
   asks. It takes no list within 250 milliseconds of the list before, so the
   panels of one refresh share one list. The share in the column `cpu` covers
   the time since the query before, which is the field `refresh`.
-- One list of 1,015 processes took 13.6 ms on one machine. In the mode
+- One list of 1,015 processes took 13.6 ms on one machine, through the crate
+  `sysinfo`. On macOS the data source reads the list with its own calls to the
+  kernel. One list there takes about a tenth of that time. In the mode
   `query`, each refresh waits for that read before it shows its answers. In the
   mode of an interval, the thread reads the processes, and a refresh reads the
   last list.
@@ -989,6 +993,9 @@ The data source states no longest wait. thunderbox therefore waits 60 seconds.
   processor.
 - [Architecture decision record 0148](../../../contributor/adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md)
   states why one module of the data source holds `unsafe` code for macOS.
+- [Architecture decision record 0197](../../../contributor/adr/0197-on-macos-the-process-list-reads-the-kernel-with-its-own-code.md)
+  states why the data source reads the processes of macOS with its own code.
+  It also states why a second module holds `unsafe` code.
 - [Architecture decision record 0083](../../../contributor/adr/0083-a-column-can-hold-identifiers.md)
   states why the number of a process is an identifier.
 - [Architecture decision record 0169](../../../contributor/adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md)
