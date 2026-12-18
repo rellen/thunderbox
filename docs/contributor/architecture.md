@@ -633,7 +633,7 @@ milliseconds of ADR 0136. Nobody measured the cause.
 |---|---|---|
 | `timeseries` | `TimeSeriesPanel` | a chart of values against time |
 | `stat` | `StatPanel` | one large number for each series |
-| `gauge` | `GaugePanel` | a meter, with the range written out |
+| `gauge` | `GaugePanel` | a meter, with the range written out in a row below the bar, unless the panel states `range_row = false` |
 | `bargauge` | `BarGaugePanel` | one named bar for each series |
 | `table` | `TablePanel`, which is a `SheetPanel` with the row rule `Recent` | the columns of the frames |
 | `top` | `TopPanel`, which is a `SheetPanel` with the row rule `Ranked` | the rows of the frames, in order by one column |
@@ -654,6 +654,16 @@ bar. `GaugePanel::restyle_label` decides the colour of each cell of the number
 by itself
 ([ADR 0134](adr/0134-the-number-of-a-gauge-is-dark-where-it-stands-on-the-filled-part-of-the-bar.md),
 [ADR 0145](adr/0145-the-text-on-a-gauge-bar-is-dark-or-light-by-the-colour-of-the-bar.md)).
+The arm `PanelKind::Gauge` of `DashboardView::render_panel` gives
+`Panel::draws_range_row` to `GaugePanel::show_range`. A gauge that states
+`range_row = false` therefore draws no range row, and the bar takes that row.
+The full screen draws the panel through the same arm
+([ADR 0199](adr/0199-a-gauge-can-hide-its-range-row-and-give-the-row-to-the-bar.md)).
+The measurement: `scripts/mutate.py` caught 5 of the 6 mutants of
+`docs/contributor/mutants/0199-the-range-row-of-a-gauge.toml`. The sixth
+changes no output, and the file expects it to be missed. The allocations of
+each frame of `crates/thunderbox-dashboard/tests/allocations.rs` did not
+change. The picture `docs/media/range_row.gif` holds 9,263 bytes.
 The field `title_padding` of the theme states the padding on each side of the
 title of a panel. The function `panel_block` is the one place that draws it.
 The program and the example `full_embed` copy the field of the dashboard into
@@ -1712,6 +1722,7 @@ documents of each feature that exists.
 | the grid of time of a chart, and the field `step` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#grid-of-time), [explanation](../user/explanation/why-each-panel-asks-for-its-own-points.md) | 0113, 0158 |
 | the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065, 0155 |
 | the field `bar` of a bar gauge panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [bar gauge panel](../user/reference/panels/bargauge.md), [how-to](../user/how-to/draw-thin-bars-with-space-between-them.md) | 0115 |
+| the field `range_row` of a gauge panel, which gives the range row to the bar | [reference of the dashboard file](../user/reference/dashboard-file.md), [gauge panel](../user/reference/panels/gauge.md#range-row), [how-to](../user/how-to/give-the-bar-of-a-gauge-the-row-of-its-range.md) | 0199 |
 | the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087, 0174, 0188, 0194 |
 | the top panel | [how-to](../user/how-to/show-the-busiest-processes.md), [reference](../user/reference/panels/top.md) | 0046, 0047, 0048, 0049, 0063, 0065, 0083, 0084, 0085, 0086, 0087, 0120, 0174, 0180, 0188, 0189, 0194 |
 | the keys `,`, `<`, `.`, and `>`, which put the rows of a table panel or a top panel in order by another column, the arrow beside the header, the field `sortable`, and the hint `,. sort` | [table panel](../user/reference/panels/table.md#keys-of-the-sort), [top panel](../user/reference/panels/top.md#keys-of-the-sort), [command line](../user/reference/command-line.md#rules-of-the-keys-of-the-sort), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/sort-the-processes-by-memory.md) | 0188 |

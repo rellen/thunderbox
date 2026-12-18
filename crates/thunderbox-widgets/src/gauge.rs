@@ -89,6 +89,9 @@ impl<'a> GaugePanel<'a> {
     /// The default value is `true`. Every meter of the panel drops that row
     /// when the shortest meter cannot hold it. One meter leaves the row empty
     /// when the two numbers do not fit in the width of that meter.
+    ///
+    /// The field `range_row` of a dashboard file reaches this method. ADR 0199
+    /// in `docs/contributor/adr` records the rule.
     pub fn show_range(mut self, show: bool) -> Self {
         self.show_range = show;
         self

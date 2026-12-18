@@ -227,6 +227,7 @@ impl Dashboard {
     /// - a panel that is not a time series panel or a strip panel states the
     ///   field `time_labels`;
     /// - a panel that is not a bar gauge panel states the field `bar`;
+    /// - a panel that is not a gauge panel states the field `range_row`;
     /// - a panel that is not a time series panel or a strip panel states the
     ///   field `step`;
     /// - a panel that is not a time series panel or a strip panel states the
@@ -581,6 +582,16 @@ impl Dashboard {
             if panel.bar.is_some() && panel.kind != PanelKind::BarGauge {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field bar. Only a panel of the kind bargauge \
+                     reads that field",
+                    panel.title
+                )));
+            }
+            // A panel of another kind draws no range row. A person who writes
+            // the field on such a panel expects a change that the panel never
+            // draws (ADR 0199 in docs/contributor/adr).
+            if panel.range_row.is_some() && panel.kind != PanelKind::Gauge {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the field range_row. Only a panel of the kind gauge \
                      reads that field",
                     panel.title
                 )));
@@ -1655,6 +1666,19 @@ pub struct Panel {
     /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bar: Option<BarHeight>,
+    /// States whether each meter of a gauge panel draws its range row.
+    ///
+    /// The range row stands below the bar. It writes the smallest value of
+    /// the range at the left, and the largest value at the right. The value
+    /// `false` draws no range row, and the bar takes that row. The value
+    /// `true`, and a panel that states no value, draw the row.
+    /// [`Panel::draws_range_row`] tells the fact. ADR 0199 in
+    /// `docs/contributor/adr` records the rules.
+    ///
+    /// Only a panel of the kind [`PanelKind::Gauge`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range_row: Option<bool>,
     /// States the width of one step of the grid of time of a chart.
     ///
     /// A chart puts each point on a grid of time that does not move with the
@@ -2239,6 +2263,15 @@ impl Panel {
     /// `docs/contributor/adr` states the rules.
     pub fn stacks(&self) -> bool {
         self.stack_series == Some(true)
+    }
+
+    /// Returns `false` when the panel states `range_row = false`.
+    ///
+    /// A gauge panel that returns `true` here draws the range row below the
+    /// bar of each meter. A panel that states no field returns `true`. ADR
+    /// 0199 in `docs/contributor/adr` states the rules.
+    pub fn draws_range_row(&self) -> bool {
+        self.range_row != Some(false)
     }
 }
 
@@ -7012,3 +7045,7 @@ mod group_by_tests;
 #[cfg(test)]
 #[path = "range_steps_tests.rs"]
 mod range_steps_tests;
+
+#[cfg(test)]
+#[path = "range_row_tests.rs"]
+mod range_row_tests;
