@@ -115,6 +115,6 @@ replace = "Key::Char('+') | Key::Char('=') => range.with_span_ms(now, span / 2),
 
 [[mutant]]
 rule = "the program passes the steps of the dashboard to time_key"
-file = "crates/thunderbox/src/main.rs"
+file = "crates/thunderbox/src/lib.rs"
 find = "        dash.dashboard().range_steps_in_effect(),\n"
 replace = "        &thunderbox_core::RangeSteps::Default,\n"

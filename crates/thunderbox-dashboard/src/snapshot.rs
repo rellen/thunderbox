@@ -171,7 +171,7 @@ impl Snapshot {
     /// panel therefore holds this method at `true` for as long as it stays that
     /// small. A program that draws a message about a small terminal reads
     /// [`crate::DashboardView::dropped_panels`], and it reads that method
-    /// whatever this one returns. `crates/thunderbox/src/main.rs` does so.
+    /// whatever this one returns. `crates/thunderbox/src/lib.rs` does so.
     pub fn is_loading(&self) -> bool {
         self.panels.iter().all(PanelState::is_loading)
     }

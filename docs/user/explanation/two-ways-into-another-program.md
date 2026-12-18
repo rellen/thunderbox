@@ -173,7 +173,7 @@ holds the frame of the new second for up to 100 milliseconds, until the answer
 arrives. The time now and the numbers then change in one frame. A program that
 embeds a dashboard and draws a clock of its own can copy that rule. The
 functions `answer_age`, `holds_frame`, and `hold_wait` in
-`crates/thunderbox/src/main.rs` hold it.
+`crates/thunderbox/src/lib.rs` hold it.
 [ADR 0136](../../contributor/adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md)
 states the decision. The example `full_embed` draws no clock, so it needs no
 such rule.

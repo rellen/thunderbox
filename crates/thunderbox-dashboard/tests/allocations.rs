@@ -343,7 +343,7 @@ fn registry_of(dashboard: &Dashboard) -> Registry {
 
 /// Returns the view that the program `thunderbox` draws for the dashboard.
 ///
-/// This is a copy of `view_of` in `crates/thunderbox/src/main.rs`. The title
+/// This is a copy of `view_of` in `crates/thunderbox/src/lib.rs`. The title
 /// padding and the marker change the count, so the test draws the view that a
 /// person sees.
 fn view_of(dashboard: &Dashboard) -> DashboardView {

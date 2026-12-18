@@ -185,7 +185,7 @@ facts differs from the frame before it:
   ratatui still reads the size for each frame, so each frame takes the true
   size. A terminal that sends no signal therefore shows the new size with the
   frame of the next second. `first_size` and `size_after` in
-  `crates/thunderbox/src/main.rs` hold the rule, and
+  `crates/thunderbox/src/lib.rs` hold the rule, and
   [ADR 0196](adr/0196-the-loop-reads-the-size-of-the-terminal-one-time-and-takes-each-later-size-from-a-resize-event.md) states the decision.
 - An event that the loop applied, such as a key.
 - The facts of the two rows of the program: the variables, the error of a
@@ -208,7 +208,7 @@ facts differs from the frame before it:
   least one frame each second, also for a dashboard that never refreshes. The
   title and the refresh rate come from the dashboard, and they never change.
 
-`Facts`, `RowFacts`, and `BarFacts` in `crates/thunderbox/src/main.rs` hold
+`Facts`, `RowFacts`, and `BarFacts` in `crates/thunderbox/src/lib.rs` hold
 these facts in values that implement `PartialEq`, and `must_draw` compares them. The facts
 borrow the variables, so a wake that draws no frame copies nothing. The loop
 copies the variables only for a frame that it draws. The example
@@ -244,7 +244,7 @@ A refresh of a whole count of seconds starts at a whole second, and the time
 now of the title bar changes at that moment. The hold puts the new second and
 the new numbers into one frame. The loop holds no frame of a key, no frame of a
 new size, and no first frame. `answer_age` and `holds_frame` in
-`crates/thunderbox/src/main.rs` hold the rule. While a set is that young, the
+`crates/thunderbox/src/lib.rs` hold the rule. While a set is that young, the
 loop waits for a time equal to the age of the set, and `hold_wait` gives that
 time. The example `full_embed` draws no clock, so it holds no such rule.
 Section 5.2 gives the measurement, and
@@ -433,7 +433,7 @@ rule because the standard output of Rust holds a buffer of 1024 bytes. The
 largest frame of the measurement below held 9,081 bytes, so it reached the
 terminal in nine writes or more.
 
-The type `SynchronizedUpdate` in `crates/thunderbox/src/main.rs` holds the
+The type `SynchronizedUpdate` in `crates/thunderbox/src/lib.rs` holds the
 rule. `begin` queues the start. `Drop` writes the end and flushes the writer.
 The end therefore reaches the terminal when a draw returns, when it returns an
 error, and when it panics. `draw_frame` makes the guard, so a wake that draws no frame
@@ -571,7 +571,7 @@ states the decision.
 `DashboardRuntime::time_until_refresh` returns the time until the next due
 moment. It returns `None` for a dashboard with no interval, and while a set of
 queries runs, because `tick` starts nothing then. The function `wait_of` in
-`crates/thunderbox/src/main.rs` chooses the wait of the loop from that value.
+`crates/thunderbox/src/lib.rs` chooses the wait of the loop from that value.
 `full_embed` holds a copy of that function.
 
 The measurement ran `dashboards/variables.toml` for 60 seconds in a
@@ -1362,7 +1362,7 @@ reads that file at the start. These are the parts:
 - `crates/thunderbox/src/store_file.rs` holds the place and the sentences of
   the status row. `place` takes the arguments and a function that reads a
   variable, so a test sets no variable of its process. `Files::open` gives the
-  file to the first data source that keeps a store. `run` in `main.rs` opens
+  file to the first data source that keeps a store. `run` in `lib.rs` opens
   the file after the check of the terminal, and it calls `Files::close` after
   `ratatui::restore`.
 
@@ -1402,7 +1402,7 @@ version 1 in this way.
 The program that runs alone is a dashboard over the data source `sysinfo`.
 [ADR 0010](adr/0010-the-program-that-runs-alone-is-a-dashboard-over-sysinfo.md)
 records that decision. `crates/thunderbox/src/default.toml` holds its
-dashboard, and `crates/thunderbox/src/main.rs` holds the loop. That dashboard
+dashboard, and `crates/thunderbox/src/lib.rs` holds the loop. That dashboard
 holds six panels. It holds no table panel and no bar panel of the cores.
 The grid `core charts` shows the load of each core
 ([ADR 0177](adr/0177-the-built-in-dashboard-shows-no-table-of-the-cores.md),
@@ -1521,7 +1521,7 @@ takes every key while the menu is open. `render` passes the frames of the group
 to the chart, and `group_title` of `menu.rs` in `thunderbox-widgets` names the
 group in the top border. `GroupMenu` of the same module draws the menu over the
 panel. The runtime asks for every target at each refresh, so a choice starts no
-set of queries. `apply_key` of `main.rs` passes each key to the view while the
+set of queries. `apply_key` of `lib.rs` passes each key to the view while the
 menu is open, after `Ctrl+C` and the dialog.
 [ADR 0169](adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md)
 records the rules.
@@ -1533,7 +1533,7 @@ gives the next order from the columns that the frames hold. `DashboardView`
 keeps the header of the chosen column of each panel in the map `sorts`, and
 `render` passes it to `SheetPanel::choose_sort`. The runtime asks for every
 target at each refresh, so a key starts no set of queries. The settings of a
-top panel stay with the column that `sort` names. `with_sort_key` of `main.rs`
+top panel stay with the column that `sort` names. `with_sort_key` of `lib.rs`
 adds the hint `,.i sort` to the status row
 ([ADR 0188](adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)).
 The key `i` reverses the order of such a panel. `DashboardView` keeps the
@@ -1565,7 +1565,7 @@ of the bar a click reaches. The method returns `Consumed::Yes` only when it
 changed the selection or a place. The loop therefore draws no frame for an
 event that changed nothing ([ADR 0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md)).
 
-The program captures the mouse at the start. `start_mouse` of `main.rs`
+The program captures the mouse at the start. `start_mouse` of `lib.rs`
 writes `ESC [?1000h`, `ESC [?1002h`, and `ESC [?1006h`: the buttons, the drags
 with a button down, and the SGR form of the event. The program asks for no
 move with no button down, so the terminal sends no event for a plain move.
@@ -1586,7 +1586,7 @@ function. The runtime therefore asks about that panel alone, at the point limit
 of the whole width. A change of the state starts a set of queries at once when
 a panel that the new screen draws holds a new point limit. The program keeps
 the rows of the dashboard on the full screen, so it reports the same area of
-the panels in both states. `screen_areas` of `main.rs` holds that rule.
+the panels in both states. `screen_areas` of `lib.rs` holds that rule.
 
 The program asks the person to confirm before it stops. In the dashboard, the
 keys `q` and `Esc` open a dialog. On the full screen, the key `q` opens it. The
