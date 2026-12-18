@@ -249,8 +249,9 @@ which builds C source with `cc` and with `cmake`. The path is thunderbox, with t
 default feature `prometheus`, then `thunderbox-source-prometheus`, then `reqwest`,
 then rustls 0.23.43, then `aws-lc-rs` 1.18.0, then `aws-lc-sys` 0.44.0.
 `Cargo.lock` names `cc`, `cmake` and `pkg-config` as the build dependencies of
-that last crate. `cargo run -p thunderbox`, which is the first command of
-`README.md`, therefore needs a C compiler and `cmake` on the machine.
+that last crate. `cargo run -p thunderbox --bin floc`, which is the first
+command of `README.md`, therefore needs a C compiler and `cmake` on the
+machine. So does `cargo run -p thunderbox`.
 
 One line of this repository states that fact, and it is a comment about the time
 limit of a job. `checks.yml:47-49` reads "the prometheus feature pulls in a
