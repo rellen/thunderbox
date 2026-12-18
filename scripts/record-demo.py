@@ -44,6 +44,8 @@ own list of keys. The scenes are these:
     help            The program with the option `--help`.
     wrong_unit      A dashboard with a panel that states the unit "byte".
     zero_refresh    A dashboard that states `refresh = "0s"`.
+    threshold_chart A dashboard with a time series panel that states a
+                    threshold.
     max_percentile  Two charts of one rate in a fixed window. The second chart
                     states `max_percentile = 90`, so its spike draws at the top.
     groups          A chart of the network that states `group_by`. The key
@@ -1753,6 +1755,27 @@ SCENES = {
         "dashboard": stack_dashboard(None).replace('refresh = "1s"', 'refresh = "0s"'),
         "file_name": "zero-refresh.toml",
         "cols": 158,
+        "rows": 6,
+        "steps": [
+            (2.0, ""),  # The program stops by itself.
+        ],
+    },
+    # This scene gives thunderbox a dashboard with a threshold on the time series
+    # panel cpu. A chart colours no number by a threshold, so the program writes
+    # one message to the error output, and it stops with the code 1. The scene
+    # names the file, so the message holds no temporary path. The longest line
+    # of the message holds 152 characters, and the message holds 4 lines.
+    # ADR 0200 in docs/contributor/adr records the rule.
+    "threshold_chart": {
+        "program": "target/debug/thunderbox",
+        "dashboard": stack_dashboard(None).replace(
+            'grid = { x = 0, y = 0, w = 24, h = 8 }\n',
+            'grid = { x = 0, y = 0, w = 24, h = 8 }\n'
+            '[[panel.threshold]]\nvalue = 80.0\ncolor = "critical"\n',
+            1,
+        ),
+        "file_name": "threshold-chart.toml",
+        "cols": 153,
         "rows": 6,
         "steps": [
             (2.0, ""),  # The program stops by itself.
