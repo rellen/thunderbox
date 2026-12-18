@@ -103,6 +103,6 @@ replace = "            .reverse(false);"
 
 [[mutant]]
 rule = "the hint of the keys of the sort names the key i"
-file = "crates/thunderbox/src/main.rs"
+file = "crates/thunderbox/src/lib.rs"
 find = "const SORT_KEY: &str = \",.i sort\";"
 replace = "const SORT_KEY: &str = \",. sort\";"

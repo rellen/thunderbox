@@ -187,24 +187,24 @@ replace = """            if let Some(place)"""
 
 [[mutant]]
 rule = "the dialog takes no event of the mouse"
-file = "crates/thunderbox/src/main.rs"
+file = "crates/thunderbox/src/lib.rs"
 find = "Event::Mouse(_) if *dialog == Dialog::Open => {}"
 replace = "Event::Mouse(_) if false => {}"
 
 [[mutant]]
 rule = "the variable THUNDERBOX_NO_MOUSE turns the capture off"
-file = "crates/thunderbox/src/main.rs"
+file = "crates/thunderbox/src/lib.rs"
 find = "!no_mouse && !variable(NO_MOUSE_VARIABLE).is_some_and(|value| store_file::turns_off(&value))"
 replace = "!no_mouse && variable(NO_MOUSE_VARIABLE).is_none_or(|_| true)"
 
 [[mutant]]
 rule = "the option --no-mouse turns the capture off"
-file = "crates/thunderbox/src/main.rs"
+file = "crates/thunderbox/src/lib.rs"
 find = "!no_mouse && !variable(NO_MOUSE_VARIABLE)"
 replace = "!variable(NO_MOUSE_VARIABLE)"
 
 [[mutant]]
 rule = "the program translates the key PageUp"
-file = "crates/thunderbox/src/main.rs"
+file = "crates/thunderbox/src/lib.rs"
 find = "KeyCode::PageUp => Key::PageUp,"
 replace = "KeyCode::PageUp => Key::Other,"

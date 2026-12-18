@@ -199,19 +199,19 @@ replace = "if false {"
 
 [[mutant]]
 rule = "the status row adds the hint of the sort"
-file = "crates/thunderbox/src/main.rs"
+file = "crates/thunderbox/src/lib.rs"
 find = "let text = with_sort_key(text, facts.sorts, width);"
 replace = "let text = with_sort_key(text, false, width);"
 
 [[mutant]]
 rule = "the hint of the full screen follows the hint of the sort"
-file = "crates/thunderbox/src/main.rs"
+file = "crates/thunderbox/src/lib.rs"
 find = "        format!(\"{KEYS}  {SORT_KEY}\"),\n        format!(\"{KEYS}  {ROW_KEY}  {SORT_KEY}\"),\n"
 replace = ""
 
 [[mutant]]
 rule = "the program asks the view whether the selected panel sorts"
-file = "crates/thunderbox/src/main.rs"
+file = "crates/thunderbox/src/lib.rs"
 find = "sorts: view.selection_sorts(dashboard, snapshot),"
 replace = "sorts: false,"
 expect = "missed"

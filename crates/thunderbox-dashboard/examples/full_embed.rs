@@ -164,7 +164,7 @@ const WAKE: Duration = Duration::from_millis(100);
 
 /// The row of the keys while the screen shows every panel.
 ///
-/// This text is a copy of `KEYS` of `crates/thunderbox/src/main.rs`, character
+/// This text is a copy of `KEYS` of `crates/thunderbox/src/lib.rs`, character
 /// for character. In this state the keys `q` and `Esc` stop the example at
 /// once, so the hint `q/esc quit` is true here as well.
 const KEYS: &str =
@@ -173,7 +173,7 @@ const KEYS: &str =
 /// The row of the keys while one panel fills the whole area of thunderbox.
 ///
 /// This text is a copy of the list that `full_screen_keys` of
-/// `crates/thunderbox/src/main.rs` builds, character for character. In this
+/// `crates/thunderbox/src/lib.rs` builds, character for character. In this
 /// state the key `Esc` shows every panel again, and only the key `q` stops the
 /// example. The row therefore starts with `esc back`, as the row of the
 /// program `thunderbox` does.
@@ -249,7 +249,7 @@ impl Facts<'_> {
 /// both sequences.
 ///
 /// A program that embeds the dashboard copies this type. It is a copy of
-/// `SynchronizedUpdate` in `crates/thunderbox/src/main.rs`. The libraries hold
+/// `SynchronizedUpdate` in `crates/thunderbox/src/lib.rs`. The libraries hold
 /// no code that controls a terminal, so no library exports the type. Change
 /// both copies together. ADR 0101 in `docs/contributor/adr` records the
 /// decision.
