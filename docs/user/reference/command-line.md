@@ -26,6 +26,11 @@ runs:
 The examples of this page show `thunderbox`, and floc writes `floc` in each
 such place.
 
+The command `thunderbox` with no file draws this dashboard. Each panel title
+names the type of the panel and its query:
+
+![thunderbox with no file draws seven panels of six types over the data source testdata. Each panel title names the type of the panel and its query. The key Tab moves the cyan border from panel to panel.](../../media/built_in.gif)
+
 Both programs use the same folder of the store file and the same variables.
 [ADR 0203](../../contributor/adr/0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md) records the decision.
 
