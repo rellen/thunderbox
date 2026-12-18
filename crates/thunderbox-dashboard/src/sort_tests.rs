@@ -294,3 +294,56 @@ fn the_view_gives_the_list_sortable_to_the_panel_that_it_draws() {
     assert!(header.contains("memory"), "{header}");
     assert!(!header.contains("memor."), "{header}");
 }
+
+#[test]
+fn the_key_i_reverses_the_order_of_a_top_panel_and_the_view_draws_it() {
+    let mut view = on(1);
+    assert_eq!(press(&mut view, "i", &snapshot()), Consumed::Yes);
+    assert!(view.reversed(1));
+    assert_eq!(
+        names_in(&rows_of(&view, &snapshot()), true),
+        vec!["init", "shell", "editor", "cargo"],
+        "The smallest share comes first."
+    );
+    assert_eq!(press(&mut view, "I", &snapshot()), Consumed::Yes);
+    assert!(!view.reversed(1), "The key I does what the key i does.");
+    assert_eq!(
+        names_in(&rows_of(&view, &snapshot()), true),
+        vec!["cargo", "editor", "shell", "init"]
+    );
+}
+
+#[test]
+fn a_new_column_of_the_sort_starts_in_its_own_direction() {
+    let mut view = on(1);
+    press(&mut view, "i.", &snapshot());
+    assert_eq!(view.sort(1), Some("memory"));
+    assert!(!view.reversed(1));
+}
+
+#[test]
+fn the_key_i_does_nothing_on_a_table_panel_in_the_order_of_the_data() {
+    let mut view = on(0);
+    assert_eq!(press(&mut view, "i", &snapshot()), Consumed::Yes);
+    assert!(
+        !view.reversed(0),
+        "The order of the data has no reverse order."
+    );
+    press(&mut view, ".i", &snapshot());
+    assert_eq!(view.sort(0), Some("name"));
+    assert!(view.reversed(0), "A column of the table panel reverses.");
+    assert_eq!(
+        names_in(&rows_of(&view, &snapshot()), false),
+        vec!["shell", "init", "editor", "cargo"],
+        "The text goes from Z to A."
+    );
+}
+
+#[test]
+fn the_key_i_on_a_chart_or_on_a_panel_with_its_keys_off_does_nothing() {
+    for panel in [2, 3] {
+        let mut view = on(panel);
+        assert_eq!(press(&mut view, "i", &snapshot()), Consumed::No);
+        assert!(!view.reversed(panel));
+    }
+}

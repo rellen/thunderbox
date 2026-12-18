@@ -28,7 +28,7 @@ use ratatui_widgets::block::Block;
 use ratatui_widgets::table::{Cell, Row, Table};
 use thunderbox_core::{Field, Frame, Values};
 
-use crate::order::{SortKey, compare, key_of, largest_first};
+use crate::order::{SortKey, compare_in, key_of, largest_first};
 use crate::panel::clip;
 use crate::scroll::{RowPlace, first_row};
 use crate::sheet_panel::Selected;
@@ -465,7 +465,9 @@ impl Rows<'_> {
 ///
 /// The argument `sort` names the header of the column that a person chose with
 /// a key. The function then puts the rows of the sheet in order by that
-/// column, as the module `order` states. The default place is then the first
+/// column, as the module `order` states. The value `reversed = true` puts
+/// those rows in the reverse order (ADR 0202 in `docs/contributor/adr`). The
+/// order of the data has no reverse order. The default place is then the first
 /// `limit` rows of that order, and a place that a person chose holds its
 /// position in the order. A header that no column shows has no effect. ADR
 /// 0188 in `docs/contributor/adr` records the order.
@@ -480,6 +482,7 @@ impl Rows<'_> {
 pub(crate) fn collect(
     frames: &[Frame],
     sort: Option<&str>,
+    reversed: bool,
     place: RowPlace,
     options: &PanelOptions<'_>,
     theme: &Theme,
@@ -526,7 +529,7 @@ pub(crate) fn collect(
                 .collect();
             // `sort_by` is a stable sort, so two rows that hold the same value
             // keep the order of the data.
-            places.sort_by(|a, b| compare(&a.0, &b.0));
+            places.sort_by(|a, b| compare_in(&a.0, &b.0, reversed));
             // The view keeps its place by the position in the order (ADR
             // 0194 in docs/contributor/adr).
             let first = first_row(place, total, rows, false, None);
@@ -553,7 +556,8 @@ pub(crate) fn collect(
             flex: weight_of(&field.config),
             sorted: key == Some(index),
             sortable: true,
-            largest_first: largest_first(&field.values),
+            // The arrow of a reversed order points the other way.
+            largest_first: largest_first(&field.values) != (reversed && key == Some(index)),
         })
         .collect();
     let (above, data_order) = match &order {
@@ -1762,6 +1766,7 @@ mod tests {
             collect(
                 &[],
                 None,
+                false,
                 RowPlace::Follow,
                 &options,
                 &theme,
@@ -1775,6 +1780,7 @@ mod tests {
             collect(
                 &f,
                 None,
+                false,
                 RowPlace::Follow,
                 &options,
                 &theme,
@@ -1793,6 +1799,7 @@ mod tests {
         let sheet = collect(
             &f,
             None,
+            false,
             RowPlace::Follow,
             &options,
             &theme,
@@ -1815,6 +1822,7 @@ mod tests {
         let sheet = collect(
             &f,
             None,
+            false,
             RowPlace::Follow,
             &options,
             &theme,

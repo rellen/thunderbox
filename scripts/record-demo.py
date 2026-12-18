@@ -1060,7 +1060,8 @@ kind = "testdata"
 )
 
 # The dashboard of the scene `sort`. It holds the panel `processes` of the
-# built-in dashboard, with its thresholds, over the data source testdata. The
+# built-in dashboard, with its thresholds and its field `threshold_columns`,
+# over the data source testdata. The
 # data source answers the query `processes` with a list of invented processes,
 # so the scene shows no data of this machine. The panel puts the rows in the
 # lazy order of the column `lazy`, as the built-in dashboard does (ADR 0195),
@@ -1080,6 +1081,7 @@ kind = "testdata"
 title = "processes"
 kind = "top"
 sort = "lazy"
+threshold_columns = ["cpu"]
 grid = { x = 0, y = 0, w = 24, h = 14 }
 [[panel.threshold]]
 value = 60.0
@@ -1190,8 +1192,8 @@ expr = "sine"
 
 
 # The dashboard of the scene `lazy`. It holds the panel `processes` of the
-# built-in dashboard, with its thresholds, over the data source testdata. The
-# window ends at a fixed moment, so the list of the invented processes stands
+# built-in dashboard, with its thresholds and its field `threshold_columns`,
+# over the data source testdata. The window ends at a fixed moment, so the list of the invented processes stands
 # still. At that moment the first six rows of the lazy order are calm, so the
 # target of the lift is the low limit 10. The processes `indexer` and `player`
 # hold more than 10 percent now, so they move up to the top (ADR 0195). The
@@ -1212,6 +1214,7 @@ kind = "testdata"
 title = "processes"
 kind = "top"
 sort = "lazy"
+threshold_columns = ["cpu"]
 grid = { x = 0, y = 0, w = 24, h = 15 }
 [[panel.threshold]]
 value = 60.0
@@ -1748,19 +1751,20 @@ SCENES = {
         ],
     },
     # This scene gives thunderbox the option `--help`. The program writes the
-    # help text and stops. The help text holds 131 lines, and the row of the key
+    # help text and stops. The help text holds 134 lines, and the row of the key
     # `f` takes two rows of a terminal of 82 columns. The cursor then stands on
-    # one more row, so the terminal holds 133 rows. The help text holds 25 more
+    # one more row, so the terminal holds 136 rows. The help text holds 25 more
     # lines since the options of the store file of ADR 0185, 12 more lines
     # since the keys of the sort of ADR 0188, 8 more lines since the steps
     # of the keys - and + of ADR 0190, 28 more lines since the mouse and the
-    # keys of the page of ADR 0194, and 2 more lines since the lift of ADR 0195.
+    # keys of the page of ADR 0194, 2 more lines since the lift of ADR 0195,
+    # and 3 more lines since the key i of ADR 0202.
     "help": {
         "program": "target/debug/thunderbox",
         "args": ["--help"],
         "dashboard": stack_dashboard(None),
         "cols": 82,
-        "rows": 133,
+        "rows": 136,
         "steps": [
             (2.0, ""),  # The program stops by itself.
         ],
@@ -1908,11 +1912,13 @@ SCENES = {
         ],
     },
     # This scene records the keys of the sort on a top panel. The terminal
-    # holds 100 columns, so the status row holds the hint `,. sort` after the
-    # list of the keys. The hint `z full screen` needs 103 columns beside it.
+    # holds 100 columns, so the status row holds the hint `,.i sort` after the
+    # list of the keys. The hint `z full screen` needs 104 columns beside it.
     # The panel starts in the lazy order of the column `lazy`. The key `.`
-    # moves the order from `lazy` to `cputime` and then to `MemB`. The key `,`
-    # then moves it back to `cputime` and to `lazy`. The arrow beside each
+    # moves the order from `lazy` to `cputime` and then to `MemB`. The key `i`
+    # puts the smallest memory first, and the arrow of `MemB` turns to `▲`
+    # (ADR 0202 in docs/contributor/adr). The key `,` then moves the order back
+    # to `cputime` in its own direction, and to `lazy`. The arrow beside each
     # header shows the order, and no header moves.
     "sort": {
         "program": "target/debug/thunderbox",
@@ -1923,6 +1929,7 @@ SCENES = {
             (1.5, "\t"),  # Select the panel `processes`. The row names the keys.
             (1.5, "."),  # Put the rows in order by `cputime`.
             (1.5, "."),  # Put the rows in order by `MemB`.
+            (2.0, "i"),  # Put the smallest memory first.
             (2.0, ","),  # Put the rows in order by `cputime` again.
             (1.5, ","),  # Put the rows in the lazy order again.
             (2.0, "q"),  # Open the dialog that asks whether to stop the program.

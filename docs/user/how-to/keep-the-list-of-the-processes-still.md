@@ -89,6 +89,10 @@ rows go in order by the column `cpu`, which moves at each refresh. The guide
 [Sort the processes by memory](sort-the-processes-by-memory.md) states the keys
 of the sort.
 
+The key `i` reverses the lazy order, so the process with the smallest share
+over its life comes first. A reversed list moves no busy process up to the
+top, as in btop. Press `i` again for the lazy order with its lift.
+
 ## Pages for the facts and the reasons
 
 - [The top panel](../reference/panels/top.md#lift-of-the-lazy-order) states

@@ -311,3 +311,15 @@ fn the_view_draws_the_place_that_it_holds() {
     assert!(rows[7].contains("12 rows are below."), "{}", rows[7]);
     assert!(rows[2].contains("00:00:03"), "{}", rows[2]);
 }
+
+#[test]
+fn the_reverse_order_returns_the_rows_to_their_default_place() {
+    let dash = dashboard();
+    let snap = snapshot();
+    let mut view = drawn();
+    view.select(1);
+    assert_eq!(view.handle_key(Key::PageDown, &dash, &snap), Consumed::Yes);
+    assert_ne!(view.row_place(1), RowPlace::Follow);
+    assert_eq!(view.handle_key(Key::Char('i'), &dash, &snap), Consumed::Yes);
+    assert_eq!(view.row_place(1), RowPlace::Follow);
+}

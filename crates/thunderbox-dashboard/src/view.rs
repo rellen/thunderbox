@@ -1,6 +1,6 @@
 //! The part that draws a whole dashboard, and that reads a key.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ratatui_core::buffer::Buffer;
@@ -74,6 +74,9 @@ pub struct DashboardView {
     /// The map holds one header for each such panel, by its position. A
     /// panel that is not in the map keeps the order of the dashboard file.
     sorts: BTreeMap<usize, String>,
+    /// The position of each table panel and top panel whose rows stand in the
+    /// reverse order of their column (ADR 0202 in `docs/contributor/adr`).
+    reversed: BTreeSet<usize>,
     /// The place of the view of each table panel and top panel, by its
     /// position. A panel that is not in the map follows the data (ADR 0194 in
     /// `docs/contributor/adr`).
@@ -107,6 +110,7 @@ impl Default for DashboardView {
             groups: BTreeMap::new(),
             menu: None,
             sorts: BTreeMap::new(),
+            reversed: BTreeSet::new(),
             rows: BTreeMap::new(),
             drag: None,
             area: LastArea::default(),
@@ -266,6 +270,9 @@ impl DashboardView {
     pub fn set_sort(&mut self, panel: usize, column: Option<&str>) {
         if self.sort(panel) != column {
             self.rows.remove(&panel);
+            // A new column starts in its own direction (ADR 0202 in
+            // docs/contributor/adr).
+            self.reversed.remove(&panel);
         }
         match column {
             Some(column) => {
@@ -274,6 +281,35 @@ impl DashboardView {
             None => {
                 self.sorts.remove(&panel);
             }
+        }
+    }
+
+    /// Returns `true` while the rows of the panel at this position stand in
+    /// the reverse order of the column that gives the order.
+    ///
+    /// The key `i` sets and clears this state. A new column of the sort
+    /// clears it, so each column starts in its own direction. ADR 0202 in
+    /// `docs/contributor/adr` records the rules.
+    pub fn reversed(&self, panel: usize) -> bool {
+        self.reversed.contains(&panel)
+    }
+
+    /// Puts the rows of the panel at this position in the reverse order of
+    /// its column, or in the order of the column again.
+    ///
+    /// A table panel in the order of the data has no reverse order, so the
+    /// value then has no effect on the screen. A change returns the view of
+    /// the rows to [`RowPlace::Follow`], because a place in the old order
+    /// names no row of the new order. The view never writes the dashboard
+    /// file.
+    pub fn set_reversed(&mut self, panel: usize, reversed: bool) {
+        if self.reversed(panel) != reversed {
+            self.rows.remove(&panel);
+        }
+        if reversed {
+            self.reversed.insert(panel);
+        } else {
+            self.reversed.remove(&panel);
         }
     }
 
@@ -458,6 +494,10 @@ impl DashboardView {
     /// - `,` and `<` move the order of the rows to the sortable column at the
     ///   left, and `.` and `>` move it to the right. They act on a table panel
     ///   or a top panel whose keys of the sort are on;
+    /// - `i` and `I` put the rows of such a panel in the reverse order of its
+    ///   column. A second press gives the order of the column again. On a
+    ///   table panel in the order of the data, the key does nothing.
+    ///   ADR 0202 in `docs/contributor/adr` records the rules;
     /// - `PgUp` and `PgDn` move the rows of a table panel or a top panel by
     ///   one page. `Home` shows its first rows, and `End` shows its last rows;
     /// - every key while the menu of the groups is open.
@@ -546,6 +586,23 @@ impl DashboardView {
                 return Consumed::No;
             }
             self.sort_key(step, dashboard, snapshot);
+            return Consumed::Yes;
+        }
+        if matches!(key, Key::Char('i' | 'I')) {
+            if !self.selection_sorts(dashboard, snapshot) {
+                return Consumed::No;
+            }
+            let index = self.key_panel(snapshot);
+            // A top panel always has a column of the sort. A table panel has
+            // one only after a key of the sort chose it. The order of the data
+            // has no reverse order (ADR 0202 in docs/contributor/adr).
+            let has_column = dashboard
+                .panels
+                .get(index)
+                .is_some_and(|panel| panel.kind == PanelKind::Top || self.sort(index).is_some());
+            if has_column {
+                self.set_reversed(index, !self.reversed(index));
+            }
             return Consumed::Yes;
         }
         let scroll = match key {
@@ -965,8 +1022,9 @@ impl DashboardView {
         index: usize,
         data: PanelData<'p>,
     ) -> TablePanel<'p> {
-        let mut table =
-            TablePanel::new(&panel.title, data, &self.theme).row_place(self.row_place(index));
+        let mut table = TablePanel::new(&panel.title, data, &self.theme)
+            .row_place(self.row_place(index))
+            .reverse(self.reversed(index));
         // A key of the sort chose this column (ADR 0188 in
         // docs/contributor/adr).
         if let Some(column) = self.sort(index) {
@@ -980,8 +1038,10 @@ impl DashboardView {
     /// The panel takes the column of the dashboard, the order of the sort,
     /// and the place of the view that the person chose.
     fn top_of<'p>(&'p self, panel: &'p Panel, index: usize, data: PanelData<'p>) -> TopPanel<'p> {
-        let mut top =
-            TopPanel::new(&panel.title, data, &self.theme).row_place(self.row_place(index));
+        let mut top = TopPanel::new(&panel.title, data, &self.theme)
+            .row_place(self.row_place(index))
+            .reverse(self.reversed(index))
+            .threshold_columns(&panel.threshold_columns);
         if let Some(column) = panel.sort.as_deref() {
             top = top.sort_by(column);
         }

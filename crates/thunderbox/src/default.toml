@@ -282,11 +282,14 @@ below = true
 # the share since the sample before, and a process with a large share there
 # moves up to the top. The panel states no field lift, so it takes the limits
 # of btop: lift = { high = 30, low = 10 }. The thresholds below colour the
-# column lazy. ADR 0195 in docs/contributor/adr records the decision.
+# column lazy of the field sort. The field threshold_columns gives them to the
+# column cpu too, so both columns keep their colours whichever column sorts.
+# ADR 0195 in docs/contributor/adr records the decision.
 [[panel]]
 title = "processes"
 kind = "top"
 sort = "lazy"
+threshold_columns = ["cpu"]
 grid = { x = 0, y = 13, w = 24, h = 6 }
 [[panel.threshold]]
 value = 60.0

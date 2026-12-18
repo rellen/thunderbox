@@ -603,6 +603,11 @@ fn the_panel_of_the_processes_takes_the_lazy_order_with_the_limits_of_btop() {
         .expect("The default dashboard must hold the processes.");
     assert_eq!(panel.sort.as_deref(), Some("lazy"));
     assert_eq!(panel.lift, None);
+    assert_eq!(
+        panel.threshold_columns,
+        vec!["cpu".to_string()],
+        "The thresholds colour the column cpu too."
+    );
 }
 
 /// The grid `core charts` joins the load and the temperature of each core. It
