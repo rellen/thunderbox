@@ -249,6 +249,32 @@ fn a_held_top_panel_keeps_its_position_in_the_order() {
 }
 
 #[test]
+fn a_held_sorted_table_panel_keeps_its_position_in_the_order() {
+    let theme = Theme::default();
+    let f = samples(0, 20);
+    // The order of the column `second` puts 19 first. A sorted order holds
+    // the position alone, so the panel ignores the time of the place.
+    let p = TablePanel::new("samples", PanelData::Frames(&f), &theme)
+        .choose_sort("second")
+        .row_place(RowPlace::Held {
+            first: 2,
+            time: Some(0),
+        });
+    let buf = render(&p, 40, 9);
+    assert_eq!(seconds(&buf), vec![17, 16, 15, 14, 13, 12]);
+    assert!(
+        line(&buf, 0).contains("2 rows are above."),
+        "{}",
+        line(&buf, 0)
+    );
+    assert!(
+        line(&buf, 8).contains("12 rows are below."),
+        "{}",
+        line(&buf, 8)
+    );
+}
+
+#[test]
 fn a_place_past_the_end_shows_the_last_page() {
     let theme = Theme::default();
     let f = processes(12);

@@ -159,6 +159,17 @@ fn the_buttons_of_the_bar_move_one_row() {
     assert_eq!(view.selected(), 0, "The click also selects the panel.");
     assert_eq!(view.row_place(0), table_at(14));
     assert_eq!(
+        mouse(&mut view, MouseKind::Press, TABLE_BAR, 1),
+        Consumed::Yes
+    );
+    assert_eq!(view.row_place(0), table_at(13));
+    // One row down from 13 is 14, and one page down would reach the end.
+    assert_eq!(
+        mouse(&mut view, MouseKind::Press, TABLE_BAR, 6),
+        Consumed::Yes
+    );
+    assert_eq!(view.row_place(0), table_at(14));
+    assert_eq!(
         mouse(&mut view, MouseKind::Press, TABLE_BAR, 6),
         Consumed::Yes
     );

@@ -520,3 +520,25 @@ grid = {{ x = 0, y = 6, w = 24, h = 6 }}
         "The test needs a sum whose labels are wider than the labels of the group."
     );
 }
+
+#[test]
+fn the_mouse_does_nothing_while_the_menu_is_open() {
+    let mut view = on_groups();
+    let snapshot = snapshot();
+    rows_of(&view, &dashboard(), &snapshot);
+    press(&mut view, &[Key::Enter], &snapshot);
+    assert!(view.menu_is_open());
+    let click = Mouse {
+        kind: MouseKind::Press,
+        column: 10,
+        row: 2,
+    };
+    assert_eq!(
+        view.handle_mouse(click, &dashboard(), &snapshot),
+        Consumed::No,
+        "A click on the chart cpu must not select it while the menu is open \
+         (ADR 0194 in docs/contributor/adr)."
+    );
+    assert_eq!(view.selected(), 1);
+    assert!(view.menu_is_open());
+}

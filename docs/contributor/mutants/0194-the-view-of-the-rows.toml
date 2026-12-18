@@ -118,6 +118,8 @@ rule = "the wheel over a panel of another kind does nothing"
 file = "crates/thunderbox-dashboard/src/mouse.rs"
 find = "Some((index, place)) if dashboard.panels.get(index).is_some_and(scrolls) => {"
 replace = "Some((index, place)) => {"
+expect = "missed"
+reason = "The method scroll also returns false for a panel of another kind, because place_after exists only on a table panel and a top panel. The guard therefore changes no result, and the test the_wheel_over_another_panel_does_nothing holds the rule through scroll."
 
 [[mutant]]
 rule = "a click on a panel selects it"
