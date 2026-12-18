@@ -862,6 +862,33 @@ mod tests {
     }
 
     #[test]
+    fn the_panel_draws_more_series_than_rows_side_by_side_with_no_note() {
+        let theme = Theme::default();
+        let three = frames(&[("aa", 10.0), ("bb", 20.0), ("cc", 30.0)]);
+        let four = frames(&[("aa", 10.0), ("bb", 20.0), ("cc", 30.0), ("dd", 40.0)]);
+        // The first panel holds 1 row inside its border, and the second panel
+        // holds 2 rows. Each panel holds more series than rows, and each area
+        // is wide enough for the meters side by side. The bar of each meter
+        // stands on the last row inside the border.
+        for (data, count, w, h) in [(&three, 3, 42, 3), (&four, 4, 50, 4)] {
+            let p = GaugePanel::new("Load", PanelData::Frames(data), &theme).options(percent());
+            let buf = render(&p, w, h);
+            let line = row(&buf, h - 2);
+            for part in ["10%", "20%", "30%", "40%"].iter().take(count) {
+                assert!(
+                    line.contains(part),
+                    "One row must hold the bar of every meter. {w} {h} {line}"
+                );
+            }
+            let out = text(&buf);
+            assert!(
+                !out.contains('+') && !out.contains("fit"),
+                "The panel drops no series, so it must draw no note. {w} {h} {out}"
+            );
+        }
+    }
+
+    #[test]
     fn the_panel_draws_an_empty_bar_for_a_value_below_the_smallest_bound() {
         let f = frames(&[("usage", -50.0)]);
         let theme = Theme::default();
