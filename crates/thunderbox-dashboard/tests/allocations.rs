@@ -40,7 +40,7 @@ const APP_BUDGET: u64 = 8_150;
 const APP_LARGE_BUDGET: u64 = 15_178;
 
 /// The budget of the dashboard that holds a panel of each kind.
-const EVERY_KIND_BUDGET: u64 = 3_539;
+const EVERY_KIND_BUDGET: u64 = 3_545;
 
 thread_local! {
     /// `true` while this thread draws a frame that a test counts.

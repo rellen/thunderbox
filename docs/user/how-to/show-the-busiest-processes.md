@@ -38,7 +38,8 @@ of this machine, and the busiest process comes first.
    ```
 
 The panel shows one row for each process. The column `cpu` gives the order, and
-a share of 85 or more is red. The bottom border counts the rows that do not fit.
+a share of 85 or more is red. The bottom border counts the rows below the view,
+and the wheel over the panel shows them.
 The columns stay where they are when the list refreshes. The width of a column
 never depends on its text.
 

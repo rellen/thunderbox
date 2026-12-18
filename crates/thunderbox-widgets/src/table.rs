@@ -30,6 +30,7 @@ use thunderbox_core::{Field, Frame, Values};
 
 use crate::order::{SortKey, compare, key_of, largest_first};
 use crate::panel::clip;
+use crate::scroll::{RowPlace, first_row};
 use crate::sheet_panel::Selected;
 use crate::smallchart::bounds_of;
 use crate::{ClockZone, MISSING, NumberFormat, PanelOptions, Theme};
@@ -457,21 +458,29 @@ impl Rows<'_> {
 /// the row that it holds. The other columns of that frame describe the same
 /// rows, so the column must not move.
 ///
-/// The `limit` argument states how many rows the panel can show. With no
-/// `sort`, the function builds the last `limit` rows only, and it keeps them in
-/// the order of the data. It drops the oldest rows and counts none of them.
+/// The `limit` argument states how many rows the panel can show. The argument
+/// `place` states where the view stands. With no `sort`, the default place
+/// is the last `limit` rows, in the order of the data. A place that a person
+/// chose holds the time of its first row, as [`anchor_times`] states.
 ///
 /// The argument `sort` names the header of the column that a person chose with
 /// a key. The function then puts the rows of the sheet in order by that
-/// column, as the module `order` states. It builds the first `limit` rows of
-/// that order, and it counts the rest. A header that no column shows has no
-/// effect. ADR 0188 in `docs/contributor/adr` records the rule.
+/// column, as the module `order` states. The default place is then the first
+/// `limit` rows of that order, and a place that a person chose holds its
+/// position in the order. A header that no column shows has no effect. ADR
+/// 0188 in `docs/contributor/adr` records the order.
+///
+/// The function builds the rows of the view only, and it counts the rows
+/// above and below the view. ADR 0194 in `docs/contributor/adr` records the
+/// place and the counts.
 ///
 /// The function returns `None` when the frames hold no column, or when every
 /// column holds no row. The panel then reports that it holds no data.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn collect(
     frames: &[Frame],
     sort: Option<&str>,
+    place: RowPlace,
     options: &PanelOptions<'_>,
     theme: &Theme,
     limit: usize,
@@ -503,7 +512,7 @@ pub(crate) fn collect(
     let key_field = key.and_then(|k| fields().nth(k));
 
     let order = match key_field {
-        None => Rows::Data(total - rows),
+        None => Rows::Data(first_row(place, total, rows, true, anchor_times(frames))),
         Some((field, offset, _)) => {
             let direction = largest_first(&field.values);
             let mut places: Vec<(SortKey<'_>, usize)> = (0..total)
@@ -518,7 +527,11 @@ pub(crate) fn collect(
             // `sort_by` is a stable sort, so two rows that hold the same value
             // keep the order of the data.
             places.sort_by(|a, b| compare(&a.0, &b.0));
-            places.truncate(rows);
+            // The view keeps its place by the position in the order (ADR
+            // 0194 in docs/contributor/adr).
+            let first = first_row(place, total, rows, false, None);
+            places.truncate(first + rows);
+            places.drain(..first);
             Rows::Sorted(places)
         }
     };
@@ -543,14 +556,36 @@ pub(crate) fn collect(
             largest_first: largest_first(&field.values),
         })
         .collect();
-    let dropped = match order {
-        Rows::Data(_) => 0,
-        Rows::Sorted(_) => total - rows,
+    let (above, data_order) = match &order {
+        Rows::Data(first) => (*first, true),
+        Rows::Sorted(_) => (first_row(place, total, rows, false, None), false),
     };
     Some(Selected {
         sheet: Sheet { columns, rows },
-        dropped,
+        above,
+        below: total - above - rows,
+        data_order,
     })
+}
+
+/// Returns the time of each row of a table panel in the order of the data.
+///
+/// The function reads the first time column of the first frame that holds
+/// every row. That frame starts at the first row of the sheet. The time at a
+/// position is therefore the time of the row of the sheet at that position. The
+/// function returns `None` when no such frame holds a time column of every
+/// row. A table panel then holds its place by the position of the row (ADR
+/// 0194 in docs/contributor/adr).
+pub(crate) fn anchor_times(frames: &[Frame]) -> Option<&[i64]> {
+    let total = frames.iter().map(Frame::len).max()?;
+    frames
+        .iter()
+        .filter(|frame| frame.len() == total)
+        .flat_map(|frame| frame.fields.iter())
+        .find_map(|field| match &field.values {
+            Values::Time(times) if times.len() == total => Some(times.as_slice()),
+            _ => None,
+        })
 }
 
 /// Returns the width of each column that shares `room` cells, in the ratio of
@@ -706,8 +741,10 @@ fn number_cell(
 pub(crate) enum Counted {
     /// A column that the panel dropped at the right.
     Column,
-    /// A row that the panel dropped at the bottom.
-    Row,
+    /// A row above the view of a table panel or a top panel.
+    Above,
+    /// A row below the view of a table panel or a top panel.
+    Below,
     /// A cell of the grid panel, which holds one row of small parts.
     Cell,
     /// A chart of the strip panel, which holds a header row and a plot.
@@ -715,32 +752,47 @@ pub(crate) enum Counted {
 }
 
 /// Returns the text of a note that states how many columns, rows, cells, or
-/// charts the panel dropped.
+/// charts the panel does not show.
 ///
 /// The table panel and the top panel draw a note about a column at the right
-/// of the header row. The top panel draws a note about a row at the right of
-/// the bottom border. The grid panel draws a note about a cell in the last row
-/// of its area. The strip panel draws a note about a chart at the right of the
-/// bottom border. A reader then knows that the panel holds more. The
-/// function returns a short form for a narrow panel. It returns an empty text
-/// for a panel that has no room for the note.
+/// of the header row. They draw the count of the rows above the view at the
+/// right of the top border. They draw the count of the rows below the view at
+/// the right of the bottom border. The grid panel draws a note about a cell in
+/// the last row of its area. The strip panel draws a note about a chart at the
+/// right of the bottom border. A reader then knows that the panel holds more.
+///
+/// The function returns the complete sentence when it fits the width. It
+/// returns a short form for a narrow panel: `+N` for a column, a cell, or a
+/// chart, `↑N` for the rows above the view, and `↓N` for the rows below it. It
+/// cuts the short form when that form does not fit either. It returns an empty
+/// text for a panel that has no room for the note. ADR 0194 in
+/// `docs/contributor/adr` records the counts of the rows.
 pub(crate) fn dropped_text(dropped: usize, width: usize, counted: Counted) -> String {
     let (one, many) = match counted {
         Counted::Column => ("column", "columns"),
-        Counted::Row => ("row", "rows"),
+        Counted::Above | Counted::Below => ("row", "rows"),
         Counted::Cell => ("cell", "cells"),
         Counted::Chart => ("chart", "charts"),
     };
-    let long = if dropped == 1 {
-        format!("1 {one} does not fit.")
-    } else {
-        format!("{dropped} {many} do not fit.")
+    let (long, mark) = match (counted, dropped == 1) {
+        (Counted::Above, true) => ("1 row is above.".to_string(), UP_MARK),
+        (Counted::Above, false) => (format!("{dropped} {many} are above."), UP_MARK),
+        (Counted::Below, true) => ("1 row is below.".to_string(), DOWN_MARK),
+        (Counted::Below, false) => (format!("{dropped} {many} are below."), DOWN_MARK),
+        (_, true) => (format!("1 {one} does not fit."), "+"),
+        (_, false) => (format!("{dropped} {many} do not fit."), "+"),
     };
     if display_width(&long) <= width {
         return long;
     }
-    clip_cells(&format!("+{dropped}"), width)
+    clip_cells(&format!("{mark}{dropped}"), width)
 }
+
+/// The mark of the short form of the count of the rows above the view.
+const UP_MARK: &str = "\u{2191}";
+
+/// The mark of the short form of the count of the rows below the view.
+const DOWN_MARK: &str = "\u{2193}";
 
 /// Returns the number of cells that the columns need at the least.
 ///
@@ -1706,9 +1758,31 @@ mod tests {
     fn collect_returns_none_for_frames_that_hold_no_row() {
         let theme = Theme::default();
         let options = PanelOptions::default();
-        assert!(collect(&[], None, &options, &theme, 10, ClockZone::Utc).is_none());
+        assert!(
+            collect(
+                &[],
+                None,
+                RowPlace::Follow,
+                &options,
+                &theme,
+                10,
+                ClockZone::Utc
+            )
+            .is_none()
+        );
         let f = vec![Frame::new(vec![Field::f64("x", vec![])])];
-        assert!(collect(&f, None, &options, &theme, 10, ClockZone::Utc).is_none());
+        assert!(
+            collect(
+                &f,
+                None,
+                RowPlace::Follow,
+                &options,
+                &theme,
+                10,
+                ClockZone::Utc
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -1716,9 +1790,17 @@ mod tests {
         let theme = Theme::default();
         let options = PanelOptions::default();
         let f = frames(vec![Some(1.0), Some(2.0), Some(3.0)]);
-        let sheet = collect(&f, None, &options, &theme, 2, ClockZone::Utc)
-            .expect("The frames hold rows.")
-            .sheet;
+        let sheet = collect(
+            &f,
+            None,
+            RowPlace::Follow,
+            &options,
+            &theme,
+            2,
+            ClockZone::Utc,
+        )
+        .expect("The frames hold rows.")
+        .sheet;
         assert_eq!(sheet.rows, 2);
         assert_eq!(sheet.columns.len(), 2);
         assert_eq!(sheet.columns[1].entries[0].text, "2");
@@ -1730,9 +1812,17 @@ mod tests {
         let theme = Theme::default();
         let options = PanelOptions::default();
         let f = frames(vec![Some(1.0)]);
-        let sheet = collect(&f, None, &options, &theme, 0, ClockZone::Utc)
-            .expect("The frames hold rows.")
-            .sheet;
+        let sheet = collect(
+            &f,
+            None,
+            RowPlace::Follow,
+            &options,
+            &theme,
+            0,
+            ClockZone::Utc,
+        )
+        .expect("The frames hold rows.")
+        .sheet;
         assert_eq!(sheet.rows, 0);
         assert_eq!(sheet.columns[0].entries.len(), 0);
     }

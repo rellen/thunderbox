@@ -159,7 +159,7 @@ records govern that way:
 | the jobs of one set | [0030](adr/0030-a-set-of-queries-holds-one-job-for-each-panel.md), [0045](adr/0045-the-panels-of-one-set-of-queries-run-at-the-same-time.md) |
 | the tests of that way | [0032](adr/0032-each-rule-of-the-path-of-an-area-holds-a-test.md) |
 | the input unit of a target | [0098](adr/0098-a-target-can-state-an-input-unit.md), [0099](adr/0099-a-target-can-state-an-input-unit-of-bits.md) |
-| the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md), [0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md), [0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md), [0176](adr/0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md), [0196](adr/0196-the-loop-reads-the-size-of-the-terminal-one-time-and-takes-each-later-size-from-a-resize-event.md) |
+| the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md), [0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md), [0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md), [0176](adr/0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md), [0194](adr/0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md), [0196](adr/0196-the-loop-reads-the-size-of-the-terminal-one-time-and-takes-each-later-size-from-a-resize-event.md) |
 | the clock of the refreshes | [0114](adr/0114-a-refresh-follows-a-fixed-clock.md), [0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md) |
 
 ### 5.1 Facts of a frame
@@ -367,7 +367,7 @@ it. The test counts three frames:
 |---|---|---|---|---|
 | the scene `app` on 110 by 32 cells | 110 by 30 cells | 8,150 | 1,764,053 | 1,764,125 |
 | the scene `app` on 200 by 60 cells | 200 by 58 cells | 15,178 | 4,568,711 | 4,568,783 |
-| a panel of each kind on 110 by 32 cells | 110 by 30 cells | 3,539 | 631,325 | 634,565 |
+| a panel of each kind on 110 by 32 cells | 110 by 30 cells | 3,545 | 631,325, before ADR 0194 | 634,565, before ADR 0194 |
 
 The method of the test:
 
@@ -414,6 +414,13 @@ to 8,141, 15,162, and 3,527
 That column then became a column of numbers with the unit `duration`, and the
 three counts rose to 8,150, 15,178, and 3,539
 ([ADR 0189](adr/0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md)).
+The count of the rows above the view of a table panel then raised the third
+count to 3,545. The two counts of the scene `app` stayed the same
+([ADR 0194](adr/0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md)). The bytes of the third frame of the table come from the
+commit before that change. A probe of ADR 0194 counted the new size of each
+`realloc`, so its bytes differ from the bytes of the table. With release
+1.100.1, the probe measured 631,784 bytes before the change and 631,883 bytes
+after it.
 
 Each frame lies between the start and the end of a synchronized update. This
 is a mode of a terminal. The sequence `ESC [?2026h` starts it, and
@@ -1423,7 +1430,8 @@ each group:
 | the full screen | `full_screen_key` | [0139](adr/0139-a-key-shows-the-selected-panel-on-the-whole-screen.md) |
 
 `DashboardView::handle_key` consumes `Tab`, `BackTab`, and `m`, because those
-keys change the view alone. On the full screen, `full_screen_key` takes `Tab`
+keys change the view alone. It also consumes `PgUp`, `PgDn`, `Home`, and `End`
+on a table panel or a top panel, because they move the rows of the view alone. On the full screen, `full_screen_key` takes `Tab`
 and `BackTab` first, because each one changes the panel that the runtime asks
 about.
 
@@ -1466,6 +1474,43 @@ target at each refresh, so a key starts no set of queries. The settings of a
 top panel stay with the column that `sort` names. `with_sort_key` of `main.rs`
 adds the hint `,. sort` to the status row
 ([ADR 0188](adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)).
+
+The view also owns the place of the rows of each table panel and top panel.
+`RowPlace` of `scroll.rs` in `thunderbox-widgets` is that place. `Follow` is
+the default place. `Held` holds the position of the first row. For a table
+panel in the order of the data, it also holds the time of that row. `DashboardView` keeps a held place
+of each panel in the map `rows`, and `render` passes it to
+`SheetPanel::row_place`. `collect` of `table.rs` and `rank` of `top.rs` read
+the place, and they return the counts of the rows above and below the view.
+`SheetPanel::render` writes the counts in the two borders, and the type `Bar`
+of `scroll.rs` draws the scroll bar in the right border.
+`SheetPanel::place_after` gives the place after one `Scroll`, and a move to the
+default place returns `Follow`. A new order of the sort removes the held place
+([ADR 0194](adr/0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md)).
+
+The view keeps the area of its last call of `render`. The keys of the page
+read the number of rows that a panel showed there.
+`DashboardView::handle_mouse` finds the panel under the pointer with
+`places_of_screen` of that area. `handle_mouse` takes a `Mouse`, a type of the
+crate, and not an event of crossterm, because the libraries depend on no
+terminal library. A click selects the panel, and a step of the wheel moves the
+rows of the panel under the pointer. `SheetPanel::bar_part` tells which part
+of the bar a click reaches. The method returns `Consumed::Yes` only when it
+changed the selection or a place. The loop therefore draws no frame for an
+event that changed nothing ([ADR 0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md)).
+
+The program captures the mouse at the start. `start_mouse` of `main.rs`
+writes `ESC [?1000h`, `ESC [?1002h`, and `ESC [?1006h`: the buttons, the drags
+with a button down, and the SGR form of the event. The program asks for no
+move with no button down, so the terminal sends no event for a plain move.
+`end_mouse` writes the three ends in the opposite order. The program calls it
+before `ratatui::restore` at each stop, and `end_mouse_on_panic` adds it to the
+panic hook. The option `--no-mouse` and the variable `THUNDERBOX_NO_MOUSE` turn
+the capture off. The example `full_embed` captures the mouse with the commands
+of crossterm, and it passes each event to `handle_mouse` in the same way.
+Those commands also ask for each plain move. `handle_mouse` returns
+`Consumed::No` for a move, so the example draws no frame for it
+([ADR 0194](adr/0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md)).
 
 The full screen is the state in which one panel fills the whole area of the
 panels. The runtime owns that state, as it owns the collapse, and each snapshot
@@ -1637,9 +1682,10 @@ documents of each feature that exists.
 | the grid of time of a chart, and the field `step` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#grid-of-time), [explanation](../user/explanation/why-each-panel-asks-for-its-own-points.md) | 0113, 0158 |
 | the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065, 0155 |
 | the field `bar` of a bar gauge panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [bar gauge panel](../user/reference/panels/bargauge.md), [how-to](../user/how-to/draw-thin-bars-with-space-between-them.md) | 0115 |
-| the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087, 0188 |
-| the top panel | [how-to](../user/how-to/show-the-busiest-processes.md), [reference](../user/reference/panels/top.md) | 0046, 0047, 0048, 0049, 0063, 0065, 0083, 0084, 0085, 0086, 0087, 0120, 0180, 0188, 0189 |
+| the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087, 0174, 0188, 0194 |
+| the top panel | [how-to](../user/how-to/show-the-busiest-processes.md), [reference](../user/reference/panels/top.md) | 0046, 0047, 0048, 0049, 0063, 0065, 0083, 0084, 0085, 0086, 0087, 0120, 0174, 0180, 0188, 0189, 0194 |
 | the keys `,`, `<`, `.`, and `>`, which put the rows of a table panel or a top panel in order by another column, the arrow beside the header, the field `sortable`, and the hint `,. sort` | [table panel](../user/reference/panels/table.md#keys-of-the-sort), [top panel](../user/reference/panels/top.md#keys-of-the-sort), [command line](../user/reference/command-line.md#rules-of-the-keys-of-the-sort), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/sort-the-processes-by-memory.md) | 0188 |
+| the scroll bar of a table panel and a top panel, the counts of the rows above and below the view, the wheel and the clicks of the mouse, the keys `PgUp`, `PgDn`, `Home`, and `End`, the option `--no-mouse`, and the method `DashboardView::handle_mouse` | [table panel](../user/reference/panels/table.md#rows-that-do-not-fit), [top panel](../user/reference/panels/top.md#rows-that-do-not-fit), [command line](../user/reference/command-line.md#mouse), [how-to](../user/how-to/see-every-row-of-a-table-panel-or-a-top-panel.md) | 0174, 0194 |
 | the field `left` of a table panel and a top panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-the-busiest-processes.md) | 0085 |
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |
 | the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107, 0155, 0158 |

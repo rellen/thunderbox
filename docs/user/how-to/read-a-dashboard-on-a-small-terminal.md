@@ -93,7 +93,8 @@ counts that part:
 - A stat panel, a gauge panel, or a bar gauge panel writes
   `2 series do not fit.` or, in a small space, `+2`.
 - A table panel or a top panel writes `+2` at the right of its header row.
-- A top panel also writes `74 rows do not fit.` in its bottom border.
+- A top panel also writes `74 rows are below.` in its bottom border, or `↓74`
+  in a small space. The wheel and the keys `PgUp` and `PgDn` show those rows.
 
 The status row also drops the list of the keys first when a sentence needs the
 room. A dashboard that reads this machine shows the footprint of the program at

@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0194](0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md) replaces the rule for the note of the hidden rows. |
 | Recorded | 2026-12-09 |
 | Source | The owner of the project asked "how could we make "the most recent..." and "processes" panels specialisations of a common tabular panel", and then wrote "do option 1 with item 1 as ADR 0174" on 2026-12-09. Option 1 was one widget in the code with two kinds in the dashboard file. Item 1 was the bottom title of the border for the note of the hidden rows. |
 | Code | `crates/thunderbox-widgets/src/sheet_panel.rs`, `crates/thunderbox-widgets/src/table.rs`, `crates/thunderbox-widgets/src/top.rs`, `crates/thunderbox-widgets/src/strip.rs`, `crates/thunderbox-dashboard/src/view.rs` |

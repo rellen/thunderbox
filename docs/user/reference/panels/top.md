@@ -71,8 +71,10 @@ each column holds one value for each row.
 - A line under the header marks the column that gives the order. The arrow
   `▼` beside the header marks a column that puts its largest value first, and
   the arrow `▲` marks a column of text.
-- The panel shows the first rows that fit. A note at the right of the bottom
-  border counts the rows that do not fit.
+- The panel shows the first rows that fit. The bottom border counts the rows
+  below the view. The wheel, the scroll bar, and the keys `PgUp`, `PgDn`,
+  `Home`, and `End` move the view, as the section
+  [Rows that do not fit](#rows-that-do-not-fit) states.
 
 The panel shows an error in place of the rows when no column shows the header
 that `sort` names. The error reads `No column shows the header "NAME".`
@@ -116,9 +118,42 @@ nothing.
 - The status row shows the hint `,. sort` while the selected panel takes the
   keys. The page [The command line](../command-line.md#status-row) states where
   the hint fits.
+- A new order returns the view to the first rows.
 
 [Architecture decision record 0188](../../../contributor/adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)
 records the keys.
+
+## Rows that do not fit
+
+A panel that holds more rows than it shows draws a scroll bar in its right
+border. The borders count the rows outside the view. The scroll bar, the
+counts, and the actions of the wheel and the keys are the same as on the
+[table panel](table.md#rows-that-do-not-fit):
+
+- The button `▲` stands at the top of the right border, and the button `▼`
+  stands at the bottom. The thumb `█` stands on the track `░` between them.
+- The top border counts the rows above the view: `1 row is above.`,
+  `N rows are above.`, or `↑N`. The bottom border counts the rows below the
+  view: `1 row is below.`, `N rows are below.`, or `↓N`.
+- A step of the wheel over the panel moves the view by 3 rows. A click on a
+  button moves it by one row, and a click on the track moves it by one page.
+- `PgUp` and `PgDn` move the view of the selected panel by one page. `Home`
+  shows the first rows, and `End` shows the last rows.
+
+The panel keeps the place of the view with these rules:
+
+- The default place is the first rows of the order. At the default place, the
+  view follows each new answer, so the largest values stay in the view.
+- A view that you moved keeps the position of its first row in the order. A
+  process that moves in the order can therefore leave the view, and another
+  process can take its row.
+- The key `Home`, or a move to the first rows with the wheel or the bar,
+  makes the view follow again.
+- A new order of the sort returns the view to the first rows.
+- The keys `0` and `r`, and a new size of the terminal, keep the place. A
+  smaller list moves the view up to the last page.
+
+[ADR 0194](../../../contributor/adr/0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md) records the rules.
 
 ## Configuration of the columns
 
@@ -242,9 +277,12 @@ also rejects a name of `sortable` that is empty.
 | `No column shows the header "NAME".` | No column shows the header that `sort` names. |
 | `no data` | Every frame holds no row. |
 | `—` | A cell holds a hole, a value that is not finite, or a number that does not fit. |
-| `1 row does not fit.` or `N rows do not fit.` | The panel shows fewer rows than the list holds, and the sentence fits the bottom border. |
+| `1 row is above.` or `N rows are above.` | The view stands below the first row, and the sentence fits the top border. |
+| `↑N` in the top border | The sentence about the rows above does not fit. `N` is the number of rows above the view. |
+| `1 row is below.` or `N rows are below.` | The view stands above the last row, and the sentence fits the bottom border. |
+| `↓N` in the bottom border | The sentence about the rows below does not fit. `N` is the number of rows below the view. |
 | `+N` in the header row | The panel drops columns at the right. `N` is the number of columns that the panel dropped. |
-| `+N` in the bottom border | The sentence about the rows does not fit. |
+| `▲`, `░`, `█`, and `▼` in the right border | The panel holds more rows than it shows. |
 | `▼` beside a header | The column puts its largest value first, and it gives the order. |
 | `▲` beside a header | The column puts its text in the order from A to Z, and it gives the order. |
 
@@ -255,7 +293,10 @@ writes every error.
 
 - A panel under 3 cells wide or under 3 cells high draws nothing. The renderer,
   which is the part of thunderbox that draws the panels, drops it.
-- A shorter panel shows fewer rows. It keeps the first rows of the order.
+- A shorter panel shows fewer rows. It keeps the first rows of the order. A
+  view that you moved keeps its first row.
+- A panel under 3 cells wide or under 4 cells high draws no scroll bar. Its
+  borders still count the rows outside the view.
 - A narrower panel drops the columns at the right first.
 - A panel that is too narrow for one column and its note draws the first
   column and no note. That column takes the whole width.
@@ -268,5 +309,10 @@ writes every error.
   states why a gradient and a threshold do not stand in one panel.
 - [Architecture decision record 0046](../../../contributor/adr/0046-a-top-list-is-a-kind-of-panel-of-its-own.md)
   states why this list is a kind of panel of its own.
+- [See every row of a table panel or a top panel](../../how-to/see-every-row-of-a-table-panel-or-a-top-panel.md)
+  moves the view with the wheel and the keys.
+- [Architecture decision record 0194](../../../contributor/adr/0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md)
+  states why the wheel moves the panel under the pointer, and how the view
+  keeps its place.
 - [The data source sysinfo](../data-sources/sysinfo.md#list-of-the-processes)
   states the columns of the query `processes`.

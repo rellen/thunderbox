@@ -281,9 +281,12 @@ fn each_kind_of_panel_draws_the_padding() {
         want,
         "a bar gauge panel"
     );
+    // The table panel shows its last rows, so its top border also counts the
+    // rows above the view (ADR 0194 in docs/contributor/adr). The count stands
+    // at the right, and the padding of the title stays as it is.
     assert_eq!(
         top(&draw(TablePanel::new(TITLE, data(), &theme))),
-        want,
+        "╭─╮CPU╭──────────────13 rows are above.╮",
         "a table panel"
     );
     assert_eq!(

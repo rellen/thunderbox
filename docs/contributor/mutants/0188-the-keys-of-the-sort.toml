@@ -4,6 +4,10 @@
 #     python3 scripts/mutate.py docs/contributor/mutants/0188-the-keys-of-the-sort.toml
 #
 # The file states no command, so the script runs `cargo nextest run --workspace`.
+#
+# ADR 0194 moved the code of two mutants: the count of a sorted table panel and
+# the order that the view passes to a table panel. Their texts follow the new
+# code.
 
 [[mutant]]
 rule = "a column of numbers puts the largest number first"
@@ -90,8 +94,8 @@ replace = "let key = sort.and_then(|_| None::<usize>);"
 [[mutant]]
 rule = "a sorted table panel counts the rows that do not fit"
 file = "crates/thunderbox-widgets/src/table.rs"
-find = "Rows::Sorted(_) => total - rows,"
-replace = "Rows::Sorted(_) => 0,"
+find = "Rows::Sorted(_) => (first_row(place, total, rows, false, None), false),"
+replace = "Rows::Sorted(_) => (total - rows, false),"
 
 [[mutant]]
 rule = "a sortable header keeps one cell for the arrow"
@@ -168,14 +172,12 @@ replace = """        let index = self.selected;
 [[mutant]]
 rule = "the view draws a table panel in the order that a key chose"
 file = "crates/thunderbox-dashboard/src/view.rs"
-find = """                if let Some(column) = self.sort(index) {
-                    table = table.choose_sort(column);
-                }
-                sheet(table"""
-replace = """                if let Some(column) = None::<&str> {
-                    table = table.choose_sort(column);
-                }
-                sheet(table"""
+find = """        if let Some(column) = self.sort(index) {
+            table = table.choose_sort(column);
+        }"""
+replace = """        if let Some(column) = None::<&str> {
+            table = table.choose_sort(column);
+        }"""
 
 [[mutant]]
 rule = "the view gives the list sortable to the panel that it draws"

@@ -26,6 +26,7 @@
 use thunderbox_core::{Field, Frame, Values};
 
 use crate::order::{SortKey, compare, key_of, largest_first as largest_value_first};
+use crate::scroll::{RowPlace, first_row};
 use crate::sheet_panel::Selected;
 use crate::table::{Column, Sheet, entry, missing_entry, plain, weight_of};
 use crate::{ClockZone, PanelOptions, Theme};
@@ -141,8 +142,11 @@ pub(crate) fn home_column(headers: &[Header], sort: Option<&str>) -> Result<Opti
 /// settings of the panel stay with the column of the dashboard. A `chosen`
 /// header that no column shows has no effect.
 ///
-/// The `limit` argument states how many rows the panel can show. The function
-/// builds the first `limit` rows only, and it counts the rest.
+/// The `limit` argument states how many rows the panel can show. The argument
+/// `place` states where the view stands in the order. The function builds the
+/// rows of the view only, and it counts the rows above and below the view. A
+/// place after the last page gives the last page. ADR 0194 in
+/// `docs/contributor/adr` records the rule.
 ///
 /// The function returns `Ok(None)` when the frames hold no row. The panel then
 /// reports that it holds no data. That check comes first, because a data
@@ -157,6 +161,7 @@ pub(crate) fn rank(
     frames: &[Frame],
     sort: Option<&str>,
     chosen: Option<&str>,
+    place: RowPlace,
     options: &PanelOptions<'_>,
     theme: &Theme,
     limit: usize,
@@ -191,6 +196,10 @@ pub(crate) fn rank(
     places.sort_by(|a, b| compare(&a.0, &b.0));
 
     let shown = total.min(limit);
+    // The view keeps its place by the position in the order, because the rows
+    // change order at each refresh (ADR 0194 in docs/contributor/adr).
+    let first = first_row(place, total, shown, false, None);
+    let view = &places[first..first + shown];
     // The scale, the short form, and the form in bits describe a count of
     // bytes, and a column of another unit ignores all three. They therefore
     // reach every column. The gradient and its range describe one column, as
@@ -216,7 +225,7 @@ pub(crate) fn rank(
             };
             Column {
                 header: header.text,
-                entries: places[..shown]
+                entries: view
                     .iter()
                     .map(|(_, frame, row)| match lookup[*frame][column] {
                         Some(field) => entry(field, *row, settings, theme, clock),
@@ -252,7 +261,9 @@ pub(crate) fn rank(
             columns,
             rows: shown,
         },
-        dropped: total - shown,
+        above: first,
+        below: total - first - shown,
+        data_order: false,
     }))
 }
 
@@ -515,7 +526,7 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_shows_the_first_rows_and_counts_the_rows_that_do_not_fit() {
+    fn the_panel_shows_the_first_rows_and_counts_the_rows_below_the_view() {
         let theme = Theme::default();
         let f = processes();
         let p = TopPanel::new("processes", PanelData::Frames(&f), &theme).sort_by("cpu");
@@ -523,8 +534,8 @@ mod tests {
         let buf = render(&p, 40, 5);
         assert_eq!(names_in_order(&buf), vec!["cargo", "editor"]);
         assert!(
-            line(&buf, 4).contains("2 rows do not fit."),
-            "The bottom border must count the rows that the panel dropped. {}",
+            line(&buf, 4).contains("2 rows are below."),
+            "The bottom border must count the rows below the view. {}",
             text(&buf)
         );
         assert!(
@@ -540,7 +551,7 @@ mod tests {
         let f = processes();
         let p = TopPanel::new("processes", PanelData::Frames(&f), &theme).sort_by("cpu");
         let buf = render(&p, 12, 5);
-        assert!(line(&buf, 4).contains("+2"), "{}", text(&buf));
+        assert!(line(&buf, 4).contains("\u{2193}2"), "{}", text(&buf));
     }
 
     /// Checks each cell of the bottom row of a panel that drops rows.
@@ -584,17 +595,17 @@ mod tests {
 
     #[test]
     fn the_note_stands_at_the_right_end_of_the_bottom_border_in_the_muted_style() {
-        check_the_note_cells(40, "2 rows do not fit.", false);
+        check_the_note_cells(40, "2 rows are below.", false);
     }
 
     #[test]
     fn the_short_note_stands_at_the_right_end_of_the_bottom_border_in_the_muted_style() {
-        check_the_note_cells(12, "+2", false);
+        check_the_note_cells(12, "\u{2193}2", false);
     }
 
     #[test]
     fn the_note_of_a_selected_panel_keeps_the_focused_border_around_it() {
-        check_the_note_cells(40, "2 rows do not fit.", true);
+        check_the_note_cells(40, "2 rows are below.", true);
     }
 
     #[test]
@@ -624,7 +635,7 @@ mod tests {
             text(&buf)
         );
         assert!(
-            line(&buf, 2).contains("4 rows do not fit."),
+            line(&buf, 2).contains("4 rows are below."),
             "{}",
             text(&buf)
         );
@@ -872,13 +883,14 @@ mod tests {
     }
 
     #[test]
-    fn rank_counts_the_rows_that_do_not_fit() {
+    fn rank_counts_the_rows_below_the_view() {
         let theme = Theme::default();
         let f = processes();
         let ranked = rank(
             &f,
             Some("cpu"),
             None,
+            RowPlace::Follow,
             &PanelOptions::default(),
             &theme,
             3,
@@ -887,7 +899,7 @@ mod tests {
         .expect("The data holds the column cpu.")
         .expect("The data holds rows.");
         assert_eq!(ranked.sheet.rows, 3);
-        assert_eq!(ranked.dropped, 1);
+        assert_eq!((ranked.above, ranked.below), (0, 1));
         assert!(
             ranked.sheet.columns.iter().all(|c| c.entries.len() == 3),
             "Each column holds one entry for each row that the panel shows."

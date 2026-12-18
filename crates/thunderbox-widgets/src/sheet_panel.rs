@@ -30,18 +30,40 @@ use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
 
 use crate::order::{RowOrder, SortStep, step_from};
-use crate::panel::{NO_DATA, frames_or_message, panel_block, render_message};
-use crate::table::{Counted, Sheet, collect, draw_sheet, dropped_text, headers_of};
+use crate::panel::{
+    NO_DATA, cells_of, frames_or_message, panel_block, render_message, title_padding_texts,
+};
+use crate::scroll::{Bar, BarPart, Extent, RowPlace, Scroll, place_after};
+use crate::table::{Counted, Sheet, anchor_times, collect, draw_sheet, dropped_text, headers_of};
 use crate::top::{columns_of, home_column, rank};
 use crate::{ClockZone, PanelData, PanelOptions, Theme, draws_a_panel};
+use thunderbox_core::Frame;
 
-/// The rows that a row rule selects, and the count of the rows that it drops.
+/// The rows that a row rule selects, and the count of the rows above and
+/// below the view.
 #[derive(Debug, Clone)]
 pub(crate) struct Selected {
-    /// The rows that fit.
+    /// The rows of the view.
     pub(crate) sheet: Sheet,
-    /// The count of the rows that do not fit.
-    pub(crate) dropped: usize,
+    /// The count of the rows above the view.
+    pub(crate) above: usize,
+    /// The count of the rows below the view.
+    pub(crate) below: usize,
+    /// `true` for a table panel in the order of the data. The default place
+    /// of its view is the last page, and a place that a person chose holds
+    /// the time of its first row.
+    pub(crate) data_order: bool,
+}
+
+impl Selected {
+    /// Returns the rows of the sheet and the place of the view.
+    fn extent(&self) -> Extent {
+        Extent {
+            total: self.above + self.sheet.rows + self.below,
+            shown: self.sheet.rows,
+            first: self.above,
+        }
+    }
 }
 
 /// The mark of the table panel. It is the type parameter of a [`SheetPanel`]
@@ -101,6 +123,8 @@ pub struct SheetPanel<'a, K> {
     focused: bool,
     /// The clock that writes each cell of a time column.
     clock: ClockZone<'a>,
+    /// The place of the view of the rows.
+    place: RowPlace,
     /// The mark of the row rule.
     kind: PhantomData<K>,
 }
@@ -162,6 +186,7 @@ impl<'a, K> SheetPanel<'a, K> {
             sortable: None,
             focused: false,
             clock: ClockZone::Utc,
+            place: RowPlace::Follow,
             kind: PhantomData,
         }
     }
@@ -303,6 +328,108 @@ impl<'a, K> SheetPanel<'a, K> {
         })
     }
 
+    /// Sets the place of the view of the rows.
+    ///
+    /// The default is [`RowPlace::Follow`]. The view of a table panel in the
+    /// order of the data then shows the last rows. Every other view shows
+    /// the first rows of its order. A panel that holds more rows than it shows
+    /// draws these parts:
+    ///
+    /// - a scroll bar in its right border;
+    /// - the count of the rows above the view in its top border;
+    /// - the count of the rows below the view in its bottom border.
+    ///
+    /// ADR 0194 in `docs/contributor/adr` records the rules.
+    pub fn row_place(mut self, place: RowPlace) -> Self {
+        self.place = place;
+        self
+    }
+
+    /// Returns the place of the view after one move, in a panel of this area.
+    ///
+    /// A move that reaches the default place returns [`RowPlace::Follow`], so
+    /// the view follows the data again. That place is the last page of a
+    /// table panel in the order of the data, and the first page of every
+    /// other order. A move that changes nothing returns the place that the
+    /// panel holds now. The method returns `None` when the panel draws no
+    /// rows: the data source has not answered, the answer is an error or
+    /// holds no row, or the area draws no panel.
+    pub fn place_after(&self, scroll: Scroll, area: Rect) -> Option<RowPlace> {
+        let (selected, frames) = self.view_in(area)?;
+        let extent = selected.extent();
+        if extent.total <= extent.shown || extent.shown == 0 {
+            return Some(RowPlace::Follow);
+        }
+        let times = if selected.data_order {
+            anchor_times(frames)
+        } else {
+            None
+        };
+        Some(place_after(
+            extent,
+            scroll,
+            Bar::of(area, extent),
+            selected.data_order,
+            times,
+        ))
+    }
+
+    /// Returns the part of the scroll bar under one cell of the screen.
+    ///
+    /// `area` is the area of the panel, and `column` and `row` name the cell.
+    /// The method returns `None` for a cell outside the bar, and for a panel
+    /// that draws no bar.
+    pub fn bar_part(&self, area: Rect, column: u16, row: u16) -> Option<BarPart> {
+        let (selected, _) = self.view_in(area)?;
+        Bar::of(area, selected.extent())?.part(column, row)
+    }
+
+    /// Returns the rows of the view in this area, and the frames.
+    ///
+    /// The method follows the rules of `render`, so a move of the view acts
+    /// on the rows that the screen shows.
+    fn view_in(&self, area: Rect) -> Option<(Selected, &'a [Frame])> {
+        if !draws_a_panel(area.as_size()) {
+            return None;
+        }
+        let PanelData::Frames(frames) = self.data else {
+            return None;
+        };
+        let inner = panel_block(self.title, self.theme, self.focused, area.width).inner(area);
+        let limit = usize::from(inner.height).saturating_sub(1);
+        Some((self.select(frames, limit).ok()??, frames))
+    }
+
+    /// Returns the rows that the row rule selects for `limit` rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns the text of an error when the top panel names a column of the
+    /// sort that no column shows.
+    fn select(&self, frames: &[Frame], limit: usize) -> Result<Option<Selected>, String> {
+        match self.rule {
+            Rule::Recent { chosen } => Ok(collect(
+                frames,
+                chosen,
+                self.place,
+                &self.options,
+                self.theme,
+                limit,
+                self.clock,
+            )),
+            Rule::Largest { sort, chosen } => rank(
+                frames,
+                sort,
+                chosen,
+                self.place,
+                &self.options,
+                self.theme,
+                limit,
+                self.clock,
+            ),
+        }
+    }
+
     /// Sets the clock that writes each cell of a time column.
     ///
     /// The default is [`ClockZone::Utc`]. A cell holds the form `HH:MM:SS`
@@ -385,53 +512,69 @@ impl<K> Widget for &SheetPanel<'_, K> {
         let inner = block.inner(area);
         // The header takes one row. The data takes every other row.
         let limit = usize::from(inner.height).saturating_sub(1);
-        let selected = match self.rule {
-            Rule::Recent { chosen } => {
-                collect(frames, chosen, &self.options, self.theme, limit, self.clock)
-            }
-            Rule::Largest { sort, chosen } => {
-                match rank(
-                    frames,
-                    sort,
-                    chosen,
-                    &self.options,
-                    self.theme,
-                    limit,
-                    self.clock,
-                ) {
-                    Ok(selected) => selected,
-                    Err(text) => {
-                        return render_message(block, &text, self.theme.error, area, buf);
-                    }
-                }
-            }
+        let selected = match self.select(frames, limit) {
+            Ok(selected) => selected,
+            Err(text) => return render_message(block, &text, self.theme.error, area, buf),
         };
-        let Some(Selected { mut sheet, dropped }) = selected else {
+        let Some(selected) = selected else {
             return render_message(block, NO_DATA, self.theme.muted, area, buf);
         };
+        let extent = selected.extent();
+        let Selected {
+            mut sheet,
+            above,
+            below,
+            ..
+        } = selected;
         sheet.keep_left(self.left);
         sheet.mark_sortable(self.sortable);
         if let Some(widths) = self.widths {
             sheet.fix_widths(widths);
         }
 
-        // The note sits at the right of the bottom border, as a bottom title.
-        // It leaves the two corners of the border as they are.
-        let block = if dropped > 0 {
-            let room = area.width.saturating_sub(2);
-            let note = dropped_text(dropped, usize::from(room), Counted::Row);
-            if note.is_empty() {
-                block
-            } else {
-                block.title_bottom(Line::from(Span::styled(note, self.theme.muted)).right_aligned())
+        // Each count sits at the right of its border, as a title. It leaves
+        // the two corners of the border as they are. ADR 0194 in
+        // docs/contributor/adr records the places.
+        let room = usize::from(area.width.saturating_sub(2));
+        let mut block = block;
+        if above > 0 {
+            // At least one cell of the border line stands between the title
+            // and the count. The count never takes a cell of the title.
+            let (left, right) = title_padding_texts(self.title, &self.theme.title_padding, room);
+            let title = cells_of(&left) + cells_of(self.title) + cells_of(&right);
+            let free = room.saturating_sub(title + 1);
+            let note = dropped_text(above, free, Counted::Above);
+            if !note.is_empty() {
+                block = block
+                    .title_top(Line::from(Span::styled(note, self.theme.muted)).right_aligned());
             }
-        } else {
-            block
-        };
+        }
+        if below > 0 {
+            let note = dropped_text(below, room, Counted::Below);
+            if !note.is_empty() {
+                block = block
+                    .title_bottom(Line::from(Span::styled(note, self.theme.muted)).right_aligned());
+            }
+        }
         draw_sheet(&sheet, block, self.theme, area, buf);
+
+        // The scroll bar stands over the right border, so the columns keep
+        // their cells when it comes and when it leaves.
+        if let Some(bar) = Bar::of(area, extent) {
+            let border = if self.focused {
+                self.theme.border_focused
+            } else {
+                self.theme.border
+            };
+            bar.render(border, buf);
+        }
     }
 }
 
 #[cfg(test)]
 #[path = "sort_tests.rs"]
 mod sort_tests;
+
+#[cfg(test)]
+#[path = "scroll_tests.rs"]
+mod scroll_tests;

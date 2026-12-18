@@ -51,6 +51,9 @@ own list of keys. The scenes are these:
                     Enter choose an interface.
     range_steps     A dashboard that states five steps. The keys - and +
                     move the width of the time range along them.
+    scroll          A table panel and a top panel that hold more rows than
+                    they show. The wheel, the buttons of the scroll bar, and
+                    the keys PgDn and End move their rows.
 
 A scene can also hold a dashboard of its own. The script writes that dashboard
 to a file, and it gives the path of that file to the program.
@@ -1084,6 +1087,63 @@ source = "machine"
 expr = "processes"
 """
 
+# The dashboard of the scene `scroll`. It is the dashboard of the how-to guide
+# `See every row of a table panel or a top panel`. The table panel at the left
+# shows the newest rows of the cores of testdata, and the top panel at the
+# right shows the first 7 of 12 invented processes. Each panel draws a scroll
+# bar in its right border, and it counts the rows above and below its view.
+# ADR 0194 in docs/contributor/adr records the rules.
+SCROLL_DASHBOARD = """
+title = "scroll"
+refresh = "1s"
+
+[time]
+from = "now-2m"
+to = "now"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "cores"
+kind = "table"
+unit = "percent"
+decimals = 1
+grid = { x = 0, y = 0, w = 12, h = 10 }
+
+[[panel.target]]
+source = "test"
+expr = "cpu.cores"
+legend = "core {{core}}"
+
+[[panel]]
+title = "processes"
+kind = "top"
+sort = "cpu"
+grid = { x = 12, y = 0, w = 12, h = 10 }
+
+[[panel.target]]
+source = "test"
+expr = "processes"
+"""
+
+
+def sgr_mouse(button, column, row, release=False):
+    """Returns the sequence of one event of the mouse in the SGR form.
+
+    The terminal sends this form after the program asks for the mode
+    `ESC [?1006h`. The column and the row count from 1. The button 0 is the
+    left button, and the button 64 is one step of the wheel up. A press ends
+    with `M`, and a release ends with `m`.
+    """
+    return f"\x1b[<{button};{column};{row}{'m' if release else 'M'}"
+
+
+def sgr_click(column, row):
+    """Returns a press and a release of the left button at one cell."""
+    return sgr_mouse(0, column, row) + sgr_mouse(0, column, row, release=True)
+
+
 # The dashboard of the scene `range_steps`. It is the dashboard of the how-to
 # guide `Choose the steps of the keys - and +`. The field `range_steps` states
 # five steps, and the time range starts at the step of 5 minutes. ADR 0190 in
@@ -1608,18 +1668,19 @@ SCENES = {
         ],
     },
     # This scene gives thunderbox the option `--help`. The program writes the
-    # help text and stops. The help text holds 101 lines, and the row of the key
+    # help text and stops. The help text holds 129 lines, and the row of the key
     # `f` takes two rows of a terminal of 82 columns. The cursor then stands on
-    # one more row, so the terminal holds 103 rows. The help text holds 25 more
+    # one more row, so the terminal holds 131 rows. The help text holds 25 more
     # lines since the options of the store file of ADR 0185, 12 more lines
-    # since the keys of the sort of ADR 0188, and 8 more lines since the steps
-    # of the keys - and + of ADR 0190.
+    # since the keys of the sort of ADR 0188, 8 more lines since the steps
+    # of the keys - and + of ADR 0190, and 28 more lines since the mouse and
+    # the keys of the page of ADR 0194.
     "help": {
         "program": "target/debug/thunderbox",
         "args": ["--help"],
         "dashboard": stack_dashboard(None),
         "cols": 82,
-        "rows": 103,
+        "rows": 131,
         "steps": [
             (2.0, ""),  # The program stops by itself.
         ],
@@ -1745,6 +1806,34 @@ SCENES = {
             (1.5, "."),  # Put the rows in order by `MemB`.
             (2.0, ","),  # Put the rows in order by `cputime` again.
             (1.5, ","),  # Put the rows in order by `cpu` again.
+            (2.0, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
+        ],
+    },
+    # This scene records the scroll bar of a table panel and of a top panel.
+    # The terminal holds 100 by 12 cells. The title bar takes the row 1, the
+    # panels take the rows 2 to 11, and the status row takes the row 12, in
+    # the rows of the terminal that count from 1. Each panel shows a header
+    # and 7 rows. The table panel takes the columns 1 to 50, and the top panel
+    # takes the columns 51 to 100. The button `▼` of the top panel stands in
+    # the column 100 and the row 10. ADR 0194 in docs/contributor/adr records
+    # the rules.
+    "scroll": {
+        "program": "target/debug/thunderbox",
+        "dashboard": SCROLL_DASHBOARD,
+        "cols": 100,
+        "rows": 12,
+        "steps": [
+            # Two steps of the wheel over the table panel move its rows up by
+            # 6. The top border counts the rows above, and the bottom border
+            # counts the 6 newer rows below.
+            (2.0, sgr_mouse(64, 20, 6) + sgr_mouse(64, 20, 6)),
+            # A click on the button `▼` of the top panel selects that panel,
+            # and it moves the rows down by one.
+            (2.0, sgr_click(100, 10)),
+            (1.5, "\x1b[6~"),  # The key PgDn shows the last page.
+            (1.5, sgr_click(20, 6)),  # A click selects the table panel.
+            (1.5, "\x1b[F"),  # The key End shows the newest rows again.
             (2.0, "q"),  # Open the dialog that asks whether to stop the program.
             (0.4, "y"),  # Press y in the dialog. The program stops.
         ],

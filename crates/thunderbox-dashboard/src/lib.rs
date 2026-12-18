@@ -62,7 +62,7 @@ pub use runtime::{AREA_MAX_HOLD, AREA_QUIET_TIME, DashboardRuntime};
 pub use snapshot::{PanelState, Snapshot};
 pub use time::time_key;
 pub use variable::{VariableState, Variables, variable_key};
-pub use view::{Consumed, DashboardView, Key};
+pub use view::{Consumed, DashboardView, Key, Mouse, MouseKind};
 pub use zone::LocalZone;
 
 /// A second name for `thunderbox_widgets`.
