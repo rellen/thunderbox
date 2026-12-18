@@ -486,7 +486,7 @@ kind.
 | `columns` | whole number from 1 to 65535, or a table | none | `grid` | The limits of the count of columns of a grid panel. A number states an exact count. A table states `min`, `max`, or both, as in `columns = { min = 1, max = 4 }`. The panel takes the fewest columns that show every cell, inside the limits. The section [Limits of a grid](#limits-of-a-grid) lists the rules. |
 | `rows` | whole number from 1 to 65535, or a table | none | `grid` | The limits of the count of rows of a grid panel. The field takes the same forms as `columns`. The panel uses the rows of its area, and not more rows than the largest count. |
 | `collapsed` | true or false | `false` | `row` | The state that a row panel starts in. |
-| `[[panel.threshold]]` | array of tables | none | `stat`, `gauge`, `bargauge`, `table`, `top` | One bound, and the colour of a value that reaches it. The bound counts bits when the panel states `bits = true`. Such a panel states a threshold or a gradient, and not both. |
+| `[[panel.threshold]]` | array of tables | none | `stat`, `gauge`, `bargauge`, `table`, `top` | One bound, and the colour of a value that reaches it. The bound counts bits when the panel states `bits = true`. Such a panel states a threshold or a gradient, and not both. The program rejects the table on a panel of the kind `timeseries`, `strip`, or `row`. |
 | `border` | table of true or false keys | none | `grid` | The lines between the cells of a grid panel, a frame round the grid, and a box round each cell. The table holds the keys `columns`, `rows`, `join`, `outer`, and `cells`. A key that the table omits is false. The section [Border of a grid](#border-of-a-grid) lists the keys and the rules. |
 | `[[panel.part]]` | array of tables | required for `grid` | `grid` | One part of a cell of a grid panel. The parts stand in the cell in the order of the list. |
 | `[[panel.chart]]` | array of tables | required for `strip` | `strip` | One chart of a strip panel. The charts stand in the panel in the order of the list, from the top. The section [Table `[[panel.chart]]`](#table-panelchart) lists its fields. |
@@ -542,6 +542,11 @@ These rules apply to the fields of a panel:
 - A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a
   gradient or a threshold, and not both. One of the two decides the colour of
   a number.
+- The program rejects `[[panel.threshold]]` on a time series panel, on a strip
+  panel, and on a row panel. Such a panel colours no number by a threshold. A
+  chart takes the colour of its series, or of its gradient. A row panel or a
+  grid panel that states a gradient and a threshold returns the error of the
+  gradient.
 - A strip panel reads `unit`, `decimals`, `scale`, `short`, `bits`, `min`,
   `max`, `max_percentile`, `gradient`, and `stack_series` as the defaults of
   its charts. A chart that leaves out such a field takes the field of the
@@ -930,6 +935,7 @@ table `[time]`. Both texts name the same moment.
 | A level of a gradient is not a finite number. | `panel "NAME" states a gradient level that is not a finite number` |
 | A level of a gradient is not larger than the level before it. | `panel "NAME" states the gradient levels A and B in that order. Each level must be larger than the level before it` |
 | A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a gradient and a threshold. | `panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
+| A time series panel, a strip panel, or a row panel states a `[[panel.threshold]]` table. A time series panel or a strip panel that also states a gradient is such a panel. | `panel "NAME" states the field threshold. Only a panel of the kind stat, gauge, bargauge, table, or top reads that field` |
 | A time series panel or a row panel states `unit_color = true`. | `panel "NAME" states the field unit_color. A panel of the kind KIND colours no number of its own`, where KIND is `timeseries` or `row` |
 | A grid panel states `unit_color = true` on the panel itself. | `panel "NAME" is a grid and states the field unit_color. A part of a grid of the kind value states it` |
 | A panel that is not a grid panel states the field `order`, `by`, `columns`, `rows`, `border`, or `part`. | `panel "NAME" states the field FIELD. Only a panel of the kind grid reads that field` |

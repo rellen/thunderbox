@@ -50,9 +50,10 @@ These kinds of panel colour a value:
 - `table`, which colours each cell;
 - `top`, which colours the column that gives the order, and no other column.
 
-A panel of the kind `timeseries` draws no colour of a threshold. The guide
-[Colour a chart by its height](colour-a-chart-by-its-height.md) gives such a
-panel a gradient.
+A panel of the kind `timeseries` or `strip` draws no colour of a threshold,
+and the program rejects a threshold on it. The guide
+[Colour a chart by its height](colour-a-chart-by-its-height.md) gives a time
+series panel a gradient. A chart of a strip panel can state a gradient too.
 
 ## Select a threshold or a gradient
 

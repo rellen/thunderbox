@@ -287,6 +287,8 @@
   - [ADR 0197: On macOS the process list reads the kernel with its own code](contributor/adr/0197-on-macos-the-process-list-reads-the-kernel-with-its-own-code.md)
   - [ADR 0198: The data source sysinfo keeps the load average as three series, and the built-in dashboard draws no chart of it](contributor/adr/0198-the-data-source-sysinfo-keeps-the-load-average-as-three-series-and-the-built-in-dashboard-draws-no-chart-of-it.md)
   - [ADR 0199: A gauge can hide its range row and give the row to the bar](contributor/adr/0199-a-gauge-can-hide-its-range-row-and-give-the-row-to-the-bar.md)
+  - [ADR 0200: The program rejects a threshold on a time series panel, a strip panel, or a row panel](contributor/adr/0200-the-program-rejects-a-threshold-on-a-time-series-panel-a-strip-panel-or-a-row-panel.md)
+  - [ADR 0201: A row panel and a chart accept fields that they ignore](contributor/adr/0201-a-row-panel-and-a-chart-accept-fields-that-they-ignore.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)

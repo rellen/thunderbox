@@ -1446,7 +1446,9 @@ explains the rule.
 | `group_by` | The panel draws one group of its series at a time: the series that carry one value of this label. The person chooses the group from a menu. A panel that states no value draws every series. The section [Field `group_by`](#field-group_by) states the rules. |
 | `[[panel.target]]` | The panel draws the answer of each target. A target that states `below = true` draws its series below the zero line of a diverging chart. The section [Diverging chart](#diverging-chart) states the rule. |
 
-The panel ignores the field `reduce` and the thresholds.
+The panel ignores the field `reduce`. The program rejects a
+`[[panel.threshold]]` table on the panel, because a chart colours no number by
+a threshold.
 
 The field `align` of the dashboard also applies to this panel. The page
 [The dashboard file](../dashboard-file.md#field-align) states that rule.

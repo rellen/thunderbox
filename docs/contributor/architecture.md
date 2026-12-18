@@ -789,6 +789,17 @@ that rule.
 [ADR 0008](adr/0008-draw-each-chart-through-a-wrapper-of-the-project.md) states
 the wrapper that each chart must use, and that the code does not use yet.
 
+A time series panel, a strip panel, and a row panel never call
+`PanelOptions::color_for`, so they draw no colour of a threshold.
+`Dashboard::validate` therefore returns an error for a `[[panel.threshold]]`
+table on each of the three.
+[ADR 0200](adr/0200-the-program-rejects-a-threshold-on-a-time-series-panel-a-strip-panel-or-a-row-panel.md)
+records the rule. A probe drew each kind with and without one threshold, and 0
+cells of the three kinds changed. The other five kinds changed 23 to 638 cells.
+A scan of 156 texts of TOML of the repository found no such threshold before the
+change. Each of the 5 mutants of the record gave the result caught. The picture
+`docs/media/threshold_chart.gif` holds 2,758 bytes.
+
 A chart draws each point with a marker. A terminal cell holds one character, and
 some characters divide the cell into smaller parts. This document calls each
 such part a sub-cell.
@@ -1677,8 +1688,9 @@ Each record of the status Proposed holds one question:
 [0060](adr/0060-a-height-that-uncovers-a-panel-asks-every-panel.md),
 [0062](adr/0062-downsamples-promises-a-step-that-no-code-takes.md),
 [0063](adr/0063-a-narrow-top-panel-drops-the-sort-column.md),
-[0064](adr/0064-plain-http-needs-no-ca-file.md), and
-[0068](adr/0068-the-site-shows-one-version.md).
+[0064](adr/0064-plain-http-needs-no-ca-file.md),
+[0068](adr/0068-the-site-shows-one-version.md), and
+[0201](adr/0201-a-row-panel-and-a-chart-accept-fields-that-they-ignore.md).
 [The open findings](open-findings.md) hold the faults that a sweep of the
 repository found, and that no record holds yet.
 
@@ -1752,7 +1764,7 @@ documents of each feature that exists.
 | the key `f`, which makes a held window follow the clock behind the present moment | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/command-line.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0093 |
 | the variables | [how-to](../user/how-to/let-a-person-select-a-value.md), [reference](../user/reference/variables.md) | 0040, 0041, 0042, 0043, 0044 |
 | the legend pattern | [how-to](../user/how-to/name-each-series.md), [reference](../user/reference/legend-patterns.md) | 0017 |
-| the thresholds and the units | [how-to](../user/how-to/colour-a-value-that-reaches-a-bound.md), [reference](../user/reference/numbers-and-units.md) | 0007, 0080 |
+| the thresholds and the units | [how-to](../user/how-to/colour-a-value-that-reaches-a-bound.md), [reference](../user/reference/numbers-and-units.md) | 0007, 0080, 0200 |
 | the unit `duration`, which writes a number of seconds as `H:MM:SS`, and the column `cputime` of the list of the processes in seconds | [numbers and units](../user/reference/numbers-and-units.md#duration), [data source sysinfo](../user/reference/data-sources/sysinfo.md#list-of-the-processes), [how-to](../user/how-to/sort-the-processes-by-memory.md) | 0103, 0180, 0189 |
 | the field `scale` and the field `short` of a panel and of a column, which write a count of bytes | [reference of the dashboard file](../user/reference/dashboard-file.md), [numbers and units](../user/reference/numbers-and-units.md) | 0097 |
 | the field `bits` of a panel and of a column, which writes a count of bytes in bits | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-a-rate-in-bits.md), [numbers and units](../user/reference/numbers-and-units.md) | 0100 |

@@ -716,15 +716,21 @@ unit = "bytes/s"
     assert_eq!(panel.charts[2].fields_in(&panel).short, Some(true));
 }
 
-/// A chart reads no threshold, as a time series panel does. A gradient and a
-/// threshold therefore meet nowhere on a strip.
+/// A chart reads no threshold, as a time series panel does. The check of the
+/// threshold therefore returns its error for a strip that states a gradient
+/// too. ADR 0200 in `docs/contributor/adr` records the rule.
 #[test]
-fn a_strip_panel_can_state_a_gradient_and_a_threshold() {
+fn validate_returns_an_error_for_a_gradient_and_a_threshold_on_a_strip_panel() {
     let text = board("gradient = true", "", "").replace("below = true\n", "");
     let text = format!("{text}\n[[panel.threshold]]\nvalue = 80.0\ncolor = \"critical\"\n");
-    let panel = strip_panel(&text);
-    assert_eq!(panel.gradient, Some(Gradient::default()));
-    assert_eq!(panel.thresholds.len(), 1);
+    let err = Dashboard::from_toml(&text).unwrap_err().to_string();
+    assert_eq!(
+        err,
+        format!(
+            "{NOT_CORRECT}panel \"memory\" states the field threshold. Only a panel of the \
+             kind stat, gauge, bargauge, table, or top reads that field"
+        )
+    );
 }
 
 /// The fields `scale`, `short`, and `bits` of a strip panel are the defaults
