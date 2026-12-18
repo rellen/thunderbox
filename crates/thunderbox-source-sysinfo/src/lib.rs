@@ -154,7 +154,7 @@
 //! # The list of processes
 //!
 //! The query `processes` returns one frame, and that frame holds one row for
-//! each process of the machine. The six columns are these:
+//! each process of the machine. The seven columns are these:
 //!
 //! - `pid`, the number of the process. This column holds numbers and is an
 //!   identifier, so a panel writes every digit of 1234 and never writes
@@ -173,6 +173,15 @@
 //!   read named. ADR 0120 in `docs/contributor/adr` records the rule;
 //! - `cpu`, the share of the processor since the sample before. A value of 100
 //!   is one whole core, as in the program `top`;
+//! - `lazy`, the share of the processor over the life of the process. It is
+//!   the CPU time of the process divided by its age, in percent. A value of
+//!   100 is one whole core, as for `cpu`. A process that
+//!   started in this second takes an age of one second. A process with no CPU
+//!   time gives 0, as a process of another user does on macOS when the program
+//!   does not run as root. The column takes 5 cells, and it names the column
+//!   `cpu` in its field `lift_by`. A top panel in the order of `lazy` therefore
+//!   moves each busy process up to the top, by the rule of the program btop.
+//!   ADR 0195 in `docs/contributor/adr` records the rule;
 //! - `cputime`, the CPU time that the process used since it started, summed
 //!   over all cores. The column holds whole seconds with the unit `duration`
 //!   and the width of 9 cells. A panel writes the form `H:MM:SS`, as in
@@ -189,8 +198,8 @@
 //! describes a process and not a moment.
 //!
 //! This crate keeps no list of processes from the past. A window that does not
-//! hold the moment of the last sample therefore returns the six columns and no
-//! row. The first sample reports a share of 0 for each process, because a
+//! hold the moment of the last sample therefore returns the seven columns and
+//! no row. The first sample reports a share of 0 for each process, because a
 //! share needs two samples.
 //!
 //! On macOS this crate reads the list with its own calls to the kernel: one
@@ -198,7 +207,7 @@
 //! system reads the list through the crate `sysinfo`. On macOS the column
 //! `user` holds the user of each process, also of a process of another user.
 //! The kernel gives no numbers of a process of another user when the program
-//! runs with no root rights. Such a row holds 0 in the columns `cpu`,
+//! runs with no root rights. Such a row holds 0 in the columns `cpu`, `lazy`,
 //! `cputime`, and `MemB`. ADR 0197 in `docs/contributor/adr` records the reader.
 //!
 //! The option `processes` states when the list takes its samples, with the same

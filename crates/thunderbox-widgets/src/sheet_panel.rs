@@ -38,6 +38,7 @@ use crate::table::{Counted, Sheet, anchor_times, collect, draw_sheet, dropped_te
 use crate::top::{columns_of, home_column, rank};
 use crate::{ClockZone, PanelData, PanelOptions, Theme, draws_a_panel};
 use thunderbox_core::Frame;
+use thunderbox_core::Lift;
 
 /// The rows that a row rule selects, and the count of the rows above and
 /// below the view.
@@ -87,10 +88,12 @@ enum Rule<'a> {
     Recent { chosen: Option<&'a str> },
     /// Put the rows in order by the column that `sort` names, or by the first
     /// series when `sort` is `None`. A column that a person chose with a key
-    /// wins over both, and `chosen` names it.
+    /// wins over both, and `chosen` names it. A column that states the field
+    /// `lift_by` then moves its busy rows up with the limits of `lift`.
     Largest {
         sort: Option<&'a str>,
         chosen: Option<&'a str>,
+        lift: Lift,
     },
 }
 
@@ -210,6 +213,7 @@ impl<'a> SheetPanel<'a, Ranked> {
             Rule::Largest {
                 sort: None,
                 chosen: None,
+                lift: Lift::default(),
             },
         )
     }
@@ -230,10 +234,30 @@ impl<'a> SheetPanel<'a, Ranked> {
     /// The panel draws an error in place of the rows when no column shows this
     /// header.
     pub fn sort_by(mut self, column: &'a str) -> Self {
-        if let Rule::Largest { chosen, .. } = self.rule {
+        if let Rule::Largest { chosen, lift, .. } = self.rule {
             self.rule = Rule::Largest {
                 sort: Some(column),
                 chosen,
+                lift,
+            };
+        }
+        self
+    }
+
+    /// Sets the two limits of the lift.
+    ///
+    /// The lift applies while the column that gives the order states
+    /// `lift_by` in its configuration. The column `lazy` of the list of the
+    /// processes is such a column. The panel then moves each busy row up to
+    /// the top, by the rule of [`Lift::apply`]. A panel that never calls this
+    /// method takes the limits of [`Lift::default`]. ADR 0195 in
+    /// `docs/contributor/adr` records the rule.
+    pub fn lift(mut self, limits: Lift) -> Self {
+        if let Rule::Largest { sort, chosen, .. } = self.rule {
+            self.rule = Rule::Largest {
+                sort,
+                chosen,
+                lift: limits,
             };
         }
         self
@@ -256,9 +280,10 @@ impl<'a, K> SheetPanel<'a, K> {
             Rule::Recent { .. } => Rule::Recent {
                 chosen: Some(column),
             },
-            Rule::Largest { sort, .. } => Rule::Largest {
+            Rule::Largest { sort, lift, .. } => Rule::Largest {
                 sort,
                 chosen: Some(column),
+                lift,
             },
         };
         self
@@ -310,7 +335,7 @@ impl<'a, K> SheetPanel<'a, K> {
                 let current = chosen.and_then(|name| position(&headers, name));
                 (headers, current, true)
             }
-            Rule::Largest { sort, chosen } => {
+            Rule::Largest { sort, chosen, .. } => {
                 let (columns, _) = columns_of(frames);
                 let home = home_column(&columns, sort).ok().flatten();
                 let headers: Vec<String> = columns.into_iter().map(|c| c.text).collect();
@@ -417,11 +442,12 @@ impl<'a, K> SheetPanel<'a, K> {
                 limit,
                 self.clock,
             )),
-            Rule::Largest { sort, chosen } => rank(
+            Rule::Largest { sort, chosen, lift } => rank(
                 frames,
                 sort,
                 chosen,
                 self.place,
+                &lift,
                 &self.options,
                 self.theme,
                 limit,

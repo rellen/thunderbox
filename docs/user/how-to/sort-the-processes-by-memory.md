@@ -21,7 +21,7 @@ most CPU time comes first. The second `.` puts the rows in order by `MemB`, so
 the process that holds the most memory comes first. The
 header `MemB` then carries a line and the arrow `▼`.
 
-![The panel processes over invented processes. The key Tab selects the panel, and the status row ends with ,. sort. The key . moves the arrow from cpu to cputime and then to MemB, and the key , moves it back to cputime and to cpu.](../../media/sort.gif)
+![The panel processes over invented processes. The key Tab selects the panel, and the status row ends with ,. sort. The key . moves the arrow from lazy to cputime and then to MemB, and the key , moves it back to cputime and to lazy.](../../media/sort.gif)
 
 In the picture, the arrow moves to each header in turn, and no header moves.
 The list of processes is invented, so the picture shows no data of a real
@@ -31,13 +31,18 @@ machine.
 
 1. Press `,` two times.
 
-The rows return to the order by `cpu`. The keys `<` and `>` do the same as `,`
+The rows return to the lazy order of the column `lazy`. That order puts the
+process with the largest share over its life first. It also moves each busy
+process up to the top. The guide
+[Keep the list of the processes still](keep-the-list-of-the-processes-still.md)
+states that order. Press `,` one more time for the order by `cpu`, which is the
+share since the list before. The keys `<` and `>` do the same as `,`
 and `.`, so a key with the shift key also works.
 
 ## Read the order of each column
 
 - A column of numbers puts the largest number first. The columns `pid`, `cpu`,
-  `cputime`, and `MemB` are such columns. The column `cputime` holds seconds,
+  `lazy`, `cputime`, and `MemB` are such columns. The column `cputime` holds seconds,
   and the panel writes them in the form `H:MM:SS`.
 - A column of text puts its text in the order from A to Z. The columns `name` and
   `user` are such columns, and a capital letter comes before each small letter.
@@ -45,8 +50,8 @@ and `.`, so a key with the shift key also works.
   the order from A to Z.
 
 After the last column, the key `.` returns to the first column. The thresholds
-of the panel still colour the column `cpu`, because the dashboard file states
-them for that column.
+of the panel still colour the column `lazy`. The built-in dashboard states
+`sort = "lazy"`, and the thresholds belong to the column of that field.
 
 ## Keep the order for the next start
 

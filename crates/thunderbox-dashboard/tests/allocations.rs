@@ -33,14 +33,14 @@ mod common;
 
 /// The budget of the dashboard of the scene `app` on a terminal of 110 by 32
 /// cells.
-const APP_BUDGET: u64 = 8_150;
+const APP_BUDGET: u64 = 8_217;
 
 /// The budget of the dashboard of the scene `app` on a terminal of 200 by 60
 /// cells.
-const APP_LARGE_BUDGET: u64 = 15_178;
+const APP_LARGE_BUDGET: u64 = 15_350;
 
 /// The budget of the dashboard that holds a panel of each kind.
-const EVERY_KIND_BUDGET: u64 = 3_545;
+const EVERY_KIND_BUDGET: u64 = 3_625;
 
 thread_local! {
     /// `true` while this thread draws a frame that a test counts.

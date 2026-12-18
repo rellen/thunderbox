@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    EmptyChart, Error, Gradient, INPUT_UNITS, InputUnit, Marker, Query, RangeSteps, Reduce, Result,
-    Scale, StripChart, Threshold, TimeRange, variable,
+    EmptyChart, Error, Gradient, INPUT_UNITS, InputUnit, Lift, Marker, Query, RangeSteps, Reduce,
+    Result, Scale, StripChart, Threshold, TimeRange, variable,
 };
 
 /// The width of the layout grid, in grid columns.
@@ -219,6 +219,9 @@ impl Dashboard {
     ///   `sortable`. An empty list counts, because it states that the keys
     ///   of the sort select no column;
     /// - a panel states a `sortable` column that has an empty name;
+    /// - a panel that is not a top panel states the field `lift`;
+    /// - a panel states a limit of the field `lift` that is negative or that
+    ///   is not finite;
     /// - a panel that is not a time series panel or a strip panel states the
     ///   field `value_labels`;
     /// - a panel that is not a time series panel or a strip panel states the
@@ -514,6 +517,21 @@ impl Dashboard {
                         "panel {:?} states a sortable column with an empty name",
                         panel.title
                     )));
+                }
+            }
+            if let Some(lift) = &panel.lift {
+                // A panel of another kind puts no rows in order by a column,
+                // so it lifts no row. A person who writes the field on such a
+                // panel expects a lift that the panel never draws.
+                if panel.kind != PanelKind::Top {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field lift. Only a panel of the kind top \
+                         reads that field",
+                        panel.title
+                    )));
+                }
+                if let Err(text) = lift.check() {
+                    return Err(Error::Dashboard(format!("panel {:?} {text}", panel.title)));
                 }
             }
             if !panel.widths.is_empty() {
@@ -1610,6 +1628,22 @@ pub struct Panel {
     /// other kind of panel. It also rejects a name that is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sortable: Option<Vec<String>>,
+    /// The two limits of the lift of a top panel.
+    ///
+    /// A top panel in the order of a column that states
+    /// [`crate::FieldConfig::lift_by`] moves a busy row up to the top. The
+    /// column `lazy` of the list of the processes is such a column, and the
+    /// column `cpu` lifts its rows. The field takes the form
+    /// `lift = { high = 30, low = 10 }`. A limit that the field does not
+    /// state takes the value of btop, and a panel that states no field takes
+    /// both values of btop. [`crate::Lift::apply`] states the rule. ADR 0195
+    /// in `docs/contributor/adr` records the decision.
+    ///
+    /// Only a panel of the kind [`PanelKind::Top`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
+    /// It also rejects a limit that is negative or that is not finite.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lift: Option<Lift>,
     /// States whether a row panel starts collapsed.
     ///
     /// A collapsed row panel hides the panels that it holds, and the panels
@@ -3504,6 +3538,105 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
                  with an empty name",
                 "{names}"
             );
+        }
+    }
+
+    #[test]
+    fn a_top_panel_reads_the_limits_of_the_lift_and_they_survive_a_round_trip() {
+        let dash = Dashboard::from_toml(&one_panel("top", "lift = { high = 40, low = 12.5 }"))
+            .expect("The reader must accept a top panel that states the lift.");
+        assert_eq!(
+            dash.panels[0].lift,
+            Some(Lift {
+                high: 40.0,
+                low: 12.5
+            })
+        );
+        let round = Dashboard::from_toml(&dash.to_toml().unwrap()).unwrap();
+        assert_eq!(round, dash, "The limits must survive a round trip.");
+    }
+
+    #[test]
+    fn a_limit_of_the_lift_that_the_file_does_not_state_takes_the_value_of_btop() {
+        let dash = Dashboard::from_toml(&one_panel("top", "lift = { low = 5 }")).unwrap();
+        assert_eq!(
+            dash.panels[0].lift,
+            Some(Lift {
+                high: 30.0,
+                low: 5.0
+            })
+        );
+        let dash = Dashboard::from_toml(&one_panel("top", "lift = {}")).unwrap();
+        assert_eq!(dash.panels[0].lift, Some(Lift::default()));
+    }
+
+    #[test]
+    fn a_panel_that_states_no_lift_writes_no_field() {
+        let dash = Dashboard::from_toml(&one_panel("top", "")).unwrap();
+        assert_eq!(dash.panels[0].lift, None);
+        assert!(!dash.to_toml().unwrap().contains("lift"));
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_lift_on_a_panel_that_is_not_a_top() {
+        for kind in ["table", "timeseries", "stat", "gauge", "bargauge", "strip"] {
+            let err = Dashboard::from_toml(&one_panel(kind, "lift = { high = 30 }"))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                err,
+                "The dashboard is not correct. panel \"processes\" states the field lift. \
+                 Only a panel of the kind top reads that field",
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_negative_limit_of_the_lift() {
+        for (field, text) in [
+            ("lift = { high = -1 }", "high = -1"),
+            ("lift = { low = -0.5 }", "low = -0.5"),
+        ] {
+            let err = Dashboard::from_toml(&one_panel("top", field))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                err,
+                format!(
+                    "The dashboard is not correct. panel \"processes\" states the lift limit \
+                     {text}. A limit of the lift must be a finite number of 0 or more"
+                ),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_limit_of_the_lift_that_is_not_finite() {
+        for field in ["lift = { high = inf }", "lift = { low = nan }"] {
+            let err = Dashboard::from_toml(&one_panel("top", field))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("A limit of the lift must be a finite number of 0 or more"),
+                "{field}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_reader_returns_an_error_for_a_limit_of_the_lift_that_is_not_a_number() {
+        for (field, word) in [
+            (r#"lift = { high = "30" }"#, "high"),
+            ("lift = { low = true }", "low"),
+            ("lift = 30", "lift"),
+            ("lift = { above = 30 }", "above"),
+        ] {
+            let err = Dashboard::from_toml(&one_panel("top", field))
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(word), "{field}: {err}");
         }
     }
 

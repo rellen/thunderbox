@@ -279,6 +279,10 @@ On the full screen, the program passes `Tab` and `Shift+Tab` to
   field `sortable = []` turns the keys off for that panel.
 - The program keeps the order of each panel in memory. The keys `0` and `r`
   keep it, and the program never writes it to the dashboard file.
+- A key that selects the column `lazy` of the processes in a top panel also
+  moves each busy process up to the top. The section
+  [Lift of the lazy order](panels/top.md#lift-of-the-lazy-order) states the
+  rule.
 - The pages [Table panel](panels/table.md#keys-of-the-sort) and
   [Top panel](panels/top.md#keys-of-the-sort) state the order of each kind of
   column, and the arrow beside the header.

@@ -334,6 +334,18 @@ pub struct FieldConfig {
     /// the decision.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub align_right: bool,
+    /// The header of the column whose values lift the rows when a top panel
+    /// puts its rows in order by this column.
+    ///
+    /// The column `lazy` of the list of the processes holds the share of the
+    /// processor over the life of each process. It names the column `cpu`
+    /// here. A top panel in the order of `lazy` then moves a busy row up to
+    /// the top, by the rule of [`crate::Lift`].
+    /// A header that no column of the panel shows has no effect. The table
+    /// panel and every other kind of panel ignore this field. ADR 0195 in
+    /// `docs/contributor/adr` records the decision.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lift_by: Option<String>,
 }
 
 impl FieldConfig {

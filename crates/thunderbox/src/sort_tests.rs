@@ -181,7 +181,7 @@ fn the_keys_of_the_sort_reach_the_selected_top_panel() {
     // A terminal sends the key `>` with the shift key.
     let greater = KeyEvent::new(KeyCode::Char('>'), KeyModifiers::SHIFT);
     assert!(!apply_key(greater, &mut dash, &mut view, &mut dialog));
-    assert_eq!(view.sort(0), Some("cputime"));
+    assert_eq!(view.sort(0), Some("lazy"));
     apply_key(key(KeyCode::Char(',')), &mut dash, &mut view, &mut dialog);
     assert_eq!(view.sort(0), Some("cpu"));
     assert_eq!(dialog, Dialog::Closed);

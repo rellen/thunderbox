@@ -988,6 +988,11 @@ impl DashboardView {
         if let Some(column) = self.sort(index) {
             top = top.choose_sort(column);
         }
+        // The field lift of the panel replaces the limits of btop
+        // (ADR 0195 in docs/contributor/adr).
+        if let Some(lift) = panel.lift {
+            top = top.lift(lift);
+        }
         top
     }
 

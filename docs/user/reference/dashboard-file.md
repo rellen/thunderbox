@@ -465,6 +465,7 @@ kind.
 | `reduce` | text | `"last"` | `stat`, `gauge`, `bargauge` | The step that reduces a column of numbers to one number. |
 | `sort` | text | none | `top` | The header of the column that puts the rows in order. A column of numbers puts its largest number first, and a column of text puts its text in the order from A to Z. |
 | `sortable` | array of text | every column | `table`, `top` | The headers of the columns that the keys `,` and `.` select. An empty list turns the keys off. |
+| `lift` | inline table with the numbers `high` and `low` | `{ high = 30, low = 10 }` | `top` | The two limits of the lift of the lazy order. A column that states the hint `lift_by`, such as the column `lazy` of the query `processes`, moves its busy rows up to the top. A limit that the table does not state takes the value of the default. The page [Top panel](panels/top.md#lift-of-the-lazy-order) states the rule. |
 | `left` | array of text | empty | `table`, `top` | The headers of the columns that stand at the left. Each name is the text that the header of a column shows. |
 | `widths` | table of whole numbers | empty | `table`, `top` | The number of cells of each named column. Each key is the text that the header of a column shows. Each value is 1 or more. The columns that state no width share the rest of the panel in equal parts. |
 | `value_labels` | `"left"` or `"right"` | `"right"` | `timeseries`, `strip` | The side of the label column where the labels of the axis of values stand. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. |
@@ -514,7 +515,7 @@ These rules apply to the fields of a panel:
 - A data source can attach a width to a column. The field `widths` of the panel
   replaces that width for each column that it names.
 - A panel ignores a field that its kind does not read, with these exceptions.
-  The program rejects `sort` on a panel that is not a top panel. It rejects
+  The program rejects `sort` and `lift` on a panel that is not a top panel. It rejects
   `left`, `widths`, and `sortable` on a panel that is not a table panel or a
   top panel. It rejects
   `value_labels`, `axis`, `time_labels`, `step`, `marker`, `stack_series`,
@@ -913,6 +914,10 @@ table `[time]`. Both texts name the same moment.
 | A panel states a `min` that is not smaller than its `max`. | `panel "NAME" has min MIN and max MAX; min must be smaller than max` |
 | A panel that is not a top panel states a `sort` column. | `panel "NAME" states the sort column "COLUMN". Only a panel of the kind top reads that field` |
 | A top panel states a `sort` column that has an empty name. | `panel "NAME" states a sort column with an empty name` |
+| A panel that is not a top panel states the field `lift`. | `panel "NAME" states the field lift. Only a panel of the kind top reads that field` |
+| A panel states a limit of `lift` that is negative or that is not finite, such as `high = -1`. | `panel "NAME" states the lift limit high = -1. A limit of the lift must be a finite number of 0 or more` |
+| A panel states a limit of `lift` that is not a number, such as `high = "30"`. | ``invalid type: string "30", expected f64`` |
+| The table `lift` holds a key other than `high` and `low`. | ``unknown field `NAME`, expected `high` or `low` `` |
 | A panel that is not a table panel or a top panel states the field `left`. | `panel "NAME" states the field left. Only a panel of the kind table or top reads that field` |
 | A panel states a `left` column that has an empty name. | `panel "NAME" states a left column with an empty name` |
 | A panel that is not a table panel or a top panel states the field `widths`. | `panel "NAME" states the field widths. Only a panel of the kind table or top reads that field` |

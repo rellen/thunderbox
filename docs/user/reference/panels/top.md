@@ -79,9 +79,84 @@ each column holds one value for each row.
 The panel shows an error in place of the rows when no column shows the header
 that `sort` names. The error reads `No column shows the header "NAME".`
 
+A column can also lift its busy rows to the top. The next section states that
+rule.
+
 The header holds the name after the pattern of the `legend` field. The field
 `sort` names that header. The page [Legend patterns](../legend-patterns.md)
 states the pattern.
+
+## Lift of the lazy order
+
+The lazy order comes from the program btop. A data source can state that one
+column lifts the rows of another column, with the hint `lift_by`. The column
+`lazy` of the query `processes` of the data source
+[sysinfo](../data-sources/sysinfo.md#list-of-the-processes) states this hint,
+and it names the column `cpu`:
+
+- The column `lazy` holds the share of the processor over the life of each
+  process. It changes slowly, so the rows stay in their places from one refresh
+  to the next.
+- The column `cpu` holds the share since the sample before. A process that
+  starts to use the processor now has a large share there and a small share
+  over its life.
+
+When the column that gives the order states `lift_by`, the panel first puts the
+rows in order by that column. It then moves each busy row up to the top. A row
+is busy when its value in the column that lifts is above a target. The panel
+reads the list one time from the top:
+
+1. The target is the high limit for the first six rows. A row at the top that
+   is above the high limit stays at the top. The next busy row of the first six
+   rows moves up to the place below it.
+2. From the seventh row, the target changes. It is the largest value of the
+   first six rows when that value is above the high limit. It is the low limit
+   otherwise.
+3. A busy row moves up to the place below the rows that stay at the top. A row
+   that moves later stands above a row that moved before it.
+4. The panel moves eleven rows at most.
+
+The high limit is 30 and the low limit is 10, as in btop. A share of 100 is one
+whole core. The field `lift` of the panel changes the two limits:
+
+```toml
+[[panel]]
+title = "processes"
+kind = "top"
+sort = "lazy"
+lift = { high = 50, low = 20 }
+grid = { x = 0, y = 13, w = 24, h = 6 }
+
+[[panel.target]]
+source = "machine"
+expr = "processes"
+```
+
+The example above is a part of a dashboard file, and it does not load alone.
+
+- A limit that the field does not state takes the value of btop. A panel that
+  states no field `lift` takes both values of btop.
+- The panel lifts the rows while the column that gives the order states
+  `lift_by`. The field `sort` or a key of the sort can choose that column.
+- The panel lifts the rows before the view takes its place in the order. A
+  busy process from the end of the list therefore appears at the top of the
+  list. The view at the top shows it.
+- The table panel lifts no row. A key of the sort that selects the column
+  `lazy` in a table panel gives the plain order of that column.
+- Each limit is a number of 0 or more. The program rejects a negative limit, a
+  limit that is not finite, and a limit that is not a number. It rejects the
+  field `lift` on a panel of every kind except `top`.
+
+The scene below holds one moment of the invented processes of the data source
+testdata. The first six rows of the lazy order are calm, so the target is the
+low limit 10. The process `indexer` holds 43 percent now and 1 percent over its
+life, and the process `player` holds 13 percent now. Both stand above the
+process `compiler`, which holds 90 percent over its life.
+
+![A top panel in the lazy order. The processes indexer and player stand at the top, above the process compiler.](../../../media/lazy.gif)
+
+[Architecture decision record 0195](../../../contributor/adr/0195-the-list-of-the-processes-shows-the-share-over-the-life-and-sorts-by-the-lazy-order-of-btop.md)
+records the rule, and it credits btop.
 
 ## Keys of the sort
 
@@ -248,6 +323,7 @@ The panel shares the layout of the [table panel](table.md):
 | field | what the panel does with it |
 |---|---|
 | `sort` | The panel puts the rows in order by the column of this header. |
+| `lift` | The panel moves the busy rows up to the top with these two limits, while the column that gives the order states `lift_by`. |
 | `sortable` | The keys of the sort select the columns of these headers alone. An empty list turns the keys off. |
 | `left` | The panel keeps the columns of these headers at the left. |
 | `widths` | The panel gives the columns of these headers a fixed number of cells. |
@@ -264,7 +340,8 @@ The panel shares the layout of the [table panel](table.md):
 | `[[panel.target]]` | The panel puts the rows of the answer of each target into the list. |
 
 The panel ignores the field `reduce`. The program rejects
-the field `sort` on a panel of every other kind. It rejects the fields `left`,
+the fields `sort` and `lift` on a panel of every other kind. It rejects a limit
+of `lift` that is negative or that is not finite. It rejects the fields `left`,
 `widths`, and `sortable` on a panel of every kind except `table` and `top`. It
 also rejects a name of `sortable` that is empty.
 

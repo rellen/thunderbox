@@ -877,7 +877,7 @@ Some signals need two samples:
 ## List of the processes
 
 The query `processes` reads no store. Its answer holds one frame, named
-`processes`, with one row for each process and these six columns:
+`processes`, with one row for each process and these seven columns:
 
 | column | what it holds | the type of the column | unit | width |
 |---|---|---|---|---|
@@ -885,6 +885,7 @@ The query `processes` reads no store. Its answer holds one frame, named
 | `name` | The short name of the program that the process runs. | text | none, weight 3 | none |
 | `user` | The name of the effective user of the process. | text | none | none, weight 1 |
 | `cpu` | The share of the processor since the list before. That time is 2 seconds by default. A value of 100 is one whole core, as in the program `top`. | numbers | `percent` | 4 cells |
+| `lazy` | The share of the processor over the life of the process: the CPU time over the age of the process. A value of 100 is one whole core. The column lifts its busy rows by the column `cpu`. | numbers | `percent` | 5 cells |
 | `cputime` | The CPU time that the process used since it started, summed over all cores. | numbers, in whole seconds | `duration` | 9 cells |
 | `MemB` | The memory that the process holds in physical memory, in bytes. | numbers | `bytes`, in the short form | 5 cells |
 
@@ -913,7 +914,7 @@ The query `processes` reads no store. Its answer holds one frame, named
   process there, such as `root`. Linux also gives each number.
 - On macOS, a program with no root rights gets no share, no CPU time, and no
   memory of a process of another user. Such a row shows 0 in the
-  columns `cpu`, `cputime`, and `MemB`.
+  columns `cpu`, `lazy`, `cputime`, and `MemB`.
 - The column `user` shows an empty cell for a process that has no number of a
   user. The column has the weight 1, and the column `name` has the
   weight 3. They share the free room of a panel in the ratio 3 to 1. A panel
@@ -939,6 +940,28 @@ The query `processes` reads no store. Its answer holds one frame, named
   time first, with the arrow `▼`, as for each column of numbers. A top panel
   that states no `sort` field still takes the column `cpu` for its order. The
   column `cpu` is its first column of numbers that is not an identifier.
+- The column `lazy` holds the CPU time of the process divided by the age of the
+  process, in percent. A process that ran on one core for half of its life
+  shows `50%`. A process that ran on two cores for its whole life shows `200%`.
+  The column changes slowly, so a top panel in its order keeps its rows in
+  place from one refresh to the next.
+- The data source reads the start of each process in whole seconds, and it
+  reads the age on the clock of the machine. A process that started in this
+  second takes an age of one second. On macOS, the list of the kernel gives the
+  start of each process, also of a process of another user.
+- A process with no CPU time shows `0%` in the column `lazy`. On macOS, the
+  operating system gives no CPU time for a process of another user when the
+  program runs with no root rights. Each such process therefore shows `0%` in
+  the columns `cpu` and `lazy`, and it comes last in the order of either
+  column.
+- The column `lazy` states the hint `lift_by = "cpu"`. A top panel in the order
+  of `lazy` therefore moves each busy process up to the top, by the rule of the
+  program btop. The section
+  [Lift of the lazy order](../panels/top.md#lift-of-the-lazy-order) states the
+  rule. The built-in dashboard puts its processes in this order.
+- The column `lazy` takes 5 cells. The header `lazy` takes four cells, and the
+  cell of the arrow of the order takes one more. A share of four digits, such
+  as `1250%`, fits too.
 - The column `MemB` holds bytes. It states the unit `bytes` and the short form.
   A panel writes the letter of the scale alone, as in `855Mi` and `2.1Gi`. The
   column states no scale, so the panel chooses it, and the default is the IEC
@@ -946,7 +969,7 @@ The query `processes` reads no store. Its answer holds one frame, named
   for 900 million bytes. A table panel or a top panel rounds a number that does
   not fit its 5 cells, so `12.3Mi` shows `12Mi`. The header `MemB` states that
   the values are bytes.
-- The data source states a width for five columns. A table panel or a top
+- The data source states a width for six columns. A table panel or a top
   panel gives each of them exactly that many cells, and the column `name` takes
   the rest. The field `widths` of a panel replaces a width. A number of 7 digits
   in the column `pid` shows `—` in 6 cells. A share above 999 in the column `cpu`
@@ -957,7 +980,7 @@ The query `processes` reads no store. Its answer holds one frame, named
   of its own.
 - The first sample reports a share of 0 for each process.
 - The data source keeps no list from the past. A window that does not hold the
-  moment of the last sample returns the six columns and no row. The panel then
+  moment of the last sample returns the seven columns and no row. The panel then
   shows `no data`.
 - The data source takes no sample of the processes for a dashboard that asks
   for no list of the processes.

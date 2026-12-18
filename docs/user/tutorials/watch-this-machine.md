@@ -172,12 +172,13 @@ The middle row holds two panels:
 ## Step 5: Read the list of the processes
 
 The panel `processes` is the third row, and it holds the whole width of the
-screen. It holds one row for each process of the machine. The busiest process
-comes first. The panel shows `no data` for the first 2 to 4 seconds, until the
+screen. It holds one row for each process of the machine. The process with the
+largest share of the processor over its life comes first. A process that is
+busy now moves up to the top. The panel shows `no data` for the first 2 to 4 seconds, until the
 data source has taken its first list of the processes. Each share then shows 0
 until the second list.
 
-The panel `processes` holds six columns:
+The panel `processes` holds seven columns:
 
 | column | what it shows |
 |---|---|
@@ -185,11 +186,16 @@ The panel `processes` holds six columns:
 | `name` | The name of the program that the process runs. A panel gives this column three quarters of the free room. |
 | `user` | The name of the user who owns the process. A panel gives this column one quarter of the free room, and it ends a name that does not fit with a full stop. A user that the machine does not name shows as a number. |
 | `cpu` | The share of the processor that the process used since the list before. The data source takes a new list each 2 seconds, so the share covers 2 seconds. A value of 100 is one whole core. |
+| `lazy` | The share of the processor over the life of the process: the CPU time over the age of the process. A value of 100 is one whole core. This column changes slowly. |
 | `cputime` | The CPU time that the process used since it started, summed over all cores. The form is `H:MM:SS`, as in `0:03:07`. From 1000 hours the column shows the hours and the letter `h`, as in `1234h`. The column holds seconds, so a key of the sort puts the largest time first. |
 | `MemB` | The memory that the process holds, in bytes. The panel writes the letter of the scale alone, as in `855Mi`. |
 
-A line and the arrow `▼` beside the header `cpu` mark the column that gives the
-order. The bottom border counts the rows below the view, for example
+A line and the arrow `▼` beside the header `lazy` mark the column that gives the
+order. The rows therefore stay in their places from one refresh to the next. A
+process whose share in the column `cpu` is large moves up to the top, so the
+busiest process now still stands at the top. The section
+[Lift of the lazy order](../reference/panels/top.md#lift-of-the-lazy-order)
+states the rule. The bottom border counts the rows below the view, for example
 `74 rows are below.` Turn the wheel of the mouse over the panel to see them.
 Press `Tab` until the cyan border reaches the panel. The
 key `.` then puts the rows in order by the next column, and the key `,` by the

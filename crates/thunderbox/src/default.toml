@@ -273,12 +273,20 @@ below = true
 # The unit and the decimal places of a top panel describe the column that puts
 # the rows in order. The other columns keep the hints that the data source
 # states. The column MemB holds bytes in the short form, so it reads `855Mi`.
-# The data source gives the columns pid, cpu, cputime, and MemB a fixed width.
-# The columns name and user share the rest in the ratio 3 to 1.
+# The data source gives the columns pid, cpu, lazy, cputime, and MemB a fixed
+# width. The columns name and user share the rest in the ratio 3 to 1.
+#
+# The panel puts the processes in the lazy order of the program btop. The
+# column lazy holds the share of the processor over the life of each process,
+# so the rows stay in place from one refresh to the next. The column cpu holds
+# the share since the sample before, and a process with a large share there
+# moves up to the top. The panel states no field lift, so it takes the limits
+# of btop: lift = { high = 30, low = 10 }. The thresholds below colour the
+# column lazy. ADR 0195 in docs/contributor/adr records the decision.
 [[panel]]
 title = "processes"
 kind = "top"
-sort = "cpu"
+sort = "lazy"
 grid = { x = 0, y = 13, w = 24, h = 6 }
 [[panel.threshold]]
 value = 60.0
