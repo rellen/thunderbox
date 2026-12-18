@@ -1,7 +1,33 @@
 # The command line
 
-This page lists the arguments and the options of the program `thunderbox`. It
-also lists each key, and each text of the status row.
+This page lists the arguments and the options of the programs `thunderbox`
+and `floc`. It also lists each key, and each text of the status row.
+
+## Two programs
+
+The package `thunderbox` holds two programs, and the same code runs both:
+
+- `thunderbox` is the dashboard platform. With no file, it shows a dashboard
+  over the data source `testdata`, which makes its own values. That dashboard
+  shows six types of panel, and it reads no data of this machine.
+- `floc` shows the state of this machine. With no file, it shows a dashboard
+  that reads this machine through the data source `sysinfo`.
+
+Each program reads the same arguments, options, keys, and variables. Each
+program also shows each dashboard file. These texts name the program that
+runs:
+
+- the help text, and the line of `--version`;
+- the errors of the command line;
+- the label of the footprint;
+- the question of the dialog that confirms the stop;
+- the title of the dashboard inside the program.
+
+The examples of this page show `thunderbox`, and floc writes `floc` in each
+such place.
+
+Both programs use the same folder of the store file and the same variables.
+[ADR 0203](../../contributor/adr/0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md) records the decision.
 
 The tutorial [Watch this machine](../tutorials/watch-this-machine.md) runs the
 program for the first time. The guide
@@ -17,11 +43,15 @@ thunderbox [OPTION] [FILE]
 thunderbox [OPTION] -- FILE
 thunderbox --help
 thunderbox --version
+floc [OPTION] [FILE]
+floc [OPTION] -- FILE
+floc --help
+floc --version
 ```
 
 | argument | what it is |
 |---|---|
-| `FILE` | The path of a dashboard file. [The dashboard file](dashboard-file.md) states its form. The program shows its own dashboard when a person names no file. That dashboard reads this machine through the data source `sysinfo`. |
+| `FILE` | The path of a dashboard file. [The dashboard file](dashboard-file.md) states its form. Each program shows its own dashboard when a person names no file. The dashboard of `thunderbox` shows six types of panel over the data source `testdata`. The dashboard of `floc` reads this machine through the data source `sysinfo`. |
 | `--` | The argument that ends the options. Each argument after it is a file name. |
 
 The program reads its arguments with these rules:
@@ -57,7 +87,7 @@ The program reads its arguments with these rules:
 | option | what the program does |
 |---|---|
 | `-h`, `--help` | The program writes the help text to the standard output, and it stops. It opens no terminal screen. |
-| `-V`, `--version` | The program writes `thunderbox` and its version to the standard output, and it stops. This workspace holds the version `0.0.0`. |
+| `-V`, `--version` | The program writes its own name, `thunderbox` or `floc`, and its version to the standard output, and it stops. This workspace holds the version `0.0.0`. |
 | `--no-store` | The data source sysinfo keeps the samples of this machine in memory alone. The program reads no store file and writes none. |
 | `--store-file PATH` | The program keeps the samples of this machine in the file PATH. The program makes each folder of the path that does not exist. |
 | `--state-dir DIR` | The program keeps the samples of this machine in a file in the folder DIR. The name of the file holds the host name of the machine. |
@@ -68,6 +98,7 @@ section [Store file](#store-file) states the default place and the variables.
 
 The help text lists these parts:
 
+- the name of the program, and the dashboard that it shows with no file;
 - the usage and the argument `FILE`;
 - the options;
 - the store file, its default folder, and the variables of the environment;
@@ -127,6 +158,9 @@ returns 1.
 | `Error: The option OPTION needs a value. Run thunderbox --help to read the list of the options.` | The option `--store-file` or `--state-dir` is the last argument, or its value after `=` is empty. |
 | `Error: The command line holds both --store-file and --state-dir. The first option names the whole path of the store file, so the second option would do nothing.` | The command line holds both options. |
 | `Error: The program cannot write the text to the standard output.` | The program could not write the help text or the version, for example because the disk is full. A closed pipe is not such a fault, and it returns 0. |
+
+The two messages that name `thunderbox --help` name `floc --help` when floc
+runs.
 
 The command `thunderbox --colour` writes one line, and it draws no dashboard:
 
@@ -485,6 +519,8 @@ The dialog follows these rules:
   35 cells or lower than 4 rows cannot hold it. The status row then shows the
   question in place of its other texts, as in
   `Do you want to quit thunderbox? Press y to quit, or n to stay.`
+  floc asks `Do you want to quit floc?`, and its short form is
+  `Quit floc? y quit  n stay`.
 - The row writes the short form `Quit thunderbox? y quit  n stay` when the
   complete text does not fit. The keys stay the same. A terminal of less than 31
   columns cuts the end of the short form.
@@ -587,7 +623,7 @@ thunderbox  now-2m to now  refresh 1000 ms  load 1.52 1.34 1.20                 
 This row is an example at a width of 110 cells, for a dashboard that reads test
 data alone and states `title_padding = "corners"`. The row takes the form
 `"corners"`, because the dashboard states no field `title_bar_line`. The built-in
-dashboard draws this form:
+dashboard of thunderbox draws this form:
 
 ```
 ─╮thunderbox╭─╮now-2m to now╭─╮refresh 1000 ms╭────────────────────────────────────────────────╮14:03:22 UTC╭─
@@ -851,12 +887,12 @@ The footprint holds three parts, in the order of this table:
 
 | order | part | example |
 |---|---|---|
-| 1 | The label. It names the program, and it does not name the title of the dashboard. | `thunderbox footprint:` |
+| 1 | The label. It names the program that runs, and it does not name the title of the dashboard. floc writes `floc footprint:`. | `thunderbox footprint:` |
 | 2 | The share of the processor that the program itself uses, as a whole number of at most three digits. A value of 100 is one whole core, so the value can pass 100. The value takes 4 cells, with spaces at its left. | `cpu  17%` |
 | 3 | The memory that the program itself holds, in bytes on the IEC scale in the short form, as a whole number of at most three digits. The value takes 5 cells, with spaces at its left. | `mem  32Mi` |
 
 The memory includes the store of samples of the data source sysinfo. The
-built-in dashboard keeps 24 hours of samples, so the memory grows over the
+built-in dashboard of floc keeps 24 hours of samples, so the memory grows over the
 first day after a start with no store file. A full day of 59 series takes
 about 78 MiB of store. A start with a store file of a full day fills the store
 at once.
@@ -898,6 +934,9 @@ The footprint follows these rules:
   footprint, they need 137 columns. With the hint `enter fold` as well, they
   need 127 columns and 149 columns. On the full screen, they need 106 columns
   and 128 columns.
+- The footprint of floc takes 35 columns, because its label is 6 cells
+  shorter. Each width of the whole footprint above is then 6 columns smaller.
+  The short form is the same for both programs.
 - The program measures the width in cells. A wide character takes two cells.
 - A dashboard that reads test data alone or Prometheus alone shows no
   footprint. The status row of such a dashboard is the row with no footprint,

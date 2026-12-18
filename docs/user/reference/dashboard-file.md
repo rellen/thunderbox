@@ -130,7 +130,7 @@ the field.
   its default is 2 seconds. Each option also takes the text `"query"`, which
   takes a sample when a panel asks, at each refresh. The page
   [Sysinfo data source](data-sources/sysinfo.md#collector) states the rules.
-- The built-in dashboard states `refresh = "2s"`. Its data source of the kind
+- The built-in dashboard of floc states `refresh = "2s"`. Its data source of the kind
   `sysinfo` takes the defaults: a sample each second, and a list of the
   processes each 2 seconds. The title bar of that dashboard shows
   `refresh 2000 ms`.
@@ -230,7 +230,7 @@ title_padding = { left = "┤ ", right = " ├" }
   character before the title is `┐`, and the character after the title is `┌`.
   The corners of the panel stay round. The value follows each other rule of the
   value `"corners"`.
-- The built-in dashboard of the program states `title_padding = "corners"`.
+- The built-in dashboard of floc states `title_padding = "corners"`.
   A dashboard file that you give to the program states its own value, and the
   value is `"none"` when the file states none.
 - A table needs both keys. Each key holds 1 to 4 characters, and it holds no
@@ -316,7 +316,7 @@ title_bar_line = { left = "┤ ", right = " ├" }
 - A terminal can be too narrow for the time now with its line. The row then
   shows the time now with no line. A terminal that is too narrow for that shows
   an empty row.
-- The built-in dashboard of the program states no `title_bar_line`, so its title
+- The built-in dashboard of floc states no `title_bar_line`, so its title
   bar draws the form `"corners"`.
 
 The guide

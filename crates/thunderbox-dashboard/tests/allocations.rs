@@ -156,7 +156,7 @@ fn app_dashboard() -> String {
     let list = changes["replace"]
         .as_array()
         .expect("The file app_scene.toml must hold a list `replace`.");
-    let mut text = include_str!("../../thunderbox/src/default.toml").to_string();
+    let mut text = include_str!("../../thunderbox/src/floc.toml").to_string();
     for change in list {
         let text_of = |key: &str| {
             change[key]

@@ -69,14 +69,14 @@ fn drawn() -> (tokio::runtime::Runtime, DashboardRuntime, DashboardView) {
 #[test]
 fn the_option_no_mouse_turns_the_capture_off() {
     assert_eq!(
-        parse_arguments(vec!["--no-mouse".into()]),
+        parse_arguments(Program::Thunderbox, vec!["--no-mouse".into()]),
         Ok(Command::Run(Run {
             no_mouse: true,
             ..Run::default()
         }))
     );
     assert_eq!(
-        parse_arguments(vec!["board.toml".into()]),
+        parse_arguments(Program::Thunderbox, vec!["board.toml".into()]),
         Ok(Command::Run(Run {
             file: Some(PathBuf::from("board.toml")),
             ..Run::default()

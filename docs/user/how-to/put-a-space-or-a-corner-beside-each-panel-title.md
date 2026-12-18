@@ -21,7 +21,7 @@ the title starts in the cell after the top-left corner of the border, as in
 4. Run the program with your dashboard file.
 
 The value `"corners"` gives round corners, and the value `"square"` gives
-square corners. The built-in dashboard of the program uses `"corners"`.
+square corners. The built-in dashboard of floc uses `"corners"`.
 
 This dashboard file uses the value `"square"`:
 
@@ -89,7 +89,7 @@ text that starts with a space keeps no such cell.
 
 The title bar is the first row of the screen. The field `title_bar_line` draws a
 line through it, to separate each text of the bar from the next text. By default, the bar
-takes the form of the field `title_padding`. The built-in dashboard states
+takes the form of the field `title_padding`. The built-in dashboard of floc states
 `title_padding = "corners"`, so its bar draws corners.
 
 1. Open your dashboard file.

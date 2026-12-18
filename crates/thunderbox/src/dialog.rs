@@ -20,11 +20,15 @@ use ratatui::text::Line;
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Widget};
 use thunderbox_widgets::Theme;
 
-/// The question that the dialog asks.
+/// Returns the question that the dialog asks, for the program `program`.
 ///
-/// The screen names this action with the word of the list of the keys,
-/// `quit`. The hint `q/esc quit` and the question then use one term.
-pub const QUESTION: &str = "Do you want to quit thunderbox?";
+/// The text `Do you want to quit thunderbox?` is an example. The screen names
+/// this action with the word of the list of the keys, `quit`. The hint
+/// `q/esc quit` and the question then use one term. ADR 0203 in
+/// `docs/contributor/adr` records the name of the program.
+pub fn question(program: &str) -> String {
+    format!("Do you want to quit {program}?")
+}
 
 /// The sentence that names the keys that answer the question.
 ///
@@ -32,20 +36,25 @@ pub const QUESTION: &str = "Do you want to quit thunderbox?";
 /// `docs/user/reference/command-line.md` name each of them.
 pub const ANSWER: &str = "Press y to quit, or n to stay.";
 
-/// The short form of the question and its keys.
+/// Returns the short form of the question and its keys, for the program
+/// `program`.
 ///
-/// The status row draws this form only when two conditions hold:
+/// The text `Quit thunderbox? y quit  n stay` is an example. The status row
+/// draws this form only when two conditions hold:
 ///
 /// - the area of the panels cannot hold the dialog;
 /// - the status row cannot hold the question and the sentence of the keys.
 ///
 /// `CLAUDE.md` lists the form in section 1.5.
-pub const SHORT: &str = "Quit thunderbox? y quit  n stay";
+pub fn short(program: &str) -> String {
+    format!("Quit {program}? y quit  n stay")
+}
 
 /// The width of the dialog, in cells.
 ///
-/// The longer sentence takes 31 cells. One space stands at each side of it,
-/// and the border takes one cell at each side.
+/// The longer sentence is the question of thunderbox, which takes 31 cells.
+/// One space stands at each side of it, and the border takes one cell at each
+/// side. The question of floc is shorter, and the dialog keeps its width.
 pub const WIDTH: u16 = 35;
 
 /// The height of the dialog, in cells. The four rows are the top border, the
@@ -99,16 +108,16 @@ pub fn area(body: Rect) -> Option<Rect> {
 ///
 /// The row draws this text when the area of the panels cannot hold the dialog.
 /// The text is the question and the sentence of the keys when the two fit the
-/// width. It is [`SHORT`] at every other width. A terminal that is narrower
-/// than [`SHORT`] cuts the end of that form. `CLAUDE.md` states the rule for a
+/// width. It is the text of [`short`] at every other width. A terminal that is
+/// narrower than that form cuts its end. `CLAUDE.md` states the rule for a
 /// text that does not fit, in the section `The rule for a short label inside a
 /// panel`.
-pub fn row_text(width: u16) -> String {
-    let complete = format!("{QUESTION} {ANSWER}");
+pub fn row_text(program: &str, width: u16) -> String {
+    let complete = format!("{} {ANSWER}", question(program));
     if complete.chars().count() <= usize::from(width) {
         complete
     } else {
-        SHORT.to_string()
+        short(program)
     }
 }
 
@@ -141,15 +150,17 @@ pub fn question_row(status: Rect, screen: Rect) -> Rect {
 /// panel shows through it. Its border is round, as the border of a panel is,
 /// and it takes the style of the selected panel. The function draws nothing
 /// when [`area`] returns `None`, and it then returns the text of [`row_text`].
-pub fn render(body: Rect, width: u16, buf: &mut Buffer) -> Option<String> {
+/// The argument `program` is the name of the program, which the question
+/// names.
+pub fn render(program: &str, body: Rect, width: u16, buf: &mut Buffer) -> Option<String> {
     let Some(place) = area(body) else {
-        return Some(row_text(width));
+        return Some(row_text(program, width));
     };
     Clear.render(place, buf);
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(Theme::default().border_focused);
-    Paragraph::new(vec![Line::from(QUESTION), Line::from(ANSWER)])
+    Paragraph::new(vec![Line::from(question(program)), Line::from(ANSWER)])
         .alignment(Alignment::Center)
         .block(block)
         .render(place, buf);
@@ -277,7 +288,7 @@ mod tests {
     fn the_dialog_draws_a_round_border_round_the_question_and_the_keys() {
         let body = Rect::new(0, 0, 41, 6);
         let mut buf = Buffer::empty(body);
-        assert_eq!(render(body, 41, &mut buf), None);
+        assert_eq!(render("thunderbox", body, 41, &mut buf), None);
         let border = "─".repeat(33);
         assert_eq!(row_of(&buf, 1), format!("   ╭{border}╮   "));
         assert_eq!(row_of(&buf, 2), "   │ Do you want to quit thunderbox? │   ");
@@ -291,7 +302,7 @@ mod tests {
     fn the_border_of_the_dialog_takes_the_style_of_a_selected_panel() {
         let body = Rect::new(0, 0, 41, 6);
         let mut buf = Buffer::empty(body);
-        render(body, 41, &mut buf);
+        render("thunderbox", body, 41, &mut buf);
         let dialog = area(body).expect("The area holds the dialog.");
         let selected = Theme::default().border_focused;
         for x in dialog.left()..dialog.right() {
@@ -318,7 +329,7 @@ mod tests {
     fn the_dialog_covers_the_cells_of_the_panels_under_it_and_leaves_every_other_cell() {
         let body = Rect::new(0, 0, 50, 10);
         let mut buf = Buffer::filled(body, Cell::new("#"));
-        assert_eq!(render(body, 50, &mut buf), None);
+        assert_eq!(render("thunderbox", body, 50, &mut buf), None);
         let dialog = area(body).expect("The area holds the dialog.");
         for x in body.left()..body.right() {
             for y in body.top()..body.bottom() {
@@ -338,8 +349,8 @@ mod tests {
         for (body, width) in [(Rect::new(0, 1, 34, 20), 34), (Rect::new(0, 1, 80, 3), 80)] {
             let mut buf = Buffer::filled(body, Cell::new("x"));
             assert_eq!(
-                render(body, width, &mut buf),
-                Some(row_text(width)),
+                render("thunderbox", body, width, &mut buf),
+                Some(row_text("thunderbox", width)),
                 "The area {body:?} cannot hold the dialog."
             );
             assert_eq!(
@@ -380,12 +391,18 @@ mod tests {
     fn the_row_writes_the_complete_sentences_when_they_fit_and_the_short_form_when_they_do_not() {
         let complete = "Do you want to quit thunderbox? Press y to quit, or n to stay.";
         assert_eq!(complete.chars().count(), 62);
-        assert_eq!(row_text(80), complete);
-        assert_eq!(row_text(62), complete);
-        assert_eq!(row_text(61), "Quit thunderbox? y quit  n stay");
-        assert_eq!(row_text(34), "Quit thunderbox? y quit  n stay");
+        assert_eq!(row_text("thunderbox", 80), complete);
+        assert_eq!(row_text("thunderbox", 62), complete);
         assert_eq!(
-            row_text(10),
+            row_text("thunderbox", 61),
+            "Quit thunderbox? y quit  n stay"
+        );
+        assert_eq!(
+            row_text("thunderbox", 34),
+            "Quit thunderbox? y quit  n stay"
+        );
+        assert_eq!(
+            row_text("thunderbox", 10),
             "Quit thunderbox? y quit  n stay",
             "The terminal cuts the end of the short form."
         );
@@ -393,11 +410,35 @@ mod tests {
 
     #[test]
     fn the_width_of_the_dialog_holds_the_longer_sentence_and_one_space_at_each_side() {
-        let longer = QUESTION.chars().count().max(ANSWER.chars().count());
+        let longer = question("thunderbox")
+            .chars()
+            .count()
+            .max(ANSWER.chars().count());
         assert_eq!(usize::from(WIDTH), longer + 4);
-        assert!(
-            SHORT.chars().count() < WIDTH.into(),
-            "The short form must be narrower than the dialog, so a terminal too narrow for the dialog can still hold it."
+        for program in ["thunderbox", "floc"] {
+            assert!(
+                question(program).chars().count() + 4 <= WIDTH.into(),
+                "The dialog must hold the question of {program}."
+            );
+            assert!(
+                short(program).chars().count() < WIDTH.into(),
+                "The short form must be narrower than the dialog, so a terminal too narrow for the dialog can still hold it."
+            );
+        }
+    }
+
+    /// The dialog of floc names floc, and it keeps the width of the dialog of
+    /// thunderbox. The question stands in the middle of the dialog.
+    #[test]
+    fn the_dialog_of_floc_asks_whether_to_quit_floc() {
+        let body = Rect::new(0, 0, 41, 6);
+        let mut buf = Buffer::empty(body);
+        assert_eq!(render("floc", body, 41, &mut buf), None);
+        assert_eq!(row_of(&buf, 2), "   │    Do you want to quit floc?    │   ");
+        assert_eq!(
+            row_text("floc", 80),
+            "Do you want to quit floc? Press y to quit, or n to stay."
         );
+        assert_eq!(row_text("floc", 40), "Quit floc? y quit  n stay");
     }
 }

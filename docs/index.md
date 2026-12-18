@@ -11,7 +11,7 @@ measurements. The data source sysinfo is the one exception: it keeps the
 samples of this machine, and it saves them to a file so that a restart keeps
 them.
 
-![thunderbox draws every type of panel of its built-in dashboard over the data source testdata.](media/demo.gif)
+![floc draws the panels of its built-in dashboard over the data source testdata, in place of the data of this machine.](media/demo.gif)
 
 <div class="home-parts">
 <div class="home-part">
@@ -54,7 +54,7 @@ Each crate below links to its API documentation.
 
 | crate | what it holds | the crates of thunderbox that it depends on |
 |---|---|---|
-| [`thunderbox`](https://rellen.github.io/thunderbox/api/thunderbox/index.html) | A dashboard platform for the terminal. | `thunderbox-core`, `thunderbox-dashboard`, `thunderbox-source`, `thunderbox-source-prometheus`, `thunderbox-source-sysinfo`, `thunderbox-source-testdata`, `thunderbox-widgets` |
+| [`thunderbox`](https://rellen.github.io/thunderbox/api/thunderbox/index.html) | The programs thunderbox and floc. thunderbox is a dashboard platform for the terminal, and floc shows the state of this machine. | `thunderbox-core`, `thunderbox-dashboard`, `thunderbox-source`, `thunderbox-source-prometheus`, `thunderbox-source-sysinfo`, `thunderbox-source-testdata`, `thunderbox-widgets` |
 | [`thunderbox-core`](https://rellen.github.io/thunderbox/api/thunderbox_core/index.html) | The core types of thunderbox. This crate holds data frames, queries, and dashboards. | none |
 | [`thunderbox-dashboard`](https://rellen.github.io/thunderbox/api/thunderbox_dashboard/index.html) | The dashboard runtime of thunderbox. It runs the queries and holds the state. | `thunderbox-core`, `thunderbox-source`, `thunderbox-widgets` |
 | [`thunderbox-source`](https://rellen.github.io/thunderbox/api/thunderbox_source/index.html) | The data source trait and the data source registry of thunderbox. | `thunderbox-core` |

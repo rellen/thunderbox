@@ -65,7 +65,7 @@ and `.`, so a key with the shift key also works.
 
 After the last column, the key `.` returns to the first column. The thresholds
 of the panel still colour the columns `lazy` and `cpu`. The built-in
-dashboard states `sort = "lazy"`, and the thresholds belong to the column of
+dashboard of floc states `sort = "lazy"`, and the thresholds belong to the column of
 that field. Its field `threshold_columns = ["cpu"]` gives them to the column
 `cpu` too.
 

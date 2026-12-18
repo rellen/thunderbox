@@ -3,8 +3,8 @@
 This guide adds a grid panel to a dashboard file. The panel draws one cell for
 each core of this machine. A cell holds the name of the core, a small chart of
 its load, the load, a small chart of its temperature, and the temperature.
-The built-in dashboard of the program holds the same panel, so the command
-`cargo run -p thunderbox` shows it with no file. The built-in panel also draws
+The built-in dashboard of floc holds the same panel, so the command `floc`
+shows it with no file. The built-in panel also draws
 a line between its columns. The section
 [Draw lines between the cells](#draw-lines-between-the-cells) shows how.
 
@@ -248,7 +248,7 @@ states the order.
 ## Draw a bar in place of a chart
 
 A part of the kind `bar` draws the last number of a series as a bar of one row.
-The built-in dashboard once held a grid of bars with the title `cores`.
+The built-in dashboard, which floc shows now, once held a grid of bars with the title `cores`.
 [ADR 0179](../../contributor/adr/0179-the-built-in-dashboard-shows-no-bar-of-each-core.md)
 removed that panel, because the grid `core charts` shows the same load. You can
 write such a panel in a dashboard file:

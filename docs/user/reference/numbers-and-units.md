@@ -639,7 +639,7 @@ The field `unit_color` changes that rule. It has two values:
 - The value `false` is not an error on any panel. The program returns an error
   for the value `true` on a panel that colours no number. The page
   [Dashboard file](dashboard-file.md) lists the errors.
-- The built-in dashboard states no `unit_color`, so each unit takes the style of
+- The built-in dashboard of floc states no `unit_color`, so each unit takes the style of
   plain text.
 
 A program that embeds a panel sets the field `unit_color` of `PanelOptions` to

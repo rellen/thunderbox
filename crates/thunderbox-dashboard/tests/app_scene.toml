@@ -1,5 +1,5 @@
 # The changes that make the dashboard of the scene `app` from the dashboard
-# inside the program, `crates/thunderbox/src/default.toml`.
+# inside the program, `crates/thunderbox/src/floc.toml`.
 #
 # Two readers use this file, so the scene and the test count the same
 # dashboard:

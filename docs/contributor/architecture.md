@@ -79,7 +79,7 @@ records the decision.
 | `thunderbox-source-sysinfo` | a data source that reads this machine, and the store file that keeps its samples | `thunderbox-source`, `sysinfo`, `rustix`, `flate2`, and `libc` on macOS |
 | `thunderbox-source-prometheus` | a data source that reads a Prometheus server | `thunderbox-source`, `prometheus-http-query`, `reqwest` |
 | `thunderbox-dashboard` | the runtime that runs the queries, the snapshot, the layout of the grid, the view that draws a whole dashboard, and the reader of the time zone of this machine | `thunderbox-widgets`, `thunderbox-source`, `ratatui-core`, `ratatui-widgets`, `tokio`, `tz-rs` |
-| `thunderbox` | the program. It owns the terminal and the event loop, and it binds the keys. | every crate above, `ratatui`, `crossterm`, `tokio` |
+| `thunderbox` | the two programs `thunderbox` and `floc`. A library, `src/lib.rs`, owns the terminal and the event loop, and it binds the keys. Each program, `src/main.rs` and `src/bin/floc.rs`, calls its function `main`. | every crate above, `ratatui`, `crossterm`, `tokio` |
 
 The feature `prometheus` of the program adds the Prometheus data source, and it
 is on by default.
@@ -375,7 +375,7 @@ it. The test counts three frames:
 The method of the test:
 
 - The test builds the dashboard of the scene `app` from
-  `crates/thunderbox/src/default.toml` and the changes in
+  `crates/thunderbox/src/floc.toml` and the changes in
   `crates/thunderbox-dashboard/tests/app_scene.toml`.
   `scripts/record-demo.py` reads the same two files. The test also fixes the
   window, because the data of testdata follows the window.
@@ -1399,10 +1399,20 @@ version 1 in this way.
 
 ## 10. The program, and the keys
 
-The program that runs alone is a dashboard over the data source `sysinfo`.
+The package `thunderbox` builds two programs from one library.
+`crates/thunderbox/src/lib.rs` holds the whole program and the loop. It
+exports the enum `Program` and the function `main`. `src/main.rs` calls
+`main(Program::Thunderbox)`, and `src/bin/floc.rs` calls `main(Program::Floc)`.
+The value of `Program` selects the dashboard with no file and the name in each
+text that names the program. [ADR 0203](adr/0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md) records the decision.
+
+The program `thunderbox` with no file shows
+`crates/thunderbox/src/thunderbox.toml`, a dashboard over the data source
+`testdata` alone. The program `floc` with no file shows a dashboard over the
+data source `sysinfo`.
 [ADR 0010](adr/0010-the-program-that-runs-alone-is-a-dashboard-over-sysinfo.md)
-records that decision. `crates/thunderbox/src/default.toml` holds its
-dashboard, and `crates/thunderbox/src/lib.rs` holds the loop. That dashboard
+records that decision, and ADR 0203 gave it to floc.
+`crates/thunderbox/src/floc.toml` holds the dashboard of floc. That dashboard
 holds six panels. It holds no table panel and no bar panel of the cores.
 The grid `core charts` shows the load of each core
 ([ADR 0177](adr/0177-the-built-in-dashboard-shows-no-table-of-the-cores.md),
@@ -1739,6 +1749,7 @@ documents of each feature that exists.
 |---|---|---|
 | the dashboard file | [reference](../user/reference/dashboard-file.md), [tutorial](../user/tutorials/write-your-first-dashboard.md) | 0014, 0041, 0073, 0074, 0080 |
 | the program that runs alone | [tutorial](../user/tutorials/watch-this-machine.md), [reference](../user/reference/command-line.md) | 0010, 0071, 0072, 0094, 0101 |
+| the two programs `thunderbox` and `floc`, and the dashboard of each with no file | [reference](../user/reference/command-line.md#two-programs), [tutorial](../user/tutorials/watch-this-machine.md), [how-to](../user/how-to/install-thunderbox.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0010, 0203 |
 | the field `refresh`, and the clock that starts a refresh of a whole count of seconds on the whole second | [reference of the dashboard file](../user/reference/dashboard-file.md#field-refresh), [explanation](../user/explanation/how-thunderbox-works.md#the-runtime-runs-the-queries) | 0094, 0114, 0136 |
 | the time series panel | [reference](../user/reference/panels/timeseries.md) | 0007, 0008, 0036, 0069, 0091, 0096 |
 | the field `gradient` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [time series panel](../user/reference/panels/timeseries.md#gradient), [how-to](../user/how-to/colour-a-chart-by-its-height.md) | 0102, 0109 |

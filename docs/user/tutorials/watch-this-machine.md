@@ -1,8 +1,9 @@
 # Watch this machine
 
-In this tutorial, you run thunderbox on your own machine. You read each panel
-of the dashboard that the program holds. Then you make one process busy, and you
-find that process in the list of the processes.
+In this tutorial, you run floc on your own machine. floc is the program of
+thunderbox that shows the state of this machine. You read each panel of the
+dashboard that the program holds. Then you make one process busy, and you find
+that process in the list of the processes.
 
 ## What you need
 
@@ -31,7 +32,7 @@ this copy too.
 1. Run this command in the folder `thunderbox`:
 
    ```
-   cargo run -p thunderbox
+   cargo run -p thunderbox --bin floc
    ```
 
 Cargo builds the program first, and the first build takes a few minutes. The
@@ -42,7 +43,7 @@ command can report that your machine does not hold that release. When it does,
 run `rustup toolchain install` in the same folder. Then run the command of this
 step again.
 
-![thunderbox draws every type of panel of its built-in dashboard over the data source testdata.](../../media/demo.gif)
+![floc draws the panels of its built-in dashboard over the data source testdata, in place of the data of this machine.](../../media/demo.gif)
 
 Compare the place of each panel in the picture with the place of the same panel
 on your screen. The picture shows the test data of this project, so its numbers
@@ -58,16 +59,16 @@ numbers each 2 seconds, and the time now changes each second. The data source
 reads your machine each second, apart from the refresh, so each chart holds a
 point for each second.
 
-The built-in dashboard draws a line through the title bar. A round corner stands
+The built-in dashboard of floc draws a line through the title bar. A round corner stands
 on each side of each value. The corners separate the values, as the corners
 beside the title of a panel do. The picture shows this line.
 
 This dashboard reads your machine. Its title bar therefore also shows the load
 average of the machine. The last line of the screen is the status row. On a
-wide terminal, the right end of that row shows the footprint of thunderbox. The
-footprint is the share of the processor and the memory that thunderbox itself
-takes. The text `thunderbox footprint: cpu  17%  mem  32Mi` is an example. The
-row needs 137 columns for the list of the keys, the hint `z full screen`, and
+wide terminal, the right end of that row shows the footprint of floc. The
+footprint is the share of the processor and the memory that floc itself
+takes. The text `floc footprint: cpu  17%  mem  32Mi` is an example. The
+row needs 131 columns for the list of the keys, the hint `z full screen`, and
 the footprint of that example. A terminal of 115 columns or more shows the
 short form, which holds no label. The picture shows test data, so it holds none
 of these three values.
@@ -246,7 +247,7 @@ shows how to write such a panel.
    yes > /dev/null
    ```
 
-3. Return to the terminal of thunderbox.
+3. Return to the terminal of floc.
 
 The program `yes` writes the letter `y` until you stop it, and `/dev/null`
 discards each letter. The process therefore keeps one core busy.
@@ -273,10 +274,10 @@ the panel `cpu` holds the selection.
    starts with `esc back`.
 4. Press `Esc`. Every panel returns, and the program does not stop.
 
-## Step 10: Stop thunderbox
+## Step 10: Stop floc
 
 1. Press `q`. A dialog in the middle of the panels asks
-   `Do you want to quit thunderbox?`
+   `Do you want to quit floc?`
 2. Press `y`.
 
 The program stops, and the terminal shows the command line again. The key `n`
@@ -285,12 +286,14 @@ program at once, with no dialog.
 
 ## What you did
 
-- You built thunderbox, and you ran it.
+- You built floc, and you ran it.
 - You read each panel of the dashboard that the program holds.
 - You found the busiest process of your machine.
 
 ## Next step
 
+- Run `cargo run -p thunderbox` with no file. The program thunderbox shows six
+  types of panel over the data source testdata.
 - Follow [Write your first dashboard](write-your-first-dashboard.md) to make a
   dashboard of your own.
 - Read [The command line](../reference/command-line.md) for every key.

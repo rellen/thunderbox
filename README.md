@@ -9,25 +9,37 @@ measurements. The data source sysinfo is the one exception: it keeps the
 samples of this machine, and it saves them to a file so that a restart keeps
 them.
 
-![thunderbox draws every type of panel of its built-in dashboard over the data source testdata.](docs/media/demo.gif)
+The repository holds two programs, and the same code runs both. `thunderbox`
+is the dashboard platform. `floc` shows the state of this machine, as a
+monitor of the system does.
+
+![floc draws the panels of its built-in dashboard over the data source testdata, in place of the data of this machine.](docs/media/demo.gif)
 
 ## Run it
+
+```
+cargo run -p thunderbox --bin floc
+```
+
+The program floc reads this machine. It draws the processor, each core, the
+memory, the network, and the processes. A grid shows the load and the
+temperature of each core. The picture above draws the same panels over the data
+source testdata. No picture of this project shows data of the machine that
+records it.
 
 ```
 cargo run -p thunderbox
 ```
 
-The program reads this machine. It draws the processor, each core, the memory,
-the network, and the processes. A grid shows the load and the temperature of
-each core. The picture above draws the same panels over
-the data source testdata. No picture of this project shows data of the machine
-that records it.
+The program thunderbox with no file shows six types of panel over the data
+source testdata. It reads no data of this machine.
 
 The program draws only on a terminal. It returns 1 when its output is not a
 terminal.
 
-Name a file to show your own dashboard. This command shows a dashboard of the
-repository, which reads the test data:
+Name a file to show your own dashboard. Each program shows each dashboard
+file. This command shows a dashboard of the repository, which reads the test
+data:
 
 ```
 cargo run -p thunderbox -- dashboards/rows.toml
@@ -37,10 +49,12 @@ A command line that the program cannot read stops it. The message names the
 option or the file. A file name that starts with a dash needs `./` in front of
 it, or `--` before it.
 
-Nix runs the program with no copy of this repository:
+Nix runs each program with no copy of this repository. The first command
+starts thunderbox, and the second command starts floc:
 
 ```
 nix run github:rellen/thunderbox
+nix run github:rellen/thunderbox#floc
 ```
 
 Press `Tab` to select the next panel. Press `q` and then `y` to stop the

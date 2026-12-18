@@ -1,4 +1,7 @@
-title = "thunderbox"
+# The dashboard that the program floc shows when a person names no file. It
+# reads this machine through the data source sysinfo. ADR 0010 and ADR 0203 in
+# docs/contributor/adr record the decision.
+title = "floc"
 # The panels draw new numbers each 2 seconds, so the program sends half the
 # queries of a refresh of 1 second. The data source machine below still takes
 # a sample each second, so each chart holds one point for each second. ADR 0171

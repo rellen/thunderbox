@@ -32,11 +32,20 @@ the program did not run. A person can turn the file off.
 [The time range and the window](the-time-range-and-the-window.md) explains what
 that store means for a chart.
 
-The program `thunderbox` holds a default dashboard over the sysinfo data source,
-and it draws that dashboard when a person names no file. That dashboard is an
-ordinary dashboard, and the same code draws every dashboard.
+The package holds two programs, and the same code runs both. Each program
+draws a default dashboard when a person names no file:
+
+- The program `floc` draws a dashboard over the sysinfo data source, so it
+  shows this machine.
+- The program `thunderbox` draws a dashboard over the testdata data source,
+  so it shows six types of panel and no data of this machine.
+
+Each default dashboard is an ordinary dashboard, and the same code draws every
+dashboard.
 [ADR 0010](../../contributor/adr/0010-the-program-that-runs-alone-is-a-dashboard-over-sysinfo.md)
-states that decision.
+states that decision, and
+[ADR 0203](../../contributor/adr/0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md)
+states the two programs.
 
 ## Four parts and one form of answer
 
@@ -191,7 +200,8 @@ seconds. A data source that answers immediately therefore changes no text.
 The status row of a dashboard that reads this machine also shows the footprint
 of the program at its right end. The footprint is the share of the processor
 and the memory that the program itself takes. The label `thunderbox footprint:`
-starts it, because the two numbers describe the program, and not the dashboard.
+or `floc footprint:` starts it, because the two numbers describe the program,
+and not the dashboard.
 Each number is a whole number of at most three digits. Each number keeps its
 width, so the footprint does not move when a number changes.
 The other texts of the row take their room first. A narrow row shows the short
@@ -200,7 +210,7 @@ no footprint. The load average and the footprint change at most one time each
 second, so they add one frame each second at most.
 
 The memory of the footprint includes the store of samples of the data source
-sysinfo. The built-in dashboard keeps 24 hours of samples, so its footprint
+sysinfo. The built-in dashboard of floc keeps 24 hours of samples, so its footprint
 grows over the first day of samples. A store file of a full day fills the store
 at the start.
 [The data source sysinfo](../reference/data-sources/sysinfo.md#memory-of-the-store)

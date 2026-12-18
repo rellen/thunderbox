@@ -4,7 +4,7 @@ The data source `sysinfo` reads the machine that the program runs on. It reads
 the processor, the load average, the memory, the swap area, the network, and
 the processes. The
 swap area is a part of a disk that the operating system uses as more memory. The
-dashboard inside the program reads this data source.
+dashboard inside the program floc reads this data source.
 
 The example below is a part of a dashboard file, and it does not load alone.
 The file also needs a `title`.
@@ -18,7 +18,7 @@ kind = "sysinfo"
 
 | option | type | default | what it states |
 |---|---|---|---|
-| `history` | a duration from `"1m"` to `"24h"` | `"1h"` | The data source keeps each sample for this time. The built-in dashboard states `"24h"`. The section [Store of samples](#store-of-samples) states the rules. |
+| `history` | a duration from `"1m"` to `"24h"` | `"1h"` | The data source keeps each sample for this time. The built-in dashboard of floc states `"24h"`. The section [Store of samples](#store-of-samples) states the rules. |
 | `collect` | `"query"`, or a duration from `"250ms"` to `"1m"` | `"1s"` | When the store takes its samples of the machine. A duration is the time between two samples, on a clock of the data source, apart from the field `refresh` of the dashboard. The text `"query"` takes a sample when a panel asks. The section [Collector](#collector) states the rules. |
 | `processes` | `"query"`, or a duration from `"250ms"` to `"1m"` | `"2s"` | When the data source takes the list of the processes, with the same two modes. The section [List of the processes](#list-of-the-processes) states the rules. |
 | `store` | `true` or `false` | `true` | `false` keeps the samples in memory alone. `true` saves them to the store file, and the next run reads them. The section [Store file](#store-file) states the rules. |
@@ -201,7 +201,7 @@ for each interface. These rules apply to them:
   them keeps no such series. The query takes no sample, and the first sample
   after it gives no rate. Each interface therefore appears at the second sample
   of the collector after that query, which comes one or two seconds later at
-  the default collection. The built-in dashboard shows the interfaces from its
+  the default collection. The built-in dashboard of floc shows the interfaces from its
   second or third refresh.
 - An interface that leaves the list of the machine loses its last totals. When
   it returns, its next sample gives no rate, because one total gives no rate.
@@ -242,7 +242,7 @@ share.
   measured that on a Linux machine.
 - The Linux rule is not measured. A person who owns a Linux machine can help.
   Report the first line of `/proc/stat` when a chart looks wrong.
-- The built-in dashboard stacks the two shares in its panel `user+system`.
+- The built-in dashboard of floc stacks the two shares in its panel `user+system`.
 - The two shares form a stack group. A long window therefore gives both shares
   of each step from one sample, and their sum never exceeds 100 there either.
   The section [Stack groups](#stack-groups) states the rule.
@@ -281,7 +281,7 @@ load of 10.
   store file from a release before the load average holds no such series. The
   three series then start at the first sample of the new program, and every
   other series keeps its samples.
-- The built-in dashboard draws no chart of the load. The title bar of the
+- The built-in dashboard of floc draws no chart of the load. The title bar of the
   program shows the newest values. The guide
   [Chart the load average of this machine](../../how-to/chart-the-load-average-of-this-machine.md)
   adds a chart to a dashboard file of your own.
@@ -403,7 +403,7 @@ draws it shows `no data`.
   kernel computes it, so the first sample already gives a point.
 - A kernel before version 4.20, and a kernel built without the pressure files,
   give no pressure. The query then returns an empty series.
-- The built-in dashboard draws the pressure and the swap area in use. It draws
+- The built-in dashboard of floc draws the pressure and the swap area in use. It draws
   no swap traffic, because the pressure shows a shortage of memory more
   directly. Another dashboard can read `swap.in` and `swap.out`.
 
@@ -538,7 +538,7 @@ so this data source keeps a store of samples.
   then holds the samples of the earlier runs that are not older than the
   history. A window that ends before the first sample shows `no data`.
 - The option `history` states how long the store keeps each sample. The
-  default is 1 hour. The built-in dashboard states `history = "24h"`, so it
+  default is 1 hour. The built-in dashboard of floc states `history = "24h"`, so it
   keeps one day. Two rules limit each series:
   - The rule of time. A series keeps each sample whose age is from 0 to the
     history, and it drops each other sample. The age of a sample is the time
@@ -737,10 +737,13 @@ The folder holds up to four files for one machine:
 ### Two programs and two declarations
 
 - **Two programs on one machine.** The first program takes the lock of the
-  file. A second program that names the same file runs with no file. Its
+  file. A second program that names the same file writes no store file. Its
   status row then reads `Another program writes the store file, so this
   program saves no samples.` The second program shows its own samples, and it
-  saves none of them.
+  saves none of them. The programs floc and thunderbox use the same folder,
+  so floc and a thunderbox that shows a dashboard over sysinfo name the same
+  file. Give one of them `--store-file` or `--state-dir`, so that each
+  program saves its own samples.
 - **Two declarations in one dashboard.** The first declaration in the order of
   the names that does not state `store = false` takes the file. Each other
   declaration keeps its samples in memory alone. Each declaration still keeps
@@ -817,7 +820,7 @@ A new series reserves no room before its first sample.
 |---|---|---|---|
 | `"1h"`, the default | `"1s"` | 3,601 | 64 KiB to 80 KiB |
 | `"1h"`, the default | `"250ms"` | 14,401 | 240 KiB to 256 KiB |
-| `"24h"`, the built-in dashboard | `"1s"` | 86,401 | 1.33 MiB to 1.34 MiB |
+| `"24h"`, the built-in dashboard of floc | `"1s"` | 86,401 | 1.33 MiB to 1.34 MiB |
 | `"24h"` | `"250ms"` | 345,601 | 5.28 MiB to 5.30 MiB |
 
 The store holds one series for each signal that a sample writes. A sample
@@ -825,7 +828,7 @@ writes each signal except the temperature and the series of each interface. It
 writes the temperature of each core only after a query of
 `temperature.cores`. It writes two series for each interface that carried a
 byte only after a query of `network.rx.interfaces` or `network.tx.interfaces`.
-The built-in dashboard asks for both. It then keeps 20 series, two series for
+The built-in dashboard of floc asks for both. It then keeps 20 series, two series for
 each core, and two series for each such interface on Linux. It keeps 19 series
 and the same series of the cores and of the interfaces on macOS, because macOS
 gives no pressure. The count is lower on a machine with no swap area. The 20
@@ -838,7 +841,7 @@ that runs Linux, the store therefore holds 42 series. At a collection of 1
 second, the store then takes these blocks:
 
 - 2.6 MiB to 3.3 MiB with the default history of 1 hour;
-- about 56 MiB with the history of 24 hours of the built-in dashboard.
+- about 56 MiB with the history of 24 hours of the built-in dashboard of floc.
 
 The same machine at a collection of 250 milliseconds and a history of 24 hours
 takes about 222 MiB. A collection of 1 minute and a history of 24 hours keep
@@ -846,7 +849,7 @@ takes about 222 MiB. A collection of 1 minute and a history of 24 hours keep
 1.3 MiB to 2.0 MiB. A longer history costs more in proportion, so the range
 of the option `history` stops at 24 hours.
 
-A machine of 10 cores that runs macOS gave the built-in dashboard 56 series. A
+A machine of 10 cores that runs macOS gave the built-in dashboard of floc 56 series. A
 full day of those series took 74 MiB. The three series of the load average
 make 59 series on that machine. Each of them takes 1.33 MiB to 1.34 MiB for a
 full day, so a full day now takes about 78 MiB. Nobody measured the 59 series. The store fills over the first day after
@@ -958,7 +961,7 @@ The query `processes` reads no store. Its answer holds one frame, named
   of `lazy` therefore moves each busy process up to the top, by the rule of the
   program btop. The section
   [Lift of the lazy order](../panels/top.md#lift-of-the-lazy-order) states the
-  rule. The built-in dashboard puts its processes in this order.
+  rule. The built-in dashboard of floc puts its processes in this order.
 - The column `lazy` takes 5 cells. The header `lazy` takes four cells, and the
   cell of the arrow of the order takes one more. A share of four digits, such
   as `1250%`, fits too.

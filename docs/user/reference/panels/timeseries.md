@@ -724,7 +724,7 @@ A value above the top is a clipped value. The panel follows these rules:
   [The dashboard file](../dashboard-file.md#second-step-dashboardvalidate)
   gives the text of each error.
 
-The built-in dashboard states `max_percentile = 90` for its panel `network`.
+The built-in dashboard of floc states `max_percentile = 90` for its panel `network`.
 
 A program that draws the widget `TimeSeriesPanel` itself chooses whether the
 chart keeps its top. A chart that keeps no top takes the round number above
@@ -914,7 +914,7 @@ A chart with the time labels in the line follows these rules:
 - The field `align` gives the chart the width of its stack, as it does for
   the labels below the line.
 
-The built-in dashboard states `time_labels = "in the line"` for its panels
+The built-in dashboard of floc states `time_labels = "in the line"` for its panels
 `cpu`, `user+system`, and `memory`. It states `time_labels = "inside"` for its
 panel `network`, which also states `axis = "inside"`.
 
@@ -949,8 +949,9 @@ drawn.
 ╰────────────────────────────╯     ╰────────────────────────────╯
 ```
 
-The sketch below shows the panel `network` of the built-in dashboard on a
-terminal of 74 columns, which gives the panel 37 cells, with made-up data. Its
+The sketch below shows the panel `network` of the built-in dashboard of floc
+with made-up data. The terminal holds 74 columns, which gives the panel 37
+cells. Its
 plot holds 5 rows, and the upper side
 holds 3 of them. The axis takes the third row, so each side shows 2 rows.
 The made-up data declares no largest rate, so the legend in the border shows
@@ -1004,7 +1005,7 @@ A chart with the time axis inside the plot follows these rules:
   cells that a clock label below the line needs. The panel asks the data
   source for the points of that plot.
 
-The built-in dashboard states `time_labels = "inside"` for its panel `network`.
+The built-in dashboard of floc states `time_labels = "inside"` for its panel `network`.
 The page
 [Give a chart the room of its axis](../../how-to/give-a-chart-the-room-of-its-axis.md#put-the-time-axis-inside-the-plot)
 shows the field in use.
@@ -1181,7 +1182,7 @@ These rules apply to the legend in the border:
 Each target of a panel can state its name and shorter forms of that name, in
 the field `legend` of the target. The page
 [Legend patterns](../legend-patterns.md#shorter-names) states the rules of the
-list. The panel `user+system` of the built-in dashboard states these targets:
+list. The panel `user+system` of the built-in dashboard of floc states these targets:
 
 ```toml
 [[panel.target]]
@@ -1326,7 +1327,7 @@ These rules apply to the field:
   Only a time series panel reads the field. The program rejects the field on
   each other panel, and on a panel with another legend.
 
-The panel `network` of the built-in dashboard states the field. The picture in
+The panel `network` of the built-in dashboard of floc states the field. The picture in
 the section [Shorter names in the border](#shorter-names-in-the-border) shows
 its legend beside the legend of a panel that states no field.
 

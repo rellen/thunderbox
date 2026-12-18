@@ -13,7 +13,7 @@ use thunderbox_source::Registry;
 use thunderbox_source_sysinfo::SysinfoSource;
 
 /// The dashboard that the program holds inside itself.
-const DEFAULT_DASHBOARD: &str = include_str!("../src/default.toml");
+const DEFAULT_DASHBOARD: &str = include_str!("../src/floc.toml");
 
 /// Waits until the set of queries that runs now has finished.
 ///

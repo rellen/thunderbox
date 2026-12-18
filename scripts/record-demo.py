@@ -15,7 +15,7 @@ Run the script like this:
 The first argument names the scene. Each scene names its own program and its
 own list of keys. The scenes are these:
 
-    app             The whole program, over the layout of the dashboard that it
+    app             The program floc, over the layout of the dashboard that it
                     holds, with the data source testdata.
     panel_embed     The example that draws one panel.
     full_embed      The example that holds a whole dashboard.
@@ -294,7 +294,7 @@ expr = "sine"
 # The function `main` checks that the result reads no data of this machine.
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_DASHBOARD = (
-    ROOT / "crates" / "thunderbox" / "src" / "default.toml"
+    ROOT / "crates" / "thunderbox" / "src" / "floc.toml"
 ).read_text(encoding="utf-8")
 APP_SCENE = ROOT / "crates" / "thunderbox-dashboard" / "tests" / "app_scene.toml"
 
@@ -1337,7 +1337,10 @@ below = true
 # holds them.
 SCENES = {
     "app": {
-        "program": "target/debug/thunderbox",
+        # The dashboard of this scene is the dashboard of floc over testdata,
+        # so the scene runs floc. ADR 0203 in docs/contributor/adr records the
+        # two programs.
+        "program": "target/debug/floc",
         "dashboard": APP_DASHBOARD,
         "cols": 110,
         "rows": 32,

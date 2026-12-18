@@ -32,13 +32,27 @@ const QUESTION: &str = "Do you want to quit thunderbox?";
 /// load the machine, so the limit is wide.
 const KEY_WAIT: Duration = Duration::from_secs(10);
 
-/// Returns the program that cargo built for this test.
+/// Returns the program thunderbox that cargo built for this test.
 ///
 /// The command reads no input. The program starts in a new session, and that
 /// session holds no terminal of its own. `Screen::launch` can then give the
 /// session a pseudo-terminal of the test.
 fn program() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_thunderbox"));
+    with_test_settings(Command::new(env!("CARGO_BIN_EXE_thunderbox")))
+}
+
+/// Returns the program floc that cargo built for this test, with the settings
+/// of [`program`].
+///
+/// floc reads the same variables as thunderbox, so the same settings keep
+/// the store file out of the home folder. ADR 0203 in `docs/contributor/adr`
+/// records the rule.
+fn floc() -> Command {
+    with_test_settings(Command::new(env!("CARGO_BIN_EXE_floc")))
+}
+
+/// Gives a command of a program of this package the settings of each test.
+fn with_test_settings(mut command: Command) -> Command {
     command.stdin(Stdio::null());
     // No test may write the store file into the home folder of the person who
     // runs the tests. The variable THUNDERBOX_NO_STORE turns the file off. The
@@ -755,6 +769,30 @@ impl Screen {
         variables: &[(&str, &str)],
         signal: Signal,
     ) -> Self {
+        let mut command = program();
+        command.arg(dashboard).envs(variables.iter().copied());
+        Self::launch_command(command, columns, rows, signal)
+    }
+
+    /// Starts a program with no file, in a pseudo-terminal of the size that
+    /// the arguments give.
+    ///
+    /// The command is [`program`] or [`floc`], with the variables of the test.
+    /// The program then shows the dashboard inside it.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the test cannot open the pseudo-terminal or run the program.
+    fn start_command(command: Command, columns: u16, rows: u16) -> Self {
+        Self::launch_command(command, columns, rows, Signal::Sent)
+    }
+
+    /// Starts the command in a pseudo-terminal, as [`Screen::launch`] does.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the test cannot open the pseudo-terminal or run the program.
+    fn launch_command(mut command: Command, columns: u16, rows: u16, signal: Signal) -> Self {
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY)
             .expect("The test must be able to open a pseudo-terminal.");
         grantpt(&master).expect("The test must be able to grant the slave.");
@@ -777,10 +815,7 @@ impl Screen {
             .try_clone()
             .expect("The test must be able to copy the slave.");
 
-        let mut command = program();
         command
-            .arg(dashboard)
-            .envs(variables.iter().copied())
             .stdin(Stdio::from(slave))
             .stdout(Stdio::from(for_output))
             .stderr(Stdio::from(for_errors));
@@ -2635,5 +2670,162 @@ fn the_options_store_file_and_state_dir_together_return_an_error() {
     assert!(
         out.stdout.is_empty(),
         "The program must write nothing to the output."
+    );
+}
+
+/// Runs floc with the arguments, pipes both output streams, and returns what
+/// the program wrote.
+fn run_floc_with_arguments(arguments: &[&str]) -> Output {
+    let mut command = floc();
+    command
+        .args(arguments)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    run_with_limit(command)
+}
+
+/// The line of `--version` names the program that runs. ADR 0203 in
+/// `docs/contributor/adr` records the rule.
+#[test]
+fn the_version_option_of_floc_writes_floc_and_the_version() {
+    let out = run_floc_with_arguments(&["--version"]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.starts_with("floc "), "The text is wrong. {text}");
+}
+
+#[test]
+fn the_help_option_of_floc_names_floc_and_its_dashboard() {
+    let out = run_floc_with_arguments(&["--help"]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.starts_with("floc shows the state of this machine"),
+        "The text is wrong. {text}"
+    );
+    assert!(
+        text.contains("\n    floc [OPTION] [--] [FILE]\n"),
+        "The usage must name floc. {text}"
+    );
+}
+
+#[test]
+fn an_unknown_option_of_floc_returns_1_and_names_floc_help() {
+    let out = run_floc_with_arguments(&["--colour"]);
+    assert_eq!(out.status.code(), Some(1), "The program must return 1.");
+    let message = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        message.contains("--colour") && message.contains("Run floc --help"),
+        "The message must name the option and floc --help. {message}"
+    );
+}
+
+/// floc with no file shows the dashboard inside it, which reads this machine.
+/// Its title bar starts with the title `floc` between two corners, and it
+/// holds the load average. The status row holds the footprint of floc. ADR
+/// 0203 in `docs/contributor/adr` records the rule.
+#[test]
+fn floc_with_no_file_starts_its_title_bar_with_floc() {
+    let mut screen = Screen::start_command(floc(), 160, 30);
+    screen.after_a_tick();
+    let rows = screen.rows(160, 30);
+    screen.stop();
+    assert!(
+        rows[0].starts_with("─╮floc╭─╮now-2m to now╭─"),
+        "The title bar must start with floc. Row: {:?}",
+        rows[0]
+    );
+    assert!(
+        rows[0].contains("load "),
+        "The dashboard of floc reads this machine, so the bar holds the load. Row: {:?}",
+        rows[0]
+    );
+    assert!(
+        rows[29].contains("floc footprint: cpu "),
+        "The status row must hold the footprint of floc. Row: {:?}",
+        rows[29]
+    );
+}
+
+/// thunderbox with no file shows the dashboard inside it, which reads the data
+/// source testdata alone. Its title bar starts with the title `thunderbox`,
+/// and it holds no load average. The status row holds no footprint, because
+/// the dashboard reads no data of this machine. ADR 0203 in
+/// `docs/contributor/adr` records the rule.
+#[test]
+fn thunderbox_with_no_file_shows_no_data_of_this_machine() {
+    let mut screen = Screen::start_command(program(), 160, 30);
+    screen.after_a_tick();
+    let rows = screen.rows(160, 30);
+    screen.stop();
+    assert!(
+        rows[0].starts_with("─╮thunderbox╭─╮now-2m to now╭─"),
+        "The title bar must start with thunderbox. Row: {:?}",
+        rows[0]
+    );
+    assert!(
+        !rows[0].contains("load "),
+        "The bar must hold no load average. Row: {:?}",
+        rows[0]
+    );
+    assert!(
+        !rows[29].contains("footprint"),
+        "The status row must hold no footprint. Row: {:?}",
+        rows[29]
+    );
+    assert!(
+        rows[1].contains("timeseries: random_walk"),
+        "The first panel must show the test data. Row: {:?}",
+        rows[1]
+    );
+}
+
+/// floc keeps the folder of the store file of thunderbox, and it reads the
+/// variables `THUNDERBOX_NO_STORE` and `THUNDERBOX_STATE_DIR`. ADR 0203 in
+/// `docs/contributor/adr` records the decision of the owner of the project.
+#[test]
+fn floc_writes_the_store_file_into_the_folder_of_the_variable_of_thunderbox() {
+    let folder = state_folder("floc");
+    let folder_text = folder.to_string_lossy().into_owned();
+    let mut command = floc();
+    command.envs([
+        ("THUNDERBOX_NO_STORE", "0"),
+        ("THUNDERBOX_STATE_DIR", folder_text.as_str()),
+    ]);
+    let mut screen = Screen::start_command(command, 120, 30);
+    assert!(
+        screen.draws_more_than(0, LIMIT),
+        "The program must draw a first frame."
+    );
+    screen.stop();
+    let names = names_in(&folder);
+    let holds = holds_a_store_file(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(
+        holds,
+        "floc must write the store file into the folder of the variable. {names:?}"
+    );
+}
+
+#[test]
+fn floc_with_the_variable_no_store_writes_no_store_file() {
+    let folder = state_folder("floc-no-store");
+    let folder_text = folder.to_string_lossy().into_owned();
+    let mut command = floc();
+    command.envs([
+        ("THUNDERBOX_NO_STORE", "1"),
+        ("THUNDERBOX_STATE_DIR", folder_text.as_str()),
+    ]);
+    let mut screen = Screen::start_command(command, 120, 30);
+    assert!(
+        screen.draws_more_than(0, LIMIT),
+        "The program must draw a first frame."
+    );
+    screen.stop();
+    let exists = folder.exists();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(
+        !exists,
+        "The variable THUNDERBOX_NO_STORE must keep floc from the folder."
     );
 }

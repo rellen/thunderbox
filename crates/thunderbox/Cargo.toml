@@ -1,6 +1,9 @@
 [package]
 name = "thunderbox"
-description = "A dashboard platform for the terminal."
+# The command `cargo run -p thunderbox` starts thunderbox. Pass `--bin floc` for
+# the second program.
+default-run = "thunderbox"
+description = "The programs thunderbox and floc. thunderbox is a dashboard platform for the terminal, and floc shows the state of this machine."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +15,17 @@ default = ["prometheus"]
 # The Prometheus data source. A build without this feature reads this machine
 # and the test data alone, and it needs no client that speaks HTTP.
 prometheus = ["dep:thunderbox-source-prometheus"]
+
+# The package builds two programs from one library. Each program holds one call
+# of the function `main` of the library. `cargo install` installs both. ADR 0203
+# in docs/contributor/adr records the decision.
+[[bin]]
+name = "thunderbox"
+path = "src/main.rs"
+
+[[bin]]
+name = "floc"
+path = "src/bin/floc.rs"
 
 [dependencies]
 anyhow = { workspace = true }

@@ -7,7 +7,7 @@
 
 [[mutant]]
 rule = "the built-in dashboard keeps 24 hours of history"
-file = "crates/thunderbox/src/default.toml"
+file = "crates/thunderbox/src/floc.toml"
 find = "kind = \"sysinfo\"\nhistory = \"24h\"\n"
 replace = "kind = \"sysinfo\"\n"
 

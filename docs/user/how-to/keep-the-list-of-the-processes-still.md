@@ -4,7 +4,7 @@ This guide puts a list of the processes in the lazy order of the program btop.
 The rows of that order stay in their places from one refresh to the next. A
 process that is busy now still moves up to the top, so you do not miss it.
 
-The built-in dashboard already uses this order. Follow this guide for your own
+The built-in dashboard of floc already uses this order. Follow this guide for your own
 dashboard file.
 
 ## Put the list in the lazy order

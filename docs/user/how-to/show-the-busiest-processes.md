@@ -49,7 +49,7 @@ The data source `sysinfo` keeps no list from the past. The panel therefore shows
 The column `cpu` changes at each refresh, so the rows of this order move often.
 The guide
 [Keep the list of the processes still](keep-the-list-of-the-processes-still.md)
-puts the rows in the lazy order of the built-in dashboard instead.
+puts the rows in the lazy order of the built-in dashboard of floc instead.
 
 ## Put the process with the most memory first
 

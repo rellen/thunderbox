@@ -15,7 +15,7 @@ use thunderbox_core::{Dashboard, Field, FieldConfig, Frame, PanelKind};
 use thunderbox_dashboard::{DashboardView, PanelState, Snapshot};
 
 /// The dashboard that the program holds inside itself.
-const DEFAULT_DASHBOARD: &str = include_str!("../../thunderbox/src/default.toml");
+const DEFAULT_DASHBOARD: &str = include_str!("../../thunderbox/src/floc.toml");
 
 /// The size of the scene `app`, less the title bar and the status row.
 const AREA: (u16, u16) = (110, 30);
