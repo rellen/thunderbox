@@ -5,8 +5,8 @@
 | Status | Accepted |
 | Recorded | 2026-12-18 |
 | Source | A request of the owner of the project, on 2026-12-18. The owner chose "Own reader only": no patch for the crate `sysinfo`, and no pull request on another repository. |
-| Code | `crates/thunderbox-source-sysinfo/src/macos_procs.rs`, `crates/thunderbox-source-sysinfo/src/process_table.rs`, `Reader` and `ProcessSampler` in `crates/thunderbox-source-sysinfo/src/process.rs`, `Own` in `crates/thunderbox-source-sysinfo/src/usage.rs`, and the comment of `#![deny(clippy::undocumented_unsafe_blocks)]` in `crates/thunderbox-source-sysinfo/src/lib.rs` |
-| Tests | Each test of `crates/thunderbox-source-sysinfo/src/process_table.rs` and of `crates/thunderbox-source-sysinfo/src/macos_procs.rs`; `on_macos_each_process_shows_the_number_of_its_user` and each other test of `crates/thunderbox-source-sysinfo/src/process.rs`; `on_macos_the_share_of_a_read_agrees_with_the_cpu_time_of_the_crate_sysinfo` in `crates/thunderbox-source-sysinfo/src/usage.rs`; the 27 mutants of `docs/contributor/mutants/0197-the-reader-of-the-processes-of-macos.toml` |
+| Code | `crates/thunderbox-source-sysinfo/src/macos_procs.rs`, `crates/thunderbox-source-sysinfo/src/process_table.rs`, `Reader` and `ProcessSampler` in `crates/thunderbox-source-sysinfo/src/process.rs`, `Own` in `crates/thunderbox-source-sysinfo/src/usage.rs`, the comment of `#![deny(clippy::undocumented_unsafe_blocks)]` in `crates/thunderbox-source-sysinfo/src/lib.rs`, and `LockFile` in `crates/thunderbox-source-sysinfo/src/keeper.rs` |
+| Tests | Each test of `crates/thunderbox-source-sysinfo/src/process_table.rs` and of `crates/thunderbox-source-sysinfo/src/macos_procs.rs`; `on_macos_each_process_shows_the_number_of_its_user` and each other test of `crates/thunderbox-source-sysinfo/src/process.rs`; `on_macos_the_share_of_a_read_agrees_with_the_cpu_time_of_the_crate_sysinfo` in `crates/thunderbox-source-sysinfo/src/usage.rs`; `the_drop_of_the_lock_file_lets_the_lock_go_while_a_copy_of_it_is_open` in `crates/thunderbox-source-sysinfo/src/keeper.rs`; the 28 mutants of `docs/contributor/mutants/0197-the-reader-of-the-processes-of-macos.toml` |
 | Related | [ADR 0048](0048-the-process-list-reads-the-machine-through-its-own-system.md), [ADR 0120](0120-the-process-list-shows-the-user-of-each-process.md), [ADR 0135](0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [ADR 0148](0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [ADR 0171](0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [ADR 0180](0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [ADR 0193](0193-one-script-of-the-project-tells-where-the-program-spends-its-processor-time.md) |
 
 ## Context
@@ -153,6 +153,15 @@ The project makes these rules:
   order of the rows stay as they were.
 - No scene of `scripts/record-demo.py` reads the data source `sysinfo`, so no
   picture changes.
+- The list names more users, so the type `UserNames` starts the program `id`
+  more often. A child process gets a copy of each descriptor of the program
+  while the system starts it. A copy of the lock file of the store file then
+  kept the lock after a close. Under `cargo test`, which runs the tests of a
+  crate in one process, a test of the store file then found its own file
+  locked. The type `LockFile` of `keeper.rs` therefore lets the lock go with
+  `flock` before it closes the file. That call frees the lock for each copy.
+  [ADR 0185](0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md)
+  holds the rules of the lock, and they stay as they were.
 - The kernel can change the structure `kinfo_proc` in a later release of
   macOS. The checks at compile time hold only the Rust side. The test
   `the_list_holds_this_process_with_its_user_and_its_parent` compares the

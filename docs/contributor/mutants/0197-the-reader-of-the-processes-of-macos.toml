@@ -161,6 +161,12 @@ find = "                uid: Some(row.uid),"
 replace = "                uid: None,"
 
 [[mutant]]
+rule = "the drop of the lock file lets the lock go for each copy of the descriptor"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "        let _ = flock(&self.0, FlockOperation::Unlock);"
+replace = ""
+
+[[mutant]]
 rule = "the share of the program takes the timebase"
 file = "crates/thunderbox-source-sysinfo/src/usage.rs"
 find = "let used = self.timebase.nanos(task.ticks.saturating_sub(ticks));"

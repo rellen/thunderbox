@@ -105,7 +105,26 @@ struct Paths {
     /// The key of this machine.
     key: String,
     /// The open lock file. The lock lasts as long as this value.
-    _lock: File,
+    _lock: LockFile,
+}
+
+/// The open lock file, which holds the lock of the store file.
+///
+/// A lock of `flock` belongs to the open file, and a copy of the descriptor
+/// shares it. A child process gets a copy of each descriptor while the system
+/// starts it, also of a descriptor that closes at `exec`. A close alone
+/// then leaves the lock with the copy until the child closes it. The drop
+/// therefore lets the lock go first, and that call frees the lock for each
+/// copy. The next open in this program then finds the file free.
+#[derive(Debug)]
+struct LockFile(File);
+
+impl Drop for LockFile {
+    fn drop(&mut self) {
+        // The file closes after this call in any case, so an error changes
+        // nothing.
+        let _ = flock(&self.0, FlockOperation::Unlock);
+    }
 }
 
 impl Paths {
@@ -268,7 +287,7 @@ pub fn open(
 /// file. It also returns an error when the system refuses the lock for a
 /// reason other than a lock of another program. It returns `Ok(None)` when
 /// another program holds the lock.
-fn take_lock(path: &Path) -> io::Result<Option<File>> {
+fn take_lock(path: &Path) -> io::Result<Option<LockFile>> {
     if let Some(folder) = path
         .parent()
         .filter(|folder| !folder.as_os_str().is_empty())
@@ -286,7 +305,7 @@ fn take_lock(path: &Path) -> io::Result<Option<File>> {
         .mode(0o600)
         .open(beside(path, ".lock"))?;
     match flock(&lock, FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => Ok(Some(lock)),
+        Ok(()) => Ok(Some(LockFile(lock))),
         Err(rustix::io::Errno::WOULDBLOCK) => Ok(None),
         Err(error) => Err(error.into()),
     }
@@ -462,6 +481,28 @@ mod tests {
             "The thread must write the file before the drop."
         );
         drop(keeper);
+    }
+
+    /// A copy of the descriptor stands for the copy that a child process gets
+    /// while the system starts it. The copy shares the lock of the open file.
+    #[test]
+    fn the_drop_of_the_lock_file_lets_the_lock_go_while_a_copy_of_it_is_open() {
+        let scratch = Scratch::new("copy");
+        let path = scratch.file();
+        let lock = take_lock(&path)
+            .expect("The folder must be made.")
+            .expect("A new file must take the lock.");
+        let copy = lock.0.try_clone().expect("The descriptor must copy.");
+        assert!(
+            take_lock(&path).expect("The open must work.").is_none(),
+            "The lock must stop a second open while the first holds it."
+        );
+        drop(lock);
+        assert!(
+            take_lock(&path).expect("The open must work.").is_some(),
+            "The drop must let the lock go, also while a copy stays open."
+        );
+        drop(copy);
     }
 
     #[test]

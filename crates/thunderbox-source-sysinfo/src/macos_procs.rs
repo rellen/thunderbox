@@ -526,11 +526,7 @@ mod tests {
         assert_eq!(exec_path_name(none), None);
     }
 
-    /// The test starts the child with `Command`, and not with `fork`. A child
-    /// of `fork` gets a copy of each open file of the tests. It then holds the
-    /// lock of a store file until it ends. A test of the store file in the
-    /// same process then finds the file locked. `Command` gives the child no open
-    /// file of the parent.
+    /// The test starts the child with `Command`, so it needs no `unsafe` code.
     #[test]
     fn a_child_that_ended_and_waits_for_its_parent_is_a_zombie_in_the_list() {
         let mut child = std::process::Command::new("/usr/bin/true")
