@@ -581,6 +581,10 @@ program in the same way:
 
 ![The terminal holds the error of the dashboard reduce-chart.toml. The panel cpu states the field reduce, and only a panel of the kind stat, gauge, or bargauge reads that field.](../../media/reduce_chart.gif)
 
+A dashboard that states the field `unit` on a row panel stops the program too:
+
+![The terminal holds the error of the dashboard row-unit.toml. The row panel details states the field unit. Only a panel of the kind timeseries, stat, gauge, bargauge, table, top, or strip reads that field.](../../media/row_unit.gif)
+
 The page for each kind states how the panel reads each field.
 
 #### Field `grid`

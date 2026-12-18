@@ -50,6 +50,7 @@ own list of keys. The scenes are these:
                     threshold.
     reduce_chart    A dashboard with a time series panel that states the field
                     reduce.
+    row_unit        A dashboard with a row panel that states the field unit.
     max_percentile  Two charts of one rate in a fixed window. The second chart
                     states `max_percentile = 90`, so its spike draws at the top.
     groups          A chart of the network that states `group_by`. The key
@@ -1875,6 +1876,24 @@ SCENES = {
         ),
         "file_name": "reduce-chart.toml",
         "cols": 138,
+        "rows": 6,
+        "steps": [
+            (2.0, ""),  # The program stops by itself.
+        ],
+    },
+    # This scene gives thunderbox a dashboard with a row panel that states the
+    # field unit. A row panel shows no data, so the program writes one message
+    # to the error output, and it stops with the code 1. The scene names the
+    # file, so the message holds no temporary path. The longest line of the
+    # message holds 170 characters. ADR 0205 in docs/contributor/adr records
+    # the rule.
+    "row_unit": {
+        "program": "target/debug/thunderbox",
+        "dashboard": stack_dashboard(None)
+        + '\n[[panel]]\ntitle = "details"\nkind = "row"\nunit = "percent"\n'
+        'grid = { x = 0, y = 16, w = 24, h = 1 }\n',
+        "file_name": "row-unit.toml",
+        "cols": 171,
         "rows": 6,
         "steps": [
             (2.0, ""),  # The program stops by itself.
