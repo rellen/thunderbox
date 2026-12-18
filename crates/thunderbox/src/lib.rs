@@ -138,8 +138,8 @@ thunderbox, so it also shows each dashboard file of thunderbox.
 ";
 
 /// The paragraph of the help text that follows the line of the usage.
-const USAGE_NOTE: &str = "\
-    The argument -- ends the options, and each argument after it is a file
+const USAGE_NOTE: &str =
+    "    The argument -- ends the options, and each argument after it is a file
     name. A file name that starts with a dash needs ./ in front of it, or --
     before it.
 ";
@@ -4159,6 +4159,12 @@ mod tests {
         assert!(
             thunderbox.contains("\n    thunderbox [OPTION] [--] [FILE]\n"),
             "{thunderbox}"
+        );
+        assert!(
+            thunderbox.contains(
+                "[FILE]\n\n    The argument -- ends the options, and each argument after it is a file\n    name."
+            ),
+            "The note of the usage must keep its indent. {thunderbox}"
         );
         assert!(
             thunderbox.contains("over the data\nsource testdata")
