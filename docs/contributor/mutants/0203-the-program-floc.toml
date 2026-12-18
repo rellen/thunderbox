@@ -1,0 +1,141 @@
+# The mutants of ADR 0203 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0203-the-program-floc.toml
+#
+# The command runs the self test of the guard of the pictures first, and then
+# every test of the workspace. Both write the form of libtest, so the script
+# reads the tests that fail in each of them.
+command = "python3 scripts/record-demo.py --selftest && cargo nextest run --workspace"
+
+[[mutant]]
+rule = "floc with no file shows the dashboard over sysinfo"
+file = "crates/thunderbox/src/lib.rs"
+find = "            Self::Floc => FLOC_DASHBOARD,"
+replace = "            Self::Floc => THUNDERBOX_DASHBOARD,"
+
+[[mutant]]
+rule = "thunderbox with no file shows the dashboard over testdata"
+file = "crates/thunderbox/src/lib.rs"
+find = "            Self::Thunderbox => THUNDERBOX_DASHBOARD,"
+replace = "            Self::Thunderbox => FLOC_DASHBOARD,"
+
+[[mutant]]
+rule = "the line of --version names the program that runs"
+file = "crates/thunderbox/src/lib.rs"
+find = "                    \"{} {}\\n\",\n                    program.name(),"
+replace = "                    \"{} {}\\n\",\n                    Program::Thunderbox.name(),"
+
+[[mutant]]
+rule = "the name of floc is floc"
+file = "crates/thunderbox/src/lib.rs"
+find = "            Self::Floc => \"floc\","
+replace = "            Self::Floc => \"thunderbox\","
+
+[[mutant]]
+rule = "the help of floc starts with the lines of floc"
+file = "crates/thunderbox/src/lib.rs"
+find = "            Self::Floc => FLOC_ABOUT,"
+replace = "            Self::Floc => THUNDERBOX_ABOUT,"
+
+[[mutant]]
+rule = "the help of thunderbox starts with the lines of thunderbox"
+file = "crates/thunderbox/src/lib.rs"
+find = "            Self::Thunderbox => THUNDERBOX_ABOUT,"
+replace = "            Self::Thunderbox => FLOC_ABOUT,"
+
+[[mutant]]
+rule = "the help of floc states that floc shows this machine with no file"
+file = "crates/thunderbox/src/lib.rs"
+find = "            Self::Floc => {\n                \"The program shows the\\n            state of this machine"
+replace = "            Self::Floc => {\n                \"The program shows the\\n            dashboard inside it"
+
+[[mutant]]
+rule = "the line of the usage names the program that runs"
+file = "crates/thunderbox/src/lib.rs"
+find = "    let name = program.name();\n    format!("
+replace = "    let name = Program::Thunderbox.name();\n    format!("
+
+[[mutant]]
+rule = "the help of each program ends with the shared list of the options and the keys"
+file = "crates/thunderbox/src/lib.rs"
+find = "FILE    The dashboard to show, as a TOML file. {no_file}\\n\\n{HELP}\","
+replace = "FILE    The dashboard to show, as a TOML file. {no_file}\\n\","
+
+[[mutant]]
+rule = "the error of an unknown option names the program that runs"
+file = "crates/thunderbox/src/lib.rs"
+find = "                option.to_string_lossy(),\n                program.name()"
+replace = "                option.to_string_lossy(),\n                Program::Thunderbox.name()"
+
+[[mutant]]
+rule = "the error of an option with no value names the program that runs"
+file = "crates/thunderbox/src/lib.rs"
+find = "                 options.\",\n                program.name()"
+replace = "                 options.\",\n                Program::Thunderbox.name()"
+
+[[mutant]]
+rule = "the label of the footprint names the program that runs"
+file = "crates/thunderbox/src/lib.rs"
+find = "        \"{} {FOOTPRINT_WORD} {}\",\n        program.name(),"
+replace = "        \"{} {FOOTPRINT_WORD} {}\",\n        Program::Thunderbox.name(),"
+
+[[mutant]]
+rule = "the dialog names the program that runs"
+file = "crates/thunderbox/src/lib.rs"
+find = "Dialog::Open => dialog::render(program.name(), body,"
+replace = "Dialog::Open => dialog::render(\"thunderbox\", body,"
+
+[[mutant]]
+rule = "the question of the dialog names the program"
+file = "crates/thunderbox/src/dialog.rs"
+find = "format!(\"Do you want to quit {program}?\")"
+replace = "format!(\"Do you want to quit thunderbox?\")"
+
+[[mutant]]
+rule = "the short form of the dialog names the program"
+file = "crates/thunderbox/src/dialog.rs"
+find = "format!(\"Quit {program}? y quit  n stay\")"
+replace = "format!(\"Quit thunderbox? y quit  n stay\")"
+
+[[mutant]]
+rule = "the dashboard inside thunderbox reads testdata alone"
+file = "crates/thunderbox/src/thunderbox.toml"
+find = "[source.four]\nkind = \"testdata\""
+replace = "[source.four]\nkind = \"sysinfo\""
+
+[[mutant]]
+rule = "the title of the dashboard inside floc is floc"
+file = "crates/thunderbox/src/floc.toml"
+find = "title = \"floc\""
+replace = "title = \"thunderbox\""
+
+[[mutant]]
+rule = "the guard reads the dashboard inside floc for floc with no dashboard"
+file = "scripts/record-demo.py"
+find = "    \"floc\": ROOT / \"crates\" / \"thunderbox\" / \"src\" / \"floc.toml\","
+replace = "    \"floc\": ROOT / \"crates\" / \"thunderbox\" / \"src\" / \"thunderbox.toml\","
+
+[[mutant]]
+rule = "the guard stops a program that it does not know with no dashboard"
+file = "scripts/record-demo.py"
+find = "    if path is None:\n        return ("
+replace = "    if path is None:\n        return None\n        return ("
+
+[[mutant]]
+rule = "the guard reads the program that runs, and not the program of the scene"
+file = "scripts/record-demo.py"
+find = "    base = pathlib.PurePath(program).name"
+replace = "    base = pathlib.PurePath(scene[\"program\"]).name"
+
+[[mutant]]
+rule = "the guard accepts an example with no dashboard"
+file = "scripts/record-demo.py"
+find = "    if \"examples\" in pathlib.PurePath(program).parts:\n        return None"
+replace = "    if False:\n        return None"
+
+[[mutant]]
+rule = "the guard stops a dashboard that declares sysinfo"
+file = "scripts/record-demo.py"
+find = "            return f\"The dashboard of the scene {name} declares sysinfo, so it reads this machine.\""
+replace = "            return None"

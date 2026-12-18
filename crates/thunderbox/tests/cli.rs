@@ -2722,14 +2722,28 @@ fn an_unknown_option_of_floc_returns_1_and_names_floc_help() {
 
 /// floc with no file shows the dashboard inside it, which reads this machine.
 /// Its title bar starts with the title `floc` between two corners, and it
-/// holds the load average. The status row holds the footprint of floc. ADR
-/// 0203 in `docs/contributor/adr` records the rule.
+/// holds the load average. The status row holds the footprint of floc, and
+/// the dialog asks whether to quit floc. ADR 0203 in `docs/contributor/adr`
+/// records the rule.
 #[test]
 fn floc_with_no_file_starts_its_title_bar_with_floc() {
     let mut screen = Screen::start_command(floc(), 160, 30);
-    screen.after_a_tick();
+    let ticked = screen.after_a_tick();
     let rows = screen.rows(160, 30);
+    screen.type_bytes(b"q");
+    assert!(
+        screen.draws_more_than(ticked, KEY_WAIT),
+        "The key q must draw a frame."
+    );
+    thread::sleep(Duration::from_millis(300));
+    let asked = screen.rows(160, 30);
     screen.stop();
+    assert!(
+        asked
+            .iter()
+            .any(|row| row.contains("Do you want to quit floc?") && row.contains('│')),
+        "The dialog of floc must name floc. {asked:?}"
+    );
     assert!(
         rows[0].starts_with("─╮floc╭─╮now-2m to now╭─"),
         "The title bar must start with floc. Row: {:?}",
