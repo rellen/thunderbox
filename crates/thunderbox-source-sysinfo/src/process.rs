@@ -34,7 +34,7 @@ pub struct ProcessRow {
     pub pid: u32,
     /// The short name of the program that the process runs.
     pub name: String,
-    /// The name of the user who owns the process. The text is the number of
+    /// The name of the effective user of the process. The text is the number of
     /// the user when the machine gives no name, and it is empty when the machine
     /// gives no number.
     pub user: String,
@@ -220,7 +220,8 @@ struct ReadRow {
     pid: u32,
     /// The short name of the program that the process runs.
     name: String,
-    /// The number of the user who owns the process, when the system gives one.
+    /// The number of the effective user of the process, when the system gives
+    /// one.
     uid: Option<u32>,
     /// The share of the processor since the sample before, in percent.
     cpu: f64,
@@ -319,7 +320,10 @@ impl Reader {
             .map(|process| ReadRow {
                 pid: process.pid().as_u32(),
                 name: process.name().to_string_lossy().into_owned(),
-                uid: process.user_id().and_then(uid_number),
+                // The effective user decides the rights of the process, so
+                // the row takes it on each system. ADR 0197 in
+                // docs/contributor/adr records the rule.
+                uid: process.effective_user_id().and_then(uid_number),
                 cpu: f64::from(process.cpu_usage()),
                 cpu_time: process.accumulated_cpu_time(),
                 memory: process.memory() as f64,

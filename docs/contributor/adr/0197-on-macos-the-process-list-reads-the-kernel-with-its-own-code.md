@@ -6,7 +6,7 @@
 | Recorded | 2026-12-18 |
 | Source | A request of the owner of the project, on 2026-12-18. The owner chose "Own reader only": no patch for the crate `sysinfo`, and no pull request on another repository. |
 | Code | `crates/thunderbox-source-sysinfo/src/macos_procs.rs`, `crates/thunderbox-source-sysinfo/src/process_table.rs`, `Reader` and `ProcessSampler` in `crates/thunderbox-source-sysinfo/src/process.rs`, `Own` in `crates/thunderbox-source-sysinfo/src/usage.rs`, and the comment of `#![deny(clippy::undocumented_unsafe_blocks)]` in `crates/thunderbox-source-sysinfo/src/lib.rs` |
-| Tests | Each test of `crates/thunderbox-source-sysinfo/src/process_table.rs` and of `crates/thunderbox-source-sysinfo/src/macos_procs.rs`; `on_macos_each_process_shows_the_number_of_its_user` and each other test of `crates/thunderbox-source-sysinfo/src/process.rs`; `on_macos_the_share_of_a_read_agrees_with_the_cpu_time_of_the_crate_sysinfo` in `crates/thunderbox-source-sysinfo/src/usage.rs`; the 26 mutants of `docs/contributor/mutants/0197-the-reader-of-the-processes-of-macos.toml` |
+| Tests | Each test of `crates/thunderbox-source-sysinfo/src/process_table.rs` and of `crates/thunderbox-source-sysinfo/src/macos_procs.rs`; `on_macos_each_process_shows_the_number_of_its_user` and each other test of `crates/thunderbox-source-sysinfo/src/process.rs`; `on_macos_the_share_of_a_read_agrees_with_the_cpu_time_of_the_crate_sysinfo` in `crates/thunderbox-source-sysinfo/src/usage.rs`; the 27 mutants of `docs/contributor/mutants/0197-the-reader-of-the-processes-of-macos.toml` |
 | Related | [ADR 0048](0048-the-process-list-reads-the-machine-through-its-own-system.md), [ADR 0120](0120-the-process-list-shows-the-user-of-each-process.md), [ADR 0135](0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [ADR 0148](0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [ADR 0171](0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [ADR 0180](0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [ADR 0193](0193-one-script-of-the-project-tells-where-the-program-spends-its-processor-time.md) |
 
 ## Context
@@ -45,7 +45,7 @@ One call `sysctl` with `KERN_PROC_ALL` gives an entry for every process. The
 entry holds these values:
 
 - the number of the process;
-- the real number of its user;
+- the number of its real user and of its effective user;
 - the moment of its start;
 - the state of the process;
 - the short name of the kernel.
@@ -88,10 +88,23 @@ The project makes these rules:
    gives it no row. The crate `sysinfo` gave it none either.
 8. A process whose numbers the kernel refuses holds 0 in the columns `cpu`,
    `cputime`, and `MemB`. The crate `sysinfo` gave the same values.
-9. The column `user` takes the real number of the user of each process from the
-   list. On macOS this rule replaces rule 5 of
+9. The column `user` takes the effective user of each process, on each system.
+   The effective user decides the rights of the process. A program with the
+   bit `setuid`, such as `sudo` or `login`, runs with the user of its file. Its
+   real user is the user who started it. The programs `btop` and `bottom` show
+   the effective user, so the column shows the same user as those programs.
+   - On macOS the reader takes the field `kp_eproc.e_ucred.cr_uid` of the
+     list. That field holds the effective user, and `btop` reads it too.
+   - On every other system the reader takes `effective_user_id()` of the crate
+     `sysinfo`. Before this record it took `user_id()`, which gives the real
+     user. `bottom` takes `effective_user_id()` too.
+
+   The list gives the user of each process, also of a process of another user.
+   On macOS this rule therefore replaces rule 5 of
    [ADR 0135](0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md).
-   The type `UserNames` then names the number, as before. Linux keeps rule 5.
+   The type `UserNames` then names the number, as before. The owner of the
+   project confirmed that the column shows the user of each process, also
+   `root` and each other user.
 10. A process that used no processor time since the sample before shows a
     share of 0. The crate `sysinfo` 0.38.4 kept the share of the sample before in
     that case, because its function `compute_cpu_usage` writes the share only
@@ -127,6 +140,10 @@ The project makes these rules:
   crate `sysinfo` made five calls for each process at each sample.
 - The column `user` shows the name of the user of a process of another user,
   such as `root`. That cell was empty before.
+- On each system, a process of a program with the bit `setuid` shows its
+  effective user, often `root`. It showed the user who started it before. On
+  Linux this is the only change of a row. A process of every other program has
+  the same real user and effective user, so its cell stays as it was.
 - The list holds the process `kernel_task`, which has the number 0. The crate
   `sysinfo` gave no row for it.
 - A process that stops its work shows a share of 0 at the next sample. It
@@ -223,6 +240,11 @@ the values of the machine.
   read of the program itself still listed every number of a process of the
   machine, and it made five calls for the program. The new reader makes one
   call, and it uses the rules of the process list.
+- **The real user of each process.** The field `kp_eproc.e_pcred.p_ruid` of the
+  list gives it, and `user_id()` of the crate `sysinfo` gives it. A process of
+  `sudo` then shows the person who started it, and not the user whose rights
+  it holds. `btop` and `bottom` show the effective user, and the owner chose
+  the same user.
 - **A choice at run time between the two readers.** No person needs the old
   reader on macOS, and both readers give the same rows. A choice at run time
   would keep two readers in each build of macOS.

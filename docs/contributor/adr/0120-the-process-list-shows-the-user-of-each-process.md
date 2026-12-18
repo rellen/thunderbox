@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted. [ADR 0135](0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md) replaces the rule for the reads of the list of the users. [ADR 0188](0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md) replaces the rule for the order of a top panel by a column of text. |
+| Status | Accepted. [ADR 0197](0197-on-macos-the-process-list-reads-the-kernel-with-its-own-code.md) states that the column takes the effective user on each system. [ADR 0135](0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md) replaces the rule for the reads of the list of the users. [ADR 0188](0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md) replaces the rule for the order of a top panel by a column of text. |
 | Recorded | 2026-12-01 |
 | Source | new |
 | Code | `FieldConfig::flex` in `crates/thunderbox-core/src/frame.rs`, `plan_weighted` and `weight_of` in `crates/thunderbox-widgets/src/table.rs`, `user_text`, `read_users`, `UserNames`, `ProcessSampler::with_users`, and `ProcessSampler::frame` in `crates/thunderbox-source-sysinfo/src/process.rs`, `PROCESS_TABLE` and `TestData::processes` in `crates/thunderbox-source-testdata/src/lib.rs`, the comment before the panel `processes` in `crates/thunderbox/src/default.toml` |

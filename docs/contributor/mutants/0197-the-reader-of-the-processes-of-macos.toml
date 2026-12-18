@@ -143,10 +143,16 @@ find = "    if written != size {\n        return None;\n    }\n    // SAFETY: `i
 replace = "    // SAFETY: `info` holds zeros"
 
 [[mutant]]
-rule = "the user of a row is the real user of the list"
+rule = "the user of a row comes from the list"
 file = "crates/thunderbox-source-sysinfo/src/macos_procs.rs"
-find = "        uid: entry.kp_eproc.e_pcred.p_ruid,"
+find = "        uid: entry.kp_eproc.e_ucred.cr_uid,"
 replace = "        uid: 0,"
+
+[[mutant]]
+rule = "the user of a row is the effective user, and not the real user"
+file = "crates/thunderbox-source-sysinfo/src/macos_procs.rs"
+find = "        uid: entry.kp_eproc.e_ucred.cr_uid,"
+replace = "        uid: entry.kp_eproc.e_pcred.p_ruid,"
 
 [[mutant]]
 rule = "the reader of macOS gives the number of the user of each process"

@@ -163,6 +163,7 @@ const _: () = assert!(std::mem::offset_of!(KinfoProc, kp_proc.p_stat) == 36);
 const _: () = assert!(std::mem::offset_of!(KinfoProc, kp_proc.p_pid) == 40);
 const _: () = assert!(std::mem::offset_of!(KinfoProc, kp_proc.p_comm) == 243);
 const _: () = assert!(std::mem::offset_of!(KinfoProc, kp_eproc.e_pcred.p_ruid) == 392);
+const _: () = assert!(std::mem::offset_of!(KinfoProc, kp_eproc.e_ucred.cr_uid) == 420);
 const _: () = assert!(std::mem::offset_of!(KinfoProc, kp_eproc.e_ppid) == 560);
 
 /// The value of `p_stat` for a zombie, `SZOMB` of `<sys/proc.h>`.
@@ -249,7 +250,11 @@ fn kernel_process(entry: &KinfoProc) -> KernelProcess {
     let start = entry.kp_proc.p_starttime;
     KernelProcess {
         pid: u32::try_from(entry.kp_proc.p_pid).unwrap_or(0),
-        uid: entry.kp_eproc.e_pcred.p_ruid,
+        // The effective user decides the rights of the process. A program
+        // with the bit setuid runs with the user of its file, and not with the
+        // user who started it. btop and bottom show that user too. ADR 0197 in
+        // docs/contributor/adr records the rule.
+        uid: entry.kp_eproc.e_ucred.cr_uid,
         start: u64::try_from(start.tv_sec)
             .unwrap_or(0)
             .saturating_mul(1_000_000)
@@ -440,12 +445,15 @@ mod tests {
             .find(|entry| entry.kp_proc.p_pid == me as c_int)
             .expect("The list must hold this process.");
         // SAFETY: the calls take no argument and read no memory of this program.
-        let (uid, parent) = unsafe { (libc::getuid(), libc::getppid()) };
+        let (uid, effective, parent) =
+            unsafe { (libc::getuid(), libc::geteuid(), libc::getppid()) };
         assert_eq!(entry.kp_eproc.e_pcred.p_ruid, uid);
+        assert_eq!(entry.kp_eproc.e_ucred.cr_uid, effective);
         assert_eq!(entry.kp_eproc.e_ppid, parent);
         assert_ne!(entry.kp_proc.p_stat, SZOMB);
         let row = kernel_process(entry);
         assert_eq!(row.pid, me);
+        assert_eq!(row.uid, effective, "The row takes the effective user.");
         assert!(!row.comm.is_empty() && row.comm.len() <= 16, "{}", row.comm);
         let now_micros = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -456,6 +464,20 @@ mod tests {
             "This process started before now. {}",
             row.start
         );
+    }
+
+    /// A program with the bit setuid, such as `login`, keeps the real user of
+    /// the person who started it. Its effective user is the user of its file.
+    /// The row takes the effective user, as btop and bottom do.
+    #[test]
+    fn a_process_whose_effective_user_differs_from_its_real_user_shows_the_effective_user() {
+        let mut entry = empty_entry();
+        entry.kp_proc.p_pid = 4242;
+        entry.kp_eproc.e_pcred.p_ruid = 501;
+        entry.kp_eproc.e_ucred.cr_uid = 0;
+        let row = kernel_process(&entry);
+        assert_eq!(row.pid, 4242);
+        assert_eq!(row.uid, 0, "The row must take the effective user, root.");
     }
 
     #[test]
@@ -504,32 +526,29 @@ mod tests {
         assert_eq!(exec_path_name(none), None);
     }
 
+    /// The test starts the child with `Command`, and not with `fork`. A child
+    /// of `fork` gets a copy of each open file of the tests. It then holds the
+    /// lock of a store file until it ends. A test of the store file in the
+    /// same process then finds the file locked. `Command` gives the child no open
+    /// file of the parent.
     #[test]
     fn a_child_that_ended_and_waits_for_its_parent_is_a_zombie_in_the_list() {
-        // SAFETY: the child calls `_exit` alone, which is safe after `fork` in
-        // a program with many threads. The parent waits for the child below.
-        let child = unsafe { libc::fork() };
-        if child == 0 {
-            // SAFETY: `_exit` ends the child at once, and it runs no handler.
-            unsafe { libc::_exit(0) };
-        }
-        assert!(child > 0, "The call fork must succeed.");
+        let mut child = std::process::Command::new("/usr/bin/true")
+            .spawn()
+            .expect("The program true must start.");
+        let pid = child.id();
         let deadline = Instant::now() + Duration::from_secs(5);
         let zombie = loop {
             let row = real_list()
                 .into_iter()
-                .find(|row| row.pid == child as u32)
+                .find(|row| row.pid == pid)
                 .expect("The list must hold the child until its parent waits.");
             if row.zombie || Instant::now() > deadline {
                 break row.zombie;
             }
             std::thread::sleep(Duration::from_millis(10));
         };
-        let mut status = 0;
-        // SAFETY: `child` is a child of this process, and `status` is a number
-        // that lives to the end of this function.
-        let waited = unsafe { libc::waitpid(child, &mut status, 0) };
-        assert_eq!(waited, child);
+        child.wait().expect("The parent must collect the child.");
         assert!(
             zombie,
             "A child that ended must be a zombie until its parent waits."
@@ -566,7 +585,7 @@ mod tests {
                     process.pid().as_u32(),
                     (
                         process.name().to_string_lossy().into_owned(),
-                        process.user_id().map(|uid| **uid),
+                        process.effective_user_id().map(|uid| **uid),
                         process.memory(),
                         process.accumulated_cpu_time(),
                     ),

@@ -151,8 +151,10 @@
 //!   column for its order;
 //! - `name`, the short name of the program that the process runs. The column
 //!   holds text. It has the weight 3 for its share of the free room;
-//! - `user`, the name of the user who owns the process. The column holds text,
-//!   and it has the weight 1 for its share of the free room. A panel cuts a
+//! - `user`, the name of the effective user of the process. The effective
+//!   user decides the rights of the process. A program with the bit `setuid`
+//!   runs with the user of its file, and not with the user who started it. The
+//!   column holds text, and it has the weight 1 for its share of the free room. A panel cuts a
 //!   name that does not fit. The text is
 //!   the number of the user when the machine gives no name, and it is empty
 //!   when the machine gives no number. This crate reads the list of the users
