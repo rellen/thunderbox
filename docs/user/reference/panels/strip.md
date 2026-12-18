@@ -107,6 +107,10 @@ The panel alone states `axis`, `value_labels`, `time_labels`, `step`, and
 `marker`, so every chart draws the same form. The program rejects those fields
 in a chart.
 
+The program rejects a `[[panel.threshold]]` table on a strip panel, because a
+chart colours no number by a threshold. A chart takes the colour of its series,
+or of its gradient.
+
 Two charts can name the same target.
 
 A chart has a field when the chart states it, or when the panel states it and

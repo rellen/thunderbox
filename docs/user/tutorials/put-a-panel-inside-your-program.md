@@ -260,7 +260,8 @@ value reaches 80 or more. The sign `%` stays grey, because a panel draws the uni
 
 Both panels read the same `PanelOptions` value. The field `unit` gives each
 number the symbol `%`. The field `thresholds` holds the bound of 80 and the
-colour `critical`.
+colour `critical`. The chart reads no threshold, so only the stat panel turns
+red.
 
 4. Press `q` to stop the program.
 

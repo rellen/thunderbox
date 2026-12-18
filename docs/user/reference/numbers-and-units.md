@@ -539,7 +539,8 @@ The panels apply the colour of a threshold in these places:
 | `top` | The digits of each number of the column that gives the order. | grey |
 | `grid` | The whole small chart of a part, and the digits of a value part. | the colour of the series of the theme for a chart, and the colour of ordinary text for a value |
 
-The panels `timeseries` and `row` read no threshold. The unit of a number takes
+The panels `timeseries`, `strip`, and `row` read no threshold, and the program
+rejects a `[[panel.threshold]]` table on each of them. The unit of a number takes
 no colour of a threshold, unless the panel states `unit_color`. The section
 [Colour of the unit](#colour-of-the-unit) states that rule.
 

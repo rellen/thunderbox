@@ -50,6 +50,9 @@ A grid panel reads the fields `unit`, `decimals`, `scale`, `short`, `bits`,
 `min`, `max`, `unit_color`, and the thresholds in its parts. It reads none of them on the
 panel itself. The program rejects these fields on a grid panel.
 
+The program rejects `[[panel.threshold]]` on a time series panel, on a strip
+panel, and on a row panel. Those panels colour no number by a threshold.
+
 A strip panel reads the fields `unit`, `decimals`, `scale`, `short`, `bits`,
 `min`, and `max` as the defaults of its charts. A chart can state each of them
 too. The page [Strip panel](strip.md) lists the fields of a chart, and the

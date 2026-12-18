@@ -62,8 +62,9 @@ impl HostMetrics {
 fn main() -> io::Result<()> {
     let mut terminal = ratatui::init();
     let theme = Theme::default();
-    // The stat panel turns red above this value. A time series panel reads the
-    // same list, and a later version can colour a line with it.
+    // The stat panel turns red at this value and above. The time series panel
+    // takes the same options, and it reads no threshold of them. ADR 0200 in
+    // docs/contributor/adr records the rule.
     let thresholds = [Threshold {
         value: 80.0,
         color: "critical".into(),

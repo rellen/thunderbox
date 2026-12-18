@@ -95,8 +95,9 @@ The page [The command line](../command-line.md#the-keys) lists every key.
 - The program rejects a target on a row panel, because a row panel shows no
   data.
 - The program rejects the field `collapsed` on a panel of every other kind.
-- A row panel ignores `unit`, `decimals`, `min`, `max`, `reduce`, and the
-  thresholds.
+- The program rejects a `[[panel.threshold]]` table on a row panel, because a
+  row panel shows no data.
+- A row panel ignores `unit`, `decimals`, `min`, `max`, and `reduce`.
 
 ## Texts that the panel can draw
 

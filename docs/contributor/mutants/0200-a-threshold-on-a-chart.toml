@@ -1,0 +1,44 @@
+# The mutants of ADR 0200 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0200-a-threshold-on-a-chart.toml
+#
+# Each rule lives in Dashboard::validate of the crate thunderbox-core, and the
+# tests of that crate hold each rule. The command therefore runs the tests of
+# that crate alone.
+command = "cargo nextest run -p thunderbox-core"
+
+[[mutant]]
+rule = "validate returns an error for a threshold on a time series panel, a strip panel, or a row panel"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            if !panel.thresholds.is_empty() {"
+replace = "            if false && !panel.thresholds.is_empty() {"
+
+[[mutant]]
+rule = "a strip panel reads no threshold"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                    PanelKind::TimeSeries | PanelKind::Strip | PanelKind::Row => {"
+replace = '''                    PanelKind::Strip => {}
+                    PanelKind::TimeSeries | PanelKind::Row => {'''
+
+[[mutant]]
+rule = "a row panel reads no threshold"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                    PanelKind::TimeSeries | PanelKind::Strip | PanelKind::Row => {"
+replace = '''                    PanelKind::Row => {}
+                    PanelKind::TimeSeries | PanelKind::Strip => {'''
+
+[[mutant]]
+rule = "a time series panel reads no threshold"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                    PanelKind::TimeSeries | PanelKind::Strip | PanelKind::Row => {"
+replace = '''                    PanelKind::TimeSeries => {}
+                    PanelKind::Strip | PanelKind::Row => {'''
+
+[[mutant]]
+rule = "a grid panel that states a threshold keeps the error of a grid panel"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = '''                    | PanelKind::Grid => {}
+                    PanelKind::TimeSeries | PanelKind::Strip | PanelKind::Row => {'''
+replace = '''                    => {}
+                    PanelKind::Grid | PanelKind::TimeSeries | PanelKind::Strip | PanelKind::Row => {'''

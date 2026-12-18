@@ -250,8 +250,14 @@ impl Dashboard {
     /// - a row panel states the field `gradient`;
     /// - a panel states a gradient that [`Gradient::check`] rejects. That
     ///   method lists the five conditions;
-    /// - a panel that is not a time series panel states a gradient and a
-    ///   threshold. One of the two decides the colour of a number;
+    /// - a panel of the kind stat, gauge, bargauge, table, or top states a
+    ///   gradient and a threshold. One of the two decides the colour of a
+    ///   number;
+    /// - a time series panel, a strip panel, or a row panel states a
+    ///   threshold. Such a panel colours no number by a threshold. A row panel
+    ///   that states a gradient returns the error of the gradient first. A
+    ///   grid panel returns the error of a grid panel, which a later item of
+    ///   this list states;
     /// - a grid panel states the field `gradient`. A part of a grid states the
     ///   gradient;
     /// - a panel that is not a grid panel states one of the fields `order`,
@@ -767,14 +773,38 @@ impl Dashboard {
                 }
                 // One rule decides the colour of a number. A panel that states
                 // both would hide one of them with no report. A time series
-                // panel reads no threshold, so no two rules meet there. ADR
-                // 0108 in docs/contributor/adr records the decision.
+                // panel and a strip panel read no threshold, and the next
+                // check returns an error for a threshold on them. ADR 0108 and
+                // ADR 0200 in docs/contributor/adr record the decision.
                 if colours_a_number && !panel.thresholds.is_empty() {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states a gradient and a threshold. One of the two \
                          decides the colour of a number",
                         panel.title
                     )));
+                }
+            }
+            // A threshold colours a number. A chart takes the colour of its
+            // series or of its gradient, and a row panel shows no data. A
+            // grid panel reads its thresholds in its parts, and
+            // `validate_grid_fields` returns its error. The list names each
+            // kind, so the compiler asks for a decision when a new kind
+            // arrives. ADR 0200 in docs/contributor/adr records the rule.
+            if !panel.thresholds.is_empty() {
+                match panel.kind {
+                    PanelKind::Stat
+                    | PanelKind::Gauge
+                    | PanelKind::BarGauge
+                    | PanelKind::Table
+                    | PanelKind::Top
+                    | PanelKind::Grid => {}
+                    PanelKind::TimeSeries | PanelKind::Strip | PanelKind::Row => {
+                        return Err(Error::Dashboard(format!(
+                            "panel {:?} states the field threshold. Only a panel of the kind \
+                             stat, gauge, bargauge, table, or top reads that field",
+                            panel.title
+                        )));
+                    }
                 }
             }
             // The field `unit_color` decides the style of the unit of a number.
@@ -1878,6 +1908,14 @@ pub struct Panel {
     /// The place of the panel on the grid.
     pub grid: GridPos,
     /// The thresholds that change the colour of a value.
+    ///
+    /// A panel of the kind [`PanelKind::Stat`], [`PanelKind::Gauge`],
+    /// [`PanelKind::BarGauge`], [`PanelKind::Table`], or [`PanelKind::Top`]
+    /// reads the list. [`Dashboard::validate`] rejects a threshold on a panel
+    /// of the kind [`PanelKind::TimeSeries`], [`PanelKind::Strip`], or
+    /// [`PanelKind::Row`], which colours no number by a threshold. A grid
+    /// panel states its thresholds in its parts. ADR 0200 in
+    /// `docs/contributor/adr` records the rule.
     #[serde(default, rename = "threshold", skip_serializing_if = "Vec::is_empty")]
     pub thresholds: Vec<Threshold>,
     /// The queries that supply the data for this panel.
@@ -4106,11 +4144,19 @@ color = "critical"
         }
     }
 
+    /// A time series panel reads no threshold. The check of the threshold
+    /// therefore returns its error, and the check of the gradient returns
+    /// none. ADR 0200 in docs/contributor/adr records the rule.
     #[test]
-    fn a_time_series_panel_can_state_a_gradient_and_a_threshold() {
-        let dash = Dashboard::from_toml(&gradient_and_threshold("timeseries", "gradient = true"))
-            .expect("A time series panel reads no threshold, so no two rules meet.");
-        assert_eq!(dash.panels[0].gradient, Some(Gradient::default()));
+    fn validate_returns_an_error_for_a_gradient_and_a_threshold_on_a_time_series_panel() {
+        let err = Dashboard::from_toml(&gradient_and_threshold("timeseries", "gradient = true"))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            err,
+            "The dashboard is not correct. panel \"processes\" states the field threshold. Only \
+             a panel of the kind stat, gauge, bargauge, table, or top reads that field"
+        );
     }
 
     #[test]
@@ -7049,3 +7095,7 @@ mod range_steps_tests;
 #[cfg(test)]
 #[path = "range_row_tests.rs"]
 mod range_row_tests;
+
+#[cfg(test)]
+#[path = "threshold_kinds_tests.rs"]
+mod threshold_kinds_tests;
