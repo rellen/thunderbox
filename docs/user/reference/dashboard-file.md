@@ -576,6 +576,11 @@ before it draws:
 
 ![The terminal holds the error of the dashboard threshold-chart.toml. The panel cpu states the field threshold, and only a panel of the kind stat, gauge, bargauge, table, or top reads that field.](../../media/threshold_chart.gif)
 
+A dashboard that states the field `reduce` on a time series panel stops the
+program in the same way:
+
+![The terminal holds the error of the dashboard reduce-chart.toml. The panel cpu states the field reduce, and only a panel of the kind stat, gauge, or bargauge reads that field.](../../media/reduce_chart.gif)
+
 The page for each kind states how the panel reads each field.
 
 #### Field `grid`
