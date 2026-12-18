@@ -562,6 +562,14 @@ These rules apply to the fields of a panel:
   `[[panel.threshold]]` on the grid panel itself.
 - The program rejects a `min` that is not smaller than the `max` of the same
   panel, on every kind of panel.
+- The program rejects `unit`, `decimals`, `scale`, `short`, `bits`, `min`, and
+  `max` on a row panel, because a row panel shows no data. This check comes
+  before each other check of the fields of the panel. A row panel that states
+  a `min` above its `max` therefore returns the error of the field `min`.
+- The program rejects `reduce` on a panel of the kind `timeseries`, `strip`,
+  `table`, `top`, or `row`. Such a panel reduces no column to one number. The step `last` counts, although it is the default step. This check
+  comes before each other check of the fields of the panel, except the check
+  of a row panel above.
 
 A dashboard that states a threshold on a time series panel stops the program
 before it draws:
@@ -909,6 +917,8 @@ table `[time]`. Both texts name the same moment.
 | The field `refresh` holds a duration of 0, in any unit. | `The field refresh holds "TEXT". The value must be more than 0. A dashboard with no field refresh does not refresh on a clock.` |
 | A panel has a width or a height of 0. | `panel "NAME" has zero extent` |
 | A panel reaches past the right edge of the grid. | `panel "NAME" spans past the 24-column grid (x=X w=W)` |
+| A row panel states the field `unit`, `decimals`, `scale`, `short`, `bits`, `min`, or `max`. | `panel "NAME" states the field FIELD. Only a panel of the kind timeseries, stat, gauge, bargauge, table, top, or strip reads that field` |
+| A panel of the kind `timeseries`, `strip`, `table`, `top`, or `row` states the field `reduce`, also as `reduce = "last"`. | `panel "NAME" states the field reduce. Only a panel of the kind stat, gauge, or bargauge reads that field` |
 | A panel states a `unit` that is not one of the six names. | `The panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius, duration.` |
 | A panel that is not a top panel or a strip panel states `scale`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field scale, and its unit is UNIT. Only a count of bytes has a scale` |
 | A panel that is not a top panel or a strip panel states `short`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field short, and its unit is UNIT. Only a count of bytes has a short form` |

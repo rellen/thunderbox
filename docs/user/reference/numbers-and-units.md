@@ -478,7 +478,8 @@ its own form.
 
 The stat panel, the gauge panel, and the bar gauge panel show one number for
 each series. The field `reduce` names the step that reduces the column of
-numbers to that number.
+numbers to that number. The program rejects the field on a panel of every other
+kind, and it rejects the step `last` there too.
 
 | step | the number that the step returns |
 |---|---|

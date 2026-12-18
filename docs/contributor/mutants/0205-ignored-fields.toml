@@ -1,0 +1,187 @@
+# The mutants of ADR 0205 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0205-ignored-fields.toml
+#
+# Each rule lives in Dashboard::validate of the crate thunderbox-core, and the
+# tests of that crate hold each rule. The command therefore runs the tests of
+# that crate alone.
+command = "cargo nextest run -p thunderbox-core"
+
+[[mutant]]
+rule = "validate returns an error for a field of a number on a row panel"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "        if !reads_numbers {"
+replace = "        if false && !reads_numbers {"
+
+[[mutant]]
+rule = "a row panel reads no field of a number"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            | PanelKind::Grid => true,\n            PanelKind::Row => false,"
+replace = "            | PanelKind::Grid\n            | PanelKind::Row => true,"
+
+[[mutant]]
+rule = "a grid panel that states a field of a number keeps the error of a grid panel"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            | PanelKind::Grid => true,\n            PanelKind::Row => false,"
+replace = "            => true,\n            PanelKind::Grid | PanelKind::Row => false,"
+
+[[mutant]]
+rule = "validate returns an error for the field reduce on a panel that reduces no column"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "        if panel.reduce.is_some() {"
+replace = "        if false && panel.reduce.is_some() {"
+
+[[mutant]]
+rule = "the step last on a panel that reduces no column returns the error too"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "        if panel.reduce.is_some() {"
+replace = "        if panel.reduce.is_some_and(|step| !step.is_default()) {"
+
+[[mutant]]
+rule = "a grid panel that states the step last returns the error of a grid panel"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = '            ("reduce", panel.reduce.is_some()),'
+replace = '            ("reduce", panel.reduce.is_some_and(|step| !step.is_default())),'
+
+[[mutant]]
+rule = "a time series panel reads no field reduce"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                PanelKind::TimeSeries\n                | PanelKind::Strip\n                | PanelKind::Table\n                | PanelKind::Top\n                | PanelKind::Row => {"
+replace = "                PanelKind::TimeSeries => {}\n                PanelKind::Strip\n                | PanelKind::Table\n                | PanelKind::Top\n                | PanelKind::Row => {"
+
+[[mutant]]
+rule = "a strip panel reads no field reduce"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                PanelKind::TimeSeries\n                | PanelKind::Strip\n                | PanelKind::Table\n                | PanelKind::Top\n                | PanelKind::Row => {"
+replace = "                PanelKind::Strip => {}\n                PanelKind::TimeSeries\n                | PanelKind::Table\n                | PanelKind::Top\n                | PanelKind::Row => {"
+
+[[mutant]]
+rule = "a table panel reads no field reduce"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                PanelKind::TimeSeries\n                | PanelKind::Strip\n                | PanelKind::Table\n                | PanelKind::Top\n                | PanelKind::Row => {"
+replace = "                PanelKind::Table => {}\n                PanelKind::TimeSeries\n                | PanelKind::Strip\n                | PanelKind::Top\n                | PanelKind::Row => {"
+
+[[mutant]]
+rule = "a top panel reads no field reduce"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                PanelKind::TimeSeries\n                | PanelKind::Strip\n                | PanelKind::Table\n                | PanelKind::Top\n                | PanelKind::Row => {"
+replace = "                PanelKind::Top => {}\n                PanelKind::TimeSeries\n                | PanelKind::Strip\n                | PanelKind::Table\n                | PanelKind::Row => {"
+
+[[mutant]]
+rule = "a row panel reads no field reduce"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                PanelKind::TimeSeries\n                | PanelKind::Strip\n                | PanelKind::Table\n                | PanelKind::Top\n                | PanelKind::Row => {"
+replace = "                PanelKind::Row => {}\n                PanelKind::TimeSeries\n                | PanelKind::Strip\n                | PanelKind::Table\n                | PanelKind::Top => {"
+
+[[mutant]]
+rule = "a grid panel that states the field reduce keeps the error of a grid panel"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                PanelKind::Stat | PanelKind::Gauge | PanelKind::BarGauge | PanelKind::Grid => {}\n                PanelKind::TimeSeries"
+replace = "                PanelKind::Stat | PanelKind::Gauge | PanelKind::BarGauge => {}\n                PanelKind::Grid | PanelKind::TimeSeries"
+
+[[mutant]]
+rule = "the new checks come before the checks of the unit and of the order of min and max"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = '''
+            Self::validate_ignored_fields(panel)?;
+            // A unit that no rule knows would take the format of a value with
+            // no unit. The panel would then look like a data source that
+            // answers wrongly.
+            if let Some(unit) = &panel.unit
+                && !UNITS.contains(&unit.as_str())
+            {
+                return Err(Error::Dashboard(format!(
+                    "The panel {:?} states the unit {unit:?}, and no rule knows that unit. \
+                     The known units are {}.",
+                    panel.title,
+                    UNITS.join(", ")
+                )));
+            }
+            // Only a count of bytes has a scale, a short form, and a form in
+            // bits. A panel whose unit is not a count of bytes would ignore
+            // these fields. A panel that states no unit can state them,
+            // because its columns can hold bytes. A top panel can also state
+            // them, because its unit describes one column alone, and the
+            // fields reach each of the other columns. A strip panel states
+            // them for its charts, and a chart of bytes can take them. A strip
+            // checks the fields of each chart instead.
+            if !matches!(panel.kind, PanelKind::Top | PanelKind::Strip)
+                && let Some(unit) = panel.unit.as_deref()
+                && !matches!(unit, "bytes" | "bytes/s")
+            {
+                for (field, noun, stated) in [
+                    ("scale", "scale", panel.scale.is_some()),
+                    ("short", "short form", panel.short.is_some()),
+                    ("bits", "form in bits", panel.bits.is_some()),
+                ] {
+                    if stated {
+                        return Err(Error::Dashboard(format!(
+                            "panel {:?} states the field {field}, and its unit is {unit}. \
+                             Only a count of bytes has a {noun}",
+                            panel.title
+                        )));
+                    }
+                }
+            }
+            if let (Some(min), Some(max)) = (panel.min, panel.max)
+                && min >= max
+            {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} has min {min} and max {max}; min must be smaller than max",
+                    panel.title
+                )));
+            }
+            if let Some(sort) = &panel.sort {
+'''
+replace = '''
+            // A unit that no rule knows would take the format of a value with
+            // no unit. The panel would then look like a data source that
+            // answers wrongly.
+            if let Some(unit) = &panel.unit
+                && !UNITS.contains(&unit.as_str())
+            {
+                return Err(Error::Dashboard(format!(
+                    "The panel {:?} states the unit {unit:?}, and no rule knows that unit. \
+                     The known units are {}.",
+                    panel.title,
+                    UNITS.join(", ")
+                )));
+            }
+            // Only a count of bytes has a scale, a short form, and a form in
+            // bits. A panel whose unit is not a count of bytes would ignore
+            // these fields. A panel that states no unit can state them,
+            // because its columns can hold bytes. A top panel can also state
+            // them, because its unit describes one column alone, and the
+            // fields reach each of the other columns. A strip panel states
+            // them for its charts, and a chart of bytes can take them. A strip
+            // checks the fields of each chart instead.
+            if !matches!(panel.kind, PanelKind::Top | PanelKind::Strip)
+                && let Some(unit) = panel.unit.as_deref()
+                && !matches!(unit, "bytes" | "bytes/s")
+            {
+                for (field, noun, stated) in [
+                    ("scale", "scale", panel.scale.is_some()),
+                    ("short", "short form", panel.short.is_some()),
+                    ("bits", "form in bits", panel.bits.is_some()),
+                ] {
+                    if stated {
+                        return Err(Error::Dashboard(format!(
+                            "panel {:?} states the field {field}, and its unit is {unit}. \
+                             Only a count of bytes has a {noun}",
+                            panel.title
+                        )));
+                    }
+                }
+            }
+            if let (Some(min), Some(max)) = (panel.min, panel.max)
+                && min >= max
+            {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} has min {min} and max {max}; min must be smaller than max",
+                    panel.title
+                )));
+            }
+            Self::validate_ignored_fields(panel)?;
+            if let Some(sort) = &panel.sort {
+'''

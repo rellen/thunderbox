@@ -111,6 +111,9 @@ The program rejects a `[[panel.threshold]]` table on a strip panel, because a
 chart colours no number by a threshold. A chart takes the colour of its series,
 or of its gradient.
 
+The program rejects the field `reduce` on a strip panel, because a chart reduces
+no column to one number.
+
 Two charts can name the same target.
 
 A chart has a field when the chart states it, or when the panel states it and

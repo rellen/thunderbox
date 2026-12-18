@@ -293,6 +293,7 @@
   - [ADR 0201: A row panel and a chart accept fields that they ignore](contributor/adr/0201-a-row-panel-and-a-chart-accept-fields-that-they-ignore.md)
   - [ADR 0202: The key i reverses the order of a table panel or a top panel](contributor/adr/0202-the-key-i-reverses-the-order-of-a-table-panel-or-a-top-panel.md)
   - [ADR 0203: The program floc shows this machine, and thunderbox with no file shows test data](contributor/adr/0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md)
+  - [ADR 0205: The program rejects a field of a number on a row panel, and the field reduce on a panel that reduces no column](contributor/adr/0205-the-program-rejects-a-field-of-a-number-on-a-row-panel-and-the-field-reduce-on-a-panel-that-reduces-no-column.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)

@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Proposed |
+| Status | Superseded by [ADR 0205](0205-the-program-rejects-a-field-of-a-number-on-a-row-panel-and-the-field-reduce-on-a-panel-that-reduces-no-column.md) |
 | Recorded | 2026-12-18 |
 | Source | [ADR 0200](0200-the-program-rejects-a-threshold-on-a-time-series-panel-a-strip-panel-or-a-row-panel.md) |
 | Code | `crates/thunderbox-core/src/dashboard.rs` (`Dashboard::validate`), `crates/thunderbox-widgets/src/timeseries.rs`, `crates/thunderbox-widgets/src/strip.rs`, `crates/thunderbox-widgets/src/row.rs` |

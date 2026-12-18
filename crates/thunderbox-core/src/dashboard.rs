@@ -205,6 +205,14 @@ impl Dashboard {
     ///   unit is `percent` or `seconds`. No count of bytes can reach such a
     ///   panel. A top panel and a strip panel are not in this rule;
     /// - a panel reaches past the right edge of the grid;
+    /// - a row panel states one of the fields `unit`, `decimals`, `scale`,
+    ///   `short`, `bits`, `min`, and `max`. A row panel shows no data. This
+    ///   check comes before each other check of a field of the panel. A row
+    ///   panel with a `min` above its `max` therefore returns this error;
+    /// - a panel of the kind timeseries, strip, table, top, or row states the
+    ///   field `reduce`, also with the step `last`. Such a panel reduces no
+    ///   column to one number. A grid panel returns the error of a grid panel,
+    ///   which a later item of this list states;
     /// - a panel sets a `min` that is not smaller than its `max`;
     /// - a panel that is not a top panel states a `sort` column;
     /// - a top panel states a `sort` column that has an empty name;
@@ -417,6 +425,10 @@ impl Dashboard {
                     panel.title, g.x, g.w
                 )));
             }
+            // A field that the kind ignores comes before each other check of
+            // a field, so its error names the larger fault. ADR 0205 in
+            // docs/contributor/adr records the order.
+            Self::validate_ignored_fields(panel)?;
             // A unit that no rule knows would take the format of a value with
             // no unit. The panel would then look like a data source that
             // answers wrongly.
@@ -1010,6 +1022,73 @@ impl Dashboard {
         Ok(())
     }
 
+    /// Checks the fields of a number on a panel of a kind that ignores them.
+    ///
+    /// A row panel shows no data, so it reads none of the fields `unit`,
+    /// `decimals`, `scale`, `short`, `bits`, `min`, and `max`. Only a stat
+    /// panel, a gauge panel, and a bar gauge panel reduce a column to one
+    /// number, so only they read the field `reduce`. A person who writes such
+    /// a field expects a change that the panel never draws. Each list names
+    /// each kind, so the compiler asks for a decision when a new kind arrives.
+    /// The arm of the kinds that read a field holds `grid`, because
+    /// [`Dashboard::validate_grid_fields`] returns the error of a grid panel
+    /// later. ADR 0205 in `docs/contributor/adr` records the rules.
+    ///
+    /// # Errors
+    ///
+    /// This method returns an error in each of the conditions that
+    /// [`Dashboard::validate`] states for these fields.
+    fn validate_ignored_fields(panel: &Panel) -> Result<()> {
+        let reads_numbers = match panel.kind {
+            PanelKind::TimeSeries
+            | PanelKind::Stat
+            | PanelKind::Gauge
+            | PanelKind::BarGauge
+            | PanelKind::Table
+            | PanelKind::Top
+            | PanelKind::Strip
+            | PanelKind::Grid => true,
+            PanelKind::Row => false,
+        };
+        if !reads_numbers {
+            for (field, stated) in [
+                ("unit", panel.unit.is_some()),
+                ("decimals", panel.decimals.is_some()),
+                ("scale", panel.scale.is_some()),
+                ("short", panel.short.is_some()),
+                ("bits", panel.bits.is_some()),
+                ("min", panel.min.is_some()),
+                ("max", panel.max.is_some()),
+            ] {
+                if stated {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field {field}. Only a panel of the kind \
+                         timeseries, stat, gauge, bargauge, table, top, or strip reads that \
+                         field",
+                        panel.title
+                    )));
+                }
+            }
+        }
+        if panel.reduce.is_some() {
+            match panel.kind {
+                PanelKind::Stat | PanelKind::Gauge | PanelKind::BarGauge | PanelKind::Grid => {}
+                PanelKind::TimeSeries
+                | PanelKind::Strip
+                | PanelKind::Table
+                | PanelKind::Top
+                | PanelKind::Row => {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field reduce. Only a panel of the kind stat, \
+                         gauge, or bargauge reads that field",
+                        panel.title
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Checks the fields of a panel that belong to the kind grid.
     ///
     /// A panel of another kind draws no cell of parts. A person who writes
@@ -1049,7 +1128,7 @@ impl Dashboard {
             ("bits", panel.bits.is_some()),
             ("min", panel.min.is_some()),
             ("max", panel.max.is_some()),
-            ("reduce", !panel.reduce.is_default()),
+            ("reduce", panel.reduce.is_some()),
             ("threshold", !panel.thresholds.is_empty()),
         ] {
             if stated {
@@ -1593,8 +1672,18 @@ pub struct Panel {
     pub max_percentile: Option<f64>,
     /// The step that turns a column of numbers into the one number that a stat
     /// panel, a gauge panel, or a bar gauge panel shows.
-    #[serde(default, skip_serializing_if = "Reduce::is_default")]
-    pub reduce: Reduce,
+    ///
+    /// The value `None` states that the file names no step.
+    /// [`Panel::reduce_in_effect`] then returns [`Reduce::Last`]. The field
+    /// keeps the step `last` apart from no step, so [`Dashboard::validate`]
+    /// sees the step `last` on a panel that reads no step.
+    ///
+    /// Only a panel of the kind [`PanelKind::Stat`], [`PanelKind::Gauge`], or
+    /// [`PanelKind::BarGauge`] reads this field. [`Dashboard::validate`]
+    /// rejects the field on every other kind of panel, and it rejects the step
+    /// `last` there too. ADR 0205 in `docs/contributor/adr` records the rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reduce: Option<Reduce>,
     /// The name of the column that puts the rows of a top panel in order.
     ///
     /// The name is the text that the header of the column shows. A column of
@@ -2382,6 +2471,13 @@ impl Panel {
     /// 0199 in `docs/contributor/adr` states the rules.
     pub fn draws_range_row(&self) -> bool {
         self.range_row != Some(false)
+    }
+
+    /// Returns the step that turns a column of numbers into one number.
+    ///
+    /// Returns [`Reduce::Last`] when the panel states no field `reduce`.
+    pub fn reduce_in_effect(&self) -> Reduce {
+        self.reduce.unwrap_or_default()
     }
 }
 
@@ -3374,7 +3470,7 @@ color = "critical"
         assert_eq!(panel.min, Some(0.0));
         assert_eq!(panel.max, Some(100.0));
         assert_eq!(panel.decimals, Some(1));
-        assert_eq!(panel.reduce, crate::Reduce::Mean);
+        assert_eq!(panel.reduce, Some(crate::Reduce::Mean));
         assert_eq!(panel.thresholds.len(), 1);
         assert_eq!(panel.thresholds[0].color, "critical");
 
@@ -3428,7 +3524,8 @@ legend = "core {{series}}"
     #[test]
     fn a_panel_that_names_no_step_uses_the_most_recent_value() {
         let dash = Dashboard::from_toml(SAMPLE).unwrap();
-        assert_eq!(dash.panels[0].reduce, crate::Reduce::Last);
+        assert_eq!(dash.panels[0].reduce, None);
+        assert_eq!(dash.panels[0].reduce_in_effect(), crate::Reduce::Last);
         assert!(dash.panels[0].thresholds.is_empty());
     }
 
@@ -7311,3 +7408,7 @@ mod range_row_tests;
 #[cfg(test)]
 #[path = "threshold_kinds_tests.rs"]
 mod threshold_kinds_tests;
+
+#[cfg(test)]
+#[path = "ignored_fields_tests.rs"]
+mod ignored_fields_tests;
