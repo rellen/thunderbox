@@ -583,8 +583,13 @@ dashboard draws this form:
 The load average describes the machine that the program runs on. A dashboard
 that reads test data alone or Prometheus alone does not show it. The program
 reads the numbers at most one time each second. A number that the machine does
-not give shows the symbol `—`. The program reads no list of the processes of the
-machine for these numbers. [ADR 0122](../../contributor/adr/0122-the-title-bar-shows-the-load-average-and-the-usage-of-the-program-for-a-dashboard-that-reads-this-machine.md)
+not give shows the symbol `—`. A system that gives no load average shows the
+symbol `—` for each of the three numbers. A system that the crate `sysinfo`
+does not support is such a system. The program reads no list of the processes
+of the machine for these numbers. The data source `sysinfo` also keeps the
+three numbers as the series `load.1m`, `load.5m`, and `load.15m`. The guide
+[Chart the load average of this machine](../how-to/chart-the-load-average-of-this-machine.md)
+draws them. [ADR 0122](../../contributor/adr/0122-the-title-bar-shows-the-load-average-and-the-usage-of-the-program-for-a-dashboard-that-reads-this-machine.md)
 records the rule.
 
 The title bar does not show the share of the processor or the memory of the
@@ -839,8 +844,8 @@ The footprint holds three parts, in the order of this table:
 
 The memory includes the store of samples of the data source sysinfo. The
 built-in dashboard keeps 24 hours of samples, so the memory grows over the
-first day after a start with no store file. A full day of 56 series takes
-about 74 MiB of store. A start with a store file of a full day fills the store
+first day after a start with no store file. A full day of 59 series takes
+about 78 MiB of store. A start with a store file of a full day fills the store
 at once.
 [The data source sysinfo](data-sources/sysinfo.md#memory-of-the-store) states
 the sizes. The value `mem  32Mi` of the example is the memory of a short run.

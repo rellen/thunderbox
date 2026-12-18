@@ -5,10 +5,41 @@
 //! time. Each read asks the machine for the numbers of one moment. The read
 //! never lists the processes of the machine. It reads one process, which is the
 //! process of the caller.
+//!
+//! The function [`machine_load`] also serves the sampler of the store, which
+//! keeps the load average as three series. ADR 0198 in `docs/contributor/adr`
+//! records the rule.
 
 use sysinfo::System;
 #[cfg(not(target_os = "macos"))]
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, get_current_pid};
+
+/// Returns `true` when the crate `sysinfo` gives a real load average on a
+/// system.
+///
+/// `supported` is the constant `sysinfo::IS_SUPPORTED_SYSTEM`, and `windows`
+/// is `true` on Windows. The crate gives the value 0 for each load average on
+/// a system that it does not support. On Windows it gives an estimate, and
+/// its own documentation states that the estimate does not work. Each such
+/// system therefore has no load average. ADR 0198 in `docs/contributor/adr` records the rule.
+pub(crate) const fn has_load_average(supported: bool, windows: bool) -> bool {
+    supported && !windows
+}
+
+/// Returns the load average of the machine for 1 minute, 5 minutes, and 15
+/// minutes, in this order.
+///
+/// The function returns `None` on a system that has no load average, as
+/// [`has_load_average`] states. Each call asks the machine once. On macOS the
+/// call reads one value of the kernel. On Linux it reads the file
+/// `/proc/loadavg`.
+pub(crate) fn machine_load() -> Option<[f64; 3]> {
+    if !has_load_average(sysinfo::IS_SUPPORTED_SYSTEM, cfg!(windows)) {
+        return None;
+    }
+    let load = System::load_average();
+    Some([load.one, load.five, load.fifteen])
+}
 
 /// The numbers of one read.
 ///
@@ -18,7 +49,8 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, get_current_pid};
 pub struct Usage {
     /// The load average of the machine for 1 minute, 5 minutes, and 15
     /// minutes, in this order. A value of 1 means that one task wants a core
-    /// at each moment.
+    /// at each moment. Each value is `NaN` on a system that has no load
+    /// average.
     pub load: [f64; 3],
     /// The share of the processor that the current process used since the read
     /// before. A value of 100 is one whole core, as in the column `cpu` of the
@@ -152,9 +184,8 @@ impl UsageReader {
     /// ```
     pub fn read(&mut self) -> Usage {
         let (memory, cpu) = self.own.refresh();
-        let load = System::load_average();
         Usage {
-            load: [load.one, load.five, load.fifteen],
+            load: machine_load().unwrap_or([f64::NAN; 3]),
             cpu,
             memory,
         }
@@ -223,6 +254,31 @@ mod tests {
             usage.cpu > expected / 3.0 && usage.cpu < expected * 3.0,
             "The share {} must agree with the share {expected} of the crate sysinfo.",
             usage.cpu
+        );
+    }
+
+    #[test]
+    fn only_a_system_that_sysinfo_supports_and_that_is_not_windows_has_a_load_average() {
+        assert!(has_load_average(true, false));
+        assert!(
+            !has_load_average(false, false),
+            "The crate sysinfo gives 0 on a system that it does not support."
+        );
+        assert!(
+            !has_load_average(true, true),
+            "The crate sysinfo gives no real load average on Windows."
+        );
+        assert!(!has_load_average(false, true));
+    }
+
+    /// The real machine, on the two systems that the workflow runs.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn linux_and_macos_give_a_load_average_of_three_finite_values_from_zero() {
+        let load = machine_load().expect("Linux and macOS give a load average.");
+        assert!(
+            load.iter().all(|value| value.is_finite() && *value >= 0.0),
+            "Each load average is a finite value from 0. {load:?}"
         );
     }
 }

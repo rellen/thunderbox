@@ -200,7 +200,10 @@ facts differs from the frame before it:
   now, and the text of the load average. `OwnUsage` reads the load average and
   the two numbers of the footprint at most one time each second. It reads
   through `UsageReader` of the crate `thunderbox-source-sysinfo`, and only for
-  a dashboard with a data source of the kind `sysinfo`. The time now changes
+  a dashboard with a data source of the kind `sysinfo`. `UsageReader` and the
+  sampler of the store both call `machine_load` in
+  `crates/thunderbox-source-sysinfo/src/usage.rs`, so one rule decides which
+  system has a load average (ADR 0198). The time now changes
   once each second, so the program draws at
   least one frame each second, also for a dashboard that never refreshes. The
   title and the refresh rate come from the dashboard, and they never change.
@@ -1189,7 +1192,7 @@ microseconds before the grid and 36 with it. A chart of 110 by 32 cells took
 [The research](research.md) records the evidence for each library. These
 records govern the data sources that exist:
 
-- sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md), [0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md), [0171](adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [0180](adr/0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md), [0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md), [0187](adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md), [0189](adr/0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md), [0192](adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md), [0197](adr/0197-on-macos-the-process-list-reads-the-kernel-with-its-own-code.md);
+- sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md), [0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md), [0171](adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [0180](adr/0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md), [0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md), [0187](adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md), [0189](adr/0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md), [0192](adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md), [0197](adr/0197-on-macos-the-process-list-reads-the-kernel-with-its-own-code.md), [0198](adr/0198-the-data-source-sysinfo-keeps-the-load-average-as-three-series-and-the-built-in-dashboard-draws-no-chart-of-it.md);
 - prometheus: [0033](adr/0033-no-text-writes-the-password-of-an-address.md), [0064](adr/0064-plain-http-needs-no-ca-file.md), [0178](adr/0178-the-test-of-a-server-that-is-not-there-sends-its-query-to-port-0.md);
 - more than one data source on one dashboard: [0034](adr/0034-a-dashboard-reads-more-than-one-data-source.md).
 
@@ -1210,6 +1213,15 @@ drops each sample that is older than the history, and each sample that is later
 than a new sample. A series holds the history divided by `MIN_SAMPLE_GAP`, plus
 one, samples or fewer.
 [ADR 0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md)
+records the rules.
+
+Each sample of the collector writes the three series `load.1m`, `load.5m`, and
+`load.15m` of the load average. `record_load` in
+`crates/thunderbox-source-sysinfo/src/sample.rs` adds them, and a system with
+no load average gets no sample of them. Each is a level in no stack group, so
+the reduce keeps the largest sample of a step. The built-in dashboard draws no
+chart of them.
+[ADR 0198](adr/0198-the-data-source-sysinfo-keeps-the-load-average-as-three-series-and-the-built-in-dashboard-draws-no-chart-of-it.md)
 records the rules.
 
 The type `Samples` of the same file holds one series in blocks of `BLOCK`,
@@ -1346,6 +1358,12 @@ the code before and after [ADR 0187](adr/0187-the-built-in-dashboard-keeps-one-d
 
 The first frame waits for the read of the file, which took about 0.4 seconds
 for a full day.
+
+A new series needs no new version of the format, because the file names each
+series. A program reads each series of a file, also a series that no signal of
+that program names. It writes that series again until the series is older
+than the history. ADR 0198 added the three series of the load average to
+version 1 in this way.
 
 ## 10. The program, and the keys
 
@@ -1733,8 +1751,9 @@ documents of each feature that exists.
 | the marker | [how-to](../user/how-to/change-the-glyph-of-a-chart.md) | 0009 |
 | the field `marker` of the dashboard and of a time series panel, which states the marker of a chart | [reference of the dashboard file](../user/reference/dashboard-file.md#field-marker), [reference of the panel](../user/reference/panels/timeseries.md#field-marker), [how-to](../user/how-to/change-the-glyph-of-a-chart.md#start-with-a-glyph-that-the-file-states), [reference](../user/reference/command-line.md) | 0138 |
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |
-| the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160, 0171, 0172, 0180, 0182, 0185, 0187, 0189, 0192 |
-| the store file of the data source sysinfo, which keeps the samples after a restart, the options `--no-store`, `--store-file`, and `--state-dir`, the variables of the store, and the field `store` | [how-to](../user/how-to/keep-move-or-turn-off-the-history.md), [store file](../user/reference/data-sources/sysinfo.md#store-file), [command line](../user/reference/command-line.md#store-file), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0185, 0187 |
+| the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160, 0171, 0172, 0180, 0182, 0185, 0187, 0189, 0192, 0198 |
+| the three series `load.1m`, `load.5m`, and `load.15m` of the data source sysinfo, which keep the load average in the store and in the store file | [reference](../user/reference/data-sources/sysinfo.md#the-load-average), [how-to](../user/how-to/chart-the-load-average-of-this-machine.md), [command line](../user/reference/command-line.md#title-bar) | 0122, 0198 |
+| the store file of the data source sysinfo, which keeps the samples after a restart, the options `--no-store`, `--store-file`, and `--state-dir`, the variables of the store, and the field `store` | [how-to](../user/how-to/keep-move-or-turn-off-the-history.md), [store file](../user/reference/data-sources/sysinfo.md#store-file), [command line](../user/reference/command-line.md#store-file), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0185, 0187, 0198 |
 | the history of 24 hours of the built-in dashboard, and the growth of its footprint over the first day | [memory of the store](../user/reference/data-sources/sysinfo.md#memory-of-the-store), [how-to](../user/how-to/keep-move-or-turn-off-the-history.md#keep-a-shorter-history), [command line](../user/reference/command-line.md#footprint-of-the-program), [tutorial](../user/tutorials/watch-this-machine.md) | 0160, 0187 |
 | the option `history` of the data source sysinfo, which states how long the store keeps each sample | [reference](../user/reference/data-sources/sysinfo.md#options), [store of samples](../user/reference/data-sources/sysinfo.md#store-of-samples), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0160 |
 | the option `collect` of the data source sysinfo, which takes the samples on a clock apart from the refresh | [reference](../user/reference/data-sources/sysinfo.md#collector), [reference of the dashboard file](../user/reference/dashboard-file.md#field-refresh), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0171 |

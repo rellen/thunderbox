@@ -137,6 +137,17 @@
 //! module `kernel` holds the parsers and the rate rule. Nobody measured these
 //! rules on a Linux machine, and ADR 0144 marks them as not measured.
 //!
+//! # The load average
+//!
+//! The signals `load.1m`, `load.5m`, and `load.15m` give the load average of
+//! the machine for 1 minute, 5 minutes, and 15 minutes. Each sample reads the
+//! three values one time. The values have no unit, so each answer states no
+//! unit, the smallest value 0, and no largest value. A system that gives no
+//! load average adds no sample, and a query then returns an empty series and
+//! no error. Each series is a level in no stack group, so a reduced step keeps
+//! its largest sample. The built-in dashboard draws no chart of them. ADR 0198
+//! in `docs/contributor/adr` records the rules.
+//!
 //! Every other signal returns one series, so no property separates one series
 //! of that signal from another. Those signals therefore carry no label.
 //!
@@ -213,6 +224,10 @@
 //! own process. [`Usage`] holds the numbers of one read. Each read refreshes the
 //! process of the caller alone, and it never lists the processes of the machine.
 //! ADR 0122 in `docs/contributor/adr` records the rule.
+//!
+//! The reader and the sampler of the store take the load average from one
+//! function. A system with no load average therefore gives `NaN` to the reader,
+//! and it gives no sample to the store. ADR 0198 in `docs/contributor/adr` records the rule.
 
 // ADR 0148 allows `unsafe` code in the module `macos_vm`, and ADR 0197 allows it
 // in the module `macos_procs`. No other module of the product code holds it.
@@ -948,7 +963,7 @@ impl DataSource for SysinfoSource {
             // at each moment that it has no sample of.
             let values = values_at(&times, points);
             let mut column = Field::f64(signal.field_name(name), values).with_config(FieldConfig {
-                unit: Some(signal.unit().to_string()),
+                unit: signal.unit().map(str::to_string),
                 min: signal.min(),
                 max: signal.declared_max(totals),
                 ..Default::default()
@@ -1236,6 +1251,222 @@ mod tests {
             );
         }
         second.close_store_file();
+    }
+
+    /// The three signals of the load average.
+    const LOADS: [&str; 3] = ["load.1m", "load.5m", "load.15m"];
+
+    /// Writes a store file of version 1 that holds these series.
+    fn write_file(path: &Path, series: &[(&str, Vec<(Timestamp, f64)>)]) {
+        let samples: Vec<(&str, crate::history::Samples)> = series
+            .iter()
+            .map(|(name, list)| (*name, list.iter().copied().collect()))
+            .collect();
+        let refs: Vec<(&str, &crate::history::Samples)> =
+            samples.iter().map(|(name, list)| (*name, list)).collect();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        crate::file::write(TEST_KEY, &refs, std::fs::File::create(path).unwrap()).unwrap();
+    }
+
+    /// Reads the store file, and returns each series that it holds.
+    fn read_file(path: &Path) -> Vec<crate::file::Series> {
+        let bytes = std::fs::read(path).unwrap();
+        crate::file::decode(&crate::file::decompress(&bytes).unwrap(), TEST_KEY).unwrap()
+    }
+
+    /// Returns each sample of one series of the store.
+    fn samples_of(source: &SysinfoSource, name: &str) -> Vec<(Timestamp, f64)> {
+        source.shared.store.lock().unwrap().history.range(
+            name,
+            Timestamp::MIN,
+            Timestamp::MAX,
+            u32::MAX,
+        )
+    }
+
+    /// A program before ADR 0198 wrote a store file with no series of the load.
+    /// The program of the owner of the project runs with such a file.
+    #[test]
+    fn a_store_file_from_before_the_load_keeps_its_samples_and_the_load_starts_at_the_next_sample()
+    {
+        let scratch = Scratch::new("before-load");
+        let path = scratch.0.join(store_file_name(TEST_KEY));
+        let now = now_ms() / 1000 * 1000;
+        let old: Vec<(Timestamp, f64)> = (0..600)
+            .map(|second| (now - 900_000 + second * 1000, 40.0))
+            .collect();
+        write_file(&path, &[("cpu", old.clone()), ("memory", old.clone())]);
+
+        let mut bench = Bench::new();
+        bench.sampler.load_override = Some(Some([2.5, 2.0, 1.5]));
+        assert_eq!(
+            bench.source.open_store_file(&path, TEST_KEY),
+            StoreFileState::Kept {
+                restored: 1_200,
+                moved: None
+            },
+            "The new program must read each sample of the old file."
+        );
+        bench.sample(now);
+        assert_eq!(
+            samples_of(&bench.source, "cpu")[..600],
+            old[..],
+            "The store must keep each sample of the old file."
+        );
+        for (name, value) in LOADS.into_iter().zip([2.5, 2.0, 1.5]) {
+            assert_eq!(
+                samples_of(&bench.source, name),
+                vec![(now, value)],
+                "The series {name} must start at the first sample of the new program, \
+                 with no hole and no older sample."
+            );
+        }
+        bench.source.close_store_file();
+        let names: Vec<String> = read_file(&path).into_iter().map(|(name, _)| name).collect();
+        for name in LOADS {
+            assert!(
+                names.contains(&name.to_string()),
+                "The next store file must hold {name}. {names:?}"
+            );
+        }
+    }
+
+    /// A program before ADR 0198 reads a store file that a newer program
+    /// wrote. Such a file holds the series of the load, and the old program
+    /// has no signal of that name. This test reads a series that no signal of
+    /// this program names, through the same code.
+    #[test]
+    fn a_store_file_with_a_series_that_no_signal_names_keeps_that_series_and_writes_it_again() {
+        let scratch = Scratch::new("unknown-series");
+        let path = scratch.0.join(store_file_name(TEST_KEY));
+        let now = now_ms() / 1000 * 1000;
+        let saved: Vec<(Timestamp, f64)> = (0..60)
+            .map(|second| (now - 120_000 + second * 1000, 1.25))
+            .collect();
+        write_file(
+            &path,
+            &[("cpu", saved.clone()), ("later.signal", saved.clone())],
+        );
+
+        let source = SysinfoSource::idle(History::new(), Schedule::Query);
+        assert_eq!(
+            source.open_store_file(&path, TEST_KEY),
+            StoreFileState::Kept {
+                restored: 120,
+                moved: None
+            },
+            "A series with a name that no signal holds must not stop the read."
+        );
+        assert!(
+            ask(&source, "later.signal", now).is_err(),
+            "No signal answers that name."
+        );
+        source.close_store_file();
+        let written = read_file(&path);
+        let later = written
+            .iter()
+            .find(|(name, _)| name == "later.signal")
+            .expect("The next store file must hold the series again.");
+        assert_eq!(
+            later.1[..60],
+            saved[..],
+            "The series must keep each sample."
+        );
+    }
+
+    #[test]
+    fn the_three_signals_of_the_load_answer_the_load_average_of_each_sample() {
+        let mut bench = Bench::new();
+        bench.sampler.load_override = Some(Some([3.25, 2.5, 1.75]));
+        bench.sample(1_000_000);
+        bench.sampler.load_override = Some(Some([4.0, 2.75, 1.8]));
+        bench.sample(1_001_000);
+        for (expr, expected) in LOADS
+            .into_iter()
+            .zip([[3.25, 4.0], [2.5, 2.75], [1.75, 1.8]])
+        {
+            let frames = bench
+                .ask(expr, 1_001_000)
+                .unwrap_or_else(|error| panic!("{expr} must answer. {error}"));
+            let (values, config) = only_series(&frames);
+            assert_eq!(values, expected.map(Some).to_vec(), "{expr}");
+            assert_eq!(
+                config.unit, None,
+                "The load average is a plain number with no unit. {expr}"
+            );
+            assert_eq!((config.min, config.max), (Some(0.0), None), "{expr}");
+            assert_eq!(frames[0].fields[1].name, expr);
+        }
+    }
+
+    #[test]
+    fn a_system_with_no_load_average_answers_an_empty_series_for_the_load_and_keeps_no_sample() {
+        let mut bench = Bench::new();
+        bench.sampler.load_override = Some(None);
+        bench.sample(1_000_000);
+        for expr in LOADS {
+            let frames = bench
+                .ask(expr, 1_000_000)
+                .unwrap_or_else(|error| panic!("{expr} must not return an error. {error}"));
+            assert!(frames[0].is_empty(), "{expr} must answer no point.");
+            assert!(
+                samples_of(&bench.source, expr).is_empty(),
+                "The store must hold a gap for {expr}, and not the value 0."
+            );
+        }
+    }
+
+    #[test]
+    fn the_list_of_the_queries_holds_the_three_names_of_the_load() {
+        let bench = Bench::new();
+        let names = block_on(bench.source.label_values("")).unwrap();
+        let error = bench.ask("cheese", 1_000_000).unwrap_err().to_string();
+        for name in LOADS {
+            assert!(names.contains(&name.to_string()), "{name} is missing.");
+            assert!(error.contains(name), "{error}");
+        }
+    }
+
+    /// The load average is a level, so a step of a reduced answer keeps the
+    /// largest sample of the step. A mean would hide a spike that lasts a
+    /// few seconds.
+    #[test]
+    fn a_spike_of_the_load_stays_in_a_reduced_answer_of_one_day() {
+        let source = SysinfoSource::idle(History::with_duration(MAX_HISTORY_MS), Schedule::Query);
+        let now: Timestamp = 1_767_225_600_000;
+        {
+            let mut store = source.shared.store.lock().unwrap();
+            for second in 1..=86_400 {
+                let value = if second == 40_000 { 317.0 } else { 0.5 };
+                for name in LOADS {
+                    store
+                        .history
+                        .push(name, now - 86_400_000 + second * 1000, value);
+                }
+            }
+        }
+        for expr in LOADS {
+            let request = QueryRequest::new(
+                Query {
+                    source: "machine".into(),
+                    expr: expr.into(),
+                },
+                &TimeRange {
+                    from: RelativeTime::Offset(-86_400_000),
+                    to: RelativeTime::Now,
+                },
+                now,
+                200,
+            );
+            let frames = block_on(source.query(request)).expect("The query must answer.");
+            let (values, _) = only_series(&frames);
+            assert!(values.len() <= 201, "The answer must be reduced. {expr}");
+            let largest = values.iter().flatten().fold(f64::MIN, |a, b| a.max(*b));
+            assert_eq!(
+                largest, 317.0,
+                "The spike must stay in the answer of {expr}."
+            );
+        }
     }
 
     #[test]
@@ -2133,6 +2364,9 @@ mod tests {
             "cpu",
             "cpu.user",
             "cpu.system",
+            "load.1m",
+            "load.5m",
+            "load.15m",
             "memory",
             "memory.bytes",
             "memory.cache",

@@ -62,6 +62,14 @@ pub enum Signal {
     /// The share of the processor in system code, in percent of the whole
     /// machine.
     CpuSystem,
+    /// The load average of the machine for 1 minute. A value of 1 means that
+    /// one task wants a core at each moment. ADR 0198 in
+    /// `docs/contributor/adr` records the three signals of the load.
+    Load1m,
+    /// The load average of the machine for 5 minutes.
+    Load5m,
+    /// The load average of the machine for 15 minutes.
+    Load15m,
     /// The temperature of each core. One series for each core.
     ///
     /// The store holds `f64::NAN` for a core that has no temperature. The
@@ -117,6 +125,9 @@ impl Signal {
             "cpu.cores",
             "cpu.user",
             "cpu.system",
+            "load.1m",
+            "load.5m",
+            "load.15m",
             "temperature.cores",
             "memory",
             "memory.bytes",
@@ -148,6 +159,9 @@ impl Signal {
             "cpu.cores" => Ok(Self::CpuCores),
             "cpu.user" => Ok(Self::CpuUser),
             "cpu.system" => Ok(Self::CpuSystem),
+            "load.1m" => Ok(Self::Load1m),
+            "load.5m" => Ok(Self::Load5m),
+            "load.15m" => Ok(Self::Load15m),
             "temperature.cores" => Ok(Self::TemperatureCores),
             "memory" => Ok(Self::Memory),
             "memory.bytes" => Ok(Self::MemoryBytes),
@@ -230,6 +244,9 @@ impl Signal {
             Self::CpuCores => CORE_PREFIX,
             Self::CpuUser => "cpu.user",
             Self::CpuSystem => "cpu.system",
+            Self::Load1m => "load.1m",
+            Self::Load5m => "load.5m",
+            Self::Load15m => "load.15m",
             Self::TemperatureCores => TEMPERATURE_PREFIX,
             Self::Memory => "memory",
             Self::MemoryBytes => "memory.bytes",
@@ -265,7 +282,13 @@ impl Signal {
     }
 
     /// Returns the name of the unit that a panel uses to format a value.
-    pub fn unit(self) -> &'static str {
+    ///
+    /// The load average is a plain number, and no name of
+    /// [`thunderbox_core::UNITS`] fits it. The three signals of the load
+    /// therefore return `None`, and a panel writes a value of them as a
+    /// number with no unit. ADR 0198 in `docs/contributor/adr` records the
+    /// rule.
+    pub fn unit(self) -> Option<&'static str> {
         match self {
             Self::Cpu
             | Self::CpuCores
@@ -273,21 +296,22 @@ impl Signal {
             | Self::CpuSystem
             | Self::Memory
             | Self::Swap
-            | Self::MemoryPressure => "percent",
-            Self::TemperatureCores => "celsius",
+            | Self::MemoryPressure => Some("percent"),
+            Self::Load1m | Self::Load5m | Self::Load15m => None,
+            Self::TemperatureCores => Some("celsius"),
             Self::MemoryBytes
             | Self::MemoryCache
             | Self::MemoryFree
             | Self::MemoryApps
             | Self::MemoryWired
             | Self::MemoryCompressed
-            | Self::SwapBytes => "bytes",
+            | Self::SwapBytes => Some("bytes"),
             Self::NetworkRx
             | Self::NetworkTx
             | Self::NetworkRxInterfaces
             | Self::NetworkTxInterfaces
             | Self::SwapIn
-            | Self::SwapOut => "bytes/s",
+            | Self::SwapOut => Some("bytes/s"),
         }
     }
 
@@ -545,6 +569,24 @@ pub fn record_kernel(
     }
 }
 
+/// The names of the series of the load average for 1 minute, 5 minutes, and
+/// 15 minutes, in the order of [`crate::usage::machine_load`].
+const LOAD_SERIES: [&str; 3] = ["load.1m", "load.5m", "load.15m"];
+
+/// Adds the samples of the load average to the store.
+///
+/// `load` holds the load average for 1 minute, 5 minutes, and 15 minutes. A
+/// system that has no load average gives `None`, and the function then adds
+/// no sample. A query of the load then returns an empty series and no error,
+/// so a chart draws a gap and never a value of 0. ADR 0198 in
+/// `docs/contributor/adr` records the rule.
+pub fn record_load(history: &mut History, at: Timestamp, load: Option<[f64; 3]>) {
+    let Some(load) = load else { return };
+    for (name, value) in LOAD_SERIES.into_iter().zip(load) {
+        history.push(name, at, value);
+    }
+}
+
 /// The reader that takes one sample of the machine.
 pub struct Sampler {
     system: System,
@@ -581,6 +623,10 @@ pub struct Sampler {
     /// The inner `None` states a system that gives no ticks.
     #[cfg(test)]
     pub(crate) cpu_override: Option<Option<CpuTimes>>,
+    /// The load average that a test states in place of the machine. The inner
+    /// `None` states a system that has no load average.
+    #[cfg(test)]
+    pub(crate) load_override: Option<Option<[f64; 3]>>,
     /// The numbers that a test states in place of the machine.
     #[cfg(test)]
     pub(crate) memory_override: Option<MemoryNumbers>,
@@ -648,6 +694,8 @@ impl Sampler {
             #[cfg(test)]
             cpu_override: None,
             #[cfg(test)]
+            load_override: None,
+            #[cfg(test)]
             memory_override: None,
             #[cfg(test)]
             network_override: None,
@@ -668,6 +716,16 @@ impl Sampler {
             return times;
         }
         crate::cpu_times::read()
+    }
+
+    /// Reads the load average of the machine, or the load average that a test
+    /// stated.
+    fn read_load(&self) -> Option<[f64; 3]> {
+        #[cfg(test)]
+        if let Some(load) = self.load_override {
+            return load;
+        }
+        crate::usage::machine_load()
     }
 
     /// Reads the memory statistics of macOS. Every other system gives none, and
@@ -788,6 +846,7 @@ impl Sampler {
         history.push("cpu", at, f64::from(self.system.global_cpu_usage()));
         let times = self.read_cpu_times();
         record_cpu(history, at, times, &mut self.last_cpu);
+        record_load(history, at, self.read_load());
         for (index, cpu) in self.system.cpus().iter().enumerate() {
             history.push(
                 &format!("{CORE_PREFIX}{index}"),
@@ -947,7 +1006,7 @@ mod tests {
             vec![(CORE_LABEL, "7".to_string())],
             "The label must have the same values as the label of cpu.cores."
         );
-        assert_eq!(Signal::TemperatureCores.unit(), "celsius");
+        assert_eq!(Signal::TemperatureCores.unit(), Some("celsius"));
     }
 
     #[test]
@@ -1292,7 +1351,7 @@ mod tests {
             Signal::MemoryWired,
             Signal::MemoryCompressed,
         ] {
-            assert_eq!(signal.unit(), "bytes");
+            assert_eq!(signal.unit(), Some("bytes"));
             assert_eq!(signal.min(), Some(0.0));
             assert_eq!(signal.declared_max(totals), Some(1000.0), "{signal:?}");
             assert_eq!(signal.declared_max(Totals::default()), None);
@@ -1476,7 +1535,7 @@ mod tests {
     #[test]
     fn the_shares_of_the_processor_state_their_unit_and_their_limits() {
         for signal in [Signal::CpuUser, Signal::CpuSystem] {
-            assert_eq!(signal.unit(), "percent");
+            assert_eq!(signal.unit(), Some("percent"));
             assert_eq!(signal.min(), Some(0.0));
             assert_eq!(signal.declared_max(Totals::default()), Some(100.0));
             assert!(signal.series_labels("x").is_empty());
@@ -1491,11 +1550,11 @@ mod tests {
     fn the_signals_of_the_kernel_state_their_unit_and_their_limits() {
         let totals = Totals::default();
         for signal in [Signal::SwapIn, Signal::SwapOut] {
-            assert_eq!(signal.unit(), "bytes/s");
+            assert_eq!(signal.unit(), Some("bytes/s"));
             assert_eq!(signal.min(), Some(0.0));
             assert_eq!(signal.declared_max(totals), None);
         }
-        assert_eq!(Signal::MemoryPressure.unit(), "percent");
+        assert_eq!(Signal::MemoryPressure.unit(), Some("percent"));
         assert_eq!(Signal::MemoryPressure.min(), Some(0.0));
         assert_eq!(Signal::MemoryPressure.declared_max(totals), Some(100.0));
         for name in ["swap.in", "swap.out", "memory.pressure"] {
@@ -1662,7 +1721,7 @@ mod tests {
                 vec![(INTERFACE_LABEL, "eth0".to_string())]
             );
             assert_eq!(signal.field_name(&series), "eth0");
-            assert_eq!(signal.unit(), "bytes/s");
+            assert_eq!(signal.unit(), Some("bytes/s"));
             assert_eq!(signal.max(), None, "A rate has no fixed limit.");
         }
     }

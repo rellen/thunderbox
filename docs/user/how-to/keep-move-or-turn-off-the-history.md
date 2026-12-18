@@ -47,7 +47,7 @@ keeps the same time. Do the steps below for a dashboard file of your own.
 A file of 24 hours takes about 4 MiB to 6 MiB on a disk, and more for values
 that change much from one sample to the next. A store of 24 hours takes about
 1.3 MiB of memory for each series, and the built-in dashboard of a machine of
-10 cores keeps 56 series. The memory of the program therefore grows
+10 cores keeps 59 series. The memory of the program therefore grows
 over the first day. The sections
 [Size of the store file](../reference/data-sources/sysinfo.md#size-of-the-store-file)
 and [Memory of the store](../reference/data-sources/sysinfo.md#memory-of-the-store)

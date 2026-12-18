@@ -1,7 +1,8 @@
 # Sysinfo data source
 
 The data source `sysinfo` reads the machine that the program runs on. It reads
-the processor, the memory, the swap area, the network, and the processes. The
+the processor, the load average, the memory, the swap area, the network, and
+the processes. The
 swap area is a part of a disk that the operating system uses as more memory. The
 dashboard inside the program reads this data source.
 
@@ -118,6 +119,9 @@ ignores the spaces around the name.
 | `cpu.cores` | The share of each core in use. The data source returns one series for each core that the machine reports. | `percent` | 0 to 100 | `core` |
 | `cpu.user` | The share of the processor in user code, in percent of the whole machine. The section "The user share and the system share" below states the rule. | `percent` | 0 to 100 | none |
 | `cpu.system` | The share of the processor in system code, in percent of the whole machine. | `percent` | 0 to 100 | none |
+| `load.1m` | The load average of the machine for 1 minute. Linux and macOS. The section "The load average" below states the rule. | none | 0 and more | none |
+| `load.5m` | The load average of the machine for 5 minutes. Linux and macOS. | none | 0 and more | none |
+| `load.15m` | The load average of the machine for 15 minutes. Linux and macOS. | none | 0 and more | none |
 | `temperature.cores` | The temperature of each core. The section "The temperature of a core" below states the rule. The data source returns one series for each core that `cpu.cores` returns. | `celsius` | 0 to 100 | `core` |
 | `memory` | The share of the memory in use. | `percent` | 0 to 100 | none |
 | `memory.bytes` | The memory in use. The section "The layers of the memory" below states the rule. | `bytes` | 0 to the total memory | none |
@@ -140,7 +144,7 @@ ignores the spaces around the name.
 A query of another name gives this error in the panel:
 
 ```
-The data source returned an error. The sysinfo data source does not hold a signal named "NAME". It holds cpu, cpu.cores, cpu.user, cpu.system, temperature.cores, memory, memory.bytes, memory.cache, memory.free, memory.apps, memory.wired, memory.compressed, swap, swap.bytes, swap.in, swap.out, memory.pressure, network.rx, network.tx, network.rx.interfaces, network.tx.interfaces, processes.
+The data source returned an error. The sysinfo data source does not hold a signal named "NAME". It holds cpu, cpu.cores, cpu.user, cpu.system, load.1m, load.5m, load.15m, temperature.cores, memory, memory.bytes, memory.cache, memory.free, memory.apps, memory.wired, memory.compressed, swap, swap.bytes, swap.in, swap.out, memory.pressure, network.rx, network.tx, network.rx.interfaces, network.tx.interfaces, processes.
 ```
 
 ## Answer of a signal
@@ -245,6 +249,45 @@ share.
 - On macOS, the call needs `unsafe` code. The same module as the memory
   statistics holds it, and [architecture decision record 0150](../../../contributor/adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md)
   states the rule.
+
+## The load average
+
+The queries `load.1m`, `load.5m`, and `load.15m` give the load average of the
+machine. The load average is the mean count of the tasks that run or that wait
+for a core, over 1 minute, 5 minutes, or 15 minutes. A value of 1 means that
+one task wants a core at each moment. A machine with 10 cores is full at a
+load of 10.
+
+- Each sample of the collector reads the load average one time, and it adds
+  one sample to each of the three series. The kernel computes the three values
+  each 5 seconds, so about 5 samples in a row hold the same values at a
+  collection of 1 second.
+- On Linux, the crate `sysinfo` reads the file `/proc/loadavg`, which writes
+  each value with two decimal places. On macOS, it calls `getloadavg`.
+- The values have no unit. The answer states no unit, a smallest value of 0,
+  and no largest value. A panel writes each value as a plain number. State
+  `decimals = 2` to write two decimal places, as the title bar does.
+- A system that gives no load average adds no sample to the three series. The
+  answer then holds an empty series and no error, so a chart draws a gap and
+  never a value of 0. The crate `sysinfo` gives the value 0 on a system that it
+  does not support. On Windows, it gives an estimate, and its own
+  documentation states that the estimate does not work. The data source
+  therefore takes no load average from either.
+- Each series is a level, and not a part of a whole. A long window therefore
+  keeps the largest sample of each step, as for each series in no stack group.
+  A spike of the load that lasts a few seconds stays in the chart of a whole
+  day. The section [Store of samples](#store-of-samples) states the steps.
+- The store file keeps the three series, as it keeps each other series. A
+  store file from a release before the load average holds no such series. The
+  three series then start at the first sample of the new program, and every
+  other series keeps its samples.
+- The built-in dashboard draws no chart of the load. The title bar of the
+  program shows the newest values. The guide
+  [Chart the load average of this machine](../../how-to/chart-the-load-average-of-this-machine.md)
+  adds a chart to a dashboard file of your own.
+
+[ADR 0198](../../../contributor/adr/0198-the-data-source-sysinfo-keeps-the-load-average-as-three-series-and-the-built-in-dashboard-draws-no-chart-of-it.md)
+records the rules.
 
 ## The layers of the memory
 
@@ -591,7 +634,9 @@ would therefore give each sample the same rank.
 
 Each other series stays in no group, and each step keeps its largest sample.
 The series `swap.in` and `swap.out`, and `network.rx` and `network.tx`, are two
-directions and not the parts of one whole. A diverging chart draws each of them
+directions and not the parts of one whole. The three series of the load average
+are three means of one count over three times, and not parts of one whole
+either. A diverging chart draws each of them
 on its own side, so each side keeps its own peak.
 [ADR 0192](../../../contributor/adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md)
 records the rules.
@@ -754,6 +799,12 @@ value changes.
 | `"24h"` | `"1s"` | 33 | about 3.6 MiB |
 | `"24h"` | `"1s"` | 56 | about 6.0 MiB |
 
+The three series of the load average add about 130 KiB to 140 KiB to the file
+of a full day. A made-up day gave 131,139 bytes for the values of macOS, and
+138,728 bytes for the values of Linux. The kernel changes the load average each
+5 seconds, so 5 samples in a row hold the same values, and gzip keeps each
+repeat in few bytes.
+
 ### Memory of the store
 
 One sample takes 16 bytes. A series keeps its samples in blocks of 1,024
@@ -774,26 +825,31 @@ writes each signal except the temperature and the series of each interface. It
 writes the temperature of each core only after a query of
 `temperature.cores`. It writes two series for each interface that carried a
 byte only after a query of `network.rx.interfaces` or `network.tx.interfaces`.
-The built-in dashboard asks for both. It then keeps 17 series, two series for
-each core, and two series for each such interface on Linux. It keeps 16 series
+The built-in dashboard asks for both. It then keeps 20 series, two series for
+each core, and two series for each such interface on Linux. It keeps 19 series
 and the same series of the cores and of the interfaces on macOS, because macOS
-gives no pressure. The count is lower on a machine with no swap area.
+gives no pressure. The count is lower on a machine with no swap area. The 20
+series hold the three series of the load average, which each sample writes
+since
+[ADR 0198](../../../contributor/adr/0198-the-data-source-sysinfo-keeps-the-load-average-as-three-series-and-the-built-in-dashboard-draws-no-chart-of-it.md).
 
 On a machine with 8 cores, 3 interfaces that carried a byte, and a swap area
-that runs Linux, the store therefore holds 39 series. At a collection of 1
+that runs Linux, the store therefore holds 42 series. At a collection of 1
 second, the store then takes these blocks:
 
-- 2.4 MiB to 3.0 MiB with the default history of 1 hour;
-- about 52 MiB with the history of 24 hours of the built-in dashboard.
+- 2.6 MiB to 3.3 MiB with the default history of 1 hour;
+- about 56 MiB with the history of 24 hours of the built-in dashboard.
 
 The same machine at a collection of 250 milliseconds and a history of 24 hours
-takes about 207 MiB. A collection of 1 minute and a history of 24 hours keep
-1,441 samples of each series, and the blocks of the 39 series then take
-1.2 MiB to 1.8 MiB. A longer history costs more in proportion, so the range
+takes about 222 MiB. A collection of 1 minute and a history of 24 hours keep
+1,441 samples of each series, and the blocks of the 42 series then take
+1.3 MiB to 2.0 MiB. A longer history costs more in proportion, so the range
 of the option `history` stops at 24 hours.
 
 A machine of 10 cores that runs macOS gave the built-in dashboard 56 series. A
-full day of those series took 74 MiB. The store fills over the first day after
+full day of those series took 74 MiB. The three series of the load average
+make 59 series on that machine. Each of them takes 1.33 MiB to 1.34 MiB for a
+full day, so a full day now takes about 78 MiB. Nobody measured the 59 series. The store fills over the first day after
 a start with no store file, so the memory of the program grows over that day.
 The footprint at the right end of the status row shows that memory. On that
 machine, the program held 14 MiB after a start with no store file. After a
