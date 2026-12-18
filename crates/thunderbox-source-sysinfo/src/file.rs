@@ -899,7 +899,9 @@ mod tests {
     }
 
     /// The three series of the load average of one day add less than 256 KiB
-    /// to the store file. ADR 0198 in `docs/contributor/adr` gives the
+    /// to the store file. The repeats of a value cost less than the values
+    /// themselves, so a sample each second costs less than two times a sample
+    /// each 5 seconds. ADR 0198 in `docs/contributor/adr` gives the
     /// measured bytes of each form.
     #[test]
     fn the_three_series_of_the_load_of_one_day_add_less_than_256_kib_to_the_store_file() {
@@ -925,6 +927,20 @@ mod tests {
             assert!(
                 added < 256 * 1024,
                 "The load of one day on {system} adds {added} bytes to a file of {before} bytes."
+            );
+            // The design that ADR 0198 rejected: a series of the load with its
+            // own step of 5 seconds, one sample for each value of the kernel.
+            let mut series = vec![("cpu", series_of(&cpu))];
+            for (name, samples) in ["load.1m", "load.5m", "load.15m"].into_iter().zip(&day) {
+                let each_5s: Vec<(Timestamp, f64)> = samples.iter().copied().step_by(5).collect();
+                series.push((name, series_of(&each_5s)));
+            }
+            let own_step = file_bytes(&series) - before;
+            println!("A step of 5 seconds on {system} adds {own_step} bytes.");
+            assert!(
+                added < own_step * 2,
+                "A repeat of a value must cost little: {added} bytes for 1 second and \
+                 {own_step} bytes for 5 seconds on {system}."
             );
         }
     }
