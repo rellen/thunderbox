@@ -78,7 +78,7 @@ pub fn exec_name(answer: &[u8]) -> Option<String> {
 pub struct KernelProcess {
     /// The number of the process.
     pub pid: u32,
-    /// The real number of the user who owns the process.
+    /// The number of the effective user of the process.
     pub uid: u32,
     /// The moment when the process started, in microseconds since the start of
     /// 1970.
@@ -121,7 +121,7 @@ pub struct ReadProcess {
     pub pid: u32,
     /// The name of the program that the process runs.
     pub name: String,
-    /// The real number of the user who owns the process.
+    /// The number of the effective user of the process.
     pub uid: u32,
     /// The share of the processor since the read before, in percent.
     pub cpu: f64,
@@ -424,10 +424,12 @@ mod tests {
         );
     }
 
+    /// The new process keeps the short name of the old one, as two runs of one
+    /// program do. Only the moment of the start tells the two apart.
     #[test]
     fn a_new_process_with_the_number_of_an_old_one_gives_a_share_of_zero_and_a_new_name() {
         let mut fake = Fake {
-            list: Some(vec![process(7, 1, "old")]),
+            list: Some(vec![process(7, 1, "worker")]),
             ..Fake::default()
         };
         fake.tasks.insert(7, task(0, 1));
@@ -435,7 +437,7 @@ mod tests {
         let mut table = ProcessTable::new(APPLE);
         table.read(&mut fake, 0);
 
-        fake.list = Some(vec![process(7, 2, "new")]);
+        fake.list = Some(vec![process(7, 2, "worker")]);
         fake.tasks.insert(7, task(TICKS_PER_SECOND, 1));
         fake.exec_names.insert(7, "new".into());
         let rows = table.read(&mut fake, SECOND);

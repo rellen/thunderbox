@@ -827,7 +827,7 @@ The query `processes` reads no store. Its answer holds one frame, named
 |---|---|---|---|---|
 | `pid` | The number of the process. | numbers, and an identifier | none | 6 cells |
 | `name` | The short name of the program that the process runs. | text | none, weight 3 | none |
-| `user` | The name of the user who owns the process. | text | none | none, weight 1 |
+| `user` | The name of the effective user of the process. | text | none | none, weight 1 |
 | `cpu` | The share of the processor since the list before. That time is 2 seconds by default. A value of 100 is one whole core, as in the program `top`. | numbers | `percent` | 4 cells |
 | `cputime` | The CPU time that the process used since it started, summed over all cores. | numbers, in whole seconds | `duration` | 9 cells |
 | `MemB` | The memory that the process holds in physical memory, in bytes. | numbers | `bytes`, in the short form | 5 cells |
@@ -839,8 +839,12 @@ The query `processes` reads no store. Its answer holds one frame, named
   `sort` field does not take this column for its order. The field
   `sort = "pid"` and the keys of the sort put the largest number first. The page [Numbers and units](../numbers-and-units.md)
   states the rules for an identifier.
-- The column `user` holds the name of the user who owns the process. The data
-  source reads the list of the users of the machine at the first sample. The
+- The column `user` holds the name of the effective user of the process. The
+  effective user decides the rights of the process. A program with the bit
+  `setuid` runs with the user of its file, and not with the user who started
+  it. The column then shows that user, for example `root` for `sudo`. The programs
+  `btop` and `bottom` show the same user.
+- The data source reads the list of the users of the machine at the first sample. The
   list holds no name for some accounts. An example is an account whose shell is
   `false`. A system user of macOS is such an account. The data source then
   asks the operating system for the name of each number that the list does not
@@ -848,8 +852,8 @@ The query `processes` reads no store. Its answer holds one frame, named
   keeps the answer. A process whose user has no name at all shows the number of
   the user, for example `241`.
 - On macOS, the data source reads the list of the processes from the kernel
-  with its own code. The list gives the user number of each process, also of a
-  process of another user. The column `user` therefore shows a name for each
+  with its own code. The list gives the number of the effective user of each
+  process, also of a process of another user. The column `user` therefore shows a name for each
   process there, such as `root`. Linux also gives each number.
 - On macOS, a program with no root rights gets no share, no CPU time, and no
   memory of a process of another user. Such a row shows 0 in the
