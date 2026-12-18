@@ -54,6 +54,8 @@ own list of keys. The scenes are these:
     scroll          A table panel and a top panel that hold more rows than
                     they show. The wheel, the buttons of the scroll bar, and
                     the keys PgDn and End move their rows.
+    range_row       Two gauges with 2 rows inside the border. The second gauge
+                    states `range_row = false`, so its bar takes both rows.
 
 A scene can also hold a dashboard of its own. The script writes that dashboard
 to a file, and it gives the path of that file to the program.
@@ -1144,6 +1146,46 @@ def sgr_click(column, row):
     return sgr_mouse(0, column, row) + sgr_mouse(0, column, row, release=True)
 
 
+# The dashboard of the scene `range_row`. It is the dashboard of the how-to
+# guide `Give the bar of a gauge the row of its range`. The two gauges read the
+# same query, and each has 2 rows inside its border on a terminal of 6 rows.
+# The first gauge draws its range row, and the second gauge states
+# `range_row = false`, so its bar takes both rows. ADR 0199 in
+# docs/contributor/adr records the rules.
+RANGE_ROW_DASHBOARD = """
+title = "meters"
+refresh = "1s"
+
+[source.test]
+kind = "testdata"
+
+[[panel]]
+title = "with the range row"
+kind = "gauge"
+unit = "percent"
+min = 0
+max = 100
+grid = { x = 0, y = 0, w = 12, h = 4 }
+
+[[panel.target]]
+source = "test"
+expr = "sine"
+
+[[panel]]
+title = "range_row = false"
+kind = "gauge"
+unit = "percent"
+min = 0
+max = 100
+range_row = false
+grid = { x = 12, y = 0, w = 12, h = 4 }
+
+[[panel.target]]
+source = "test"
+expr = "sine"
+"""
+
+
 # The dashboard of the scene `range_steps`. It is the dashboard of the how-to
 # guide `Choose the steps of the keys - and +`. The field `range_steps` states
 # five steps, and the time range starts at the step of 5 minutes. ADR 0190 in
@@ -1861,6 +1903,20 @@ SCENES = {
             (1.0, "+"),  # 1 minute.
             (1.0, "+"),  # 30 seconds, because 1 minute is the narrowest step.
             (1.5, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
+        ],
+    },
+    # This scene gives thunderbox a dashboard of two gauges side by side. The
+    # left gauge draws a bar of one row and its range row. The right gauge
+    # states `range_row = false`, and its bar takes both rows.
+    "range_row": {
+        "program": "target/debug/thunderbox",
+        "dashboard": RANGE_ROW_DASHBOARD,
+        "cols": 80,
+        "rows": 6,
+        "steps": [
+            (4.0, ""),  # Let the bars move with the wave.
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
             (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
