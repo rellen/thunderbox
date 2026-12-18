@@ -250,18 +250,57 @@ The tests, on macOS arm64 with release 1.100.1, inside `nix develop`:
   110 by 32 cells, and 4,569,047 and 4,569,026 bytes on 200 by 60 cells.
 
 `python3 scripts/mutate.py docs/contributor/mutants/0194-the-view-of-the-rows.toml`
-runs 32 mutants. The table below gives the result of each mutant that the run
-reached when this record was written.
+runs 32 mutants. The first run caught 28 and missed 4. Three of the 4 showed
+a rule that no test held, and a new test now holds each:
 
-| mutant | result |
-|---|---|
-| the default place of a table panel in the order of the data is the newest rows | caught |
-| a held table panel in the order of the data keeps the time of its first row | caught |
-| a held place never passes the last page | caught |
-| a move to the default place makes the view follow again | caught |
-| a move of a table panel in the order of the data keeps the time of the first row | caught |
-| a panel that shows every row draws no scroll bar | caught |
-| the size of the thumb shows the part of the rows that the view shows | caught |
+- `a_held_sorted_table_panel_keeps_its_position_in_the_order` in
+  `scroll_tests.rs` holds mutant 15.
+- `the_buttons_of_the_bar_move_one_row` in `mouse_tests.rs` now moves down by
+  one row from the middle of the rows, where one page gives another place. It
+  holds mutant 20.
+- `the_mouse_does_nothing_while_the_menu_is_open` in `group_tests.rs` holds
+  mutant 24.
+
+Each new test failed when its rule was out of the code, and it passed when
+the rule was back. A second run of the four mutants caught 15, 20, and 24.
+Mutant 18 changes no result, because `scroll` returns no place for a panel of
+another kind. The file of mutants expects it to be missed, and it states that
+reason.
+
+| mutant | rule | result |
+|---|---|---|
+| 1 | the default place of a table panel in the order of the data is the newest rows | caught |
+| 2 | a held table panel in the order of the data keeps the time of its first row | caught |
+| 3 | a held place never passes the last page | caught |
+| 4 | a move to the default place makes the view follow again | caught |
+| 5 | a move of a table panel in the order of the data keeps the time of the first row | caught |
+| 6 | a panel that shows every row draws no scroll bar | caught |
+| 7 | the size of the thumb shows the part of the rows that the view shows | caught |
+| 8 | a step of the wheel moves the rows by 3 rows | caught |
+| 9 | the scroll bar of the selected panel takes the colour of its border | caught |
+| 10 | the top border counts the rows above the view | caught |
+| 11 | the bottom border counts the rows below the view | caught |
+| 12 | one cell of the border line stands between the title and the count above | caught |
+| 13 | the short form of the rows above takes the arrow up | caught |
+| 14 | the sentence of one row above takes the singular | caught |
+| 15 | a sorted table panel keeps the position of its first row | caught, after a new test |
+| 16 | a top panel keeps the position of its first row | caught |
+| 17 | the wheel moves the rows of the panel under the pointer | caught |
+| 18 | the wheel over a panel of another kind does nothing | missed, as the file expects |
+| 19 | a click on a panel selects it | caught |
+| 20 | a click on a button of the bar moves the rows by one row | caught, after a new test |
+| 21 | a click on the track moves the rows by one page | caught |
+| 22 | a press on the thumb starts a drag | caught |
+| 23 | an event that changes no place of the rows reports no use | caught |
+| 24 | the mouse does nothing while the menu of the groups is open | caught, after a new test |
+| 25 | a new order of the sort returns the view to the default place | caught |
+| 26 | the key PgDn moves the rows by one page | caught |
+| 27 | the key End shows the last rows | caught |
+| 28 | the keys of the page do nothing on a panel of another kind | caught |
+| 29 | the dialog takes no event of the mouse | caught |
+| 30 | the variable THUNDERBOX_NO_MOUSE turns the capture off | caught |
+| 31 | the option --no-mouse turns the capture off | caught |
+| 32 | the program translates the key PageUp | caught |
 
 The cast of the scene `scroll` holds each byte that the program wrote. It
 holds `ESC [?1000h`, `ESC [?1002h`, and `ESC [?1006h` one time each, at the
