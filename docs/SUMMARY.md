@@ -279,6 +279,7 @@
   - [ADR 0191: The values of the footprint are whole numbers of at most three digits and take a fixed width](contributor/adr/0191-the-values-of-the-footprint-are-whole-numbers-of-at-most-three-digits-and-take-a-fixed-width.md)
   - [ADR 0192: An area fills up to the end of its axis, and sysinfo reduces the parts of one stack from one sample](contributor/adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md)
   - [ADR 0193: One script of the project tells where the program spends its processor time](contributor/adr/0193-one-script-of-the-project-tells-where-the-program-spends-its-processor-time.md)
+  - [ADR 0196: The loop reads the size of the terminal one time and takes each later size from a resize event](contributor/adr/0196-the-loop-reads-the-size-of-the-terminal-one-time-and-takes-each-later-size-from-a-resize-event.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)

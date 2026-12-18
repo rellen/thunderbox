@@ -35,7 +35,8 @@ const KEY_WAIT: Duration = Duration::from_secs(10);
 /// Returns the program that cargo built for this test.
 ///
 /// The command reads no input. The program starts in a new session, and that
-/// session holds no terminal of its own.
+/// session holds no terminal of its own. `Screen::launch` can then give the
+/// session a pseudo-terminal of the test.
 fn program() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_thunderbox"));
     command.stdin(Stdio::null());
@@ -682,6 +683,17 @@ source = "test"
 expr = "sine"
 "#;
 
+/// States whether a new size of the pseudo-terminal sends the signal
+/// `SIGWINCH` to the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Signal {
+    /// The pseudo-terminal is the terminal of the session of the program, so
+    /// the kernel sends the signal.
+    Sent,
+    /// The session of the program holds no terminal, so no signal arrives.
+    NotSent,
+}
+
 /// A program that runs in a pseudo-terminal, and the bytes that it wrote.
 struct Screen {
     child: std::process::Child,
@@ -716,6 +728,33 @@ impl Screen {
         rows: u16,
         variables: &[(&str, &str)],
     ) -> Self {
+        Self::launch(dashboard, columns, rows, variables, Signal::Sent)
+    }
+
+    /// Starts the program as [`Screen::start`] does, in a pseudo-terminal that
+    /// sends no signal `SIGWINCH`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the test cannot open the pseudo-terminal or run the program.
+    fn start_with_no_signal(dashboard: &std::path::Path, columns: u16, rows: u16) -> Self {
+        Self::launch(dashboard, columns, rows, &[], Signal::NotSent)
+    }
+
+    /// Starts the program in a pseudo-terminal. The argument `signal` states
+    /// whether a new size of the pseudo-terminal sends the signal `SIGWINCH`
+    /// to the program.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the test cannot open the pseudo-terminal or run the program.
+    fn launch(
+        dashboard: &std::path::Path,
+        columns: u16,
+        rows: u16,
+        variables: &[(&str, &str)],
+        signal: Signal,
+    ) -> Self {
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY)
             .expect("The test must be able to open a pseudo-terminal.");
         grantpt(&master).expect("The test must be able to grant the slave.");
@@ -728,7 +767,8 @@ impl Screen {
         )
         .expect("The test must be able to open the slave.");
         // The test sets the size before the program starts. The program reads
-        // the size on each wake, so a later change also reaches it.
+        // the size one time at its start, and the signal SIGWINCH gives it
+        // each later size.
         set_size(&slave, columns, rows);
         let for_output = slave
             .try_clone()
@@ -744,6 +784,23 @@ impl Screen {
             .stdin(Stdio::from(slave))
             .stdout(Stdio::from(for_output))
             .stderr(Stdio::from(for_errors));
+        if signal == Signal::Sent {
+            // The kernel sends SIGWINCH to the session of a terminal when the
+            // size of that terminal changes. The pseudo-terminal therefore
+            // becomes the terminal of the new session of the program. A shell
+            // gives its own terminal to a program that a person starts in the
+            // same way. ADR 0196 in `docs/contributor/adr` records the rule.
+            //
+            // SAFETY: The call `ioctl` is safe to call after a fork. The
+            // closure allocates no memory. The command sets the input to the
+            // slave before it runs this closure, so the descriptor 0 is open.
+            unsafe {
+                command.pre_exec(|| {
+                    rustix::process::ioctl_tiocsctty(std::os::fd::BorrowedFd::borrow_raw(0))?;
+                    Ok(())
+                });
+            }
+        }
         let child = command
             .spawn()
             .expect("The test must be able to run the program.");
@@ -1182,6 +1239,34 @@ fn a_new_size_of_the_terminal_reaches_the_screen_at_once() {
     assert!(
         screen.draws_more_than(started, Duration::from_millis(700)),
         "A new size of the terminal must draw a frame."
+    );
+}
+
+/// A terminal that is not the terminal of the session of the program sends no
+/// signal `SIGWINCH`, so no resize event arrives. The draw of ratatui still
+/// reads the size for each frame, and the clock of the title bar draws a frame
+/// each second. The frame of the next second therefore takes the new size. ADR
+/// 0196 in `docs/contributor/adr` records the rule.
+#[test]
+fn a_new_size_with_no_signal_reaches_the_screen_with_the_frame_of_the_next_second() {
+    let path = write_dashboard("quiet-size-no-signal.toml", QUIET_DASHBOARD);
+    let screen = Screen::start_with_no_signal(&path, 80, 24);
+    let started = screen.after_a_tick();
+    set_size(&screen.master, 100, 30);
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        screen.draws_more_than(started, Duration::from_millis(1500)),
+        "The clock must draw the frame of the next second."
+    );
+    thread::sleep(Duration::from_millis(200));
+    let rows = screen.rows(100, 30);
+    assert!(
+        rows[29].contains("quit"),
+        "The status row must move to the last row of the new size. {rows:?}"
+    );
+    assert!(
+        !rows[23].contains("quit"),
+        "The old last row must hold no status row. {rows:?}"
     );
 }
 
