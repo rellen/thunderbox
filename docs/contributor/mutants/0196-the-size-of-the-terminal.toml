@@ -1,0 +1,44 @@
+# The mutants of ADR 0196 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0196-the-size-of-the-terminal.toml
+#
+# The file states no command, so the script runs `cargo nextest run --workspace`.
+
+[[mutant]]
+rule = "a resize event gives its size to the next wake"
+file = "crates/thunderbox/src/main.rs"
+find = "            Event::Resize(columns, rows) => Some(Size::new(*columns, *rows)),"
+replace = "            Event::Resize(_, _) => None,"
+
+[[mutant]]
+rule = "the last resize event of a burst gives the size"
+file = "crates/thunderbox/src/main.rs"
+find = "    events\n        .iter()\n        .rev()\n        .find_map("
+replace = "    events\n        .iter()\n        .find_map("
+
+[[mutant]]
+rule = "the loop takes the size of each resize event"
+file = "crates/thunderbox/src/main.rs"
+find = "        size = size_after(size, &events);\n"
+replace = "\n"
+expect = "missed"
+reason = "An Event::Resize also counts as an applied event, and that count draws the frame of a new size at once. The draw of ratatui then reads the true size. The fact size is a second way to the same frame, for a later change that stops the count of a resize event."
+
+[[mutant]]
+rule = "the loop starts the reader of the events before it reads the size"
+file = "crates/thunderbox/src/main.rs"
+find = "    let _: bool = poll(Duration::ZERO)?;\n    read()"
+replace = "    let size = read();\n    let _: bool = poll(Duration::ZERO)?;\n    size"
+
+[[mutant]]
+rule = "the first poll waits for no time"
+file = "crates/thunderbox/src/main.rs"
+find = "    let _: bool = poll(Duration::ZERO)?;"
+replace = "    let _: bool = poll(WAKE)?;"
+
+[[mutant]]
+rule = "a new size of the pseudo-terminal of a test sends the signal SIGWINCH"
+file = "crates/thunderbox/tests/cli.rs"
+find = "        if signal == Signal::Sent {"
+replace = "        if signal != signal {"

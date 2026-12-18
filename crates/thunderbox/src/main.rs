@@ -2065,7 +2065,9 @@ struct Facts<'a> {
     /// The number of new snapshots that the loop has read. The receiver of the
     /// runtime reports each change, also a change that keeps the same `Arc`.
     snapshots: u64,
-    /// The size of the terminal on this wake.
+    /// The size of the terminal that the loop knows on this wake. The loop
+    /// reads the size one time at the start, and [`size_after`] then takes
+    /// the size of each resize event.
     size: Size,
     /// The number of events that the loop has applied.
     events: u64,
@@ -2151,6 +2153,45 @@ fn read_wake(
             Ok(None)
         }
     })
+}
+
+/// Starts the reader of the events, and then reads the size of the terminal one
+/// time.
+///
+/// The reader of crossterm starts at the first call to `poll`, and it takes the
+/// signal `SIGWINCH` from that moment. A resize after the poll therefore gives
+/// an `Event::Resize`, also a resize before the read of the size. The poll
+/// waits for no time, and it leaves each event in the queue. The loop passes
+/// the functions of the terminal, and a test passes functions that record the
+/// order of the calls.
+///
+/// # Errors
+///
+/// Returns an error when `poll` or `read` returns an error.
+fn first_size(
+    poll: impl FnOnce(Duration) -> io::Result<bool>,
+    read: impl FnOnce() -> io::Result<Size>,
+) -> io::Result<Size> {
+    let _: bool = poll(Duration::ZERO)?;
+    read()
+}
+
+/// Returns the size of the terminal after the events of one wake.
+///
+/// crossterm reads the size of the terminal when the signal `SIGWINCH` arrives,
+/// and it gives that size in an `Event::Resize`. The last such event of a
+/// burst holds the newest size. A wake with no such event keeps `size`, and
+/// the function reads nothing from the terminal. ADR 0196 in
+/// `docs/contributor/adr` records the decision.
+fn size_after(size: Size, events: &[Event]) -> Size {
+    events
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            Event::Resize(columns, rows) => Some(Size::new(*columns, *rows)),
+            _ => None,
+        })
+        .unwrap_or(size)
 }
 
 /// Applies each event in order, and it returns at the first event that stops
@@ -2483,7 +2524,8 @@ fn view_of(dashboard: &Dashboard) -> DashboardView {
 ///
 /// Each wake follows these steps:
 ///
-/// 1. The loop reads the size of the terminal and the snapshot.
+/// 1. The loop reads the snapshot. It takes the size of the terminal that the
+///    last resize event gave, and it reads no size from the terminal.
 /// 2. It draws a frame when [`must_draw`] says so. It holds that frame for a
 ///    short time while the answer of a set of queries is near, and
 ///    [`holds_frame`] decides.
@@ -2521,11 +2563,17 @@ async fn draw_loop(
     let mut snapshot_count = 0_u64;
     let mut event_count = 0_u64;
     let mut dialog = Dialog::Closed;
+    // Each read of the size opens the file /dev/tty. The loop therefore reads
+    // it one time here, and it takes each later size from a resize event. The
+    // draw of ratatui still reads the size for each frame, so each frame takes
+    // the true size. The time now draws a frame each second, so a resize with
+    // no signal reaches the screen in at most one second. ADR 0196 in
+    // docs/contributor/adr records the decision.
+    let mut size = first_size(event::poll, || terminal.size())?;
 
     loop {
         let held;
         {
-            let size = terminal.size()?;
             let new_snapshot = snapshots.has_changed().unwrap_or(true);
             // The loop marks the change as seen only when it also reads the
             // snapshot that holds the change.
@@ -2588,6 +2636,7 @@ async fn draw_loop(
         let wait = hold_wait(dash.refresh_age(), held)
             .unwrap_or_else(|| wait_of(dash.time_until_refresh()));
         let events = read_wake(wait, event::poll, event::read)?;
+        size = size_after(size, &events);
         let key_stops = match apply_events(events, dash, &mut view, &mut dialog) {
             Outcome::Stop => true,
             Outcome::Applied(count) => {
@@ -3979,6 +4028,103 @@ mod tests {
         assert!(draws(&last, &now), "A new width must draw a frame.");
         now.size = Size::new(110, 31);
         assert!(draws(&last, &now), "A new height must draw a frame.");
+    }
+
+    /// Returns the events of one wake that the queue `events` gives to
+    /// [`read_wake`], and the count of the calls to `poll`.
+    fn wake_of(events: Vec<Event>) -> (Vec<Event>, usize) {
+        let queue = std::cell::RefCell::new(std::collections::VecDeque::from(events));
+        let polls = std::cell::Cell::new(0);
+        let read = read_wake(
+            Duration::from_millis(100),
+            |_| {
+                polls.set(polls.get() + 1);
+                Ok(!queue.borrow().is_empty())
+            },
+            || {
+                Ok(queue
+                    .borrow_mut()
+                    .pop_front()
+                    .expect("The poll said that an event waits."))
+            },
+        )
+        .expect("The queue returns no error.");
+        (read, polls.get())
+    }
+
+    #[test]
+    fn a_resize_event_gives_a_new_frame_with_the_new_size() {
+        let variables = Variables::default();
+        let last = facts(&variables);
+        let (events, _) = wake_of(vec![Event::Resize(120, 40)]);
+        let mut now = last.clone();
+        now.size = size_after(last.size, &events);
+        assert_eq!(
+            now.size,
+            Size::new(120, 40),
+            "The next wake must take the size of the event."
+        );
+        assert!(
+            draws(&last, &now),
+            "A resize event must draw a frame at once."
+        );
+    }
+
+    #[test]
+    fn the_last_resize_event_of_a_burst_gives_the_size() {
+        let (events, polls) = wake_of(vec![
+            Event::Resize(100, 30),
+            press(KeyCode::Tab),
+            Event::Resize(90, 20),
+        ]);
+        assert_eq!(polls, 4, "One wake must read the whole burst.");
+        assert_eq!(
+            size_after(Size::new(110, 32), &events),
+            Size::new(90, 20),
+            "The last resize event holds the newest size."
+        );
+    }
+
+    #[test]
+    fn a_wake_with_no_resize_event_keeps_the_size_and_draws_no_frame() {
+        let variables = Variables::default();
+        let last = facts(&variables).into_owned();
+        let (events, polls) = wake_of(Vec::new());
+        assert_eq!(polls, 1, "An empty queue must cost one poll.");
+        let mut now = facts(&variables);
+        now.size = size_after(last.size, &events);
+        assert!(
+            !draws(&last, &now),
+            "A wake with no event must draw no frame."
+        );
+        let (events, _) = wake_of(vec![press(KeyCode::Tab), Event::FocusGained]);
+        assert_eq!(
+            size_after(last.size, &events),
+            last.size,
+            "A wake with no resize event must keep the size that it knows."
+        );
+    }
+
+    #[test]
+    fn the_loop_starts_the_reader_of_the_events_before_it_reads_the_size() {
+        let calls = std::cell::RefCell::new(Vec::new());
+        let size = first_size(
+            |wait| {
+                calls.borrow_mut().push(format!("poll {wait:?}"));
+                Ok(true)
+            },
+            || {
+                calls.borrow_mut().push("read".to_owned());
+                Ok(Size::new(80, 24))
+            },
+        )
+        .expect("The functions return no error.");
+        assert_eq!(size, Size::new(80, 24), "The size must come from the read.");
+        assert_eq!(
+            calls.into_inner(),
+            ["poll 0ns", "read"],
+            "The poll must come first and wait for no time, so no resize is lost."
+        );
     }
 
     #[test]

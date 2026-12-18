@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0196](0196-the-loop-reads-the-size-of-the-terminal-one-time-and-takes-each-later-size-from-a-resize-event.md) replaces the read of the size of the terminal on each wake. The size stays a fact of the frame. |
 | Recorded | 2026-11-27 |
 | Source | new |
 | Code | `crates/thunderbox/src/main.rs`, `crates/thunderbox-dashboard/examples/full_embed.rs`, `crates/thunderbox-dashboard/src/runtime.rs` |

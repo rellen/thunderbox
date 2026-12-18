@@ -121,8 +121,8 @@ wakes at least ten times each second. It waits for a shorter time when a
 refresh is due sooner. A wake is one pass of that loop. These steps run on each
 wake:
 
-1. The program reads the size of the terminal, and it reads the newest
-   snapshot from the receiver of `DashboardRuntime::subscribe`. The snapshot
+1. The program takes the size of the terminal that it knows, and it reads the
+   newest snapshot from the receiver of `DashboardRuntime::subscribe`. The snapshot
    holds the state of each panel, the window, the values of the variables, and
    the collapsed row panels.
 2. The program compares the facts of the wake with the facts of the last frame.
@@ -159,7 +159,7 @@ records govern that way:
 | the jobs of one set | [0030](adr/0030-a-set-of-queries-holds-one-job-for-each-panel.md), [0045](adr/0045-the-panels-of-one-set-of-queries-run-at-the-same-time.md) |
 | the tests of that way | [0032](adr/0032-each-rule-of-the-path-of-an-area-holds-a-test.md) |
 | the input unit of a target | [0098](adr/0098-a-target-can-state-an-input-unit.md), [0099](adr/0099-a-target-can-state-an-input-unit-of-bits.md) |
-| the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md), [0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md), [0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md), [0176](adr/0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md) |
+| the decision to draw a frame | [0094](adr/0094-the-program-draws-a-frame-only-when-the-screen-can-change.md), [0101](adr/0101-the-program-shows-each-frame-at-once-with-a-synchronized-update.md), [0119](adr/0119-the-program-draws-a-title-bar-in-the-first-row.md), [0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md), [0176](adr/0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md), [0196](adr/0196-the-loop-reads-the-size-of-the-terminal-one-time-and-takes-each-later-size-from-a-resize-event.md) |
 | the clock of the refreshes | [0114](adr/0114-a-refresh-follows-a-fixed-clock.md), [0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md) |
 
 ### 5.1 Facts of a frame
@@ -174,9 +174,19 @@ facts differs from the frame before it:
   and asks it `has_changed` on each wake. A comparison of the `Arc` by address
   is not safe. `DashboardRuntime::toggle_row` edits the snapshot in place while
   no other owner holds the `Arc`, and the address then stays the same.
-- The size of the terminal. The loop reads the size on each wake. A resize
-  event alone is not enough, because a terminal can change its size between
-  the start of the program and its first read.
+- The size of the terminal. The loop reads the size one time, before the
+  first wake, and it takes each later size from a resize event. crossterm
+  gives a resize event when the signal `SIGWINCH` arrives. The loop first
+  calls `event::poll` with a wait of zero, which starts the reader of
+  crossterm, and it reads the size after that call. A resize between the start
+  of the program and that read therefore still gives an event. Each read of
+  the size opens the file `/dev/tty`. The read on each wake held 42 percent of
+  the processor time of the program in the profile of ADR 0193. The draw of
+  ratatui still reads the size for each frame, so each frame takes the true
+  size. A terminal that sends no signal therefore shows the new size with the
+  frame of the next second. `first_size` and `size_after` in
+  `crates/thunderbox/src/main.rs` hold the rule, and
+  [ADR 0196](adr/0196-the-loop-reads-the-size-of-the-terminal-one-time-and-takes-each-later-size-from-a-resize-event.md) states the decision.
 - An event that the loop applied, such as a key.
 - The facts of the two rows of the program: the variables, the error of a
   variable, the fact that a set of queries waits, and the age of the numbers.
