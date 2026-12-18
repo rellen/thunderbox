@@ -1,0 +1,91 @@
+# The mutants of ADR 0198 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0198-the-load-average.toml
+#
+# Each rule lives in the crate thunderbox-source-sysinfo, and the tests of
+# that crate hold each rule. No other crate reads the three series. The
+# command therefore runs the tests of that crate alone.
+command = "cargo nextest run -p thunderbox-source-sysinfo"
+
+[[mutant]]
+rule = "each sample writes the three series of the load"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "        record_load(history, at, self.read_load());"
+replace = "        let _ = self.read_load();"
+
+[[mutant]]
+rule = "the series load.1m takes the load average for 1 minute"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = 'const LOAD_SERIES: [&str; 3] = ["load.1m", "load.5m", "load.15m"];'
+replace = 'const LOAD_SERIES: [&str; 3] = ["load.5m", "load.1m", "load.15m"];'
+
+[[mutant]]
+rule = "a system with no load average adds no sample, and not the value 0"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "    let Some(load) = load else { return };"
+replace = "    let load = load.unwrap_or([0.0; 3]);"
+
+[[mutant]]
+rule = "a system that sysinfo does not support has no load average"
+file = "crates/thunderbox-source-sysinfo/src/usage.rs"
+find = "    supported && !windows"
+replace = "    !windows"
+
+[[mutant]]
+rule = "Windows has no load average"
+file = "crates/thunderbox-source-sysinfo/src/usage.rs"
+find = "    supported && !windows"
+replace = "    supported"
+
+[[mutant]]
+rule = "the title bar takes no value 0 from a system with no load average"
+file = "crates/thunderbox-source-sysinfo/src/usage.rs"
+find = "            load: machine_load().unwrap_or([f64::NAN; 3]),"
+replace = "            load: machine_load().unwrap_or([0.0; 3]),"
+expect = "missed"
+reason = "Linux and macOS always give a load average, and the workflow runs on those two systems alone. The rule only acts on another system, and no test can reach it there."
+
+[[mutant]]
+rule = "a query reads the series load.15m"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = '            "load.15m" => Ok(Self::Load15m),'
+replace = '            "load.15m" => Ok(Self::Load5m),'
+
+[[mutant]]
+rule = "the list of the queries names load.15m"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = '''            "load.15m",
+            "temperature.cores",'''
+replace = '''            "temperature.cores",'''
+
+[[mutant]]
+rule = "the load average states no unit"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "            Self::Load1m | Self::Load5m | Self::Load15m => None,"
+replace = '            Self::Load1m | Self::Load5m | Self::Load15m => Some("percent"),'
+
+[[mutant]]
+rule = "a reduced step of the load keeps its largest sample, and not the mean"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = '''                let samples: Vec<(Timestamp, Option<f64>)> =
+                    inside.iter().map(|(at, v)| (*at, Some(*v))).collect();'''
+replace = '''                let mut samples: Vec<(Timestamp, Option<f64>)> = Vec::new();
+                let mut first = 0;
+                while first < inside.len() {
+                    let step = grid.step_of(inside[first].0);
+                    let mut end = first;
+                    let mut sum = 0.0;
+                    while end < inside.len() && grid.step_of(inside[end].0) == step {
+                        sum += inside[end].1;
+                        end += 1;
+                    }
+                    samples.push((inside[first].0, Some(sum / (end - first) as f64)));
+                    first = end;
+                }'''
+
+[[mutant]]
+rule = "the load average declares no largest value"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "            | Self::MemoryPressure => Some(100.0),"
+replace = "            | Self::MemoryPressure | Self::Load1m | Self::Load5m | Self::Load15m => Some(100.0),"

@@ -839,6 +839,96 @@ mod tests {
         );
     }
 
+    /// A generator of numbers that a test repeats: the xorshift of 64 bits.
+    struct Noise(u64);
+
+    impl Noise {
+        /// Returns the next number from 0 to 1.
+        fn next(&mut self) -> f64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 11) as f64 / (1u64 << 53) as f64
+        }
+    }
+
+    /// The start of the made-up day of the tests of the size.
+    const DAY_START: Timestamp = 1_767_225_600_000;
+
+    /// Returns a made-up day of the three series of the load average, with
+    /// one sample each second.
+    ///
+    /// The count of the tasks that want a core moves by one step at random.
+    /// It rises to 300 tasks for 10 minutes two times in the day. The
+    /// kernel computes the three averages each 5 seconds with the factors of
+    /// 1, 5, and 15 minutes, so 5 samples in a row hold the same values.
+    /// `round` gives the form of the values: macOS gives a multiple of 1/2048,
+    /// and the text of `/proc/loadavg` on Linux gives two decimal places.
+    fn load_day(round: impl Fn(f64) -> f64) -> [Vec<(Timestamp, f64)>; 3] {
+        let factors = [60.0_f64, 300.0, 900.0].map(|seconds| (-5.0 / seconds).exp());
+        let mut noise = Noise(0x9e37_79b9_7f4a_7c15);
+        let mut tasks: f64 = 2.0;
+        let mut load = [0.5_f64; 3];
+        let mut out: [Vec<(Timestamp, f64)>; 3] = Default::default();
+        for second in 0..86_400_i64 {
+            if second % 5 == 0 {
+                let step = noise.next();
+                tasks = (tasks + if step < 0.5 { -1.0 } else { 1.0 }).clamp(0.0, 12.0);
+                let busy = (30_000..30_600).contains(&second) || (60_000..60_600).contains(&second);
+                let now = if busy { 300.0 } else { tasks };
+                for (value, factor) in load.iter_mut().zip(factors) {
+                    *value = *value * factor + now * (1.0 - factor);
+                }
+            }
+            for (series, value) in out.iter_mut().zip(load) {
+                series.push((DAY_START + second * 1000, round(value)));
+            }
+        }
+        out
+    }
+
+    /// Returns the bytes of the store file for these series.
+    fn file_bytes(series: &[(&str, Samples)]) -> usize {
+        let refs: Vec<(&str, &Samples)> = series
+            .iter()
+            .map(|(name, samples)| (*name, samples))
+            .collect();
+        let mut file = Vec::new();
+        write(KEY, &refs, &mut file).expect("A write into memory must succeed.");
+        file.len()
+    }
+
+    /// The three series of the load average of one day add less than 256 KiB
+    /// to the store file. ADR 0198 in `docs/contributor/adr` gives the
+    /// measured bytes of each form.
+    #[test]
+    fn the_three_series_of_the_load_of_one_day_add_less_than_256_kib_to_the_store_file() {
+        let mut noise = Noise(7);
+        let cpu: Vec<(Timestamp, f64)> = (0..86_400)
+            .map(|second| {
+                (
+                    DAY_START + second * 1000,
+                    (noise.next() * 10_000.0).round() / 100.0,
+                )
+            })
+            .collect();
+        let before = file_bytes(&[("cpu", series_of(&cpu))]);
+        let mac = |value: f64| (value * 2048.0).round() / 2048.0;
+        let linux = |value: f64| (value * 100.0).round() / 100.0;
+        for (system, day) in [("macOS", load_day(mac)), ("Linux", load_day(linux))] {
+            let mut series = vec![("cpu", series_of(&cpu))];
+            for (name, samples) in ["load.1m", "load.5m", "load.15m"].into_iter().zip(&day) {
+                series.push((name, series_of(samples)));
+            }
+            let added = file_bytes(&series) - before;
+            println!("The load of one day on {system} adds {added} bytes to {before} bytes.");
+            assert!(
+                added < 256 * 1024,
+                "The load of one day on {system} adds {added} bytes to a file of {before} bytes."
+            );
+        }
+    }
+
     #[test]
     fn a_wrong_magic_number_returns_an_error() {
         let mut bytes = inner(&mixed());
