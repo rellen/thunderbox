@@ -53,6 +53,12 @@ panel itself. The program rejects these fields on a grid panel.
 The program rejects `[[panel.threshold]]` on a time series panel, on a strip
 panel, and on a row panel. Those panels colour no number by a threshold.
 
+The program rejects the fields `unit`, `decimals`, `scale`, `short`, `bits`,
+`min`, and `max` on a row panel, because a row panel shows no data. It rejects
+the field `reduce` on each kind except `stat`, `gauge`, and `bargauge`, because
+the other kinds reduce no column to one number. A grid panel returns the error
+of a grid panel for each of these fields.
+
 A strip panel reads the fields `unit`, `decimals`, `scale`, `short`, `bits`,
 `min`, and `max` as the defaults of its charts. A chart can state each of them
 too. The page [Strip panel](strip.md) lists the fields of a chart, and the

@@ -320,8 +320,9 @@ The panel gives the width in these steps:
 | `max` | The upper end of the range of the gradient. A panel with no gradient ignores this field. |
 | `[[panel.target]]` | The panel shows the columns of the answer of each target. |
 
-The panel ignores the field `reduce`. The program rejects the field `sort` on a
-table panel. The keys of the sort give the order of a table panel.
+The program rejects the field `reduce` on the panel, because the panel reduces
+no column to one number. It rejects the field `sort` on a table panel. The keys
+of the sort give the order of a table panel.
 
 ## Texts that the panel can draw
 

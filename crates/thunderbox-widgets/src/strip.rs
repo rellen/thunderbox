@@ -85,7 +85,7 @@ impl<'a> StripChart<'a> {
                 bits: fields.bits,
                 min: fields.min,
                 max: fields.max,
-                reduce: strip.reduce,
+                reduce: strip.reduce_in_effect(),
                 thresholds: &strip.thresholds,
                 gradient: fields.gradient,
                 unit_color: false,

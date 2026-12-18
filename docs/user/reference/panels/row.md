@@ -97,7 +97,8 @@ The page [The command line](../command-line.md#the-keys) lists every key.
 - The program rejects the field `collapsed` on a panel of every other kind.
 - The program rejects a `[[panel.threshold]]` table on a row panel, because a
   row panel shows no data.
-- A row panel ignores `unit`, `decimals`, `min`, `max`, and `reduce`.
+- The program rejects the fields `unit`, `decimals`, `scale`, `short`, `bits`,
+  `min`, `max`, and `reduce` on a row panel, because a row panel shows no data.
 
 ## Texts that the panel can draw
 

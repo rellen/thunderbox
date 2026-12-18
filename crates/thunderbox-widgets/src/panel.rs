@@ -156,7 +156,7 @@ impl<'a> PanelOptions<'a> {
             bits: panel.bits,
             min: panel.min,
             max: panel.max,
-            reduce: panel.reduce,
+            reduce: panel.reduce_in_effect(),
             thresholds: &panel.thresholds,
             gradient: panel.gradient.as_ref(),
             unit_color: panel.unit_color,

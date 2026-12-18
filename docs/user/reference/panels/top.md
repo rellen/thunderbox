@@ -355,13 +355,13 @@ The panel shares the layout of the [table panel](table.md):
 | `max` | The upper end of the range of the gradient. A panel with no gradient ignores this field. |
 | `[[panel.target]]` | The panel puts the rows of the answer of each target into the list. |
 
-The panel ignores the field `reduce`. The program rejects
-the fields `sort` and `lift`, and a list `threshold_columns` that holds a
-name, on a panel of every other kind. It rejects an empty name of
-`threshold_columns`. It rejects a limit
-of `lift` that is negative or that is not finite. It rejects the fields `left`,
-`widths`, and `sortable` on a panel of every kind except `table` and `top`. It
-also rejects a name of `sortable` that is empty.
+The program rejects the field `reduce` on the panel, because the panel reduces
+no column to one number. It rejects the fields `sort` and `lift`, and a list
+`threshold_columns` that holds a name, on a panel of every other kind. It
+rejects an empty name of `threshold_columns`. It rejects a limit of `lift` that
+is negative or that is not finite. It rejects the fields `left`, `widths`, and
+`sortable` on a panel of every kind except `table` and `top`. It also rejects a
+name of `sortable` that is empty.
 
 ## Texts that the panel can draw
 

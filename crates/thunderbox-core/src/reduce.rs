@@ -71,8 +71,9 @@ impl Reduce {
 
     /// Returns `true` if this step is the default step.
     ///
-    /// The serializer reads this method. A dashboard that does not name a step
-    /// therefore stays as its writer wrote it.
+    /// The default step is [`Reduce::Last`].
+    /// [`crate::Panel::reduce_in_effect`] returns it for a panel that states no
+    /// step.
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }

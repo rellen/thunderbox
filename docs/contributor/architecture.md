@@ -811,6 +811,17 @@ A scan of 156 texts of TOML of the repository found no such threshold before the
 change. Each of the 5 mutants of the record gave the result caught. The picture
 `docs/media/threshold_chart.gif` holds 2,758 bytes.
 
+A row panel draws no number, so it reads none of the fields `unit`, `decimals`,
+`scale`, `short`, `bits`, `min`, and `max`. Only a stat panel, a gauge panel,
+and a bar gauge panel call `reduce_frames`, so only they read the field
+`reduce`. `Dashboard::validate_ignored_fields` returns an error for each such
+field on each other kind, before each other check of a field. The field
+`Panel::reduce` is an `Option<Reduce>`, so the check also sees the step `last`.
+`Panel::reduce_in_effect` gives each widget the step, or `last` for no step.
+[ADR 0205](adr/0205-the-program-rejects-a-field-of-a-number-on-a-row-panel-and-the-field-reduce-on-a-panel-that-reduces-no-column.md)
+records the rule and decides the question of
+[ADR 0201](adr/0201-a-row-panel-and-a-chart-accept-fields-that-they-ignore.md).
+
 A chart draws each point with a marker. A terminal cell holds one character, and
 some characters divide the cell into smaller parts. This document calls each
 such part a sub-cell.
@@ -1713,9 +1724,8 @@ Each record of the status Proposed holds one question:
 [0060](adr/0060-a-height-that-uncovers-a-panel-asks-every-panel.md),
 [0062](adr/0062-downsamples-promises-a-step-that-no-code-takes.md),
 [0063](adr/0063-a-narrow-top-panel-drops-the-sort-column.md),
-[0064](adr/0064-plain-http-needs-no-ca-file.md),
-[0068](adr/0068-the-site-shows-one-version.md), and
-[0201](adr/0201-a-row-panel-and-a-chart-accept-fields-that-they-ignore.md).
+[0064](adr/0064-plain-http-needs-no-ca-file.md), and
+[0068](adr/0068-the-site-shows-one-version.md).
 [The open findings](open-findings.md) hold the faults that a sweep of the
 repository found, and that no record holds yet.
 
