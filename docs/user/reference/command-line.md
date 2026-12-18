@@ -49,8 +49,8 @@ The program reads its arguments with these rules:
   next argument, even when it starts with a dash, or the text after `=` in the
   same argument. `--state-dir /data` and `--state-dir=/data` are the same.
 - A later option of the same name wins over an earlier one.
-- The options of the store file can stand before or after the file name, but
-  not after `--`.
+- The options of the store file and the option `--no-mouse` can stand before
+  or after the file name, but not after `--`.
 
 ## Options
 
@@ -61,6 +61,7 @@ The program reads its arguments with these rules:
 | `--no-store` | The data source sysinfo keeps the samples of this machine in memory alone. The program reads no store file and writes none. |
 | `--store-file PATH` | The program keeps the samples of this machine in the file PATH. The program makes each folder of the path that does not exist. |
 | `--state-dir DIR` | The program keeps the samples of this machine in a file in the folder DIR. The name of the file holds the host name of the machine. |
+| `--no-mouse` | The program does not capture the mouse. The terminal then keeps the mouse, so a drag selects text as it does for any other program. The section [Mouse](#mouse) states the rules. |
 
 The options `--store-file` and `--state-dir` together return an error. The
 section [Store file](#store-file) states the default place and the variables.
@@ -71,7 +72,9 @@ The help text lists these parts:
 - the options;
 - the store file, its default folder, and the variables of the environment;
 - the keys, the keys of the dialog that confirms the stop, and the keys of the
-  menu of the groups.
+  menu of the groups;
+- the mouse, and the rules of the place of the rows of a table panel or a top
+  panel.
 
 The block `Usage:` also states that the argument `--` ends the options:
 
@@ -192,7 +195,7 @@ dashboard:
 
 The program reads a key when a person presses it. Two parts of the code bind the
 keys. The program binds most keys itself. The crate `thunderbox-dashboard` binds
-eight keys, and it uses them inside the dashboard. It also takes every key
+twelve keys, and it uses them inside the dashboard. It also takes every key
 while the menu of the groups is open.
 
 ### The keys that the program binds
@@ -245,6 +248,10 @@ The type `DashboardView` of the crate `thunderbox-dashboard` uses these keys:
 | `Enter` | Open the menu of the groups of the selected panel, when that panel states `group_by`. On the full screen, open the menu of the panel on the screen. The section [Menu of the groups](#menu-of-the-groups) states its keys. |
 | `,`, `<` | Put the rows of the selected table panel or top panel in order by the sortable column at the left of the column that gives the order now. On the full screen, act on the panel on the screen. The section [Rules of the keys of the sort](#rules-of-the-keys-of-the-sort) states the rules. |
 | `.`, `>` | Put the rows of the selected table panel or top panel in order by the sortable column at the right of the column that gives the order now. On the full screen, act on the panel on the screen. |
+| `PgUp` | Move the rows of the selected table panel or top panel up by one page. On the full screen, act on the panel on the screen. The section [Rules of the keys of the page](#rules-of-the-keys-of-the-page) states the rules. |
+| `PgDn` | Move the rows of the selected table panel or top panel down by one page. On the full screen, act on the panel on the screen. |
+| `Home` | Show the first rows of the selected table panel or top panel. On the full screen, act on the panel on the screen. |
+| `End` | Show the last rows of the selected table panel or top panel. On the full screen, act on the panel on the screen. |
 
 The border of the selected panel is cyan. The guide
 [Change the glyph of a chart](../how-to/change-the-glyph-of-a-chart.md)
@@ -275,6 +282,24 @@ On the full screen, the program passes `Tab` and `Shift+Tab` to
 - The pages [Table panel](panels/table.md#keys-of-the-sort) and
   [Top panel](panels/top.md#keys-of-the-sort) state the order of each kind of
   column, and the arrow beside the header.
+
+### Rules of the keys of the page
+
+- The keys act only on a table panel or a top panel. With any other panel
+  selected, the keys do nothing.
+- One page is the number of rows that the panel shows. `PgDn` moves the view
+  down by that number, and `PgUp` moves it up. The view stops at the first
+  row and at the last row.
+- `Home` shows the first rows, and `End` shows the last rows. A table panel in
+  the order of the data shows its oldest rows first, so `End` shows its
+  newest rows.
+- The arrow keys still move the time range. They do not move the rows.
+- The status row adds no hint for these keys. The help text names them.
+- The page of the panel states the place of the view after each new answer:
+  [Table panel](panels/table.md#rows-that-do-not-fit) and
+  [Top panel](panels/top.md#rows-that-do-not-fit).
+
+[ADR 0194](../../contributor/adr/0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md) records the rules.
 
 ### Rules of the keys of the time range
 
@@ -455,6 +480,49 @@ The dialog follows these rules:
   lines. The question then takes the last line of the terminal, over the panels.
 
 [ADR 0156](../../contributor/adr/0156-a-dialog-asks-the-person-to-confirm-before-the-program-stops.md) records the rules.
+
+## Mouse
+
+The program captures the mouse while it shows a dashboard. The terminal then
+sends each click, each drag, and each step of the wheel to the program:
+
+| action | what the program does |
+|---|---|
+| A click with the left button on a panel | Select that panel, as `Tab` does. |
+| A step of the wheel over a table panel or a top panel | Move the rows of that panel by 3 rows. The panel need not be the selected panel, and the step does not select it. |
+| A click on the button `▲` or `▼` of a scroll bar | Select the panel, and move its rows by one row. |
+| A click on the track of a scroll bar, above or below the thumb | Select the panel, and move its rows by one page. |
+| A drag of the thumb of a scroll bar | Select the panel, and move its rows with the pointer. |
+
+The program follows these rules:
+
+- A step of the wheel over any other panel does nothing. A click outside every
+  panel does nothing.
+- A move of the pointer with no button down does nothing, and the program
+  draws no new frame for it. The terminal sends no such move, because the
+  program does not ask for it.
+- On the full screen, the mouse acts on the panel on the screen.
+- While the dialog that confirms the stop shows, the mouse does nothing.
+- While the menu of the groups is open, the mouse does nothing.
+- The pages [Table panel](panels/table.md#rows-that-do-not-fit) and
+  [Top panel](panels/top.md#rows-that-do-not-fit) state the scroll bar and
+  the counts of the rows above and below the view.
+
+The capture takes the mouse from the terminal, so a drag no longer selects
+text. Many terminals still select text while you hold a key, such as the
+shift key. The manual of the terminal names that key. The
+option `--no-mouse` turns the capture off, and so does this variable of the
+environment:
+
+| variable | what the program does |
+|---|---|
+| `THUNDERBOX_NO_MOUSE` | The value `1`, `true`, `yes`, or `on`, in uppercase or lowercase letters, acts as `--no-mouse`. Each other value turns nothing off. |
+
+The program ends the capture before it stops. It also ends the capture after
+a stop signal and after a panic, so the terminal gets the mouse again. A
+panic is a fault of the program that stops it at once.
+
+[ADR 0194](../../contributor/adr/0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md) records the rules.
 
 ## Parts of the screen
 
@@ -701,6 +769,10 @@ rule.
   columns. A table panel or a top panel on the full screen adds the hint
   `,. sort` after that list, and the two need 94 columns.
 - While the menu of the groups is open, the row adds no hint.
+- The row adds no hint for the keys `PgUp`, `PgDn`, `Home`, and `End`, and
+  no hint for the mouse. The help text names them. A hint such as
+  `pgup pgdn rows` and the list of the keys need 95 columns together, and a
+  terminal of 80 columns does not hold them.
 
 ### Held window on a local clock
 
@@ -842,3 +914,6 @@ records the hint `z full screen` and the list of the full screen.
   states why the program asks the person to confirm before it stops.
 - [Architecture decision record 0169](../../contributor/adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md)
   states why the key `Enter` opens a menu of the groups of a chart.
+- [Architecture decision record 0194](../../contributor/adr/0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md)
+  states why the program captures the mouse. It also states how the keys of
+  the page and the wheel move the rows of a table panel or a top panel.

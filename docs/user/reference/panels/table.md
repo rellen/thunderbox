@@ -42,8 +42,10 @@ each column holds one value for each row.
 
 - The header takes the first row inside the border. The data takes every other
   row. The header is bold, and the data is not bold.
-- The panel shows the most recent rows that fit, and it drops the oldest rows.
-  It writes no note for the rows that it drops.
+- The panel shows the most recent rows that fit. The rows that do not fit
+  stand above the view. The wheel, the scroll bar, and the keys `PgUp`,
+  `PgDn`, `Home`, and `End` move the view, as the section
+  [Rows that do not fit](#rows-that-do-not-fit) states.
 - The panel keeps the order of the data, so the newest row stands at the
   bottom. A key of the sort changes this order, as the section
   [Keys of the sort](#keys-of-the-sort) states.
@@ -82,10 +84,10 @@ nothing.
   the arrow `▲` marks a column of text. The panel in the order of the data
   draws no line and no arrow.
 - In the order of a column, the panel shows the first rows of that order that
-  fit. It drops the rows at the end of the order. A note at the right of the
-  bottom border counts them, as the note of the [top panel](top.md) does:
-  `1 row does not fit.`, `N rows do not fit.`, or `+N` where the sentence does
-  not fit.
+  fit. The rows at the end of the order stand below the view. The bottom
+  border counts them, as the section
+  [Rows that do not fit](#rows-that-do-not-fit) states.
+- A new order returns the view to its default place.
 - Every column is sortable by default. The field `sortable` names the columns
   that the keys select, by the text of their headers, as in
   `sortable = ["core", "usage"]`. The keys follow the order of the columns on
@@ -105,6 +107,70 @@ nothing.
 The settings of the panel apply to every column, in each order.
 [Architecture decision record 0188](../../../contributor/adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)
 records the keys.
+
+## Rows that do not fit
+
+A panel that holds more rows than it shows draws a scroll bar in its right
+border. The borders count the rows outside the view:
+
+![A terminal of 100 columns holds a table panel at the left and a top panel at the right. The wheel moves the rows of the table panel up, and its top border counts the rows above the view. A click on the button ▼ moves the top panel down by one row. The key PgDn shows its last page. The key End shows the newest rows of the table panel again.](../../../media/scroll.gif)
+
+- The bar takes the column of the right border, from the row under the top
+  border to the row above the bottom border. The button `▲` stands at the top,
+  and the button `▼` stands at the bottom.
+- The track `░` stands between the two buttons. The thumb `█` stands on the
+  track. The size of the thumb shows the part of the rows that the view
+  shows, and its place shows the place of the view.
+- The bar takes the colour of the border, so the bar of the selected panel is
+  cyan.
+- A panel that shows every row draws no bar, and its right border stays a
+  line.
+- The top border counts the rows above the view at its right end:
+  `1 row is above.` or `N rows are above.`. The form `↑N` stands there when
+  the sentence does not fit.
+- The bottom border counts the rows below the view at its right end:
+  `1 row is below.` or `N rows are below.`. The form `↓N` stands there when
+  the sentence does not fit.
+
+The wheel, the scroll bar, and the keys move the view:
+
+| action | what moves |
+|---|---|
+| A step of the wheel over the panel | The view moves by 3 rows. The panel need not be selected. |
+| A click on `▲` or `▼` | The view moves by one row. |
+| A click on the track above or below the thumb | The view moves by one page. One page is the number of rows that the panel shows. |
+| A drag of the thumb | The view follows the pointer. |
+| `PgUp`, `PgDn` | The view moves by one page, on the selected panel. |
+| `Home`, `End` | The view shows the first rows or the last rows, on the selected panel. |
+
+The page [The command line](../command-line.md#mouse) states the rules of
+the mouse, and the option `--no-mouse` that turns the mouse off.
+
+The panel keeps the place of the view with these rules:
+
+- The default place of a panel in the order of the data is the newest rows,
+  at the bottom. The default place in the order of a column is the first rows
+  of that order.
+- At the default place, the view follows each new answer. The newest rows
+  then stay in the view.
+- A view that you moved keeps its place after each new answer. In the order
+  of the data, the view keeps the time of its first row. A frame that holds
+  every row must hold a time column for this rule. New rows then make the count below
+  the view larger, and old rows that leave the time range make the count
+  above it smaller. When the first row of the view leaves the time range, the view
+  shows the oldest rows.
+- In the order of a column, the view keeps the position of its first row.
+  The view does the same in the order of the data with no such time column.
+- A move to the default place makes the view follow again. The key `End`
+  makes it in the order of the data, and the key `Home` makes it in the order
+  of a column.
+- A new order of the sort returns the view to the default place.
+- The keys `0` and `r`, and a new size of the terminal, keep the place. A
+  smaller list of rows moves the view up to the last page.
+- The program keeps the place of each panel in memory alone. A new start of
+  the program shows the default place.
+
+[ADR 0194](../../../contributor/adr/0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md) records the rules.
 
 ## Cells
 
@@ -259,7 +325,11 @@ table panel. The keys of the sort give the order of a table panel.
 | `no data` | Every frame holds no row. |
 | `—` | A cell holds a hole, a value that is not finite, or a number that does not fit. |
 | `+N` | The panel drops columns at the right. `N` is the number of columns that the panel dropped. |
-| `1 row does not fit.` or `N rows do not fit.` | A key of the sort put the rows in order by one column, and the panel shows fewer rows than the frames hold. The sentence stands in the bottom border, and the form `+N` stands there when the sentence does not fit. |
+| `1 row is above.` or `N rows are above.` | The view stands below the first row. The sentence stands at the right of the top border. |
+| `↑N` | The view stands below the first row, and the sentence does not fit. `N` is the number of rows above the view. |
+| `1 row is below.` or `N rows are below.` | The view stands above the last row. The sentence stands at the right of the bottom border. |
+| `↓N` | The view stands above the last row, and the sentence does not fit. `N` is the number of rows below the view. |
+| `▲`, `░`, `█`, and `▼` in the right border | The panel holds more rows than it shows. |
 | `▼` or `▲` beside a header | A key of the sort put the rows in order by this column. |
 
 ## The panel at a small size
@@ -267,7 +337,10 @@ table panel. The keys of the sort give the order of a table panel.
 - A panel under 3 cells wide or under 3 cells high draws nothing. The renderer,
   which is the part of thunderbox that draws the panels, drops it.
 - A shorter panel shows fewer rows. It keeps the most recent rows, or the
-  first rows of the order that a key of the sort chose.
+  first rows of the order that a key of the sort chose. A view that you moved
+  keeps its first row.
+- A panel under 3 cells wide or under 4 cells high draws no scroll bar. Its
+  borders still count the rows outside the view.
 - A narrower panel drops the columns at the right first.
 
 ## Pages that give the reason
@@ -278,6 +351,11 @@ table panel. The keys of the sort give the order of a table panel.
   states why a gradient and a threshold do not stand in one panel.
 - [The top panel](top.md) puts the rows in order by one column, and it shows
   the largest values first.
+- [See every row of a table panel or a top panel](../../how-to/see-every-row-of-a-table-panel-or-a-top-panel.md)
+  moves the view with the wheel and the keys.
+- [Architecture decision record 0194](../../../contributor/adr/0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md)
+  states why the wheel moves the panel under the pointer, and how the view
+  keeps its place.
 - [Numbers and units](../numbers-and-units.md) lists the units.
 - [Architecture decision record 0137](../../../contributor/adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md)
   states why a dashboard can show its clock times in local time.

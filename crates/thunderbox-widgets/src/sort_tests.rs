@@ -338,7 +338,7 @@ fn a_table_panel_in_the_order_of_the_data_draws_no_arrow_and_no_line() {
 }
 
 #[test]
-fn a_sorted_table_panel_shows_the_first_rows_and_counts_the_rows_that_do_not_fit() {
+fn a_sorted_table_panel_shows_the_first_rows_and_counts_the_rows_below_the_view() {
     let theme = Theme::default();
     let f = processes();
     let p = TablePanel::new("processes", PanelData::Frames(&f), &theme).choose_sort("cpu");
@@ -346,22 +346,28 @@ fn a_sorted_table_panel_shows_the_first_rows_and_counts_the_rows_that_do_not_fit
     let buf = render(&p, 44, 5);
     assert_eq!(names_in_order(&buf), vec!["cargo", "editor"]);
     assert!(
-        line(&buf, 4).contains("2 rows do not fit."),
+        line(&buf, 4).contains("2 rows are below."),
         "{}",
         line(&buf, 4)
     );
+    assert!(!line(&buf, 0).contains("above"), "{}", line(&buf, 0));
     let header = line(&buf, 1);
     assert!(header.contains(&format!("{DESCENDING}cpu")), "{header}");
 }
 
 #[test]
-fn a_table_panel_in_the_order_of_the_data_still_counts_no_row() {
+fn a_table_panel_in_the_order_of_the_data_counts_the_rows_above_the_view() {
     let theme = Theme::default();
     let f = processes();
     let p = TablePanel::new("processes", PanelData::Frames(&f), &theme);
     let buf = render(&p, 44, 5);
     assert_eq!(names_in_order(&buf), vec!["cargo", "editor"]);
-    assert!(!line(&buf, 4).contains("fit"), "{}", line(&buf, 4));
+    assert!(
+        line(&buf, 0).contains("2 rows are above."),
+        "{}",
+        line(&buf, 0)
+    );
+    assert!(!line(&buf, 4).contains("below"), "{}", line(&buf, 4));
 }
 
 #[test]

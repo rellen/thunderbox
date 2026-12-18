@@ -9,14 +9,21 @@ use ratatui_core::widgets::Widget;
 use thunderbox_core::{Align, Clock, Dashboard, Frame, GridPos, Panel, PanelKind, group};
 use thunderbox_widgets::{
     BarGaugePanel, ClockZone, GaugePanel, GridPanel, GridPart, GroupMenu, Marker, PanelData,
-    PanelOptions, RowOrder, RowPanel, SheetPanel, SortStep, StatPanel, StripChart, StripPanel,
-    TablePanel, Theme, TimeLabels, TimeSeriesPanel, TopPanel, Zone, draws_a_panel, group_title,
+    PanelOptions, RowOrder, RowPanel, RowPlace, Scroll, SheetPanel, SortStep, StatPanel,
+    StripChart, StripPanel, TablePanel, Theme, TimeLabels, TimeSeriesPanel, TopPanel, Zone,
+    draws_a_panel, group_title,
 };
 
 use crate::grid::{hidden, owners, places_of_screen};
 use crate::kept::KeptAxes;
 use crate::snapshot::{PanelState, Snapshot};
 use crate::zone::LocalZone;
+
+#[path = "mouse.rs"]
+mod mouse;
+
+use mouse::{Drag, LastArea};
+pub use mouse::{Mouse, MouseKind};
 
 /// The answer that [`DashboardView::handle_key`] returns.
 ///
@@ -67,6 +74,16 @@ pub struct DashboardView {
     /// The map holds one header for each such panel, by its position. A
     /// panel that is not in the map keeps the order of the dashboard file.
     sorts: BTreeMap<usize, String>,
+    /// The place of the view of each table panel and top panel, by its
+    /// position. A panel that is not in the map follows the data (ADR 0194 in
+    /// `docs/contributor/adr`).
+    rows: BTreeMap<usize, RowPlace>,
+    /// The drag of the thumb of a scroll bar, from the press of the button to
+    /// its release.
+    drag: Option<Drag>,
+    /// The area of the last call of [`DashboardView::render`]. The keys of
+    /// the page and the mouse find the place of each panel in it.
+    area: LastArea,
 }
 
 /// The menu of the groups of one panel, while it is open.
@@ -90,6 +107,9 @@ impl Default for DashboardView {
             groups: BTreeMap::new(),
             menu: None,
             sorts: BTreeMap::new(),
+            rows: BTreeMap::new(),
+            drag: None,
+            area: LastArea::default(),
         }
     }
 }
@@ -239,7 +259,14 @@ impl DashboardView {
     /// that no column of the panel shows has no effect on the screen. A
     /// program can call this method to start a panel in an order of its own
     /// choice. The view never writes the dashboard file.
+    ///
+    /// A new order returns the view of the rows to [`RowPlace::Follow`],
+    /// because a place in the old order names no row of the new order. ADR
+    /// 0194 in `docs/contributor/adr` records the rule.
     pub fn set_sort(&mut self, panel: usize, column: Option<&str>) {
+        if self.sort(panel) != column {
+            self.rows.remove(&panel);
+        }
         match column {
             Some(column) => {
                 self.sorts.insert(panel, column.to_string());
@@ -277,26 +304,16 @@ impl DashboardView {
             return;
         };
         let data = self.data(index, snapshot);
-        let chosen = self.sort(index);
         let order = match panel.kind {
             PanelKind::Table => {
-                let mut table = TablePanel::new(&panel.title, data, &self.theme);
-                if let Some(column) = chosen {
-                    table = table.choose_sort(column);
-                }
+                let mut table = self.table_of(panel, index, data);
                 if let Some(list) = &panel.sortable {
                     table = table.sortable(list);
                 }
                 table.order_after(step)
             }
             PanelKind::Top => {
-                let mut top = TopPanel::new(&panel.title, data, &self.theme);
-                if let Some(column) = panel.sort.as_deref() {
-                    top = top.sort_by(column);
-                }
-                if let Some(column) = chosen {
-                    top = top.choose_sort(column);
-                }
+                let mut top = self.top_of(panel, index, data);
                 if let Some(list) = &panel.sortable {
                     top = top.sortable(list);
                 }
@@ -441,6 +458,8 @@ impl DashboardView {
     /// - `,` and `<` move the order of the rows to the sortable column at the
     ///   left, and `.` and `>` move it to the right. They act on a table panel
     ///   or a top panel whose keys of the sort are on;
+    /// - `PgUp` and `PgDn` move the rows of a table panel or a top panel by
+    ///   one page. `Home` shows its first rows, and `End` shows its last rows;
     /// - every key while the menu of the groups is open.
     ///
     /// The menu lists the group `all` and each group that the answer of the
@@ -459,6 +478,17 @@ impl DashboardView {
     /// that it did not use the key on every other panel. The view keeps the
     /// order of each panel in memory alone, and [`DashboardView::sort`]
     /// returns it. ADR 0188 in `docs/contributor/adr` records the rules.
+    ///
+    /// The keys `PgUp`, `PgDn`, `Home`, and `End` reach the panel of the full
+    /// screen while the snapshot names one. At every other time, they reach
+    /// the selected panel. The method reports that it used such a key on a
+    /// table panel or a top panel, also when the rows do not move. It reports
+    /// that it did not use the key on every other panel. One page is the
+    /// number of rows that the panel showed in the last call of
+    /// [`DashboardView::render`]. The keys therefore move no row before that
+    /// call. The view keeps the place of each
+    /// panel in memory alone, and [`DashboardView::row_place`] returns it.
+    /// ADR 0194 in `docs/contributor/adr` records the rules.
     ///
     /// The selection skips each panel that a collapsed row panel hides.
     /// The snapshot states which row panels are collapsed, so this method
@@ -518,6 +548,23 @@ impl DashboardView {
             self.sort_key(step, dashboard, snapshot);
             return Consumed::Yes;
         }
+        let scroll = match key {
+            Key::PageUp => Some(Scroll::PageUp),
+            Key::PageDown => Some(Scroll::PageDown),
+            Key::Home => Some(Scroll::First),
+            Key::End => Some(Scroll::Last),
+            _ => None,
+        };
+        if let Some(scroll) = scroll {
+            let index = self.key_panel(snapshot);
+            if !dashboard.panels.get(index).is_some_and(scrolls) {
+                return Consumed::No;
+            }
+            if let Some(place) = self.place_of(index, dashboard, snapshot) {
+                self.scroll(index, scroll, place, dashboard, snapshot);
+            }
+            return Consumed::Yes;
+        }
         let count = dashboard.panels.len().max(1);
         let hidden = hidden(dashboard, &snapshot.collapsed);
         // The selection skips each hidden panel. A row panel is never hidden,
@@ -559,6 +606,14 @@ impl DashboardView {
     /// a program asks for. A dashboard that states `clock = "local"` asks for
     /// it. [`DashboardView::clock_zone`] returns the clock of each panel.
     ///
+    /// The method keeps the area. [`DashboardView::handle_mouse`] and the
+    /// keys of the page then find the place of each panel in it.
+    ///
+    /// A table panel or a top panel draws its rows at the place that
+    /// [`DashboardView::row_place`] returns. It also draws its scroll bar and
+    /// the counts of the rows above and below the view. ADR 0194 in
+    /// `docs/contributor/adr` records the rules.
+    ///
     /// The method draws no panel that a collapsed row panel hides. The field
     /// [`Snapshot::collapsed`] states which row panels are collapsed, and
     /// [`crate::DashboardRuntime`] asks no data source about such a panel.
@@ -588,6 +643,7 @@ impl DashboardView {
     /// it after every panel. ADR 0169 in `docs/contributor/adr` records the
     /// rules.
     pub fn render(&self, dashboard: &Dashboard, snapshot: &Snapshot, area: Rect, buf: &mut Buffer) {
+        self.area.set(area);
         self.kept.start_frame(dashboard, snapshot);
         // A panel of groups keeps the ends of the group that it draws.
         // Another group therefore starts its chart from the first rule. ADR
@@ -898,6 +954,43 @@ impl DashboardView {
         }
     }
 
+    /// Returns the table panel at the position `index`, with the order of
+    /// the sort and the place of the view that the person chose.
+    ///
+    /// [`DashboardView::render`] and each key and event of the mouse build
+    /// the panel here, so they act on the same rows.
+    fn table_of<'p>(
+        &'p self,
+        panel: &'p Panel,
+        index: usize,
+        data: PanelData<'p>,
+    ) -> TablePanel<'p> {
+        let mut table =
+            TablePanel::new(&panel.title, data, &self.theme).row_place(self.row_place(index));
+        // A key of the sort chose this column (ADR 0188 in
+        // docs/contributor/adr).
+        if let Some(column) = self.sort(index) {
+            table = table.choose_sort(column);
+        }
+        table
+    }
+
+    /// Returns the top panel at the position `index`.
+    ///
+    /// The panel takes the column of the dashboard, the order of the sort,
+    /// and the place of the view that the person chose.
+    fn top_of<'p>(&'p self, panel: &'p Panel, index: usize, data: PanelData<'p>) -> TopPanel<'p> {
+        let mut top =
+            TopPanel::new(&panel.title, data, &self.theme).row_place(self.row_place(index));
+        if let Some(column) = panel.sort.as_deref() {
+            top = top.sort_by(column);
+        }
+        if let Some(column) = self.sort(index) {
+            top = top.choose_sort(column);
+        }
+        top
+    }
+
     /// Draws one panel.
     ///
     /// The argument `clock` is the clock of the dashboard, which
@@ -972,22 +1065,11 @@ impl DashboardView {
                 .focused(selected)
                 .render(area, buf),
             PanelKind::Table => {
-                let mut table = TablePanel::new(title, data, &self.theme);
-                // A key of the sort chose this column (ADR 0188 in
-                // docs/contributor/adr).
-                if let Some(column) = self.sort(index) {
-                    table = table.choose_sort(column);
-                }
+                let table = self.table_of(panel, index, data);
                 sheet(table, panel, options, clock, selected).render(area, buf);
             }
             PanelKind::Top => {
-                let mut top = TopPanel::new(title, data, &self.theme);
-                if let Some(column) = panel.sort.as_deref() {
-                    top = top.sort_by(column);
-                }
-                if let Some(column) = self.sort(index) {
-                    top = top.choose_sort(column);
-                }
+                let top = self.top_of(panel, index, data);
                 sheet(top, panel, options, clock, selected).render(area, buf);
             }
             PanelKind::Grid => {
@@ -1084,6 +1166,17 @@ pub enum Key {
     /// [`DashboardView::handle_key`] never uses this key. The program keeps
     /// it, and it can pass the key to [`crate::full_screen_key`].
     Esc,
+    /// The key `PgUp`. It moves the rows of a table panel or a top panel up
+    /// by one page.
+    PageUp,
+    /// The key `PgDn`. It moves the rows of a table panel or a top panel down
+    /// by one page.
+    PageDown,
+    /// The key `Home`. It shows the first rows of a table panel or a top
+    /// panel.
+    Home,
+    /// The key `End`. It shows the last rows of a table panel or a top panel.
+    End,
     /// A key that holds one character.
     Char(char),
     /// A key that thunderbox does not name.
@@ -1122,6 +1215,12 @@ fn sheet<'p, K>(
 fn sorts(panel: &Panel) -> bool {
     matches!(panel.kind, PanelKind::Table | PanelKind::Top)
         && panel.sortable.as_ref().is_none_or(|list| !list.is_empty())
+}
+
+/// Returns `true` for a table panel or a top panel, whose rows a key of the
+/// page and the wheel of the mouse move.
+fn scrolls(panel: &Panel) -> bool {
+    matches!(panel.kind, PanelKind::Table | PanelKind::Top)
 }
 
 /// Returns the name of the target of each frame of the data.
@@ -1501,3 +1600,7 @@ mod group_tests;
 #[cfg(test)]
 #[path = "sort_tests.rs"]
 mod sort_tests;
+
+#[cfg(test)]
+#[path = "mouse_tests.rs"]
+mod mouse_tests;

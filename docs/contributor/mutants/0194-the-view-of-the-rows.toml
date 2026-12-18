@@ -1,0 +1,208 @@
+# The mutants of ADR 0194 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0194-the-view-of-the-rows.toml
+#
+# The file states no command, so the script runs `cargo nextest run --workspace`.
+
+[[mutant]]
+rule = "the default place of a table panel in the order of the data is the newest rows"
+file = "crates/thunderbox-widgets/src/scroll.rs"
+find = "RowPlace::Follow if data_order => last,"
+replace = "RowPlace::Follow if data_order => 0,"
+
+[[mutant]]
+rule = "a held table panel in the order of the data keeps the time of its first row"
+file = "crates/thunderbox-widgets/src/scroll.rs"
+find = "times.iter().position(|t| *t >= time).unwrap_or(last)"
+replace = "first"
+
+[[mutant]]
+rule = "a held place never passes the last page"
+file = "crates/thunderbox-widgets/src/scroll.rs"
+find = "            at.min(last)"
+replace = "            at"
+
+[[mutant]]
+rule = "a move to the default place makes the view follow again"
+file = "crates/thunderbox-widgets/src/scroll.rs"
+find = "    if target == home {"
+replace = "    if false && target == home {"
+
+[[mutant]]
+rule = "a move of a table panel in the order of the data keeps the time of the first row"
+file = "crates/thunderbox-widgets/src/scroll.rs"
+find = "times.and_then(|times| times.get(target).copied())"
+replace = "times.and(None)"
+
+[[mutant]]
+rule = "a panel that shows every row draws no scroll bar"
+file = "crates/thunderbox-widgets/src/scroll.rs"
+find = "if extent.shown == 0 || extent.total <= extent.shown || area.width < 3 || area.height < 4 {"
+replace = "if extent.shown == 0 || extent.total < extent.shown || area.width < 3 || area.height < 4 {"
+
+[[mutant]]
+rule = "the size of the thumb shows the part of the rows that the view shows"
+file = "crates/thunderbox-widgets/src/scroll.rs"
+find = "let size = size.clamp(1, track);"
+replace = "let size = 1;"
+
+[[mutant]]
+rule = "a step of the wheel moves the rows by 3 rows"
+file = "crates/thunderbox-widgets/src/scroll.rs"
+find = "pub const WHEEL_ROWS: usize = 3;"
+replace = "pub const WHEEL_ROWS: usize = 1;"
+
+[[mutant]]
+rule = "the scroll bar of the selected panel takes the colour of its border"
+file = "crates/thunderbox-widgets/src/sheet_panel.rs"
+find = """            let border = if self.focused {
+                self.theme.border_focused"""
+replace = """            let border = if self.focused {
+                self.theme.border"""
+
+[[mutant]]
+rule = "the top border counts the rows above the view"
+file = "crates/thunderbox-widgets/src/sheet_panel.rs"
+find = "        if above > 0 {"
+replace = "        if false && above > 0 {"
+
+[[mutant]]
+rule = "the bottom border counts the rows below the view"
+file = "crates/thunderbox-widgets/src/sheet_panel.rs"
+find = "        if below > 0 {"
+replace = "        if false && below > 0 {"
+
+[[mutant]]
+rule = "one cell of the border line stands between the title and the count above"
+file = "crates/thunderbox-widgets/src/sheet_panel.rs"
+find = "let free = room.saturating_sub(title + 1);"
+replace = "let free = room.saturating_sub(title);"
+
+[[mutant]]
+rule = "the short form of the rows above takes the arrow up"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = 'const UP_MARK: &str = "\u{2191}";'
+replace = 'const UP_MARK: &str = "+";'
+
+[[mutant]]
+rule = "the sentence of one row above takes the singular"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = '(Counted::Above, true) => ("1 row is above.".to_string(), UP_MARK),'
+replace = '(Counted::Above, true) => ("1 rows are above.".to_string(), UP_MARK),'
+
+[[mutant]]
+rule = "a sorted table panel keeps the position of its first row"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = """            let first = first_row(place, total, rows, false, None);
+            places.truncate(first + rows);"""
+replace = """            let first = 0;
+            places.truncate(first + rows);"""
+
+[[mutant]]
+rule = "a top panel keeps the position of its first row"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "let first = first_row(place, total, shown, false, None);"
+replace = "let first = 0;"
+
+[[mutant]]
+rule = "the wheel moves the rows of the panel under the pointer"
+file = "crates/thunderbox-dashboard/src/mouse.rs"
+find = """                    Some((index, place)) if dashboard.panels.get(index).is_some_and(scrolls) => {
+                        self.scroll(index, scroll, place, dashboard, snapshot)"""
+replace = """                    Some((index, place)) if dashboard.panels.get(index).is_some_and(scrolls) => {
+                        self.scroll(self.selected, scroll, place, dashboard, snapshot)"""
+
+[[mutant]]
+rule = "the wheel over a panel of another kind does nothing"
+file = "crates/thunderbox-dashboard/src/mouse.rs"
+find = "Some((index, place)) if dashboard.panels.get(index).is_some_and(scrolls) => {"
+replace = "Some((index, place)) => {"
+
+[[mutant]]
+rule = "a click on a panel selects it"
+file = "crates/thunderbox-dashboard/src/mouse.rs"
+find = """        let selected = self.selected != index;
+        self.selected = index;"""
+replace = """        let selected = self.selected != index;"""
+
+[[mutant]]
+rule = "a click on a button of the bar moves the rows by one row"
+file = "crates/thunderbox-dashboard/src/mouse.rs"
+find = "Some(BarPart::Down) => Scroll::Down(1),"
+replace = "Some(BarPart::Down) => Scroll::PageDown,"
+
+[[mutant]]
+rule = "a click on the track moves the rows by one page"
+file = "crates/thunderbox-dashboard/src/mouse.rs"
+find = "Some(BarPart::Above) => Scroll::PageUp,"
+replace = "Some(BarPart::Above) => Scroll::Up(1),"
+
+[[mutant]]
+rule = "a press on the thumb starts a drag"
+file = "crates/thunderbox-dashboard/src/mouse.rs"
+find = "                self.drag = Some(Drag { panel: index, grab });"
+replace = "                let _ = grab;"
+
+[[mutant]]
+rule = "an event that changes no place of the rows reports no use"
+file = "crates/thunderbox-dashboard/src/mouse.rs"
+find = "            Some(next) if next != self.row_place(index) => {"
+replace = "            Some(next) => {"
+
+[[mutant]]
+rule = "the mouse does nothing while the menu of the groups is open"
+file = "crates/thunderbox-dashboard/src/mouse.rs"
+find = "        if !self.focused || self.menu.is_some() {"
+replace = "        if !self.focused {"
+
+[[mutant]]
+rule = "a new order of the sort returns the view to the default place"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "            self.rows.remove(&panel);"
+replace = "            let _ = &panel;"
+
+[[mutant]]
+rule = "the key PgDn moves the rows by one page"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "Key::PageDown => Some(Scroll::PageDown),"
+replace = "Key::PageDown => Some(Scroll::Down(1)),"
+
+[[mutant]]
+rule = "the key End shows the last rows"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "Key::End => Some(Scroll::Last),"
+replace = "Key::End => Some(Scroll::First),"
+
+[[mutant]]
+rule = "the keys of the page do nothing on a panel of another kind"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = """            if !dashboard.panels.get(index).is_some_and(scrolls) {
+                return Consumed::No;
+            }
+            if let Some(place)"""
+replace = """            if let Some(place)"""
+
+[[mutant]]
+rule = "the dialog takes no event of the mouse"
+file = "crates/thunderbox/src/main.rs"
+find = "Event::Mouse(_) if *dialog == Dialog::Open => {}"
+replace = "Event::Mouse(_) if false => {}"
+
+[[mutant]]
+rule = "the variable THUNDERBOX_NO_MOUSE turns the capture off"
+file = "crates/thunderbox/src/main.rs"
+find = "!no_mouse && !variable(NO_MOUSE_VARIABLE).is_some_and(|value| store_file::turns_off(&value))"
+replace = "!no_mouse && variable(NO_MOUSE_VARIABLE).is_none_or(|_| true)"
+
+[[mutant]]
+rule = "the option --no-mouse turns the capture off"
+file = "crates/thunderbox/src/main.rs"
+find = "!no_mouse && !variable(NO_MOUSE_VARIABLE)"
+replace = "!variable(NO_MOUSE_VARIABLE)"
+
+[[mutant]]
+rule = "the program translates the key PageUp"
+file = "crates/thunderbox/src/main.rs"
+find = "KeyCode::PageUp => Key::PageUp,"
+replace = "KeyCode::PageUp => Key::Other,"

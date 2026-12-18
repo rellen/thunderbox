@@ -189,8 +189,9 @@ The panel `processes` holds six columns:
 | `MemB` | The memory that the process holds, in bytes. The panel writes the letter of the scale alone, as in `855Mi`. |
 
 A line and the arrow `▼` beside the header `cpu` mark the column that gives the
-order. The bottom border counts the rows that do not fit, for example
-`74 rows do not fit.` Press `Tab` until the cyan border reaches the panel. The
+order. The bottom border counts the rows below the view, for example
+`74 rows are below.` Turn the wheel of the mouse over the panel to see them.
+Press `Tab` until the cyan border reaches the panel. The
 key `.` then puts the rows in order by the next column, and the key `,` by the
 column before. The guide
 [Sort the processes by memory](../how-to/sort-the-processes-by-memory.md)

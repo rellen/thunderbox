@@ -138,7 +138,8 @@ not fit.
 | kinds | the complete sentence | the short form |
 |---|---|---|
 | `stat`, `gauge`, `bargauge` | `1 series does not fit.` or `N series do not fit.` | `+N` |
-| `top` | `1 row does not fit.` or `N rows do not fit.` | `+N` |
+| `table`, `top` | `1 row is above.` or `N rows are above.` | `↑N` |
+| `table`, `top` | `1 row is below.` or `N rows are below.` | `↓N` |
 | `grid` | `1 cell does not fit.` or `N cells do not fit.` | `+N` |
 | `strip` | `1 chart does not fit.` or `N charts do not fit.` | `+N` |
 | `row` | `The row hides 1 panel.` or `The row hides N panels.` | `+N` |

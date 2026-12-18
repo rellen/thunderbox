@@ -20,7 +20,10 @@ mod store_file;
 
 use anyhow::{Context, Result, bail};
 use dialog::Dialog;
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::event::{
+    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+    MouseEventKind,
+};
 use ratatui::crossterm::queue;
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use ratatui::layout::{Constraint, Layout, Rect, Size};
@@ -31,8 +34,8 @@ use thunderbox_core::{
     Dashboard, PanelKind, RelativeTime, TimeRange, TimeWindow, Timestamp, TitleBarLine, now_ms,
 };
 use thunderbox_dashboard::{
-    Consumed, DashboardRuntime, DashboardView, Key, Snapshot, Variables, full_screen_key, row_key,
-    time_key, variable_key,
+    Consumed, DashboardRuntime, DashboardView, Key, Mouse, MouseKind, Snapshot, Variables,
+    full_screen_key, row_key, time_key, variable_key,
 };
 use thunderbox_source_sysinfo::{KIND as SYSINFO_KIND, Usage, UsageReader, machine_key};
 use thunderbox_widgets::{
@@ -63,6 +66,8 @@ Arguments:
 Options:
     -h, --help           Write this text and stop.
     -V, --version        Write the version and stop.
+    --no-mouse           Leave the mouse to the terminal, so that it selects
+                         text as it does for any other program.
     --no-store           Keep the samples of this machine in memory alone.
     --store-file PATH    Keep the samples of this machine in the file PATH.
     --state-dir DIR      Keep the samples of this machine in a file in the
@@ -84,6 +89,8 @@ Environment:
     THUNDERBOX_STATE_DIR     Do what --state-dir does. THUNDERBOX_STORE_FILE
                              wins over this variable.
     THUNDERBOX_NO_STORE      Do what --no-store does, for the value 1, true,
+                             yes, or on.
+    THUNDERBOX_NO_MOUSE      Do what --no-mouse does, for the value 1, true,
                              yes, or on.
 
     An option of the command line wins over each variable. The option
@@ -111,6 +118,12 @@ Keys:
               by the column at the left of the column that gives the order now.
     .  >      Put the rows of the selected table panel or top panel in order
               by the column at the right of the column that gives the order now.
+    PgUp      Move the rows of the selected table panel or top panel up by one
+              page.
+    PgDn      Move the rows of the selected table panel or top panel down by
+              one page.
+    Home      Show the first rows of the selected table panel or top panel.
+    End       Show the last rows of the selected table panel or top panel.
     Enter     Collapse or expand the row panel that you selected. On a chart
               that shows groups of series, open the menu of the groups.
     Space     Collapse or expand the row panel that you selected, as Enter
@@ -129,6 +142,24 @@ Menu:
     menu, Enter shows the group under the cursor, and Esc closes the menu
     with no change. Every other key does nothing, and Ctrl+C still stops the
     program.
+
+Mouse:
+    A click on a panel selects it. The wheel moves the rows of the table
+    panel or top panel under the pointer by 3 rows. A panel that holds more
+    rows than it shows draws a scroll bar in its right border. A click on a
+    button of the bar moves the rows by one row. A click on the track moves
+    them by one page, and a drag of the thumb moves them with the pointer.
+    The top border counts the rows above the view, and the bottom border
+    counts the rows below it. The option --no-mouse turns the mouse off.
+
+Rows:
+    The default place of the view of a table panel is its newest rows. The
+    default place of a top panel, and of a table panel in the order of a
+    column, is the first rows of the order. At the default place, the view
+    follows the new data. A view that you moved keeps its place. A move to
+    the default place with a key, the wheel, or the bar makes the view
+    follow again. A new order of the sort returns the view to the default
+    place.
 
 Sort:
     A column of numbers puts the largest number first, and a column of text
@@ -304,6 +335,9 @@ struct Run {
     file: Option<PathBuf>,
     /// The options of the store file.
     store: StoreArgs,
+    /// `true` for the option `--no-mouse`, which leaves the mouse to the
+    /// terminal.
+    no_mouse: bool,
 }
 
 /// A command line that the program cannot read.
@@ -352,6 +386,14 @@ impl fmt::Display for ArgumentError {
 
 /// The option that turns the store file off.
 const NO_STORE_OPTION: &str = "--no-store";
+
+/// The option that leaves the mouse to the terminal.
+const NO_MOUSE_OPTION: &str = "--no-mouse";
+
+/// The variable of the environment that does what [`NO_MOUSE_OPTION`] does.
+///
+/// The values of [`store_file::turns_off`] turn the capture of the mouse off.
+const NO_MOUSE_VARIABLE: &str = "THUNDERBOX_NO_MOUSE";
 
 /// The option that gives the whole path of the store file.
 const STORE_FILE_OPTION: &str = "--store-file";
@@ -402,6 +444,7 @@ impl std::error::Error for ArgumentError {}
 ///
 /// - `-h` or `--help` gives the help text.
 /// - `-V` or `--version` gives the version.
+/// - `--no-mouse` leaves the mouse to the terminal.
 /// - `--no-store`, `--store-file PATH`, and `--state-dir DIR` state the store
 ///   file. Each option that takes a value also takes the form
 ///   `--store-file=PATH`. A later option of the same name wins. An option with
@@ -420,6 +463,7 @@ impl std::error::Error for ArgumentError {}
 fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, ArgumentError> {
     let mut file: Option<PathBuf> = None;
     let mut store = StoreArgs::default();
+    let mut no_mouse = false;
     let mut options_ended = false;
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
@@ -439,6 +483,10 @@ fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, ArgumentError> {
             }
             if argument == NO_STORE_OPTION {
                 store.no_store = true;
+                continue;
+            }
+            if argument == NO_MOUSE_OPTION {
+                no_mouse = true;
                 continue;
             }
             if let Some(path) = option_value(STORE_FILE_OPTION, &argument, &mut arguments)? {
@@ -461,7 +509,11 @@ fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, ArgumentError> {
     if store.file.is_some() && store.folder.is_some() {
         return Err(ArgumentError::FileAndFolder);
     }
-    Ok(Command::Run(Run { file, store }))
+    Ok(Command::Run(Run {
+        file,
+        store,
+        no_mouse,
+    }))
 }
 
 /// Writes a text to the output, and then flushes the output.
@@ -590,13 +642,91 @@ async fn run(options: Run) -> Result<i32> {
             return Err(error).context("The program cannot start the terminal.");
         }
     };
+    // The capture of the mouse starts after the terminal, and it ends before
+    // the restore, at each exit. The panic hook ends it as well. ADR 0194 in
+    // docs/contributor/adr records the rules.
+    let mouse = captures_mouse(options.no_mouse, |name| std::env::var_os(name));
+    if mouse {
+        if let Err(error) = start_mouse(&mut io::stdout()) {
+            let _ = end_mouse(&mut io::stdout());
+            ratatui::restore();
+            return Err(error).context("The program cannot start the terminal.");
+        }
+        end_mouse_on_panic();
+    }
     let result = draw_loop(&mut terminal, &mut dash, &signals, &files).await;
+    if mouse {
+        let _ = end_mouse(&mut io::stdout());
+    }
     ratatui::restore();
     // The last write comes after the restore, so the terminal is free while
     // the program writes. A stop key, a stop signal, and an error of the loop
     // all reach this line.
     files.close();
     result
+}
+
+/// The sequences that start the capture of the mouse.
+///
+/// `ESC [?1000h` reports each press and each release of a button, and each
+/// step of the wheel. `ESC [?1002h` also reports each move of the pointer
+/// while a person holds a button, which a drag needs. `ESC [?1006h` writes
+/// each event in the SGR form, which holds a column or a row past 223. The
+/// program does not send `ESC [?1003h`, which reports each move of the
+/// pointer with no button. Such a move changes nothing on the screen, and it
+/// would wake the loop many times each second. ADR 0194 in
+/// `docs/contributor/adr` records the choice.
+const MOUSE_ON: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1006h";
+
+/// The sequences that end the capture of the mouse, in the reverse order of
+/// [`MOUSE_ON`].
+const MOUSE_OFF: &str = "\x1b[?1006l\x1b[?1002l\x1b[?1000l";
+
+/// Returns `true` when the program captures the mouse.
+///
+/// The program captures the mouse by default. The option `--no-mouse` turns
+/// the capture off, and so does the variable `THUNDERBOX_NO_MOUSE` with a
+/// value of [`store_file::turns_off`]. A person who wants the plain selection
+/// of text of the terminal uses one of them. `variable` reads a variable of
+/// the environment, so a test passes a function of its own.
+fn captures_mouse(no_mouse: bool, variable: impl Fn(&str) -> Option<OsString>) -> bool {
+    !no_mouse && !variable(NO_MOUSE_VARIABLE).is_some_and(|value| store_file::turns_off(&value))
+}
+
+/// Writes the sequences that start the capture of the mouse, and flushes
+/// the writer.
+///
+/// # Errors
+///
+/// Returns an error when the writer cannot take the sequences.
+fn start_mouse(writer: &mut impl Write) -> io::Result<()> {
+    writer.write_all(MOUSE_ON.as_bytes())?;
+    writer.flush()
+}
+
+/// Writes the sequences that end the capture of the mouse, and flushes the
+/// writer.
+///
+/// # Errors
+///
+/// Returns an error when the writer cannot take the sequences.
+fn end_mouse(writer: &mut impl Write) -> io::Result<()> {
+    writer.write_all(MOUSE_OFF.as_bytes())?;
+    writer.flush()
+}
+
+/// Adds a step to the panic hook that ends the capture of the mouse.
+///
+/// The hook of ratatui restores the terminal after a panic, and it knows
+/// nothing of the mouse. The new hook ends the capture first, and it then
+/// calls the hook that stood before it. A terminal therefore never keeps the
+/// capture after the program stops.
+fn end_mouse_on_panic() {
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = end_mouse(&mut io::stdout());
+        hook(info);
+    }));
 }
 
 /// Returns the age of the numbers that a snapshot holds.
@@ -1828,8 +1958,35 @@ fn translate(code: KeyCode) -> Key {
         KeyCode::Down => Key::Down,
         KeyCode::Enter => Key::Enter,
         KeyCode::Esc => Key::Esc,
+        KeyCode::PageUp => Key::PageUp,
+        KeyCode::PageDown => Key::PageDown,
+        KeyCode::Home => Key::Home,
+        KeyCode::End => Key::End,
         KeyCode::Char(c) => Key::Char(c),
         _ => Key::Other,
+    }
+}
+
+/// Returns the event of thunderbox that answers an event of the mouse of the
+/// terminal.
+///
+/// The left button presses, drags, and releases. Each step of the wheel up
+/// or down is an event of its own. Every other event becomes
+/// [`MouseKind::Other`]. A terminal that does not name the button of a
+/// release or of a drag reports the left button.
+fn translate_mouse(event: MouseEvent) -> Mouse {
+    let kind = match event.kind {
+        MouseEventKind::Down(MouseButton::Left) => MouseKind::Press,
+        MouseEventKind::Drag(MouseButton::Left) => MouseKind::Drag,
+        MouseEventKind::Up(MouseButton::Left) => MouseKind::Release,
+        MouseEventKind::ScrollUp => MouseKind::WheelUp,
+        MouseEventKind::ScrollDown => MouseKind::WheelDown,
+        _ => MouseKind::Other,
+    };
+    Mouse {
+        kind,
+        column: event.column,
+        row: event.row,
     }
 }
 
@@ -2197,8 +2354,12 @@ fn size_after(size: Size, events: &[Event]) -> Size {
 /// Applies each event in order, and it returns at the first event that stops
 /// the program.
 ///
-/// A key that is not a press changes nothing. Any other event counts as
-/// applied, because the loop cannot tell that the event changes nothing.
+/// A key that is not a press changes nothing. An event of the mouse counts as
+/// applied only when the view reports that it changed what the view draws.
+/// A move of the mouse with no effect therefore draws no frame (ADR 0094 and
+/// ADR 0194 in `docs/contributor/adr`). While the dialog shows, the loop passes no
+/// event of the mouse to the view. Any other event counts as applied, because
+/// the loop cannot tell that the event changes nothing.
 ///
 /// The argument `dialog` holds the state of the dialog of [`dialog`]. That
 /// state lasts across the events and across the wakes. The key `q` and the key
@@ -2218,6 +2379,12 @@ fn apply_events(
                     return Outcome::Stop;
                 }
                 applied += 1;
+            }
+            Event::Mouse(_) if *dialog == Dialog::Open => {}
+            Event::Mouse(event) => {
+                let snapshot = dash.snapshot();
+                let answer = view.handle_mouse(translate_mouse(event), dash.dashboard(), &snapshot);
+                applied += u64::from(answer.is_consumed());
             }
             _ => applied += 1,
         }
@@ -2660,6 +2827,10 @@ mod group_tests;
 #[cfg(test)]
 #[path = "sort_tests.rs"]
 mod sort_tests;
+
+#[cfg(test)]
+#[path = "mouse_tests.rs"]
+mod mouse_tests;
 
 #[cfg(test)]
 #[path = "range_steps_tests.rs"]
@@ -3662,6 +3833,7 @@ mod tests {
         Ok(Command::Run(Run {
             file: file.map(PathBuf::from),
             store: StoreArgs::default(),
+            no_mouse: false,
         }))
     }
 
@@ -3680,6 +3852,7 @@ mod tests {
                 file: store_file.map(PathBuf::from),
                 folder: folder.map(PathBuf::from),
             },
+            no_mouse: false,
         }))
     }
 
@@ -3805,6 +3978,7 @@ mod tests {
             Ok(Command::Run(Run {
                 file: Some(PathBuf::from(name)),
                 store: StoreArgs::default(),
+                no_mouse: false,
             }))
         );
     }

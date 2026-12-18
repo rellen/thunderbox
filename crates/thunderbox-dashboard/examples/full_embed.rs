@@ -47,6 +47,14 @@
 //! ADR 0151 in `docs/contributor/adr` states the rule. A program that needs the
 //! same rule copies `crates/thunderbox/src/stop.rs`.
 //!
+//! The program captures the mouse, and it passes each event of the mouse to
+//! `DashboardView::handle_mouse`. A click then selects a panel, and the wheel
+//! and the scroll bar move the rows of a table panel or a top panel. The
+//! program counts an event of the mouse only when the view reports that it
+//! changed the screen. A move of the pointer therefore draws no frame. The program
+//! ends the capture before it restores the terminal, also after a panic. ADR
+//! 0194 in `docs/contributor/adr` states the rules.
+//!
 //! Run the example with this command:
 //!
 //!     cargo run -p thunderbox-dashboard --example full_embed
@@ -59,7 +67,11 @@ use std::time::Duration;
 use ratatui::Frame;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind};
+use ratatui::crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, MouseButton,
+    MouseEventKind,
+};
+use ratatui::crossterm::execute;
 use ratatui::crossterm::queue;
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use ratatui::layout::{Constraint, Layout, Size};
@@ -67,8 +79,8 @@ use ratatui::widgets::{Block, Paragraph};
 use thunderbox_core::{Dashboard, now_ms};
 use thunderbox_dashboard::widgets::Theme;
 use thunderbox_dashboard::{
-    Consumed, DashboardRuntime, DashboardView, Key, Variables, full_screen_key, row_key, time_key,
-    variable_key,
+    Consumed, DashboardRuntime, DashboardView, Key, Mouse, MouseKind, Variables, full_screen_key,
+    row_key, time_key, variable_key,
 };
 use thunderbox_source::Registry;
 use thunderbox_source_testdata::TestData;
@@ -344,8 +356,22 @@ fn main() -> io::Result<()> {
         .enable_all()
         .build()?;
     let result = runtime.block_on(run());
+    let _ = execute!(io::stdout(), DisableMouseCapture);
     ratatui::restore();
     result
+}
+
+/// Adds a step to the panic hook that ends the capture of the mouse.
+///
+/// The hook of ratatui restores the terminal after a panic, and it knows
+/// nothing of the mouse. The new hook ends the capture first, and it then
+/// calls the hook of ratatui.
+fn end_mouse_on_panic() {
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = execute!(io::stdout(), DisableMouseCapture);
+        hook(info);
+    }));
 }
 
 async fn run() -> io::Result<()> {
@@ -362,6 +388,8 @@ async fn run() -> io::Result<()> {
         .with_theme(theme)
         .with_marker(dash.dashboard().marker_in_effect());
     let mut terminal = ratatui::init();
+    execute!(io::stdout(), EnableMouseCapture)?;
+    end_mouse_on_panic();
     let mut own_message = "The program owns this line.";
     // The receiver reports each change of the snapshot. A comparison of the
     // `Arc` would miss a change that edits the value in place.
@@ -453,6 +481,29 @@ async fn run() -> io::Result<()> {
         // that waits. A burst of keys therefore costs one frame.
         let wait = wait_of(dash.time_until_refresh());
         for event in read_burst(wait, event::poll, event::read)? {
+            // thunderbox reads each event of the mouse. The program draws a
+            // frame only for an event that changed the view.
+            if let Event::Mouse(event) = event {
+                let kind = match event.kind {
+                    MouseEventKind::Down(MouseButton::Left) => MouseKind::Press,
+                    MouseEventKind::Drag(MouseButton::Left) => MouseKind::Drag,
+                    MouseEventKind::Up(MouseButton::Left) => MouseKind::Release,
+                    MouseEventKind::ScrollUp => MouseKind::WheelUp,
+                    MouseEventKind::ScrollDown => MouseKind::WheelDown,
+                    _ => MouseKind::Other,
+                };
+                let mouse = Mouse {
+                    kind,
+                    column: event.column,
+                    row: event.row,
+                };
+                let snapshot = dash.snapshot();
+                if view.handle_mouse(mouse, dash.dashboard(), &snapshot) == Consumed::Yes {
+                    own_message = "thunderbox used that event of the mouse.";
+                    event_count += 1;
+                }
+                continue;
+            }
             let Event::Key(key) = event else {
                 event_count += 1;
                 continue;
@@ -470,6 +521,10 @@ async fn run() -> io::Result<()> {
                 KeyCode::Down => Key::Down,
                 KeyCode::Enter => Key::Enter,
                 KeyCode::Esc => Key::Esc,
+                KeyCode::PageUp => Key::PageUp,
+                KeyCode::PageDown => Key::PageDown,
+                KeyCode::Home => Key::Home,
+                KeyCode::End => Key::End,
                 KeyCode::Char(c) => Key::Char(c),
                 _ => Key::Other,
             };

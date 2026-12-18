@@ -101,12 +101,13 @@ keeps its terminal and its event loop, and it binds its own keys.
 | item | what it is |
 |---|---|
 | `DashboardRuntime` | The dashboard runtime. It runs the queries of a dashboard, it refreshes them, and it holds the time range and the state of each panel. |
-| `DashboardView` | The view. It draws a dashboard from a snapshot, and it reads the keys `Tab`, `Shift+Tab`, and `m`. It reads `Enter` on a panel that states `group_by`, and every key while the menu of the groups is open. It reads the keys `,`, `<`, `.`, and `>` on a table panel or a top panel. Its methods `group` and `set_group` read and set the group of a panel, and its method `menu_is_open` reports the menu. Its methods `sort` and `set_sort` read and set the column that a key of the sort chose for a panel, and its method `selection_sorts` reports whether the keys of the sort reach the selected panel. On the full screen, it draws one panel on the whole area. Its method `select` selects a panel. It draws each time of day on the clock that the field `clock` of the dashboard file states. Its method `with_zone` gives the zone of a local clock, and its method `clock_zone` returns the clock for a row that the program writes itself. |
+| `DashboardView` | The view. It draws a dashboard from a snapshot, and it reads the keys `Tab`, `Shift+Tab`, and `m`. It reads `Enter` on a panel that states `group_by`, and every key while the menu of the groups is open. It reads the keys `,`, `<`, `.`, and `>` on a table panel or a top panel. It also reads the keys `PgUp`, `PgDn`, `Home`, and `End` on a table panel or a top panel. Its method `handle_mouse` reads an event of the mouse, and its methods `row_place` and `set_row_place` read and set the place of the rows of a panel. Its methods `group` and `set_group` read and set the group of a panel, and its method `menu_is_open` reports the menu. Its methods `sort` and `set_sort` read and set the column that a key of the sort chose for a panel, and its method `selection_sorts` reports whether the keys of the sort reach the selected panel. On the full screen, it draws one panel on the whole area. Its method `select` selects a panel. It draws each time of day on the clock that the field `clock` of the dashboard file states. Its method `with_zone` gives the zone of a local clock, and its method `clock_zone` returns the clock for a row that the program writes itself. |
 | `LocalZone` | The time zone of this machine, which is the default zone of a `DashboardView`. `LocalZone::from_tz` returns the zone that a text of the variable `TZ` names. The crate `tz-rs` reads the rules of the zone. |
 | `Snapshot` | The state of every panel at one moment. Its field `full_screen` names the panel that fills the whole area of the panels, or holds `None`. |
 | `PanelState` | The state of one panel: `Loading`, `Ready`, or `Error`. |
 | `Key` | A key that a program passes to thunderbox. The variant `Esc` names the key `Esc`. |
-| `Consumed` | The answer of the view to a key: `Yes` or `No`. |
+| `Consumed` | The answer of the view to a key or to an event of the mouse: `Yes` or `No`. |
+| `Mouse`, `MouseKind` | An event of the mouse that a program passes to `DashboardView::handle_mouse`: its kind, its column, and its row. The kinds are `Press`, `Drag`, and `Release` of the left button, `WheelUp`, `WheelDown`, and `Other`. |
 | `Variables`, `VariableState` | The value and the choices of each variable. |
 | `CollapsedRows` | The row panels that are collapsed. |
 | `time_key` | The function that maps a key to a new time range. It takes the steps of the keys `-` and `+` from its parameter `steps`. |
@@ -155,6 +156,11 @@ These rules bind a program that uses this crate:
   key to `DashboardView::handle_key` before it reads the key itself. The menu
   of the groups takes every key at that time. A program that skips this step
   stops on `q` or `Esc` while the menu shows.
+- A program that captures the mouse passes each event to
+  `DashboardView::handle_mouse`. The method returns `Consumed::Yes` only when
+  the event changed the screen, so the program draws a frame for that event
+  alone. The program ends the capture before it restores the terminal, also
+  after a panic. The example `full_embed` shows this way.
 
 This command runs a short example of this way:
 
