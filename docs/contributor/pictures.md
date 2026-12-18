@@ -73,6 +73,7 @@ picture of that scene in place of `docs/media/demo.gif`.
 | `short_names` | The panels `user+system` and `network` of the built-in dashboard at five widths, over the data source testdata, in a fixed window of two minutes. Each target states the shorter names of the built-in dashboard. The top row reads `■sys  15% ■usr  14%` and `■in   0/s ■out  50/s`. The bottom row reads `■s ■u`, `■▼ ■▲`, and `■in ■out`. Each value takes the width of the widest text of its range (ADR 0166), so the third panel of the bottom row has no room for the triangles with the values. | [Time series panel](../user/reference/panels/timeseries.md#shorter-names-in-the-border) |
 | `wrong_unit` | A dashboard with a panel that states the unit "byte". The program writes one message to the error output, and it stops with the code 1. | [Numbers and units](../user/reference/numbers-and-units.md) |
 | `zero_refresh` | A dashboard that states `refresh = "0s"`. The program writes one message to the error output, and it stops with the code 1. | [The dashboard file](../user/reference/dashboard-file.md) |
+| `threshold_chart` | A dashboard whose time series panel `cpu` states a `[[panel.threshold]]` table. The program writes one message to the error output, and it stops with the code 1. | [The dashboard file](../user/reference/dashboard-file.md) |
 
 The two scenes of the stack hold a dashboard of their own. The script writes
 that dashboard to a file, and it gives the path of that file to the program.
@@ -125,12 +126,12 @@ the dashboard. A scene that holds no `args` key gives the program the path of
 the dashboard alone. Both scenes still hold a dashboard, so that the script
 accepts them. The program stops before it reads that dashboard.
 
-The scenes `wrong_unit` and `zero_refresh` hold the key `file_name`. The script
-then writes the dashboard into a new temporary directory, under that name. It
-starts the program inside that directory, and it gives the program the bare file
-name. The message of the program names that file name, so no temporary path
-reaches the picture. A scene that holds no `file_name` key gets a temporary file
-with a random name.
+The scenes `wrong_unit`, `zero_refresh`, and `threshold_chart` hold the key
+`file_name`. The script then writes the dashboard into a new temporary
+directory, under that name. It starts the program inside that directory, and it
+gives the program the bare file name. The message of the program names that file
+name, so no temporary path reaches the picture. A scene that holds no
+`file_name` key gets a temporary file with a random name.
 
 ## Rules of a picture
 

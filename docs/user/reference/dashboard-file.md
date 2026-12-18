@@ -560,6 +560,11 @@ These rules apply to the fields of a panel:
 - The program rejects a `min` that is not smaller than the `max` of the same
   panel, on every kind of panel.
 
+A dashboard that states a threshold on a time series panel stops the program
+before it draws:
+
+![The terminal holds the error of the dashboard threshold-chart.toml. The panel cpu states the field threshold, and only a panel of the kind stat, gauge, bargauge, table, or top reads that field.](../../media/threshold_chart.gif)
+
 The page for each kind states how the panel reads each field.
 
 #### Field `grid`
