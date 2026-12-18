@@ -1,7 +1,8 @@
 //! Tests for the dashboard that the program holds inside itself.
 //!
-//! A person who runs `cargo run -p thunderbox` reads this dashboard. The names of
-//! its series therefore reach that person, and not a test. These tests read
+//! The program floc shows this dashboard when a person names no file. A person
+//! who runs `cargo run -p thunderbox --bin floc` reads it. The names of its
+//! series therefore reach that person, and not a test. These tests read
 //! those names back from the real data source of this machine.
 
 use std::sync::Arc;
