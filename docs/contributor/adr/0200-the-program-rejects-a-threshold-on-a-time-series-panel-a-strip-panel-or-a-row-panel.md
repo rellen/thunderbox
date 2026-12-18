@@ -7,7 +7,7 @@
 | Source | [ADR 0108](0108-a-gradient-can-colour-a-number-by-its-value.md), rule 5 |
 | Code | `crates/thunderbox-core/src/dashboard.rs` (`Dashboard::validate`, `Panel::thresholds`), `crates/thunderbox-widgets/examples/panel_embed.rs`, `scripts/record-demo.py` (the scene `threshold_chart`) |
 | Tests | `threshold_kinds_tests.rs` of `thunderbox-core`, `validate_returns_an_error_for_a_gradient_and_a_threshold_on_a_time_series_panel` in `dashboard.rs`, `validate_returns_an_error_for_a_gradient_and_a_threshold_on_a_strip_panel` in `strip_tests.rs`. The file of mutants is [`0200-a-threshold-on-a-chart.toml`](../mutants/0200-a-threshold-on-a-chart.toml). |
-| Related | [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md), [ADR 0106](0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md), [ADR 0129](0129-the-unit-of-a-number-takes-the-colour-of-plain-text-and-a-panel-can-colour-it.md), [ADR 0149](0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md), [ADR 0201](0201-a-row-panel-and-a-chart-accept-fields-that-they-ignore.md) |
+| Related | [ADR 0199](0199-a-gauge-can-hide-its-range-row-and-give-the-row-to-the-bar.md), [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md), [ADR 0106](0106-a-grid-panel-draws-one-cell-of-small-parts-for-each-value-of-a-label.md), [ADR 0129](0129-the-unit-of-a-number-takes-the-colour-of-plain-text-and-a-panel-can-colour-it.md), [ADR 0149](0149-a-panel-of-the-kind-strip-draws-several-charts-in-one-border-with-one-column-for-each-value-axis.md), [ADR 0201](0201-a-row-panel-and-a-chart-accept-fields-that-they-ignore.md) |
 
 This record replaces one rule of ADR 0108: the sentence of rule 5 that lets a
 time series panel state a gradient and a threshold. Every other rule of ADR
@@ -70,6 +70,10 @@ and the code agrees with the doc.
      error for those two kinds.
    - A time series panel, a strip panel, or a row panel that states a
      threshold and `unit_color = true` returns the new error.
+   - A time series panel, a strip panel, or a row panel that states a
+     threshold and the field `range_row` returns the error of `range_row`.
+     ADR 0199 added that check, and it stands before the check of the
+     gradient.
 5. **A threshold of a column.** A threshold that a data source attaches to a
    column is not a field of the dashboard file. `validate` never reads it, and
    it stays as it is.
