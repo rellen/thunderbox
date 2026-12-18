@@ -47,7 +47,8 @@ A meter holds these parts, from the top to the bottom:
    meters or more and the shortest meter holds 2 rows or more.
 2. The bar. The bar takes every row that remains.
 3. The range row. This row holds the smallest value of the range at the left,
-   and the largest value at the right.
+   and the largest value at the right. A panel that states
+   `range_row = false` holds no range row, and the bar takes that row.
 
 The panel makes one decision for every meter. All the meters therefore hold the
 same parts.
@@ -89,6 +90,11 @@ same parts.
   the bar and the range row together.
 - A meter leaves the row empty when the two numbers and one space do not fit
   its width.
+- A panel that states `range_row = false` draws no range row in any meter.
+  The bar then takes every row below the name. A panel that states
+  `range_row = true`, or no field, draws the row by the two rules above.
+- The field changes no other part. The name of each meter follows its own
+  rule, and the number keeps its place in the middle of the bar.
 
 ## Range of a meter
 
@@ -136,6 +142,7 @@ compare two refreshes.
 | `reduce` | The panel reduces each series to one number with this step. |
 | `[[panel.threshold]]` | The panel colours the bar with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
 | `gradient` | The panel colours the bar with the colour of the gradient at the number. The program rejects a panel that states a gradient and a threshold. |
+| `range_row` | The panel draws no range row when the value is `false`, and the bar takes that row. A panel that states `true`, or no value, draws the range row. The section [Range row](#range-row) states the rule. |
 | `unit_color` | The unit of each number on the empty part of the bar takes the colour of the number when the value is `true`. A panel that states no value draws that unit in the colour of plain text. The value changes nothing on the filled part of the bar, where the number takes a dark or a light colour. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
 | `[[panel.target]]` | The panel shows one meter for each series of the answer of each target. |
 
@@ -155,6 +162,8 @@ compare two refreshes.
   which is the part of thunderbox that draws the panels, drops it.
 - A meter that becomes shorter drops its range row first, and then its name.
   The bar keeps one row or more.
+- A panel that states `range_row = false` has no range row to drop. A meter
+  that becomes shorter then drops its name alone.
 - A bar that is narrower than its number shows no number.
 
 ## Pages that give the reason
@@ -163,6 +172,8 @@ compare two refreshes.
   adds thresholds to a panel.
 - [Colour a number by its value](../../how-to/colour-a-number-by-its-value.md)
   adds a gradient to a panel.
+- [Give the bar of a gauge the row of its range](../../how-to/give-the-bar-of-a-gauge-the-row-of-its-range.md)
+  hides the range row of a short gauge.
 - [Architecture decision record 0108](../../../contributor/adr/0108-a-gradient-can-colour-a-number-by-its-value.md)
   states why a gradient and a threshold do not stand in one panel.
 - [Numbers and units](../numbers-and-units.md) lists the units and the steps of

@@ -1055,8 +1055,11 @@ impl DashboardView {
                 }
                 stat.render(area, buf);
             }
+            // The field range_row can give the range row to the bar (ADR 0199
+            // in docs/contributor/adr).
             PanelKind::Gauge => GaugePanel::new(title, data, &self.theme)
                 .options(options)
+                .show_range(panel.draws_range_row())
                 .focused(selected)
                 .render(area, buf),
             PanelKind::BarGauge => BarGaugePanel::new(title, data, &self.theme)

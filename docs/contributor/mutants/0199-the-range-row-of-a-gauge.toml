@@ -1,0 +1,44 @@
+# The mutants of ADR 0199 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0199-the-range-row-of-a-gauge.toml
+#
+# The file states no command, so the script runs `cargo nextest run --workspace`.
+
+[[mutant]]
+rule = "the view gives the field range_row to the gauge"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "                .show_range(panel.draws_range_row())\n"
+replace = ""
+
+[[mutant]]
+rule = "validate rejects the field range_row on a panel that is not a gauge"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            if panel.range_row.is_some() && panel.kind != PanelKind::Gauge {"
+replace = "            if false {"
+
+[[mutant]]
+rule = "a gauge that states no field draws the range row"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "        self.range_row != Some(false)"
+replace = "        self.range_row == Some(true)"
+
+[[mutant]]
+rule = "the value false hides the range row"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "        self.range_row != Some(false)"
+replace = "        true"
+
+[[mutant]]
+rule = "validate accepts the field range_row on a gauge"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            if panel.range_row.is_some() && panel.kind != PanelKind::Gauge {"
+replace = "            if panel.range_row.is_some() {"
+
+[[mutant]]
+rule = "the writer leaves out a field that the panel does not state"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub range_row: Option<bool>,"
+replace = "    #[serde(default)]\n    pub range_row: Option<bool>,"
+expect = "missed"
+reason = "The writer of the crate toml leaves out a field of a struct whose value is None, with or without the attribute. The test a_gauge_panel_that_states_no_range_row_draws_the_row_and_writes_no_field passes with this mutant, and it checks that the written text holds no range_row. The attribute keeps the form of each other field of Panel."

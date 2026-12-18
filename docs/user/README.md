@@ -46,6 +46,7 @@ the need of the reader. A person who contributes to thunderbox reads
 | [Stack the series of a chart](how-to/stack-the-series-of-a-chart.md) | Add the field `stack_series` to a time series panel, so each series stands on top of the series before it. |
 | [Show several charts in one panel](how-to/show-several-charts-in-one-panel.md) | Add a strip panel, which draws several charts with one column for each value axis. |
 | [Draw thin bars with space between them](how-to/draw-thin-bars-with-space-between-them.md) | Give a bar gauge panel bars that are thinner than a row. |
+| [Give the bar of a gauge the row of its range](how-to/give-the-bar-of-a-gauge-the-row-of-its-range.md) | Add the field `range_row` to a gauge panel, so the bar takes the row of the two ends of the range. |
 | [Show an earlier window](how-to/show-an-earlier-window.md) | Move and scale the time range with the keys. |
 | [Choose the steps of the keys - and +](how-to/choose-the-steps-of-the-keys-minus-and-plus.md) | Add the field `range_steps` to the dashboard, so the keys `-` and `+` move the width along your own steps. |
 | [Show one panel on the whole screen](how-to/show-one-panel-on-the-whole-screen.md) | Show the selected panel alone with the key `z`, and return with `Esc`. |
