@@ -1,0 +1,108 @@
+# The mutants of ADR 0202 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0202-the-key-i-reverses-the-order.toml
+#
+# The file states no command, so the script runs `cargo nextest run --workspace`.
+
+[[mutant]]
+rule = "the reverse order reverses the result of the plain order"
+file = "crates/thunderbox-widgets/src/order.rs"
+find = "    if reversed && !missing {\n        order.reverse()"
+replace = "    if false && !missing {\n        order.reverse()"
+
+[[mutant]]
+rule = "a row with no value stays last in the reverse order"
+file = "crates/thunderbox-widgets/src/order.rs"
+find = "    if reversed && !missing {\n        order.reverse()"
+replace = "    if reversed {\n        order.reverse()"
+
+[[mutant]]
+rule = "a top panel sorts in the reverse order"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "places.sort_by(|a, b| compare_in(&a.0, &b.0, reversed));"
+replace = "places.sort_by(|a, b| compare_in(&a.0, &b.0, false));"
+
+[[mutant]]
+rule = "a table panel sorts in the reverse order"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "places.sort_by(|a, b| compare_in(&a.0, &b.0, reversed));"
+replace = "places.sort_by(|a, b| compare_in(&a.0, &b.0, false));"
+
+[[mutant]]
+rule = "a reversed order lifts no row"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = ".filter(|_| !reversed)"
+replace = ".filter(|_| true)"
+
+[[mutant]]
+rule = "the arrow of a reversed column of a top panel points the other way"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "largest_first: header.largest_first != (reversed && key == Some(column)),"
+replace = "largest_first: header.largest_first,"
+
+[[mutant]]
+rule = "the arrow of a reversed column of a table panel points the other way"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "largest_first: largest_first(&field.values) != (reversed && key == Some(index)),"
+replace = "largest_first: largest_first(&field.values),"
+
+[[mutant]]
+rule = "the sheet panel gives the reverse to the table panel"
+file = "crates/thunderbox-widgets/src/sheet_panel.rs"
+find = "    pub fn reverse(mut self, reversed: bool) -> Self {\n        self.reversed = reversed;"
+replace = "    pub fn reverse(mut self, reversed: bool) -> Self {\n        let _ = reversed;"
+
+[[mutant]]
+rule = "the key i toggles the reverse"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "self.set_reversed(index, !self.reversed(index));"
+replace = "self.set_reversed(index, true);"
+
+[[mutant]]
+rule = "the key i does nothing on a table panel in the order of the data"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "panel.kind == PanelKind::Top || self.sort(index).is_some()"
+replace = "panel.kind == PanelKind::Top || true"
+
+[[mutant]]
+rule = "the key i reaches only a panel whose keys of the sort are on"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "        if matches!(key, Key::Char('i' | 'I')) {\n            if !self.selection_sorts(dashboard, snapshot) {"
+replace = "        if matches!(key, Key::Char('i' | 'I')) {\n            if false {"
+
+[[mutant]]
+rule = "the key I does what the key i does"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "if matches!(key, Key::Char('i' | 'I')) {"
+replace = "if matches!(key, Key::Char('i')) {"
+
+[[mutant]]
+rule = "a new column of the sort clears the reverse"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "            // docs/contributor/adr).\n            self.reversed.remove(&panel);"
+replace = "            // docs/contributor/adr)."
+
+[[mutant]]
+rule = "a change of the direction returns the view to the place that follows the data"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "        if self.reversed(panel) != reversed {\n            self.rows.remove(&panel);"
+replace = "        if self.reversed(panel) != reversed {\n            let _ = &self.rows;"
+
+[[mutant]]
+rule = "the view gives the reverse to the top panel"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "            .reverse(self.reversed(index))\n            .threshold_columns"
+replace = "            .reverse(false)\n            .threshold_columns"
+
+[[mutant]]
+rule = "the view gives the reverse to the table panel"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "            .reverse(self.reversed(index));"
+replace = "            .reverse(false);"
+
+[[mutant]]
+rule = "the hint of the keys of the sort names the key i"
+file = "crates/thunderbox/src/main.rs"
+find = "const SORT_KEY: &str = \",.i sort\";"
+replace = "const SORT_KEY: &str = \",. sort\";"

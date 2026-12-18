@@ -128,6 +128,11 @@ pub struct SheetPanel<'a, K> {
     clock: ClockZone<'a>,
     /// The place of the view of the rows.
     place: RowPlace,
+    /// `true` while the column that gives the order gives the reverse order.
+    reversed: bool,
+    /// The headers of the columns that take the thresholds of the panel
+    /// besides the column of the dashboard. Only the top panel reads them.
+    colored: &'a [String],
     /// The mark of the row rule.
     kind: PhantomData<K>,
 }
@@ -190,6 +195,8 @@ impl<'a, K> SheetPanel<'a, K> {
             focused: false,
             clock: ClockZone::Utc,
             place: RowPlace::Follow,
+            reversed: false,
+            colored: &[],
             kind: PhantomData,
         }
     }
@@ -260,6 +267,19 @@ impl<'a> SheetPanel<'a, Ranked> {
                 lift: limits,
             };
         }
+        self
+    }
+
+    /// Gives the thresholds of the panel to the columns of these headers too.
+    ///
+    /// The thresholds of [`SheetPanel::options`] colour the column of the
+    /// dashboard. Each column that this list names takes the same thresholds,
+    /// whichever column gives the order. It takes none of the other settings
+    /// of the panel. A name that no column shows has no effect. The built-in
+    /// dashboard names the column `cpu`, so both `cpu` and `lazy` keep their
+    /// colours. ADR 0195 in `docs/contributor/adr` records the rule.
+    pub fn threshold_columns(mut self, headers: &'a [String]) -> Self {
+        self.colored = headers;
         self
     }
 }
@@ -370,6 +390,19 @@ impl<'a, K> SheetPanel<'a, K> {
         self
     }
 
+    /// Puts the rows in the reverse order of the column that gives the order.
+    ///
+    /// The value `true` puts the smallest number, the oldest time, and the
+    /// text from Z to A first. A row that holds no value still comes last.
+    /// The arrow beside the header points the other way: `▲` for a column of
+    /// numbers, and `▼` for a column of text. A reversed top panel lifts no
+    /// row. A table panel in the order of the data ignores this value. The
+    /// key `i` sets it. ADR 0202 in `docs/contributor/adr` records the rules.
+    pub fn reverse(mut self, reversed: bool) -> Self {
+        self.reversed = reversed;
+        self
+    }
+
     /// Returns the place of the view after one move, in a panel of this area.
     ///
     /// A move that reaches the default place returns [`RowPlace::Follow`], so
@@ -436,6 +469,7 @@ impl<'a, K> SheetPanel<'a, K> {
             Rule::Recent { chosen } => Ok(collect(
                 frames,
                 chosen,
+                self.reversed,
                 self.place,
                 &self.options,
                 self.theme,
@@ -448,6 +482,8 @@ impl<'a, K> SheetPanel<'a, K> {
                 chosen,
                 self.place,
                 &lift,
+                self.reversed,
+                self.colored,
                 &self.options,
                 self.theme,
                 limit,

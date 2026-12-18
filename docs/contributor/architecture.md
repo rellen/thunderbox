@@ -702,9 +702,13 @@ for the arrow `▼` or `▲`, so no width depends on the order
 program btop. A column that states `lift_by` in its configuration names the
 column that lifts its rows. `rank` of `crates/thunderbox-widgets/src/top.rs`
 puts the rows in order first, and it then calls `Lift::apply`, which moves the
-busy rows up to the top in place. The table panel lifts no row. The field
-`lift` of a top panel holds the two limits
+busy rows up to the top in place. The table panel lifts no row, and a
+reversed order lifts no row. The field `lift` of a top panel holds the two
+limits. The field `threshold_columns` names more columns that take the
+thresholds of the panel
 ([ADR 0195](adr/0195-the-list-of-the-processes-shows-the-share-over-the-life-and-sorts-by-the-lazy-order-of-btop.md)).
+`compare_in` of `order.rs` gives the reverse order of each column, with a row
+that holds no value still last ([ADR 0202](adr/0202-the-key-i-reverses-the-order-of-a-table-panel-or-a-top-panel.md)).
 `crates/thunderbox-widgets/src/cells.rs` holds the planner that places equal
 cells in an area. The planner draws nothing. It takes the area and the count of cells. It
 also takes the smallest width and the height of one cell. It takes the gap between
@@ -1530,8 +1534,12 @@ keeps the header of the chosen column of each panel in the map `sorts`, and
 `render` passes it to `SheetPanel::choose_sort`. The runtime asks for every
 target at each refresh, so a key starts no set of queries. The settings of a
 top panel stay with the column that `sort` names. `with_sort_key` of `main.rs`
-adds the hint `,. sort` to the status row
+adds the hint `,.i sort` to the status row
 ([ADR 0188](adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)).
+The key `i` reverses the order of such a panel. `DashboardView` keeps the
+position of each reversed panel in the set `reversed`, and `render` passes it
+to `SheetPanel::reverse`. A new column of the sort clears it
+([ADR 0202](adr/0202-the-key-i-reverses-the-order-of-a-table-panel-or-a-top-panel.md)).
 
 The view also owns the place of the rows of each table panel and top panel.
 `RowPlace` of `scroll.rs` in `thunderbox-widgets` is that place. `Follow` is
@@ -1749,8 +1757,9 @@ documents of each feature that exists.
 | the field `range_row` of a gauge panel, which gives the range row to the bar | [reference of the dashboard file](../user/reference/dashboard-file.md), [gauge panel](../user/reference/panels/gauge.md#range-row), [how-to](../user/how-to/give-the-bar-of-a-gauge-the-row-of-its-range.md) | 0199 |
 | the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087, 0174, 0188, 0194 |
 | the top panel | [how-to](../user/how-to/show-the-busiest-processes.md), [reference](../user/reference/panels/top.md) | 0046, 0047, 0048, 0049, 0063, 0065, 0083, 0084, 0085, 0086, 0087, 0120, 0174, 0180, 0188, 0189, 0194, 0195 |
-| the column `lazy` of the list of the processes, the lift of the lazy order of btop, the hint `lift_by`, and the field `lift` of a top panel | [top panel](../user/reference/panels/top.md#lift-of-the-lazy-order), [data source sysinfo](../user/reference/data-sources/sysinfo.md#list-of-the-processes), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/keep-the-list-of-the-processes-still.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0195 |
-| the keys `,`, `<`, `.`, and `>`, which put the rows of a table panel or a top panel in order by another column, the arrow beside the header, the field `sortable`, and the hint `,. sort` | [table panel](../user/reference/panels/table.md#keys-of-the-sort), [top panel](../user/reference/panels/top.md#keys-of-the-sort), [command line](../user/reference/command-line.md#rules-of-the-keys-of-the-sort), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/sort-the-processes-by-memory.md) | 0188 |
+| the column `lazy` of the list of the processes, the lift of the lazy order of btop, the hint `lift_by`, and the fields `lift` and `threshold_columns` of a top panel | [top panel](../user/reference/panels/top.md#lift-of-the-lazy-order), [data source sysinfo](../user/reference/data-sources/sysinfo.md#list-of-the-processes), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/keep-the-list-of-the-processes-still.md), [tutorial](../user/tutorials/watch-this-machine.md) | 0195 |
+| the keys `,`, `<`, `.`, and `>`, which put the rows of a table panel or a top panel in order by another column, the arrow beside the header, the field `sortable`, and the hint `,.i sort` | [table panel](../user/reference/panels/table.md#keys-of-the-sort), [top panel](../user/reference/panels/top.md#keys-of-the-sort), [command line](../user/reference/command-line.md#rules-of-the-keys-of-the-sort), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/sort-the-processes-by-memory.md) | 0188 |
+| the key `i`, which reverses the order of a table panel or a top panel, and the arrow of a reversed column | [table panel](../user/reference/panels/table.md#keys-of-the-sort), [top panel](../user/reference/panels/top.md#keys-of-the-sort), [command line](../user/reference/command-line.md#rules-of-the-keys-of-the-sort), [how-to](../user/how-to/sort-the-processes-by-memory.md) | 0202 |
 | the scroll bar of a table panel and a top panel, the counts of the rows above and below the view, the wheel and the clicks of the mouse, the keys `PgUp`, `PgDn`, `Home`, and `End`, the option `--no-mouse`, and the method `DashboardView::handle_mouse` | [table panel](../user/reference/panels/table.md#rows-that-do-not-fit), [top panel](../user/reference/panels/top.md#rows-that-do-not-fit), [command line](../user/reference/command-line.md#mouse), [how-to](../user/how-to/see-every-row-of-a-table-panel-or-a-top-panel.md) | 0174, 0194 |
 | the field `left` of a table panel and a top panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-the-busiest-processes.md) | 0085 |
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |

@@ -534,6 +534,29 @@ impl Dashboard {
                     return Err(Error::Dashboard(format!("panel {:?} {text}", panel.title)));
                 }
             }
+            if !panel.threshold_columns.is_empty() {
+                // Only a top panel keeps its thresholds on one column while a
+                // key moves the order. A table panel gives every column the
+                // thresholds of the panel already, and every other kind draws
+                // no column.
+                if panel.kind != PanelKind::Top {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field threshold_columns. Only a panel of the \
+                         kind top reads that field",
+                        panel.title
+                    )));
+                }
+                if panel
+                    .threshold_columns
+                    .iter()
+                    .any(|name| name.trim().is_empty())
+                {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states a threshold column with an empty name",
+                        panel.title
+                    )));
+                }
+            }
             if !panel.widths.is_empty() {
                 // A panel of another kind draws no column. A person who writes
                 // the field on such a panel expects a change that the panel
@@ -1644,6 +1667,21 @@ pub struct Panel {
     /// It also rejects a limit that is negative or that is not finite.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lift: Option<Lift>,
+    /// The headers of more columns that take the thresholds of the panel.
+    ///
+    /// The thresholds of a top panel colour the column of its field `sort`,
+    /// also while a key gives the order to another column. Each column that
+    /// this list names takes the same thresholds, whichever column gives the
+    /// order. It takes none of the other settings of the panel. A name that no header
+    /// shows has no effect. The built-in dashboard names the column `cpu`, so
+    /// both `cpu` and `lazy` keep their colours. ADR 0195 in
+    /// `docs/contributor/adr` records the rule.
+    ///
+    /// Only a panel of the kind [`PanelKind::Top`] reads this field.
+    /// [`Dashboard::validate`] rejects the field on every other kind of panel,
+    /// and it rejects a name that is empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub threshold_columns: Vec<String>,
     /// States whether a row panel starts collapsed.
     ///
     /// A collapsed row panel hides the panels that it holds, and the panels
@@ -3590,6 +3628,47 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
                 "{kind}"
             );
         }
+    }
+
+    #[test]
+    fn a_top_panel_reads_the_threshold_columns_and_keeps_them_in_a_round_trip() {
+        let dash = Dashboard::from_toml(&one_panel("top", r#"threshold_columns = ["cpu"]"#))
+            .expect("The reader must accept the field on a top panel.");
+        assert_eq!(dash.panels[0].threshold_columns, vec!["cpu".to_string()]);
+        let text = dash.to_toml().unwrap();
+        assert!(text.contains("threshold_columns"), "{text}");
+        let round = Dashboard::from_toml(&text).unwrap();
+        assert_eq!(round, dash);
+        let none = Dashboard::from_toml(&one_panel("top", "")).unwrap();
+        assert!(none.panels[0].threshold_columns.is_empty());
+        assert!(!none.to_toml().unwrap().contains("threshold_columns"));
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_threshold_columns_on_a_panel_that_is_not_a_top() {
+        for kind in ["table", "timeseries", "stat", "gauge", "bargauge", "strip"] {
+            let err = Dashboard::from_toml(&one_panel(kind, r#"threshold_columns = ["cpu"]"#))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                err,
+                "The dashboard is not correct. panel \"processes\" states the field \
+                 threshold_columns. Only a panel of the kind top reads that field",
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_threshold_column_with_an_empty_name() {
+        let err = Dashboard::from_toml(&one_panel("top", r#"threshold_columns = ["cpu", " "]"#))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            err,
+            "The dashboard is not correct. panel \"processes\" states a threshold column \
+             with an empty name"
+        );
     }
 
     #[test]

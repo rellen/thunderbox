@@ -248,6 +248,7 @@ The type `DashboardView` of the crate `thunderbox-dashboard` uses these keys:
 | `Enter` | Open the menu of the groups of the selected panel, when that panel states `group_by`. On the full screen, open the menu of the panel on the screen. The section [Menu of the groups](#menu-of-the-groups) states its keys. |
 | `,`, `<` | Put the rows of the selected table panel or top panel in order by the sortable column at the left of the column that gives the order now. On the full screen, act on the panel on the screen. The section [Rules of the keys of the sort](#rules-of-the-keys-of-the-sort) states the rules. |
 | `.`, `>` | Put the rows of the selected table panel or top panel in order by the sortable column at the right of the column that gives the order now. On the full screen, act on the panel on the screen. |
+| `i`, `I` | Put the rows of the selected table panel or top panel in the reverse order of the column that gives the order. Press the key again for the order of the column. On the full screen, act on the panel on the screen. |
 | `PgUp` | Move the rows of the selected table panel or top panel up by one page. On the full screen, act on the panel on the screen. The section [Rules of the keys of the page](#rules-of-the-keys-of-the-page) states the rules. |
 | `PgDn` | Move the rows of the selected table panel or top panel down by one page. On the full screen, act on the panel on the screen. |
 | `Home` | Show the first rows of the selected table panel or top panel. On the full screen, act on the panel on the screen. |
@@ -270,7 +271,15 @@ On the full screen, the program passes `Tab` and `Shift+Tab` to
 - A column of numbers puts its largest number first, and a time column puts
   its newest time first. A column of text puts its text in the order from A
   to Z.
-  No key changes the direction of a column.
+- The key `i` reverses the order of the column that gives the order. A column
+  of numbers then puts its smallest number first. A time column puts its
+  oldest time first, and a column of text puts its text from Z to A. A row with no value still
+  comes last. The arrow beside the header points the other way.
+- A new column of the sort starts in its own direction again. On a table
+  panel in the order of the data, the key `i` does nothing.
+- A reversed order lifts no row of the lazy order.
+  [Lift of the lazy order](panels/top.md#lift-of-the-lazy-order) states the
+  lift.
 - On a top panel, the key `.` on the last sortable column selects the first,
   and the key `,` on the first selects the last. A table panel also holds the
   order of the data. The key reaches that order after the last sortable column
@@ -751,24 +760,24 @@ rule.
   also fit. The list and the hint need 92 columns. The list and the hints
   `enter fold` and `enter group` need 104 columns.
 - The row adds the hint `z full screen` after the list of the keys, and after
-  the hints `enter fold`, `enter group`, and `,. sort` when they show. Two spaces stand
+  the hints `enter fold`, `enter group`, and `,.i sort` when they show. Two spaces stand
   before the hint. The longer row must also fit. The list and the hint need 94
   columns. The list and the hints `enter fold` and `z full screen` need 106
   columns. With the hint `enter group` as well, they need 119 columns.
-- The row adds the hint `,. sort` while the selected panel is a table panel or
+- The row adds the hint `,.i sort` while the selected panel is a table panel or
   a top panel that takes the keys of the sort. The hint follows the list of
   the keys, and the hint `enter fold` when that hint shows. Two spaces stand
-  before the hint. The longer row must also fit. The list and the hint need 88
-  columns. The list and the hints `enter fold` and `,. sort` need 100
-  columns. The list and the hints `,. sort` and `z full screen` need 103
-  columns, and with the hint `enter fold` as well, they need 115 columns. A
+  before the hint. The longer row must also fit. The list and the hint need 89
+  columns. The list and the hints `enter fold` and `,.i sort` need 101
+  columns. The list and the hints `,.i sort` and `z full screen` need 104
+  columns, and with the hint `enter fold` as well, they need 116 columns. A
   panel that states `group_by` is a time series panel, so the hints
-  `enter group` and `,. sort` never show together.
+  `enter group` and `,.i sort` never show together.
 - The hints `enter fold`, `enter group`, and `z full screen` are each longer
   than the hint before it. A row that is too narrow for one of them is
-  therefore too narrow for each later one. The hint `,. sort` is shorter than
-  the hint `enter fold`. A row of 88 to 90 columns can therefore show
-  `,. sort` without `enter fold`.
+  therefore too narrow for each later one. The hint `,.i sort` is shorter than
+  the hint `enter fold`. A row of 89 or 90 columns can therefore show
+  `,.i sort` without `enter fold`.
 - On the full screen, the row adds neither `enter fold` nor `z full screen`.
   The list of the keys starts with `esc back`, and it holds 85 characters. A
   terminal of 80 columns therefore cuts the end of that list when the list is
@@ -776,7 +785,7 @@ rule.
   as the list of the dashboard does. A panel on the full screen that states
   `group_by` adds the hint `enter group` after that list. The two need 98
   columns. A table panel or a top panel on the full screen adds the hint
-  `,. sort` after that list, and the two need 94 columns.
+  `,.i sort` after that list, and the two need 95 columns.
 - While the menu of the groups is open, the row adds no hint.
 - The row adds no hint for the keys `PgUp`, `PgDn`, `Home`, and `End`, and
   no hint for the mouse. The help text names them. A hint such as

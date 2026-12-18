@@ -5,9 +5,9 @@
 | Status | Accepted |
 | Recorded | 2026-12-18 |
 | Source | The owner of the project wrote "add a cpu lazy column to processes like btop" on 2026-12-18, and pasted the help text of btop. The owner then chose a column with a lazy order, the lazy order for the built-in dashboard, and limits in the dashboard file with the values of btop as the default. The rule comes from the program btop, by Jakob P. Liljenberg, under the Apache License 2.0: the function `Proc::proc_sorter` in the file `src/btop_shared.cpp` of [btop](https://github.com/aristocratos/btop). |
-| Code | `Lift`, `DEFAULT_LIFT_HIGH`, `DEFAULT_LIFT_LOW`, `LIFT_TOP_ROWS`, and `LIFT_MOVES` in `crates/thunderbox-core/src/lift.rs`; `FieldConfig::lift_by` in `crates/thunderbox-core/src/frame.rs`; the field `Panel::lift` and its checks in `crates/thunderbox-core/src/dashboard.rs`; `rank` and `lift_column` in `crates/thunderbox-widgets/src/top.rs`; `SheetPanel::lift` and `Rule::Largest` in `crates/thunderbox-widgets/src/sheet_panel.rs`; the arm of the top panel in `crates/thunderbox-dashboard/src/view.rs`; `lifetime_share`, `LAZY_WIDTH`, `MIN_AGE_SECONDS`, `ReadRow::start`, and the column `lazy` in `crates/thunderbox-source-sysinfo/src/process.rs`; `ReadProcess::start` in `crates/thunderbox-source-sysinfo/src/process_table.rs`; the column `lazy` of `processes` in `crates/thunderbox-source-testdata/src/lib.rs`; the panel `processes` of `crates/thunderbox/src/default.toml` |
-| Tests | The tests of `crates/thunderbox-core/src/lift.rs`, among them `the_lift_gives_the_order_that_the_code_of_btop_gives`. The tests of the field `lift` in `crates/thunderbox-core/src/dashboard.rs`. The tests of `crates/thunderbox-widgets/src/lift_tests.rs`. The test `the_view_gives_the_field_lift_of_the_panel_to_the_top_panel` in `crates/thunderbox-dashboard/tests/panels.rs`. The tests of the column `lazy` in `crates/thunderbox-source-sysinfo/src/process.rs` and `crates/thunderbox-source-testdata/src/lib.rs`. The test `the_panel_of_the_processes_takes_the_lazy_order_with_the_limits_of_btop` in `crates/thunderbox/tests/default_dashboard.rs`. The file `docs/contributor/mutants/0195-the-lift-of-the-lazy-order.toml` holds one mutant for each rule. |
-| Related | [ADR 0047](0047-the-process-list-of-sysinfo-keeps-no-past.md), [ADR 0135](0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [ADR 0171](0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [ADR 0174](0174-one-sheet-panel-draws-the-table-panel-and-the-top-panel-and-its-border-holds-the-note-of-the-hidden-rows.md), [ADR 0176](0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md), [ADR 0180](0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [ADR 0188](0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md), [ADR 0189](0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md), [ADR 0194](0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md), [ADR 0197](0197-on-macos-the-process-list-reads-the-kernel-with-its-own-code.md) |
+| Code | `Lift`, `DEFAULT_LIFT_HIGH`, `DEFAULT_LIFT_LOW`, `LIFT_TOP_ROWS`, and `LIFT_MOVES` in `crates/thunderbox-core/src/lift.rs`; `FieldConfig::lift_by` in `crates/thunderbox-core/src/frame.rs`; the fields `Panel::lift` and `Panel::threshold_columns` and their checks in `crates/thunderbox-core/src/dashboard.rs`; `rank` and `lift_column` in `crates/thunderbox-widgets/src/top.rs`; `SheetPanel::lift`, `SheetPanel::threshold_columns`, and `Rule::Largest` in `crates/thunderbox-widgets/src/sheet_panel.rs`; the arm of the top panel in `crates/thunderbox-dashboard/src/view.rs`; `lifetime_share`, `LAZY_WIDTH`, `MIN_AGE_SECONDS`, `ReadRow::start`, and the column `lazy` in `crates/thunderbox-source-sysinfo/src/process.rs`; `ReadProcess::start` in `crates/thunderbox-source-sysinfo/src/process_table.rs`; the column `lazy` of `processes` in `crates/thunderbox-source-testdata/src/lib.rs`; the panel `processes` of `crates/thunderbox/src/default.toml` |
+| Tests | The tests of `crates/thunderbox-core/src/lift.rs`, among them `the_lift_gives_the_order_that_the_code_of_btop_gives`. The tests of the fields `lift` and `threshold_columns` in `crates/thunderbox-core/src/dashboard.rs`. The tests `a_threshold_column_*` and `the_column_of_the_dashboard_keeps_its_colour_*` of `crates/thunderbox-widgets/src/reverse_tests.rs`. The tests of `crates/thunderbox-widgets/src/lift_tests.rs`. The tests `the_view_gives_the_field_lift_of_the_panel_to_the_top_panel` and `the_view_gives_the_threshold_columns_of_the_panel_to_the_top_panel` in `crates/thunderbox-dashboard/tests/panels.rs`. The tests of the column `lazy` in `crates/thunderbox-source-sysinfo/src/process.rs` and `crates/thunderbox-source-testdata/src/lib.rs`. The test `the_panel_of_the_processes_takes_the_lazy_order_with_the_limits_of_btop` in `crates/thunderbox/tests/default_dashboard.rs`. The file `docs/contributor/mutants/0195-the-lift-of-the-lazy-order.toml` holds one mutant for each rule. |
+| Related | [ADR 0047](0047-the-process-list-of-sysinfo-keeps-no-past.md), [ADR 0135](0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [ADR 0171](0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [ADR 0174](0174-one-sheet-panel-draws-the-table-panel-and-the-top-panel-and-its-border-holds-the-note-of-the-hidden-rows.md), [ADR 0176](0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md), [ADR 0180](0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [ADR 0188](0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md), [ADR 0189](0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md), [ADR 0194](0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md), [ADR 0197](0197-on-macos-the-process-list-reads-the-kernel-with-its-own-code.md), [ADR 0202](0202-the-key-i-reverses-the-order-of-a-table-panel-or-a-top-panel.md) |
 
 ## Context
 
@@ -105,9 +105,9 @@ On every other system, the crate `sysinfo` gives the start in seconds since
    order (ADR 0194). A busy row from the end of the list thus reaches the top,
    and the view at the top shows it.
 10. The lift applies when the field `sort` names the column, and when a key of
-    the sort selects it. thunderbox has no key that reverses an order
-    (ADR 0188), and it draws no tree. The condition of btop "not a tree and
-    not reversed" is therefore always true here.
+    the sort selects it. thunderbox draws no tree, so the condition of btop
+    "not a tree" is always true here. The key `i` reverses an order
+    (ADR 0202), and a reversed order lifts no row, as in btop.
 11. A hint that names the column itself, or a column that the frame does not
     hold, lifts no row. A row with no value in the column of the lift never
     moves, and neither does a value that is not finite.
@@ -139,6 +139,25 @@ On every other system, the crate `sysinfo` gives the start in seconds since
 18. The panel `processes` of the built-in dashboard states `sort = "lazy"`,
     with no field `lift`. The column `cpu` stays on the screen.
 
+### The colours of the column cpu
+
+19. The field `threshold_columns` of a top panel names more columns that take
+    the thresholds of the panel, by their headers. Such a column takes the
+    settings of every other column: the scale, the short form, and the bits
+    of the panel. It also takes the thresholds of the panel in place of the
+    thresholds of its data source. It takes neither the unit, nor the decimal
+    places, nor the gradient of the panel.
+20. The rule of ADR 0188 stays. The settings of a top panel follow the column
+    of its field `sort`, whichever column a key selects. The field adds the
+    thresholds alone, and only to the columns that it names.
+21. The panel `processes` of the built-in dashboard states
+    `threshold_columns = ["cpu"]`. The thresholds 60 and 85 therefore colour
+    both `cpu` and `lazy`, whichever column gives the order. The owner of the
+    project wrote "put on cpu too" on 2026-12-18.
+22. The program rejects the field on a panel that is not a top panel, and a
+    name that is empty. A name that no header shows has no effect, as a name
+    of the field `sortable` has none.
+
 ## Consequences
 
 - The rows of the built-in panel keep their places for a long time. A process
@@ -146,15 +165,16 @@ On every other system, the crate `sysinfo` gives the start in seconds since
   top rows are calm.
 - The settings of a top panel follow the column of its field `sort`
   (ADR 0188). The thresholds 60 and 85 of the built-in panel therefore colour
-  the column `lazy` now, and no longer the column `cpu`.
+  the column `lazy` now. The field `threshold_columns` gives them to the
+  column `cpu` too, so a busy process keeps its colour in both columns.
 - On macOS, each process of another user shows 0 in both columns `cpu` and
   `lazy`, unless the program runs as root. The rows of those processes stand
   at the end of the list.
 - The store of sysinfo keeps no list of the processes (ADR 0047). The column
   adds nothing to the store file.
 - A later column that states `lift_by` takes the lift with no change to the
-  top panel. A later key that reverses an order must turn the lift off for a
-  reversed list, as btop does.
+  top panel. The key `i` of ADR 0202 turns the lift off for a reversed list,
+  as btop does.
 - The allocations of a frame rose by the extra column, and the lift itself
   allocates nothing (ADR 0176). The measurements below give the counts.
 
@@ -171,7 +191,7 @@ each count is the count of the test with this change:
 
 The counts stayed the same with the hint `lift_by` of the data source
 testdata removed. The rise therefore comes from the column, and not from the
-lift.
+lift. The key `i` and the field `threshold_columns` changed no count.
 
 A probe read the invented list of testdata at each second of 600 seconds. The
 lift changed the order in 114 of those seconds, which is about 19 percent. At
@@ -212,3 +232,11 @@ share over the life of 38.7 percent.
 - **Each number of btop as a field.** The counts 6 and 11 are counts of rows.
   A person who changes them changes the shape of the rule, and not its
   limits. The field therefore holds the two limits alone.
+- **Thresholds that follow the column of the order.** The thresholds could
+  move to the column that a key selects. The column `lazy` then loses its
+  colours while `cpu` sorts, and the reverse. The owner asked for the colours
+  on both columns at once.
+- **Thresholds on every column of numbers.** The thresholds 60 and 85 count
+  percent. The columns `cputime` and `MemB` count seconds and bytes, so the
+  same thresholds there colour nothing that a person can read. The field
+  therefore names each column.

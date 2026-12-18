@@ -102,6 +102,24 @@ pub(crate) fn compare(a: &SortKey<'_>, b: &SortKey<'_>) -> Ordering {
     }
 }
 
+/// Compares the keys of two rows, in the order of the column or in the
+/// reverse order.
+///
+/// The value `reversed = false` gives the order of [`compare`]. The value
+/// `reversed = true` puts the smallest number, the oldest time, and the text
+/// from Z to A first. A key with no value still comes last in both orders,
+/// and two equal keys still compare as equal. The key `i` reverses the order
+/// of a panel. ADR 0202 in `docs/contributor/adr` records the rule.
+pub(crate) fn compare_in(a: &SortKey<'_>, b: &SortKey<'_>, reversed: bool) -> Ordering {
+    let order = compare(a, b);
+    let missing = matches!(a, SortKey::Missing) || matches!(b, SortKey::Missing);
+    if reversed && !missing {
+        order.reverse()
+    } else {
+        order
+    }
+}
+
 /// The way that a key moves the column that gives the order.
 ///
 /// The key `,` and the key `<` move to the left. The key `.` and the key `>`
@@ -317,5 +335,44 @@ mod tests {
     fn step_from_returns_nothing_when_no_column_is_sortable() {
         assert_eq!(step_from(&[], Some(0), true, SortStep::Right), None);
         assert_eq!(step_from(&[], None, false, SortStep::Left), None);
+    }
+
+    #[test]
+    fn compare_in_reverses_the_order_and_keeps_a_missing_key_last() {
+        let mut keys = vec![
+            SortKey::Number(1.0),
+            SortKey::Missing,
+            SortKey::Number(9.0),
+            SortKey::Number(5.0),
+        ];
+        keys.sort_by(|a, b| compare_in(a, b, true));
+        assert_eq!(
+            keys,
+            vec![
+                SortKey::Number(1.0),
+                SortKey::Number(5.0),
+                SortKey::Number(9.0),
+                SortKey::Missing
+            ]
+        );
+        keys.sort_by(|a, b| compare_in(a, b, false));
+        assert_eq!(keys[0], SortKey::Number(9.0));
+        assert_eq!(keys[3], SortKey::Missing);
+    }
+
+    #[test]
+    fn compare_in_keeps_two_missing_keys_equal_in_the_reverse_order() {
+        assert_eq!(
+            compare_in(&SortKey::Missing, &SortKey::Missing, true),
+            Ordering::Equal
+        );
+        assert_eq!(
+            compare_in(&SortKey::Missing, &SortKey::Number(1.0), true),
+            Ordering::Greater
+        );
+        assert_eq!(
+            compare_in(&SortKey::Number(1.0), &SortKey::Missing, true),
+            Ordering::Less
+        );
     }
 }

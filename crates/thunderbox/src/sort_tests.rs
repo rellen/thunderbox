@@ -28,20 +28,20 @@ fn facts(row_panel: bool, full_screen: bool, sorts: bool) -> StatusFacts<'static
 
 #[test]
 fn the_hint_of_the_keys_of_the_sort_holds_this_text() {
-    assert_eq!(SORT_KEY, ",. sort");
+    assert_eq!(SORT_KEY, ",.i sort");
 }
 
-/// The list of the keys takes 79 cells, the hint `,. sort` and its two
-/// spaces take 9, and the hint `z full screen` and its two spaces take 15.
+/// The list of the keys takes 79 cells, the hint `,.i sort` and its two
+/// spaces take 10, and the hint `z full screen` and its two spaces take 15.
 #[test]
 fn the_status_row_adds_the_hint_of_the_sort_while_the_selected_panel_sorts() {
     let with = facts(false, false, true);
     for (width, want) in [
-        (200, format!("{KEYS}  ,. sort  z full screen")),
-        (103, format!("{KEYS}  ,. sort  z full screen")),
-        (102, format!("{KEYS}  ,. sort")),
-        (88, format!("{KEYS}  ,. sort")),
-        (87, KEYS.to_string()),
+        (200, format!("{KEYS}  ,.i sort  z full screen")),
+        (104, format!("{KEYS}  ,.i sort  z full screen")),
+        (103, format!("{KEYS}  ,.i sort")),
+        (89, format!("{KEYS}  ,.i sort")),
+        (88, KEYS.to_string()),
         (80, KEYS.to_string()),
     ] {
         assert_eq!(status_row(&with, width), want, "A row of {width} cells.");
@@ -58,14 +58,14 @@ fn the_status_row_adds_the_hint_of_the_sort_while_the_selected_panel_sorts() {
 fn the_hint_of_the_sort_follows_the_hint_enter_fold() {
     let both = facts(true, false, true);
     for (width, want) in [
-        (115, format!("{KEYS}  enter fold  ,. sort  z full screen")),
-        (114, format!("{KEYS}  enter fold  ,. sort")),
-        (100, format!("{KEYS}  enter fold  ,. sort")),
-        (99, format!("{KEYS}  enter fold")),
+        (116, format!("{KEYS}  enter fold  ,.i sort  z full screen")),
+        (115, format!("{KEYS}  enter fold  ,.i sort")),
+        (101, format!("{KEYS}  enter fold  ,.i sort")),
+        (100, format!("{KEYS}  enter fold")),
         (91, format!("{KEYS}  enter fold")),
-        (90, format!("{KEYS}  ,. sort")),
-        (88, format!("{KEYS}  ,. sort")),
-        (87, KEYS.to_string()),
+        (90, format!("{KEYS}  ,.i sort")),
+        (89, format!("{KEYS}  ,.i sort")),
+        (88, KEYS.to_string()),
     ] {
         assert_eq!(status_row(&both, width), want, "A row of {width} cells.");
     }
@@ -77,10 +77,10 @@ fn the_hint_of_the_sort_follows_the_hint_enter_fold() {
 fn the_full_screen_adds_the_hint_of_the_sort_after_its_list() {
     let full = facts(true, true, true);
     assert_eq!(
-        status_row(&full, 94),
-        format!("{}  ,. sort", full_screen_keys())
+        status_row(&full, 95),
+        format!("{}  ,.i sort", full_screen_keys())
     );
-    assert_eq!(status_row(&full, 93), full_screen_keys());
+    assert_eq!(status_row(&full, 94), full_screen_keys());
     assert_eq!(
         status_row(&facts(true, true, false), 200),
         full_screen_keys(),
@@ -104,6 +104,8 @@ fn the_help_text_names_the_keys_of_the_sort() {
          by the column at the left of the column that gives the order now.",
         "    .  >      Put the rows of the selected table panel or top panel in order\n              \
          by the column at the right of the column that gives the order now.",
+        "    i         Reverse the order of the rows of the selected table panel or top\n              \
+         panel. Press i again for the order of the column.",
     ] {
         assert!(
             HELP.contains(text),
@@ -114,7 +116,7 @@ fn the_help_text_names_the_keys_of_the_sort() {
 
 #[test]
 fn translate_keeps_each_character_of_the_keys_of_the_sort() {
-    for c in [',', '<', '.', '>'] {
+    for c in [',', '<', '.', '>', 'i'] {
         assert_eq!(translate(KeyCode::Char(c)), Key::Char(c));
     }
 }
@@ -193,7 +195,7 @@ fn the_keys_of_the_sort_change_nothing_while_a_stat_panel_is_selected() {
     view.select(1);
     assert!(!view.selection_sorts(dash.dashboard(), &dash.snapshot()));
     let range = dash.time_range().clone();
-    for c in [',', '<', '.', '>'] {
+    for c in [',', '<', '.', '>', 'i'] {
         assert!(!apply_key(
             key(KeyCode::Char(c)),
             &mut dash,
@@ -202,6 +204,7 @@ fn the_keys_of_the_sort_change_nothing_while_a_stat_panel_is_selected() {
         ));
     }
     assert_eq!(view.sort(0), None);
+    assert!(!view.reversed(0));
     assert_eq!(dash.time_range(), &range, "No key moves the time range.");
 }
 
@@ -214,4 +217,25 @@ fn the_keys_r_and_0_keep_the_order_that_a_key_chose() {
     apply_key(key(KeyCode::Char('r')), &mut dash, &mut view, &mut dialog);
     apply_key(key(KeyCode::Char('0')), &mut dash, &mut view, &mut dialog);
     assert_eq!(view.sort(0).map(str::to_string), chosen);
+}
+
+#[test]
+fn the_key_i_reverses_the_order_of_the_selected_top_panel_and_a_new_column_clears_it() {
+    let (_async_runtime, mut dash, mut view, mut dialog) = on_sorts();
+    assert!(!apply_key(
+        key(KeyCode::Char('i')),
+        &mut dash,
+        &mut view,
+        &mut dialog
+    ));
+    assert!(view.reversed(0), "The key i reverses the order.");
+    apply_key(key(KeyCode::Char('i')), &mut dash, &mut view, &mut dialog);
+    assert!(!view.reversed(0), "A second press returns the order.");
+    apply_key(key(KeyCode::Char('i')), &mut dash, &mut view, &mut dialog);
+    apply_key(key(KeyCode::Char('.')), &mut dash, &mut view, &mut dialog);
+    assert!(
+        !view.reversed(0),
+        "A new column starts in its own direction."
+    );
+    assert_eq!(dialog, Dialog::Closed);
 }

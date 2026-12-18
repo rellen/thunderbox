@@ -98,8 +98,8 @@ replace = "if let Err(text) = Lift::default().check() {"
 [[mutant]]
 rule = "a top panel lifts the rows of a column that states lift_by"
 file = "crates/thunderbox-widgets/src/top.rs"
-find = "if let Some(by) = key.and_then(|k| lift_column(&headers, &lookup, k)) {"
-replace = "if let Some(by) = key.and_then(|_| None::<usize>) {"
+find = ".and_then(|k| lift_column(&headers, &lookup, k))"
+replace = ".and_then(|_| None::<usize>)"
 
 [[mutant]]
 rule = "the lift takes the limits of the panel"
@@ -196,3 +196,45 @@ rule = "the macOS reader gives the start of the list of the kernel"
 file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
 find = "                start: process.start,\n            });"
 replace = "                start: 0,\n            });"
+
+[[mutant]]
+rule = "a column that threshold_columns names takes the thresholds of the panel"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "        thresholds: options.thresholds,\n        ..PanelOptions::default()"
+replace = "        ..PanelOptions::default()"
+
+[[mutant]]
+rule = "the top panel reads the list of threshold_columns"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "} else if colored.contains(&header.text) {"
+replace = "} else if false {"
+
+[[mutant]]
+rule = "the sheet panel keeps the list of threshold_columns"
+file = "crates/thunderbox-widgets/src/sheet_panel.rs"
+find = "        self.colored = headers;"
+replace = "        let _ = headers;"
+
+[[mutant]]
+rule = "the view gives threshold_columns to the top panel"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = ".threshold_columns(&panel.threshold_columns);"
+replace = ".threshold_columns(&[]);"
+
+[[mutant]]
+rule = "only a top panel reads threshold_columns"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                if panel.kind != PanelKind::Top {\n                    return Err(Error::Dashboard(format!(\n                        \"panel {:?} states the field threshold_columns."
+replace = "                if false {\n                    return Err(Error::Dashboard(format!(\n                        \"panel {:?} states the field threshold_columns."
+
+[[mutant]]
+rule = "a threshold column needs a name"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                    .any(|name| name.trim().is_empty())"
+replace = "                    .any(|name| name.is_empty() && false)"
+
+[[mutant]]
+rule = "the built-in panel of the processes colours the column cpu too"
+file = "crates/thunderbox/src/default.toml"
+find = "threshold_columns = [\"cpu\"]"
+replace = "threshold_columns = []"

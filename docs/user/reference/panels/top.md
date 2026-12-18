@@ -169,9 +169,16 @@ nothing.
 |---|---|
 | `,` or `<` | Put the rows in order by the sortable column at the left of the column that gives the order now. |
 | `.` or `>` | Put the rows in order by the sortable column at the right of the column that gives the order now. |
+| `i` or `I` | Put the rows in the reverse order of the column that gives the order. Press the key again for the order of the column. |
 
 - Each column takes its own direction, as the section
-  [Order of the rows](#order-of-the-rows) states. No key changes the direction.
+  [Order of the rows](#order-of-the-rows) states. The key `i` reverses that
+  direction: the smallest number, the oldest time, or the text from Z to A
+  comes first. A row with no value still comes last.
+- The arrow beside the header points the other way in the reverse order.
+- A new column of the sort starts in its own direction again.
+- A reversed order lifts no row, as in btop. The section
+  [Lift of the lazy order](#lift-of-the-lazy-order) states the lift.
 - After the last sortable column, the key `.` selects the first sortable
   column. Before the first, the key `,` selects the last.
 - Every column is sortable by default. The field `sortable` names the columns
@@ -190,13 +197,14 @@ nothing.
 - The settings of the panel stay with the column that `sort` names. A panel
   that states no `sort` field keeps them with its first column of numbers. The section
   [Configuration of the columns](#configuration-of-the-columns) states them.
-- The status row shows the hint `,. sort` while the selected panel takes the
+- The status row shows the hint `,.i sort` while the selected panel takes the
   keys. The page [The command line](../command-line.md#status-row) states where
   the hint fits.
-- A new order returns the view to the first rows.
+- A new order returns the view to the first rows. The key `i` does the same.
 
 [Architecture decision record 0188](../../../contributor/adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)
-records the keys.
+records the keys. [Architecture decision record 0202](../../../contributor/adr/0202-the-key-i-reverses-the-order-of-a-table-panel-or-a-top-panel.md)
+records the key `i`.
 
 ## Rows that do not fit
 
@@ -237,7 +245,14 @@ The panel keeps the place of the view with these rules:
   column of numbers. A key of the sort moves the order to another column, and the
   settings of this section stay with the first column.
 - The fields `unit` and `decimals` and the thresholds of the panel apply to the
-  column that gives the order. They apply to no other column.
+  column that gives the order. They apply to no other column, with one
+  exception.
+- The field `threshold_columns` names more columns that take the thresholds
+  of the panel, by their headers. The built-in dashboard states
+  `threshold_columns = ["cpu"]`, so its thresholds colour both `cpu` and
+  `lazy`, whichever column gives the order. Such a column takes neither the
+  unit nor the decimal places of the panel. A name that no header shows has
+  no effect.
 - The field `gradient` of the panel, with the fields `min` and `max` that give
   its range, applies to the column that gives the order alone. The gradient
   wins over each threshold that the data source attached to that column. The
@@ -325,6 +340,7 @@ The panel shares the layout of the [table panel](table.md):
 | `sort` | The panel puts the rows in order by the column of this header. |
 | `lift` | The panel moves the busy rows up to the top with these two limits, while the column that gives the order states `lift_by`. |
 | `sortable` | The keys of the sort select the columns of these headers alone. An empty list turns the keys off. |
+| `threshold_columns` | The thresholds of the panel also colour the columns of these headers. |
 | `left` | The panel keeps the columns of these headers at the left. |
 | `widths` | The panel gives the columns of these headers a fixed number of cells. |
 | `unit` | The panel writes the column that gives the order in this unit. |
@@ -340,7 +356,9 @@ The panel shares the layout of the [table panel](table.md):
 | `[[panel.target]]` | The panel puts the rows of the answer of each target into the list. |
 
 The panel ignores the field `reduce`. The program rejects
-the fields `sort` and `lift` on a panel of every other kind. It rejects a limit
+the fields `sort` and `lift`, and a list `threshold_columns` that holds a
+name, on a panel of every other kind. It rejects an empty name of
+`threshold_columns`. It rejects a limit
 of `lift` that is negative or that is not finite. It rejects the fields `left`,
 `widths`, and `sortable` on a panel of every kind except `table` and `top`. It
 also rejects a name of `sortable` that is empty.

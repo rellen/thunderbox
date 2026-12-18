@@ -291,6 +291,7 @@
   - [ADR 0199: A gauge can hide its range row and give the row to the bar](contributor/adr/0199-a-gauge-can-hide-its-range-row-and-give-the-row-to-the-bar.md)
   - [ADR 0200: The program rejects a threshold on a time series panel, a strip panel, or a row panel](contributor/adr/0200-the-program-rejects-a-threshold-on-a-time-series-panel-a-strip-panel-or-a-row-panel.md)
   - [ADR 0201: A row panel and a chart accept fields that they ignore](contributor/adr/0201-a-row-panel-and-a-chart-accept-fields-that-they-ignore.md)
+  - [ADR 0202: The key i reverses the order of a table panel or a top panel](contributor/adr/0202-the-key-i-reverses-the-order-of-a-table-panel-or-a-top-panel.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)

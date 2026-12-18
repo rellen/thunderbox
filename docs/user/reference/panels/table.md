@@ -64,6 +64,7 @@ nothing.
 |---|---|
 | `,` or `<` | Put the rows in order by the sortable column at the left of the column that gives the order now. From the order of the data, select the last sortable column. |
 | `.` or `>` | Put the rows in order by the sortable column at the right of the column that gives the order now. From the order of the data, select the first sortable column. |
+| `i` or `I` | Put the rows in the reverse order of the column that gives the order. Press the key again for the order of the column. In the order of the data, the key does nothing. |
 
 - The order of the data is one more place in the list of the keys. The key `.`
   on the last sortable column returns to the order of the data. The key `,` on
@@ -75,19 +76,24 @@ nothing.
   Unicode code points of the two texts, one character at a time. A capital
   letter of English therefore comes before each small letter: `Zed` comes
   before `apple`. A column of `true` and `false` puts `false` first.
-- No key changes the direction of a column.
+- The key `i` reverses the direction of the column that gives the order. The
+  smallest number, the oldest time, or the text from Z to A then comes first.
+  A new column of the sort starts in its own direction again.
 - Two rows that hold the same value keep the order of the data. A row that
   holds no value in that column comes last. A row of a shorter frame holds no
-  value in the columns of that frame above its first row.
+  value in the columns of that frame above its first row. In the reverse
+  order too, a row with no value comes last.
 - A line under the header marks the column that gives the order. The arrow
   `▼` beside the header marks a column that puts its largest value first, and
-  the arrow `▲` marks a column of text. The panel in the order of the data
-  draws no line and no arrow.
+  the arrow `▲` marks a column of text. In the reverse order, each arrow
+  points the other way. The panel in the order of the data draws no line and
+  no arrow.
 - In the order of a column, the panel shows the first rows of that order that
   fit. The rows at the end of the order stand below the view. The bottom
   border counts them, as the section
   [Rows that do not fit](#rows-that-do-not-fit) states.
-- A new order returns the view to its default place.
+- A new order returns the view to its default place. The key `i` does the
+  same.
 - Every column is sortable by default. The field `sortable` names the columns
   that the keys select, by the text of their headers, as in
   `sortable = ["core", "usage"]`. The keys follow the order of the columns on
@@ -100,13 +106,14 @@ nothing.
 - The program keeps the order of each panel in memory. The key `0` and the key
   `r` keep it. The program never writes the order to the dashboard file, so a
   new start of the program shows the order of the data again.
-- The status row shows the hint `,. sort` while the selected panel takes the
+- The status row shows the hint `,.i sort` while the selected panel takes the
   keys. The page [The command line](../command-line.md#status-row) states where
   the hint fits.
 
 The settings of the panel apply to every column, in each order.
 [Architecture decision record 0188](../../../contributor/adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)
-records the keys.
+records the keys. [Architecture decision record 0202](../../../contributor/adr/0202-the-key-i-reverses-the-order-of-a-table-panel-or-a-top-panel.md)
+records the key `i`.
 
 ## Rows that do not fit
 

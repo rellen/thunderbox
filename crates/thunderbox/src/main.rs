@@ -118,6 +118,8 @@ Keys:
               by the column at the left of the column that gives the order now.
     .  >      Put the rows of the selected table panel or top panel in order
               by the column at the right of the column that gives the order now.
+    i         Reverse the order of the rows of the selected table panel or top
+              panel. Press i again for the order of the column.
     PgUp      Move the rows of the selected table panel or top panel up by one
               page.
     PgDn      Move the rows of the selected table panel or top panel down by
@@ -163,13 +165,14 @@ Rows:
 
 Sort:
     A column of numbers puts the largest number first, and a column of text
-    puts its text from A to Z. An arrow beside the header shows the order.
-    After its last column, a table panel returns to the order of the data,
-    and a top panel returns to its first column. The field sortable of a
-    panel lists the columns that the keys select. The program keeps the
-    order until it stops, and it never writes the dashboard file. The
-    column lazy of the processes also moves each busy process up to the
-    top of a top panel.
+    puts its text from A to Z. The key i reverses that order, and a new
+    column starts in its own order again. An arrow beside the header shows
+    the order. After its last column, a table panel returns to the order of
+    the data, and a top panel returns to its first column. The field
+    sortable of a panel lists the columns that the keys select. The program
+    keeps the order until it stops, and it never writes the dashboard file.
+    The column lazy of the processes also moves each busy process up to the
+    top of a top panel, unless the order is reversed.
 
 Steps:
     The keys - and + move the width of the time range along these steps:
@@ -247,11 +250,12 @@ const GROUP_KEY: &str = "enter group";
 /// panel whose keys of the sort are on.
 /// The keys `,` and `.` move the order of the rows to the column at the left
 /// or at the right. The keys `<` and `>` do the same, so the hint names the
-/// two keys that need no shift key. The row adds this hint after
+/// two keys that need no shift key. The key `i` puts the rows in the reverse
+/// order (ADR 0202 in `docs/contributor/adr`). The row adds this hint after
 /// [`ROW_KEY`], in the place of [`GROUP_KEY`], and before [`FULL_SCREEN_KEY`].
 /// It adds the hint only while it fits. [`with_sort_key`] holds the rule, and
 /// ADR 0188 in `docs/contributor/adr` records it.
-const SORT_KEY: &str = ",. sort";
+const SORT_KEY: &str = ",.i sort";
 
 /// The list of the keys while the menu of the groups is open.
 ///

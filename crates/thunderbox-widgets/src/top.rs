@@ -25,7 +25,7 @@
 
 use thunderbox_core::{Field, Frame, Lift, Values};
 
-use crate::order::{SortKey, compare, key_of, largest_first as largest_value_first};
+use crate::order::{SortKey, compare_in, key_of, largest_first as largest_value_first};
 use crate::scroll::{RowPlace, first_row};
 use crate::sheet_panel::Selected;
 use crate::table::{Column, Sheet, entry, missing_entry, plain, weight_of};
@@ -40,7 +40,7 @@ use crate::{ClockZone, PanelOptions, Theme};
 #[cfg(test)]
 fn largest_first(a: Option<f64>, b: Option<f64>) -> std::cmp::Ordering {
     let key = |value: Option<f64>| value.map_or(SortKey::Missing, SortKey::Number);
-    compare(&key(a), &key(b))
+    crate::order::compare(&key(a), &key(b))
 }
 
 /// One column of a top panel, before the panel builds its cells.
@@ -174,7 +174,13 @@ fn number_at(field: Option<&Field>, row: usize) -> Option<f64> {
 /// of the panel describe that column. A person can choose another column with
 /// a key, and `chosen` then names it. That column gives the order, and the
 /// settings of the panel stay with the column of the dashboard. A `chosen`
-/// header that no column shows has no effect.
+/// header that no column shows has no effect. Each column that `colored`
+/// names takes the thresholds of the panel too. It takes none of the other
+/// settings of the panel (ADR 0195 in `docs/contributor/adr`).
+///
+/// The value `reversed = true` puts the rows in the reverse order of the
+/// column, and the arrow of the header points the other way. A reversed order
+/// lifts no row. ADR 0202 in `docs/contributor/adr` records the rule.
 ///
 /// A column that gives the order and states `lift_by` then lifts its busy
 /// rows. [`lift_column`] finds the column that lifts, and [`Lift::apply`]
@@ -203,6 +209,8 @@ pub(crate) fn rank(
     chosen: Option<&str>,
     place: RowPlace,
     lift: &Lift,
+    reversed: bool,
+    colored: &[String],
     options: &PanelOptions<'_>,
     theme: &Theme,
     limit: usize,
@@ -234,8 +242,13 @@ pub(crate) fn rank(
     }
     // `sort_by` is a stable sort. Two rows that hold the same value therefore
     // keep the order of the data, and a list that refreshes stays calm.
-    places.sort_by(|a, b| compare(&a.0, &b.0));
-    if let Some(by) = key.and_then(|k| lift_column(&headers, &lookup, k)) {
+    places.sort_by(|a, b| compare_in(&a.0, &b.0, reversed));
+    // A reversed order lifts no row, as in btop (ADR 0202 in
+    // docs/contributor/adr).
+    if let Some(by) = key
+        .filter(|_| !reversed)
+        .and_then(|k| lift_column(&headers, &lookup, k))
+    {
         lift.apply(&mut places, |(_, frame, row)| {
             number_at(lookup[*frame][by], *row)
         });
@@ -256,6 +269,16 @@ pub(crate) fn rank(
         bits: options.bits,
         ..PanelOptions::default()
     };
+    // A column that the field `threshold_columns` names takes the thresholds
+    // of the panel too. It takes none of the other settings of the column of
+    // the dashboard (ADR 0195 in docs/contributor/adr).
+    let colored_options = PanelOptions {
+        scale: options.scale,
+        short: options.short,
+        bits: options.bits,
+        thresholds: options.thresholds,
+        ..PanelOptions::default()
+    };
     let columns = headers
         .into_iter()
         .enumerate()
@@ -266,6 +289,8 @@ pub(crate) fn rank(
             // where they are. ADR 0188 in docs/contributor/adr records why.
             let settings = if home == Some(column) {
                 options
+            } else if colored.contains(&header.text) {
+                &colored_options
             } else {
                 &plain_options
             };
@@ -298,7 +323,8 @@ pub(crate) fn rank(
                     .map_or(1, |field| weight_of(&field.config)),
                 sorted: key == Some(column),
                 sortable: true,
-                largest_first: header.largest_first,
+                // The arrow of a reversed order points the other way.
+                largest_first: header.largest_first != (reversed && key == Some(column)),
             }
         })
         .collect();
@@ -938,6 +964,8 @@ mod tests {
             None,
             RowPlace::Follow,
             &Lift::default(),
+            false,
+            &[],
             &PanelOptions::default(),
             &theme,
             3,
@@ -1591,3 +1619,7 @@ mod tests {
 #[cfg(test)]
 #[path = "lift_tests.rs"]
 mod lift_tests;
+
+#[cfg(test)]
+#[path = "reverse_tests.rs"]
+mod reverse_tests;

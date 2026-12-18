@@ -746,3 +746,59 @@ async fn the_view_gives_the_field_lift_of_the_panel_to_the_top_panel() {
         "No share now is above the low limit 60, so the plain lazy order stays."
     );
 }
+
+/// Draws one top panel in the lazy order over the processes of testdata at
+/// [`LIFT_MOMENT`], with one threshold of 0 and the extra line `field`.
+/// Returns the count of the cells of the row of the process `indexer` that
+/// take the colour of the threshold. Each number of a column that takes the
+/// thresholds of the panel reaches that threshold.
+async fn critical_cells_of_indexer(field: &str) -> usize {
+    let file = format!(
+        r#"
+title = "one panel"
+
+[[panel]]
+title = "processes"
+kind = "top"
+sort = "lazy"
+{field}
+grid = {{ x = 0, y = 0, w = 24, h = 10 }}
+
+[[panel.threshold]]
+value = 0.0
+color = "critical"
+"#
+    );
+    let dashboard = Dashboard::from_toml(&file).expect("The test dashboard must be correct.");
+    let mut snapshot = Snapshot::loading(1, TimeRange::default());
+    snapshot.panels[0] = PanelState::Ready(Arc::new(process_list_at(LIFT_MOMENT).await));
+    let area = Rect::new(0, 0, 58, 8);
+    let mut buf = Buffer::empty(area);
+    DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
+    let critical = thunderbox_dashboard::widgets::Theme::default().critical;
+    let y = (0..area.height)
+        .find(|y| {
+            let line: String = (0..area.width).map(|x| buf[(x, *y)].symbol()).collect();
+            line.contains("indexer")
+        })
+        .expect("The panel must show the process indexer.");
+    (0..area.width)
+        .filter(|x| buf[(*x, y)].symbol() != " " && buf[(*x, y)].fg == critical)
+        .count()
+}
+
+/// The field `threshold_columns` gives the thresholds of the panel to the
+/// column `cpu` too (ADR 0195 in docs/contributor/adr).
+#[tokio::test]
+async fn the_view_gives_the_threshold_columns_of_the_panel_to_the_top_panel() {
+    let lazy_alone = critical_cells_of_indexer("").await;
+    let with_cpu = critical_cells_of_indexer(r#"threshold_columns = ["cpu"]"#).await;
+    assert!(
+        lazy_alone > 0,
+        "The thresholds colour the column lazy of the field sort."
+    );
+    assert!(
+        with_cpu > lazy_alone,
+        "The field gives the colour to the column cpu too: {with_cpu} cells against {lazy_alone}."
+    );
+}
