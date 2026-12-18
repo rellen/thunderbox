@@ -8,8 +8,15 @@ use std::collections::{HashMap, HashSet};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, Users};
+use sysinfo::Users;
+#[cfg(not(target_os = "macos"))]
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use thunderbox_core::{Field, FieldConfig, Frame, Timestamp, Values};
+
+#[cfg(target_os = "macos")]
+use crate::macos_procs::{MacCalls, timebase};
+#[cfg(target_os = "macos")]
+use crate::process_table::ProcessTable;
 
 /// The text of the query that returns the processes of this machine.
 pub const PROCESSES: &str = "processes";
@@ -206,7 +213,66 @@ impl UserNames {
     }
 }
 
-/// The reader that takes one sample of the processes of this machine.
+/// One process as the reader of this system gives it, before the table of the
+/// users names its user.
+struct ReadRow {
+    /// The number of the process.
+    pid: u32,
+    /// The short name of the program that the process runs.
+    name: String,
+    /// The number of the user who owns the process, when the system gives one.
+    uid: Option<u32>,
+    /// The share of the processor since the sample before, in percent.
+    cpu: f64,
+    /// The CPU time since the start of the process, in milliseconds.
+    cpu_time: u64,
+    /// The memory that the process holds in physical memory, in bytes.
+    memory: f64,
+}
+
+/// The reader of the processes of macOS.
+///
+/// The reader calls the kernel of macOS through the module `macos_procs`. One
+/// sample makes one call for the list and one call for the numbers of each
+/// process. The crate `sysinfo` 0.38.4 made five calls for each process.
+/// ADR 0197 in `docs/contributor/adr` records the decision.
+#[cfg(target_os = "macos")]
+struct Reader {
+    /// The numbers of the sample before.
+    table: ProcessTable,
+    /// The moment that the table measures each sample from.
+    origin: Instant,
+}
+
+#[cfg(target_os = "macos")]
+impl Reader {
+    /// Returns a reader that has taken no sample.
+    fn new() -> Self {
+        Self {
+            table: ProcessTable::new(timebase()),
+            origin: Instant::now(),
+        }
+    }
+
+    /// Reads every process of the machine.
+    fn read(&mut self) -> Vec<ReadRow> {
+        let at = u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        self.table
+            .read(&mut MacCalls, at)
+            .into_iter()
+            .map(|row| ReadRow {
+                pid: row.pid,
+                name: row.name,
+                uid: Some(row.uid),
+                cpu: row.cpu,
+                cpu_time: row.cpu_time,
+                memory: row.memory as f64,
+            })
+            .collect()
+    }
+}
+
+/// The reader of the processes of a system that is not macOS.
 ///
 /// The reader holds a `System` of its own, and it shares no `System` with the
 /// signal `cpu`. The `sysinfo` crate measures the share of a process against
@@ -214,8 +280,62 @@ impl UserNames {
 /// processes therefore reads the time of the processor again. A shared
 /// `System` would then measure the signal `cpu` over a shorter period than the
 /// time between two of its own samples.
-pub struct ProcessSampler {
+#[cfg(not(target_os = "macos"))]
+struct Reader {
     system: System,
+}
+
+#[cfg(not(target_os = "macos"))]
+impl Reader {
+    /// Returns a reader that has taken no sample.
+    fn new() -> Self {
+        Self {
+            system: System::new(),
+        }
+    }
+
+    /// Reads every process of the machine.
+    fn read(&mut self) -> Vec<ReadRow> {
+        // The reader asks for no task. A task is a thread of a process, and
+        // `sysinfo` otherwise lists each thread as a process of its own. A
+        // thread of the kernel stays in the list, because the kernel runs it as
+        // a process of its own.
+        self.system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing()
+                // The share of the processor and the CPU time of the process
+                // both need this kind of refresh.
+                .with_cpu()
+                .with_memory()
+                // The number of the user does not change for a process, so
+                // `sysinfo` reads it one time for each process.
+                .with_user(UpdateKind::OnlyIfNotSet)
+                .without_tasks(),
+        );
+        self.system
+            .processes()
+            .values()
+            .map(|process| ReadRow {
+                pid: process.pid().as_u32(),
+                name: process.name().to_string_lossy().into_owned(),
+                uid: process.user_id().and_then(uid_number),
+                cpu: f64::from(process.cpu_usage()),
+                cpu_time: process.accumulated_cpu_time(),
+                memory: process.memory() as f64,
+            })
+            .collect()
+    }
+}
+
+/// The reader that takes one sample of the processes of this machine.
+///
+/// On macOS the reader calls the kernel itself. On every other system it reads
+/// the processes through the crate `sysinfo`. The compiler makes the choice, and
+/// ADR 0197 in `docs/contributor/adr` records it.
+pub struct ProcessSampler {
+    /// The reader of this system.
+    reader: Reader,
     /// The names of the users of the processes.
     users: UserNames,
     /// The list of the last sample.
@@ -262,7 +382,7 @@ impl ProcessSampler {
     /// Returns a reader that takes the names of the users from `users`.
     fn with_users(users: UserNames) -> Self {
         Self {
-            system: System::new(),
+            reader: Reader::new(),
             users,
             list: ProcessList::default(),
             last: None,
@@ -276,9 +396,8 @@ impl ProcessSampler {
     /// Two panels can show the processes, and both panels ask in one refresh.
     /// The gap stops the second query from a second sample.
     ///
-    /// The first sample reports a share of 0 for every process. The `sysinfo`
-    /// crate needs two samples before it can report a share, as it does for the
-    /// signal `cpu`.
+    /// The first sample reports a share of 0 for every process. A share needs
+    /// two samples, as it does for the signal `cpu`.
     ///
     /// The method returns `true` when it took a sample.
     pub fn sample_if_due(&mut self, now: Timestamp, gap: Duration) -> bool {
@@ -300,43 +419,24 @@ impl ProcessSampler {
             let _ = started.send(());
             std::thread::sleep(*pause);
         }
-        // The reader asks for no task. A task is a thread of a process, and
-        // `sysinfo` otherwise lists each thread as a process of its own. A
-        // thread of the kernel stays in the list, because the kernel runs it as
-        // a process of its own.
-        self.system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing()
-                // The share of the processor and the CPU time of the process
-                // both need this kind of refresh.
-                .with_cpu()
-                .with_memory()
-                // The number of the user does not change for a process, so
-                // `sysinfo` reads it one time for each process.
-                .with_user(UpdateKind::OnlyIfNotSet)
-                .without_tasks(),
-        );
-        let processes: Vec<&sysinfo::Process> = self.system.processes().values().collect();
-        let uids: Vec<Option<u32>> = processes
-            .iter()
-            .map(|process| process.user_id().and_then(uid_number))
-            .collect();
+        let read = self.reader.read();
+        let uids: Vec<Option<u32>> = read.iter().map(|row| row.uid).collect();
         let users = self.users.resolve(&uids);
-        let mut rows: Vec<ProcessRow> = processes
-            .iter()
+        let mut rows: Vec<ProcessRow> = read
+            .into_iter()
             .zip(users)
-            .map(|(process, user)| ProcessRow {
-                pid: process.pid().as_u32(),
+            .map(|(row, user)| ProcessRow {
+                pid: row.pid,
                 user,
-                name: process.name().to_string_lossy().into_owned(),
-                cpu: f64::from(process.cpu_usage()),
-                cpu_time: process.accumulated_cpu_time(),
-                memory: process.memory() as f64,
+                name: row.name,
+                cpu: row.cpu,
+                cpu_time: row.cpu_time,
+                memory: row.memory,
             })
             .collect();
-        // The map of `sysinfo` holds no order. A panel keeps the order of the
-        // data for two rows that hold the same number. An order that changed
+        // The map of `sysinfo` holds no order, and the list of macOS holds the
+        // newest process first. A panel keeps the order of the data for two
+        // rows that hold the same number. An order that changed
         // on each sample would move those rows on each refresh.
         rows.sort_by_key(|row| row.pid);
         self.list = ProcessList {
@@ -1000,6 +1100,30 @@ mod tests {
                 .as_deref()
                 .is_some_and(|t| t.chars().all(|c| c.is_ascii_digit()))),
             "{texts:?}"
+        );
+    }
+
+    /// On macOS the list of the kernel gives the number of the user of each
+    /// process, also of a process of another user. ADR 0197 in
+    /// `docs/contributor/adr` records the rule.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_each_process_shows_the_number_of_its_user() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut sampler = ProcessSampler::with_users(UserNames::new(
+            counted_reader(HashMap::new(), &count),
+            counted_lookup(HashMap::new(), &asked),
+        ));
+        sampler.sample_if_due(1_000, GAP);
+        let Values::Str(texts) = &sampler.frame(0, 2_000).fields[2].values else {
+            panic!("The column user must hold text.");
+        };
+        assert!(
+            texts.iter().all(|t| t
+                .as_deref()
+                .is_some_and(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()))),
+            "The double names no user, so each text must be a number. {texts:?}"
         );
     }
 

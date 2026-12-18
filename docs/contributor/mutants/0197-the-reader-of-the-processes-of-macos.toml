@@ -1,0 +1,167 @@
+# The mutants of ADR 0197 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0197-the-reader-of-the-processes-of-macos.toml
+#
+# Each rule and each test of the record lives in the crate
+# `thunderbox-source-sysinfo`, so the file runs the tests of that crate alone.
+# The mutants of `macos_procs.rs` and of `usage.rs` need macOS, because only
+# macOS compiles that code.
+
+command = "cargo nextest run -p thunderbox-source-sysinfo"
+
+[[mutant]]
+rule = "the ticks take the numerator of the timebase"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "u128::from(ticks) * u128::from(self.numer) / "
+replace = "u128::from(ticks) / "
+
+[[mutant]]
+rule = "a denominator of 0 counts as 1"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "u128::from(self.denom.max(1))"
+replace = "u128::from(self.denom)"
+
+[[mutant]]
+rule = "a count of nanoseconds above the largest number gives the largest number"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "u64::try_from(nanos).unwrap_or(u64::MAX)"
+replace = "u64::try_from(nanos).unwrap_or(0)"
+
+[[mutant]]
+rule = "one core for the whole time is a share of 100"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "used as f64 * 100.0 / elapsed as f64"
+replace = "used as f64 / elapsed as f64"
+
+[[mutant]]
+rule = "a time of the clock of 0 gives a share of 0"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "    if elapsed == 0 {\n        return 0.0;\n    }\n"
+replace = ""
+
+[[mutant]]
+rule = "a path that ends with a slash gives no name"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "(!name.is_empty()).then("
+replace = "true.then("
+
+[[mutant]]
+rule = "the path of exec follows the count of the arguments"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "const ARGC_BYTES: usize = 4;"
+replace = "const ARGC_BYTES: usize = 0;"
+
+[[mutant]]
+rule = "a zero byte ends the path of exec"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = ".position(|byte| *byte == 0)"
+replace = ".position(|byte| *byte == 255)"
+
+[[mutant]]
+rule = "a zombie gives no row"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "            if process.zombie {\n                continue;\n            }\n"
+replace = ""
+
+[[mutant]]
+rule = "a new moment of the start is a new process"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = ".filter(|old| old.start == process.start && old.comm == process.comm)"
+replace = ".filter(|old| old.comm == process.comm)"
+
+[[mutant]]
+rule = "a new short name of the kernel gives the name again"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = ".filter(|old| old.start == process.start && old.comm == process.comm)"
+replace = ".filter(|old| old.start == process.start)"
+
+[[mutant]]
+rule = "the share is the difference of the ticks of two reads"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "share(self.timebase.nanos(new.saturating_sub(old)), elapsed)"
+replace = "share(self.timebase.nanos(new), elapsed)"
+
+[[mutant]]
+rule = "the table keeps the name of a known process"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "                Some(old) => old.name,"
+replace = "                Some(_) => name_of(calls, &process),"
+
+[[mutant]]
+rule = "the name takes the path of exec before the path of the file"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "        .exec_name(process.pid)\n        .or_else(|| calls.path_name(process.pid))"
+replace = "        .path_name(process.pid)\n        .or_else(|| calls.exec_name(process.pid))"
+
+[[mutant]]
+rule = "the name takes the short name of the kernel when both calls fail"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = ".unwrap_or_else(|| process.comm.clone())"
+replace = ".unwrap_or_default()"
+
+[[mutant]]
+rule = "the CPU time is in milliseconds"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "self.timebase.nanos(ticks) / 1_000_000"
+replace = "self.timebase.nanos(ticks) / 1_000"
+
+[[mutant]]
+rule = "the memory is the resident memory of the kernel"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "memory: task.map_or(0, |task| task.resident),"
+replace = "memory: 0,"
+
+[[mutant]]
+rule = "a list that fails keeps the read before"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "        let Some(list) = calls.list() else {\n            return Vec::new();\n        };"
+replace = "        let list = calls.list().unwrap_or_default();"
+
+[[mutant]]
+rule = "a process that leaves the list is forgotten"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "        self.known = known;"
+replace = "        self.known.extend(known);"
+
+[[mutant]]
+rule = "the kernel marks a zombie with the state SZOMB"
+file = "crates/thunderbox-source-sysinfo/src/macos_procs.rs"
+find = "        zombie: entry.kp_proc.p_stat == SZOMB,"
+replace = "        zombie: false,"
+
+[[mutant]]
+rule = "the processor time holds the user time and the system time"
+file = "crates/thunderbox-source-sysinfo/src/macos_procs.rs"
+find = "ticks: info.pti_total_user.saturating_add(info.pti_total_system),"
+replace = "ticks: info.pti_total_user,"
+
+[[mutant]]
+rule = "a call that writes less than the whole structure gives no numbers"
+file = "crates/thunderbox-source-sysinfo/src/macos_procs.rs"
+find = "    if written != size {\n        return None;\n    }\n    // SAFETY: `info` holds zeros"
+replace = "    // SAFETY: `info` holds zeros"
+
+[[mutant]]
+rule = "the user of a row is the real user of the list"
+file = "crates/thunderbox-source-sysinfo/src/macos_procs.rs"
+find = "        uid: entry.kp_eproc.e_pcred.p_ruid,"
+replace = "        uid: 0,"
+
+[[mutant]]
+rule = "the reader of macOS gives the number of the user of each process"
+file = "crates/thunderbox-source-sysinfo/src/process.rs"
+find = "                uid: Some(row.uid),"
+replace = "                uid: None,"
+
+[[mutant]]
+rule = "the share of the program takes the timebase"
+file = "crates/thunderbox-source-sysinfo/src/usage.rs"
+find = "let used = self.timebase.nanos(task.ticks.saturating_sub(ticks));"
+replace = "let used = task.ticks.saturating_sub(ticks);"
+
+[[mutant]]
+rule = "the memory of the program is its resident memory"
+file = "crates/thunderbox-source-sysinfo/src/usage.rs"
+find = "        (task.resident as f64, cpu)"
+replace = "        (0.0, cpu)"

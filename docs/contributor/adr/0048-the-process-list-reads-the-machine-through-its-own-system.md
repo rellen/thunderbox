@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. On macOS, [ADR 0197](0197-on-macos-the-process-list-reads-the-kernel-with-its-own-code.md) replaces the `System` of the list with calls to the kernel. That reader also shares nothing with the signal `cpu`. |
 | Recorded | 2026-11-20 |
 | Source | `docs/ARCHITECTURE.md` section 12 |
 | Code | `crates/thunderbox-source-sysinfo/src/process.rs`, `crates/thunderbox-source-sysinfo/src/lib.rs` |

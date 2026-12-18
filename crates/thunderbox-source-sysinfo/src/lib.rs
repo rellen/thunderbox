@@ -177,14 +177,23 @@
 //!
 //! This crate keeps no list of processes from the past. A window that does not
 //! hold the moment of the last sample therefore returns the six columns and no
-//! row. The first sample reports a share of 0 for each process, because the
-//! `sysinfo` crate needs two samples before it can report a share.
+//! row. The first sample reports a share of 0 for each process, because a
+//! share needs two samples.
+//!
+//! On macOS this crate reads the list with its own calls to the kernel: one
+//! call for the list, and one call for the numbers of each process. Every other
+//! system reads the list through the crate `sysinfo`. On macOS the column
+//! `user` holds the user of each process, also of a process of another user.
+//! The kernel gives no numbers of a process of another user when the program
+//! runs with no root rights. Such a row holds 0 in the columns `cpu`,
+//! `cputime`, and `MemB`. ADR 0197 in `docs/contributor/adr` records the reader.
 //!
 //! The option `processes` states when the list takes its samples, with the same
 //! two modes. The default is `2s`. A thread then takes a list at each interval,
 //! after the first query of `processes`, and a query reads the last list. One
-//! list of about 1,000 processes took 13.6 ms on one machine, and no query
-//! waits for that read. The share of a process covers one interval. The first
+//! list of about 1,000 processes took 13.6 ms through the crate `sysinfo` on
+//! one machine, and no query waits for that read. The reader of macOS takes about
+//! a tenth of that time. The share of a process covers one interval. The first
 //! answer holds no row, because the thread has taken no list yet. In the mode
 //! `query`, the query of `processes` takes the list, at most one each 250 ms.
 //! The share then covers the time since the query before. ADR 0171 in
@@ -203,8 +212,9 @@
 //! process of the caller alone, and it never lists the processes of the machine.
 //! ADR 0122 in `docs/contributor/adr` records the rule.
 
-// ADR 0148 allows `unsafe` code in the module `macos_vm` alone. Each block there
-// needs a `SAFETY` comment.
+// ADR 0148 allows `unsafe` code in the module `macos_vm`, and ADR 0197 allows it
+// in the module `macos_procs`. No other module of the product code holds it.
+// Each block needs a `SAFETY` comment.
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 mod collect;
@@ -214,9 +224,15 @@ mod history;
 mod keeper;
 mod kernel;
 #[cfg(target_os = "macos")]
+mod macos_procs;
+#[cfg(target_os = "macos")]
 mod macos_vm;
 mod memory;
 mod process;
+// Only macOS reads the processes through the table in product code. The tests
+// run its rules on every system.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod process_table;
 mod sample;
 mod stack;
 mod temperature;

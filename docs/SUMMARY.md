@@ -282,6 +282,7 @@
   - [ADR 0193: One script of the project tells where the program spends its processor time](contributor/adr/0193-one-script-of-the-project-tells-where-the-program-spends-its-processor-time.md)
   - [ADR 0194: The mouse and the keys of the page move the rows of a table panel or a top panel](contributor/adr/0194-the-mouse-and-the-keys-of-the-page-move-the-rows-of-a-table-panel-or-a-top-panel.md)
   - [ADR 0196: The loop reads the size of the terminal one time and takes each later size from a resize event](contributor/adr/0196-the-loop-reads-the-size-of-the-terminal-one-time-and-takes-each-later-size-from-a-resize-event.md)
+  - [ADR 0197: On macOS the process list reads the kernel with its own code](contributor/adr/0197-on-macos-the-process-list-reads-the-kernel-with-its-own-code.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)
