@@ -4176,6 +4176,14 @@ mod tests {
             "The help of floc must state that its dashboard reads this machine. {floc}"
         );
         assert!(
+            floc.contains("The program shows the\n            state of this machine when a person names no file."),
+            "The argument FILE of floc must name the state of this machine. {floc}"
+        );
+        assert!(
+            thunderbox.contains("The program shows the\n            dashboard inside it when a person names no file."),
+            "The argument FILE of thunderbox must name its own dashboard. {thunderbox}"
+        );
+        assert!(
             !floc.contains("thunderbox [OPTION]"),
             "The usage of floc must not name thunderbox. {floc}"
         );
