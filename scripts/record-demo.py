@@ -17,6 +17,8 @@ own list of keys. The scenes are these:
 
     app             The program floc, over the layout of the dashboard that it
                     holds, with the data source testdata.
+    built_in        The program thunderbox with no file. It shows the dashboard
+                    inside it, which reads the data source testdata alone.
     panel_embed     The example that draws one panel.
     full_embed      The example that holds a whole dashboard.
     stack_none      Two charts in one column, under no rule.
@@ -1770,6 +1772,28 @@ SCENES = {
     # of the keys - and + of ADR 0190, 28 more lines since the mouse and the
     # keys of the page of ADR 0194, 2 more lines since the lift of ADR 0195,
     # and 3 more lines since the key i of ADR 0202.
+    # The program thunderbox with no file shows the dashboard inside it,
+    # crates/thunderbox/src/thunderbox.toml, which reads the data source
+    # testdata alone. The guard of the pictures therefore accepts the scene.
+    # ADR 0203 in docs/contributor/adr records the dashboard.
+    "built_in": {
+        "program": "target/debug/thunderbox",
+        "cols": 100,
+        "rows": 30,
+        "steps": [
+            (1.5, ""),
+            (0.6, "\t"),  # Select the time series panel of sine and ramp.
+            (0.6, "\t"),  # Select the stat panel.
+            (0.6, "\t"),  # Select the gauge.
+            (0.6, "\t"),  # Select the bar gauge.
+            (0.6, "\t"),  # Select the top panel of the invented processes.
+            (0.6, "\t"),  # Select the grid panel.
+            (0.8, "\t"),  # Return to the first panel.
+            # Open the dialog that asks whether to stop the program.
+            (1.0, "q"),
+            (0.4, "y"),  # Press y in the dialog. The program stops.
+        ],
+    },
     "help": {
         "program": "target/debug/thunderbox",
         "args": ["--help"],
