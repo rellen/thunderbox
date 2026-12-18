@@ -123,15 +123,22 @@ compare two refreshes.
   - the panel holds 2 to 4 series;
   - the width inside the border is 12 cells or more for each series;
   - that width is 3 times the height inside the border, or more.
-- One empty cell stands between two meters side by side.
-- The panel puts the meters one above the other in every other condition. Each
-  meter takes an equal share of the height.
-- A panel can hold more series than rows. It then draws one meter on each row
-  except the last row. The last row holds a note that counts the series that
-  the panel drops.
-- A panel of one row inside the border holds one meter and the short form of the
-  note. The note stands at the right end of the row. A row that is too narrow
-  holds the note alone.
+- Meters side by side follow these rules:
+  - Each meter takes an equal share of the width and the whole height inside
+    the border.
+  - One empty cell stands between two meters side by side.
+  - The panel draws every series, so it draws no note. A panel of 3 series
+    that is 42 cells wide and 3 cells high holds 1 row inside the border. It
+    draws 3 meters side by side in that row.
+- The panel stacks the meters in every other condition. It then puts each
+  meter above the next meter. Stacked meters follow these rules:
+  - Each meter takes an equal share of the height.
+  - The panel can hold more series than rows. It then draws one meter on each
+    row except the last row. The last row holds a note that counts the series
+    that the panel drops.
+  - A panel of one row inside the border holds one meter and the short form of
+    the note. The note stands at the right end of the row. A row that is too
+    narrow holds the note alone.
 - The panel cuts a name that is too long. A full stop marks the cut.
 
 ## Fields that the panel reads
@@ -159,8 +166,8 @@ compare two refreshes.
 | `loading…` | The data source has not answered yet. |
 | the text of the error | The data source returned an error. |
 | `no data` | No series holds a finite number. |
-| `1 series does not fit.` or `N series do not fit.` | The panel holds more series than rows, and the sentence fits the width. |
-| `+N` | The panel holds more series than rows, and the sentence does not fit the width. |
+| `1 series does not fit.` or `N series do not fit.` | The panel stacks the meters, and it holds more series than rows. The panel holds 2 rows or more inside the border, and the sentence fits the width. |
+| `+N` | The panel stacks the meters, and it holds more series than rows. The panel holds 1 row inside the border, or the sentence does not fit the width. |
 
 ## The panel at a small size
 
