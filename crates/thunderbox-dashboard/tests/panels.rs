@@ -537,7 +537,11 @@ fn a_table_panel_and_a_top_panel_of_a_dashboard_give_the_columns_the_widths_that
 
 /// Returns the process list of the data source testdata for one moment.
 async fn process_list() -> Vec<Frame> {
-    let at = 1_000_000;
+    process_list_at(1_000_000).await
+}
+
+/// Returns the process list of the data source testdata at the moment `at`.
+async fn process_list_at(at: i64) -> Vec<Frame> {
     let request = QueryRequest::new(
         Query {
             source: "t".into(),
@@ -557,8 +561,8 @@ async fn process_list() -> Vec<Frame> {
 }
 
 /// A top panel that draws the process list of the data source testdata gives
-/// `pid` 6 cells, `cpu` 4 cells, `cputime` 9 cells, and `MemB` 5 cells. The
-/// columns `name` and `user` share the rest in the ratio 3 to 1.
+/// `pid` 6 cells, `cpu` 4 cells, `lazy` 5 cells, `cputime` 9 cells, and `MemB`
+/// 5 cells. The columns `name` and `user` share the rest in the ratio 3 to 1.
 #[tokio::test]
 async fn a_top_panel_gives_the_columns_of_the_process_list_the_widths_that_the_data_source_states()
 {
@@ -575,7 +579,7 @@ grid = { x = 0, y = 0, w = 24, h = 10 }
     let draw = |frames: Vec<Frame>| {
         let mut snapshot = Snapshot::loading(1, TimeRange::default());
         snapshot.panels[0] = PanelState::Ready(Arc::new(frames));
-        let area = Rect::new(0, 0, 52, 8);
+        let area = Rect::new(0, 0, 58, 8);
         let mut buf = Buffer::empty(area);
         DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
         text(&buf)
@@ -583,17 +587,19 @@ grid = { x = 0, y = 0, w = 24, h = 10 }
     let out = draw(frames.clone());
     let header: Vec<char> = out.lines().nth(1).unwrap_or_default().chars().collect();
     let at = |start: usize, count: usize| header[start..start + count].iter().collect::<String>();
-    // The 50 inner cells hold 6, 4, 9, and 5 cells and five gaps. The other 21
-    // cells divide in the ratio of the weights 3 and 1 of `name` and `user`,
-    // so `name` takes 16 cells and `user` takes 5 cells. The border stands in
-    // the cell 0. The header `cputime` stands at the right of its 9 cells, over
-    // the right end of each time (ADR 0181).
+    // The 56 inner cells hold 6, 4, 5, 9, and 5 cells and six gaps. The other
+    // 21 cells divide in the ratio of the weights 3 and 1 of `name` and
+    // `user`, so `name` takes 16 cells and `user` takes 5 cells. The border
+    // stands in the cell 0. The header `cputime` stands at the right of its 9
+    // cells, over the right end of each time (ADR 0181). The header `lazy`
+    // fills its 5 cells with the cell of the arrow (ADR 0195).
     assert_eq!(at(4, 3), "pid", "{out}");
     assert_eq!(at(8, 4), "name", "{out}");
     assert_eq!(at(25, 4), "user", "{out}");
     assert_eq!(at(32, 3), "cpu", "{out}");
-    assert_eq!(at(36, 9), "  cputime", "{out}");
-    assert_eq!(at(47, 4), "MemB", "{out}");
+    assert_eq!(at(36, 5), " lazy", "{out}");
+    assert_eq!(at(42, 9), "  cputime", "{out}");
+    assert_eq!(at(53, 4), "MemB", "{out}");
     // A list with other rows keeps every column at the same cells.
     let mut other = frames;
     let rows = other[0].len();
@@ -667,7 +673,7 @@ grid = { x = 0, y = 0, w = 24, h = 10 }
     snapshot.panels[0] = PanelState::Ready(Arc::new(process_list().await));
     let mut view = DashboardView::new();
     view.set_sort(0, Some("cputime"));
-    let area = Rect::new(0, 0, 52, 8);
+    let area = Rect::new(0, 0, 58, 8);
     let mut buf = Buffer::empty(area);
     view.render(&dashboard, &snapshot, area, &mut buf);
     let out = text(&buf);
@@ -675,13 +681,68 @@ grid = { x = 0, y = 0, w = 24, h = 10 }
     let at = |row: usize, start: usize, count: usize| -> String {
         lines[row][start..start + count].iter().collect()
     };
-    // The column `cputime` takes the cells 36 to 44, as in the test of the
+    // The column `cputime` takes the cells 42 to 50, as in the test of the
     // widths above. The arrow stands before a header at the right.
-    assert_eq!(at(1, 36, 9), " ▼cputime", "{out}");
+    assert_eq!(at(1, 42, 9), " ▼cputime", "{out}");
     // The process `database` holds more than 1000 hours, so it comes first.
     // The next process holds fewer hours, and its time takes the form
     // H:MM:SS. Each text ends at the last cell of the column.
-    assert_eq!(at(2, 36, 9), "    1027h", "{out}");
-    assert_eq!(at(3, 36, 9), "170:10:45", "{out}");
-    assert_eq!(at(4, 36, 9), " 43:15:50", "{out}");
+    assert_eq!(at(2, 42, 9), "    1027h", "{out}");
+    assert_eq!(at(3, 42, 9), "170:10:45", "{out}");
+    assert_eq!(at(4, 42, 9), " 43:15:50", "{out}");
+}
+
+/// The moment of the scene `lazy`. The first six rows of the lazy order are
+/// calm, so the processes `indexer` and `player` move up to the top.
+const LIFT_MOMENT: i64 = 1_767_931_052_000;
+
+/// Returns the names in the first two rows of a top panel in the lazy order.
+///
+/// The panel shows the processes of testdata at [`LIFT_MOMENT`]. Its
+/// dashboard holds the extra line `field`.
+async fn first_two_in_the_lazy_order(field: &str) -> (String, String) {
+    let file = format!(
+        r#"
+title = "one panel"
+
+[[panel]]
+title = "processes"
+kind = "top"
+sort = "lazy"
+{field}
+grid = {{ x = 0, y = 0, w = 24, h = 10 }}
+"#
+    );
+    let dashboard = Dashboard::from_toml(&file).expect("The test dashboard must be correct.");
+    let mut snapshot = Snapshot::loading(1, TimeRange::default());
+    snapshot.panels[0] = PanelState::Ready(Arc::new(process_list_at(LIFT_MOMENT).await));
+    let area = Rect::new(0, 0, 58, 8);
+    let mut buf = Buffer::empty(area);
+    DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
+    let out = text(&buf);
+    let name = |row: usize| -> String {
+        out.lines()
+            .nth(row)
+            .and_then(|line| line.split_whitespace().nth(2))
+            .unwrap_or_default()
+            .to_string()
+    };
+    (name(2), name(3))
+}
+
+/// The panel of a dashboard in the lazy order lifts the busy processes with
+/// the limits of btop. The field `lift` of the panel replaces those limits
+/// (ADR 0195 in docs/contributor/adr).
+#[tokio::test]
+async fn the_view_gives_the_field_lift_of_the_panel_to_the_top_panel() {
+    assert_eq!(
+        first_two_in_the_lazy_order("").await,
+        ("indexer".to_string(), "player".to_string()),
+        "The panel takes the limits of btop."
+    );
+    assert_eq!(
+        first_two_in_the_lazy_order("lift = { low = 60 }").await,
+        ("compiler".to_string(), "browser".to_string()),
+        "No share now is above the low limit 60, so the plain lazy order stays."
+    );
 }

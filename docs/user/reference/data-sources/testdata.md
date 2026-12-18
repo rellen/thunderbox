@@ -182,25 +182,26 @@ shape of the list of the data source `sysinfo`, so a top panel can draw it.
 | `name` | The name of the process. | text | none, weight 3 | none |
 | `user` | An invented name of the user who owns the process. | text | none | none, weight 1 |
 | `cpu` | A share of the processor that moves slowly. | numbers | `percent` | 4 cells |
+| `lazy` | The share of the processor over the life of the process. The column lifts its busy rows by the column `cpu`, as in the list of the data source `sysinfo`. | numbers | `percent` | 5 cells |
 | `cputime` | An invented CPU time that grows during the day. | numbers, in whole seconds | `duration` | 9 cells |
 | `MemB` | An amount of memory that moves slowly, in bytes. | numbers | `bytes`, in the short form | 5 cells |
 
 The list holds these processes, in this order:
 
-| `name` | `pid` | `user` | the largest share of the processor | the mean memory |
-|---|---|---|---|---|
-| `init` | `1` | `root` | 2 | 12 million bytes |
-| `shell` | `212` | `guest` | 4 | 6 million bytes |
-| `editor` | `423` | `build` | 25 | 180 million bytes |
-| `compiler` | `634` | `build` | 190 | 900 million bytes |
-| `browser` | `845` | `guest` | 60 | 2100 million bytes |
-| `database` | `1056` | `daemon` | 45 | 1400 million bytes |
-| `server` | `1267` | `web` | 35 | 350 million bytes |
-| `indexer` | `1478` | `daemon` | 80 | 260 million bytes |
-| `backup` | `1689` | `root` | 30 | 120 million bytes |
-| `logger` | `1900` | `daemon` | 6 | 40 million bytes |
-| `player` | `2111` | `guest` | 15 | 210 million bytes |
-| `terminal` | `2322` | `guest` | 8 | 90 million bytes |
+| `name` | `pid` | `user` | the largest share of the processor | the mean memory | the age at the start of the day |
+|---|---|---|---|---|---|
+| `init` | `1` | `root` | 2 | 12 million bytes | 30 days |
+| `shell` | `212` | `guest` | 4 | 6 million bytes | 1 day |
+| `editor` | `423` | `build` | 25 | 180 million bytes | 8 hours |
+| `compiler` | `634` | `build` | 190 | 900 million bytes | 2 days |
+| `browser` | `845` | `guest` | 60 | 2100 million bytes | 14 days |
+| `database` | `1056` | `daemon` | 45 | 1400 million bytes | 100 days |
+| `server` | `1267` | `web` | 35 | 350 million bytes | 10 days |
+| `indexer` | `1478` | `daemon` | 80 | 260 million bytes | 30 days |
+| `backup` | `1689` | `root` | 30 | 120 million bytes | 2 hours |
+| `logger` | `1900` | `daemon` | 6 | 40 million bytes | 30 days |
+| `player` | `2111` | `guest` | 15 | 210 million bytes | 10 minutes |
+| `terminal` | `2322` | `guest` | 8 | 90 million bytes | 2 minutes |
 
 - The names of the users come from a fixed list of five invented names. The
   list is `root`, `daemon`, `build`, `web`, and `guest`. The column shows no
@@ -214,6 +215,14 @@ The list holds these processes, in this order:
   it adds half of its largest share of the processor. The CPU time returns to
   its start at the end of the day of the invented machine. The process
   `database` shows more than 1000 hours, as in `1027h`.
+- The column `lazy` is the CPU time of the process over its age, in percent.
+  The age of each process grows with the day, as the CPU time does. The
+  process `compiler` holds about 90 percent over its life. The process
+  `indexer` is old, and it used little CPU time in its life, so it holds about
+  1 percent. Its share now reaches 80 percent, so the lift of the lazy order
+  moves it up to the top at some moments. The section
+  [Lift of the lazy order](../panels/top.md#lift-of-the-lazy-order) states the
+  rule.
 - The column `MemB` holds bytes in the short form, as in the list of the data
   source `sysinfo`. A panel writes the letter of the scale alone, as in `855Mi`.
   The column states no scale, so the panel chooses it.

@@ -167,7 +167,9 @@ Sort:
     After its last column, a table panel returns to the order of the data,
     and a top panel returns to its first column. The field sortable of a
     panel lists the columns that the keys select. The program keeps the
-    order until it stops, and it never writes the dashboard file.
+    order until it stops, and it never writes the dashboard file. The
+    column lazy of the processes also moves each busy process up to the
+    top of a top panel.
 
 Steps:
     The keys - and + move the width of the time range along these steps:

@@ -129,6 +129,10 @@ pub struct ReadProcess {
     pub cpu_time: u64,
     /// The memory that the process holds in physical memory, in bytes.
     pub memory: u64,
+    /// The moment when the process started, in microseconds since the start
+    /// of 1970. The list of the kernel gives it also for a process of another
+    /// user.
+    pub start: u64,
 }
 
 /// What a [`ProcessTable`] keeps of one process between two reads.
@@ -228,6 +232,7 @@ impl ProcessTable {
                 cpu,
                 cpu_time: ticks.map_or(0, |ticks| self.timebase.nanos(ticks) / 1_000_000),
                 memory: task.map_or(0, |task| task.resident),
+                start: process.start,
             });
             known.insert(
                 process.pid,
@@ -538,6 +543,7 @@ mod tests {
                 cpu: 0.0,
                 cpu_time: 0,
                 memory: 0,
+                start: 1,
             }]
         );
     }

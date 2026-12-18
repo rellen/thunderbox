@@ -1,0 +1,198 @@
+# The mutants of ADR 0195 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0195-the-lift-of-the-lazy-order.toml
+#
+# The file states no command, so the script runs `cargo nextest run --workspace`.
+
+[[mutant]]
+rule = "the first six rows set the target"
+file = "crates/thunderbox-core/src/lift.rs"
+find = "pub const LIFT_TOP_ROWS: usize = 6;"
+replace = "pub const LIFT_TOP_ROWS: usize = 5;"
+
+[[mutant]]
+rule = "the largest value starts at the low limit"
+file = "crates/thunderbox-core/src/lift.rs"
+find = "let mut largest = self.low;"
+replace = "let mut largest = 10.0;"
+
+[[mutant]]
+rule = "the target starts at the high limit"
+file = "crates/thunderbox-core/src/lift.rs"
+find = "let mut target = self.high;"
+replace = "let mut target = self.low;"
+
+[[mutant]]
+rule = "a busy top makes its largest value the target"
+file = "crates/thunderbox-core/src/lift.rs"
+find = "target = if largest > self.high {"
+replace = "target = if false {"
+
+[[mutant]]
+rule = "a calm top makes the low limit the target"
+file = "crates/thunderbox-core/src/lift.rs"
+find = "                } else {\n                    self.low\n                };"
+replace = "                } else {\n                    self.high\n                };"
+
+[[mutant]]
+rule = "a busy row at the offset stays at the top"
+file = "crates/thunderbox-core/src/lift.rs"
+find = "if index == offset && current > self.high {"
+replace = "if false && index == offset && current > self.high {"
+
+[[mutant]]
+rule = "a row that stays moves the offset down"
+file = "crates/thunderbox-core/src/lift.rs"
+find = "                offset += 1;"
+replace = "                offset += 0;"
+
+[[mutant]]
+rule = "a busy row moves up to the offset"
+file = "crates/thunderbox-core/src/lift.rs"
+find = "rows[offset..=index].rotate_right(1);"
+replace = "rows[offset..=index].rotate_left(1);"
+
+[[mutant]]
+rule = "the lift stops after the eleventh move"
+file = "crates/thunderbox-core/src/lift.rs"
+find = "if moves >= LIFT_MOVES {"
+replace = "if moves > LIFT_MOVES {"
+
+[[mutant]]
+rule = "a row with no value never moves"
+file = "crates/thunderbox-core/src/lift.rs"
+find = ".unwrap_or(f64::NEG_INFINITY)"
+replace = ".unwrap_or(f64::INFINITY)"
+
+[[mutant]]
+rule = "a value that is not finite counts as no value"
+file = "crates/thunderbox-core/src/lift.rs"
+find = "            value(row)\n                .filter(|v| v.is_finite())"
+replace = "            value(row)"
+
+[[mutant]]
+rule = "a negative limit is an error"
+file = "crates/thunderbox-core/src/lift.rs"
+find = "if !value.is_finite() || value < 0.0 {"
+replace = "if !value.is_finite() || value < -1.0 {"
+
+[[mutant]]
+rule = "a limit that is not finite is an error"
+file = "crates/thunderbox-core/src/lift.rs"
+find = "if !value.is_finite() || value < 0.0 {"
+replace = "if value < 0.0 {"
+
+[[mutant]]
+rule = "the field lift belongs to a top panel alone"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                if panel.kind != PanelKind::Top {\n                    return Err(Error::Dashboard(format!(\n                        \"panel {:?} states the field lift."
+replace = "                if false {\n                    return Err(Error::Dashboard(format!(\n                        \"panel {:?} states the field lift."
+
+[[mutant]]
+rule = "the reader checks the limits of the field lift"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "if let Err(text) = lift.check() {"
+replace = "if let Err(text) = Lift::default().check() {"
+
+[[mutant]]
+rule = "a top panel lifts the rows of a column that states lift_by"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "if let Some(by) = key.and_then(|k| lift_column(&headers, &lookup, k)) {"
+replace = "if let Some(by) = key.and_then(|_| None::<usize>) {"
+
+[[mutant]]
+rule = "the lift takes the limits of the panel"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "        lift.apply(&mut places,"
+replace = "        Lift::default().apply(&mut places,"
+
+[[mutant]]
+rule = "a column that names itself lifts no row"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = ".filter(|by| *by != key)"
+replace = ".filter(|_| true)"
+
+[[mutant]]
+rule = "the builder lift sets the limits"
+file = "crates/thunderbox-widgets/src/sheet_panel.rs"
+find = "                lift: limits,"
+replace = "                lift: Lift::default(),"
+
+[[mutant]]
+rule = "the field sort keeps the limits"
+file = "crates/thunderbox-widgets/src/sheet_panel.rs"
+find = "                sort: Some(column),\n                chosen,\n                lift,"
+replace = "                sort: Some(column),\n                chosen,\n                lift: Lift::default(),"
+
+[[mutant]]
+rule = "a key of the sort keeps the limits"
+file = "crates/thunderbox-widgets/src/sheet_panel.rs"
+find = "                chosen: Some(column),\n                lift,"
+replace = "                chosen: Some(column),\n                lift: Lift::default(),"
+
+[[mutant]]
+rule = "the view gives the field lift to the top panel"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "top = top.lift(lift);"
+replace = "let _ = lift;"
+
+[[mutant]]
+rule = "the column lazy names the column cpu in lift_by"
+file = "crates/thunderbox-source-sysinfo/src/process.rs"
+find = "                lift_by: Some(\"cpu\".to_string()),"
+replace = "                lift_by: None,"
+
+[[mutant]]
+rule = "the column lazy takes 5 cells"
+file = "crates/thunderbox-source-sysinfo/src/process.rs"
+find = "const LAZY_WIDTH: u16 = 5;"
+replace = "const LAZY_WIDTH: u16 = 4;"
+
+[[mutant]]
+rule = "the share over the life is in percent"
+file = "crates/thunderbox-source-sysinfo/src/process.rs"
+find = "cpu_time as f64 / 1_000.0 / age * 100.0"
+replace = "cpu_time as f64 / 1_000.0 / age"
+
+[[mutant]]
+rule = "a process younger than one second takes an age of one second"
+file = "crates/thunderbox-source-sysinfo/src/process.rs"
+find = "const MIN_AGE_SECONDS: f64 = 1.0;"
+replace = "const MIN_AGE_SECONDS: f64 = 0.001;"
+
+[[mutant]]
+rule = "the age reads the start of the process"
+file = "crates/thunderbox-source-sysinfo/src/process.rs"
+find = "lifetime_share(row.cpu_time, row.start, wall)"
+replace = "lifetime_share(row.cpu_time, 0, wall)"
+
+[[mutant]]
+rule = "the column lazy stands after the column cpu"
+file = "crates/thunderbox-source-sysinfo/src/process.rs"
+find = "                lazy,\n                cpu_time,"
+replace = "                cpu_time,\n                lazy,"
+
+[[mutant]]
+rule = "the invented column lazy names the column cpu in lift_by"
+file = "crates/thunderbox-source-testdata/src/lib.rs"
+find = "            lift_by: Some(\"cpu\".into()),"
+replace = "            lift_by: None,"
+
+[[mutant]]
+rule = "the invented share over the life is the CPU time over the age"
+file = "crates/thunderbox-source-testdata/src/lib.rs"
+find = "lazy.push(Some(used as f64 / lived * 100.0));"
+replace = "lazy.push(Some(used as f64 / lived * 10.0));"
+
+[[mutant]]
+rule = "the built-in dashboard sorts by the lazy order"
+file = "crates/thunderbox/src/default.toml"
+find = "sort = \"lazy\""
+replace = "sort = \"cpu\""
+
+[[mutant]]
+rule = "the macOS reader gives the start of the list of the kernel"
+file = "crates/thunderbox-source-sysinfo/src/process_table.rs"
+find = "                start: process.start,\n            });"
+replace = "                start: 0,\n            });"

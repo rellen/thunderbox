@@ -277,7 +277,7 @@ const PROCESSES: &str = "processes";
 
 /// The invented processes of the query `processes`.
 ///
-/// Each row holds five values:
+/// Each row holds six values:
 ///
 /// - the name of the process;
 /// - the name of the user who owns the process, an invented name that fits the
@@ -285,24 +285,32 @@ const PROCESSES: &str = "processes";
 /// - the largest share of the processor that the process reaches;
 /// - the memory that the process holds on average, in millions of bytes;
 /// - the CPU time that the process had used at the start of the day of the
-///   invented machine, in seconds.
+///   invented machine, in seconds;
+/// - the age of the process at the start of that day, in seconds.
 ///
 /// A share of 100 is one whole core, as the sysinfo data source reports it. The
-/// process `compiler` therefore reaches almost two cores.
-const PROCESS_TABLE: [(&str, &str, f64, f64, u64); 12] = [
-    ("init", "root", 2.0, 12.0, 41),
-    ("shell", "guest", 4.0, 6.0, 187),
-    ("editor", "build", 25.0, 180.0, 7_320),
-    ("compiler", "build", 190.0, 900.0, 154_800),
-    ("browser", "guest", 60.0, 2100.0, 612_345),
-    ("database", "daemon", 45.0, 1400.0, 3_700_000),
-    ("server", "web", 35.0, 350.0, 98_765),
-    ("indexer", "daemon", 80.0, 260.0, 21_600),
-    ("backup", "root", 30.0, 120.0, 2_459),
-    ("logger", "daemon", 6.0, 40.0, 3_599),
-    ("player", "guest", 15.0, 210.0, 59),
-    ("terminal", "guest", 8.0, 90.0, 12),
+/// process `compiler` therefore reaches almost two cores. The process
+/// `indexer` is old and used little CPU time in its life, so its share over
+/// the life is small. Its share now reaches 80, so the lift of the lazy order
+/// moves it up to the top at some moments (ADR 0195 in docs/contributor/adr).
+const PROCESS_TABLE: [(&str, &str, f64, f64, u64, u64); 12] = [
+    ("init", "root", 2.0, 12.0, 41, 2_592_000),
+    ("shell", "guest", 4.0, 6.0, 187, 86_400),
+    ("editor", "build", 25.0, 180.0, 7_320, 28_800),
+    ("compiler", "build", 190.0, 900.0, 154_800, 172_800),
+    ("browser", "guest", 60.0, 2100.0, 612_345, 1_209_600),
+    ("database", "daemon", 45.0, 1400.0, 3_700_000, 8_640_000),
+    ("server", "web", 35.0, 350.0, 98_765, 864_000),
+    ("indexer", "daemon", 80.0, 260.0, 21_600, 2_592_000),
+    ("backup", "root", 30.0, 120.0, 2_459, 7_200),
+    ("logger", "daemon", 6.0, 40.0, 3_599, 2_592_000),
+    ("player", "guest", 15.0, 210.0, 59, 600),
+    ("terminal", "guest", 8.0, 90.0, 12, 120),
 ];
+
+/// The width of the column `lazy`, in cells. It is the width of the list of
+/// the sysinfo data source (ADR 0195 in docs/contributor/adr).
+const LAZY_WIDTH: u16 = 5;
 
 /// The width of the column `cputime`, in cells. It is the width of the list of
 /// the sysinfo data source, and the unit `duration` writes its widest text in
@@ -544,17 +552,21 @@ impl TestData {
 
     /// Returns the list of invented processes at one moment.
     ///
-    /// The frame holds one row for each process. It holds the six columns of
+    /// The frame holds one row for each process. It holds the seven columns of
     /// the list of the sysinfo data source:
     ///
     /// - `pid` as an identifier;
     /// - `name` and `user` as text with the weights 3 and 1;
     /// - `cpu` as a share;
+    /// - `lazy` as the share over the life of the process, which the column
+    ///   `cpu` lifts;
     /// - `cputime` as whole seconds with the unit `duration`;
     /// - `MemB` in bytes, in the short form.
     ///
     /// The CPU time grows during the day with half of the peak share of the
-    /// process. It returns to its start at the end of the day. The rows come in the
+    /// process. It returns to its start at the end of the day. The age of the
+    /// process grows with the day in the same way. The share over the life is
+    /// the CPU time over the age. The rows come in the
     /// order of the number of each process, as the rows of that list do.
     ///
     /// Each value depends only on the seed and on `at`. The share of each
@@ -568,8 +580,9 @@ impl TestData {
         let mut cpu = Vec::with_capacity(count);
         let mut memory = Vec::with_capacity(count);
         let mut cpu_time = Vec::with_capacity(count);
+        let mut lazy = Vec::with_capacity(count);
         let day = at.rem_euclid(CPU_TIME_DAY_MS) as f64;
-        for (index, (name, user, peak, megabytes, base)) in PROCESS_TABLE.iter().enumerate() {
+        for (index, (name, user, peak, megabytes, base, age)) in PROCESS_TABLE.iter().enumerate() {
             pids.push(Some((1 + 211 * index) as f64));
             users.push(Some((*user).to_string()));
             names.push(Some((*name).to_string()));
@@ -582,7 +595,12 @@ impl TestData {
             // 100 is one core, so each millisecond adds `peak / 200` ms.
             // The column drops the part of a second, as the sysinfo list does.
             let grown = (day * peak / 200.0) as u64;
-            cpu_time.push(Some(((base * 1_000 + grown) / 1_000) as f64));
+            let used = base * 1_000 + grown;
+            cpu_time.push(Some((used / 1_000) as f64));
+            // The share over the life is the CPU time over the age, in
+            // percent, as the sysinfo list states it.
+            let lived = *age as f64 * 1_000.0 + day;
+            lazy.push(Some(used as f64 / lived * 100.0));
         }
         let text = |name: &str, values: Vec<Option<String>>| Field {
             name: name.into(),
@@ -601,6 +619,15 @@ impl TestData {
             unit: Some("percent".into()),
             min: Some(0.0),
             width: Some(4),
+            ..Default::default()
+        });
+        // The column names the column `cpu` in its field `lift_by`, as the
+        // sysinfo list does.
+        let lazy = Field::f64("lazy", lazy).with_config(FieldConfig {
+            unit: Some("percent".into()),
+            min: Some(0.0),
+            width: Some(LAZY_WIDTH),
+            lift_by: Some("cpu".into()),
             ..Default::default()
         });
         // The column holds bytes in the short form, as the list of the sysinfo
@@ -629,7 +656,7 @@ impl TestData {
         });
         Frame::named(
             PROCESSES,
-            vec![identifier, name, user, cpu, cpu_time, memory],
+            vec![identifier, name, user, cpu, lazy, cpu_time, memory],
         )
     }
 
@@ -1674,19 +1701,27 @@ mod tests {
     fn processes_returns_the_columns_of_the_sysinfo_list() {
         let frame = processes_at(&TestData::new(), 1_000_000);
         let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, vec!["pid", "name", "user", "cpu", "cputime", "MemB"]);
+        assert_eq!(
+            names,
+            vec!["pid", "name", "user", "cpu", "lazy", "cputime", "MemB"]
+        );
         assert_eq!(frame.len(), PROCESS_TABLE.len());
         assert!(frame.fields.iter().all(|f| f.len() == frame.len()));
         assert!(frame.time_field().is_none(), "A row describes a process.");
         assert_eq!(frame.fields[3].config.unit.as_deref(), Some("percent"));
-        assert_eq!(frame.fields[5].config.unit.as_deref(), Some("bytes"));
+        assert_eq!(frame.fields[4].config.unit.as_deref(), Some("percent"));
+        assert_eq!(frame.fields[4].config.lift_by.as_deref(), Some("cpu"));
+        assert_eq!(frame.fields[6].config.unit.as_deref(), Some("bytes"));
         assert_eq!(
-            frame.fields[5].config.short,
+            frame.fields[6].config.short,
             Some(true),
             "The column MemB takes the short form, so a panel writes `855Mi`."
         );
         let widths: Vec<Option<u16>> = frame.fields.iter().map(|f| f.config.width).collect();
-        assert_eq!(widths, vec![Some(6), None, None, Some(4), Some(9), Some(5)]);
+        assert_eq!(
+            widths,
+            vec![Some(6), None, None, Some(4), Some(5), Some(9), Some(5)]
+        );
         assert!(frame.fields[0].config.identifier);
         let pids = frame.fields[0]
             .values
@@ -1706,7 +1741,7 @@ mod tests {
         // each process then holds a part of a second before the drop.
         let at = |ms: i64| processes_at(&TestData::new(), 1_000_123 + ms);
         let seconds = |frame: &Frame| -> Vec<f64> {
-            let Values::F64(values) = &frame.fields[4].values else {
+            let Values::F64(values) = &frame.fields[5].values else {
                 panic!("The column cputime must hold numbers.");
             };
             values.iter().map(|v| v.expect("A number.")).collect()
@@ -1714,7 +1749,7 @@ mod tests {
         let early = seconds(&at(0));
         let late = seconds(&at(3_600_000));
         assert_ne!(early, late, "The CPU time must grow while the time passes.");
-        let column = &at(0).fields[4];
+        let column = &at(0).fields[5];
         assert_eq!(column.name, "cputime");
         assert_eq!(column.config.unit.as_deref(), Some("duration"));
         assert_eq!(column.config.width, Some(CPU_TIME_WIDTH));
@@ -1802,8 +1837,8 @@ mod tests {
         for at in (0..50).map(|i| i * 7_000) {
             let frame = processes_at(&TestData::new(), at);
             let cpu = frame.fields[3].values.as_f64().unwrap();
-            let memory = frame.fields[5].values.as_f64().unwrap();
-            for (index, (_, _, peak, megabytes, _)) in PROCESS_TABLE.iter().enumerate() {
+            let memory = frame.fields[6].values.as_f64().unwrap();
+            for (index, (_, _, peak, megabytes, _, _)) in PROCESS_TABLE.iter().enumerate() {
                 let share = cpu[index].unwrap();
                 assert!((0.0..=*peak).contains(&share), "{share} {peak}");
                 let bytes = memory[index].unwrap();
@@ -1813,6 +1848,57 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The share over the life is the CPU time over the age, in percent.
+    #[test]
+    fn processes_gives_each_row_its_share_over_the_life() {
+        let frame = processes_at(&TestData::new(), 1_000_123);
+        let Values::F64(lazy) = &frame.fields[4].values else {
+            panic!("The column lazy must hold numbers.");
+        };
+        // The process init used 41 s at the start of the day, and it adds
+        // 0.01 ms for each ms of the day. Its age is 30 days and the day.
+        let used = (41_000 + 1_000_123 / 100) as f64;
+        let lived = 2_592_000_000.0 + 1_000_123.0;
+        assert_eq!(lazy[0], Some(used / lived * 100.0));
+        assert!(
+            lazy.iter()
+                .all(|v| v.is_some_and(|share| (0.0..=200.0).contains(&share))),
+            "{lazy:?}"
+        );
+    }
+
+    /// Returns the names of the processes in the lazy order, with the lift of
+    /// btop, and in the plain order of the column `lazy`.
+    fn lazy_orders(frame: &Frame) -> (Vec<String>, Vec<String>) {
+        let Values::Str(names) = &frame.fields[1].values else {
+            panic!("The second column must hold the names.");
+        };
+        let cpu = frame.fields[3].values.as_f64().unwrap();
+        let lazy = frame.fields[4].values.as_f64().unwrap();
+        let mut rows: Vec<(f64, f64, String)> = (0..frame.len())
+            .map(|i| (lazy[i].unwrap(), cpu[i].unwrap(), names[i].clone().unwrap()))
+            .collect();
+        rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let plain: Vec<String> = rows.iter().map(|row| row.2.clone()).collect();
+        thunderbox_core::Lift::default().apply(&mut rows, |row| Some(row.1));
+        (rows.into_iter().map(|row| row.2).collect(), plain)
+    }
+
+    /// A scene of the built-in processes panel must show the lift at some
+    /// moments, and the plain lazy order at other moments.
+    #[test]
+    fn the_lift_moves_a_row_at_some_moments_of_one_minute() {
+        let src = TestData::new();
+        let moved = (0..60)
+            .map(|second| lazy_orders(&processes_at(&src, 1_000_000 + second * 1_000)))
+            .filter(|(lifted, plain)| lifted != plain)
+            .count();
+        assert!(
+            (1..60).contains(&moved),
+            "The lift must move a row at some seconds and not at all. {moved}"
+        );
     }
 
     /// The scene of the program records about seventeen seconds. A list whose

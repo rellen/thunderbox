@@ -517,12 +517,12 @@ fn the_panel_of_the_processes_holds_the_third_row_alone() {
     );
 }
 
-/// The panel `processes` shows all six columns on the screen of the `app`
+/// The panel `processes` shows all seven columns on the screen of the `app`
 /// scene, over the data source testdata. The panel holds all 24 columns of the
-/// grid. The columns `pid`, `cpu`, `cputime`, and `MemB` take a fixed width, and
-/// the columns `name` and `user` share the rest.
+/// grid. The columns `pid`, `cpu`, `lazy`, `cputime`, and `MemB` take a fixed
+/// width, and the columns `name` and `user` share the rest.
 #[tokio::test]
-async fn the_panel_of_the_processes_shows_its_six_columns_on_a_terminal_of_110_by_32_cells() {
+async fn the_panel_of_the_processes_shows_its_seven_columns_on_a_terminal_of_110_by_32_cells() {
     let lines = draw_with_cores(8).await;
     let dump = lines.join("\n");
     let title = lines
@@ -538,7 +538,7 @@ async fn the_panel_of_the_processes_shows_its_six_columns_on_a_terminal_of_110_b
         .expect("The title must stand in the row.");
     let header: String = lines[title + 1].chars().skip(start).collect();
     let mut at = 0;
-    for column in ["pid", "name", "user", "cpu", "cputime", "MemB"] {
+    for column in ["pid", "name", "user", "cpu", "lazy", "cputime", "MemB"] {
         let found = header[at..]
             .find(column)
             .unwrap_or_else(|| panic!("The header must show {column} in order. {dump}"));
@@ -558,7 +558,7 @@ async fn the_panel_of_the_processes_shows_its_six_columns_on_a_terminal_of_110_b
 
 /// The panel `processes` gives the column `name` about three times the width
 /// of the column `user`. The data source states the weights 3 and 1, and the
-/// columns `pid`, `cpu`, `cputime`, and `MemB` keep their fixed widths.
+/// columns `pid`, `cpu`, `lazy`, `cputime`, and `MemB` keep their fixed widths.
 #[tokio::test]
 async fn the_panel_of_the_processes_gives_name_about_three_times_the_width_of_user() {
     let lines = draw_with_cores(8).await;
@@ -587,6 +587,22 @@ async fn the_panel_of_the_processes_gives_name_about_three_times_the_width_of_us
         "The width of name is {name_width} and the width of user is {user_width}. {lines:?}"
     );
     assert!(user_width >= 4, "The column user must stay readable.");
+}
+
+/// The panel `processes` puts its rows in the lazy order of btop. It states no
+/// field `lift`, so it takes the limits of btop. ADR 0195 in
+/// `docs/contributor/adr` records the decision.
+#[test]
+fn the_panel_of_the_processes_takes_the_lazy_order_with_the_limits_of_btop() {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let panel = dashboard
+        .panels
+        .iter()
+        .find(|p| p.title == "processes")
+        .expect("The default dashboard must hold the processes.");
+    assert_eq!(panel.sort.as_deref(), Some("lazy"));
+    assert_eq!(panel.lift, None);
 }
 
 /// The grid `core charts` joins the load and the temperature of each core. It

@@ -32,6 +32,7 @@ the need of the reader. A person who contributes to thunderbox reads
 | [Show the busiest processes](how-to/show-the-busiest-processes.md) | Add a top panel that lists the processes of a machine. |
 | [Sort the processes by memory](how-to/sort-the-processes-by-memory.md) | Put the rows of a top panel or a table panel in order by another column while the program runs. |
 | [See every row of a table panel or a top panel](how-to/see-every-row-of-a-table-panel-or-a-top-panel.md) | Move the rows with the wheel, the scroll bar, and the keys `PgUp`, `PgDn`, `Home`, and `End`. |
+| [Keep the list of the processes still](how-to/keep-the-list-of-the-processes-still.md) | Put the processes in the lazy order of btop, and change the limits of its lift. |
 | [Show one row of small charts for each core](how-to/show-one-row-of-small-charts-for-each-core.md) | Add a grid panel that draws one cell for each core. |
 | [Chart the load average of this machine](how-to/chart-the-load-average-of-this-machine.md) | Add a time series panel that draws the series `load.1m`, `load.5m`, and `load.15m`. |
 | [Group panels under row panels](how-to/group-panels-under-row-panels.md) | Add row panels, and collapse them. |

@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sysinfo::Users;
 #[cfg(not(target_os = "macos"))]
@@ -27,6 +27,41 @@ pub const PROCESSES: &str = "processes";
 /// (ADR 0189 in docs/contributor/adr).
 const CPU_TIME_WIDTH: u16 = 9;
 
+/// The width of the column `lazy`, in cells. The header `lazy` takes four
+/// cells, and the cell of the arrow of the order takes one more (ADR 0188 in
+/// docs/contributor/adr). A share of four digits, such as `1250%`, fills the
+/// width too. ADR 0195 in docs/contributor/adr records the width.
+const LAZY_WIDTH: u16 = 5;
+
+/// The smallest age of a process, in seconds, that the share over its life
+/// divides by.
+///
+/// The machine gives the start of a process in whole seconds, so an age below
+/// one second holds no information. A process that started in this second
+/// therefore takes an age of one second.
+const MIN_AGE_SECONDS: f64 = 1.0;
+
+/// Returns the share of the processor over the life of a process, in percent.
+///
+/// The share is the CPU time of the process divided by its age. A value of
+/// 100 is one whole core, as for the column `cpu`. The argument `cpu_time` is
+/// in milliseconds. The arguments `start` and `now` are in seconds since
+/// 1970-01-01 UTC, the clock of the start of a process on each system. An
+/// age below [`MIN_AGE_SECONDS`] takes that age. A process that has no CPU
+/// time gives 0.
+fn lifetime_share(cpu_time: u64, start: u64, now: f64) -> f64 {
+    let age = (now - start as f64).max(MIN_AGE_SECONDS);
+    cpu_time as f64 / 1_000.0 / age * 100.0
+}
+
+/// Returns the time now, in seconds since 1970-01-01 UTC, with the part of a
+/// second. A clock before 1970 gives 0.
+fn seconds_now() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64())
+}
+
 /// One process, at the moment of the last sample.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcessRow {
@@ -42,6 +77,11 @@ pub struct ProcessRow {
     /// before. A value of 100 is one whole core, so a process that runs on two
     /// cores reports 200.
     pub cpu: f64,
+    /// The share of the processor over the life of the process, in percent.
+    /// It is the CPU time divided by the age of the process. A value of 100
+    /// is one whole core, as for the field `cpu`. [`lifetime_share`] states
+    /// the rule.
+    pub lazy: f64,
     /// The CPU time that the process used since it started, in milliseconds.
     /// The value is the sum over all cores, so a process that runs on two cores
     /// for one second adds two seconds.
@@ -229,6 +269,9 @@ struct ReadRow {
     cpu_time: u64,
     /// The memory that the process holds in physical memory, in bytes.
     memory: f64,
+    /// The moment when the process started, in whole seconds since the start
+    /// of 1970. The column `lazy` reads it (ADR 0195 in docs/contributor/adr).
+    start: u64,
 }
 
 /// The reader of the processes of macOS.
@@ -268,6 +311,8 @@ impl Reader {
                 cpu: row.cpu,
                 cpu_time: row.cpu_time,
                 memory: row.memory as f64,
+                // The list of the kernel gives the start in microseconds.
+                start: row.start / 1_000_000,
             })
             .collect()
     }
@@ -327,6 +372,7 @@ impl Reader {
                 cpu: f64::from(process.cpu_usage()),
                 cpu_time: process.accumulated_cpu_time(),
                 memory: process.memory() as f64,
+                start: process.start_time(),
             })
             .collect()
     }
@@ -426,6 +472,9 @@ impl ProcessSampler {
         let read = self.reader.read();
         let uids: Vec<Option<u32>> = read.iter().map(|row| row.uid).collect();
         let users = self.users.resolve(&uids);
+        // The start of a process is a time of the wall clock, in whole
+        // seconds, so the age reads the wall clock too.
+        let wall = seconds_now();
         let mut rows: Vec<ProcessRow> = read
             .into_iter()
             .zip(users)
@@ -434,6 +483,7 @@ impl ProcessSampler {
                 user,
                 name: row.name,
                 cpu: row.cpu,
+                lazy: lifetime_share(row.cpu_time, row.start, wall),
                 cpu_time: row.cpu_time,
                 memory: row.memory,
             })
@@ -535,6 +585,18 @@ impl ProcessList {
             width: Some(CPU_TIME_WIDTH),
             ..Default::default()
         });
+        // The share over the life of each process. A top panel in the order of
+        // this column moves each busy row up to the top, by the rule of btop.
+        // ADR 0195 in docs/contributor/adr records the rule.
+        let lazy = Field::f64("lazy", rows.iter().map(|r| Some(r.lazy)).collect()).with_config(
+            FieldConfig {
+                unit: Some("percent".to_string()),
+                min: Some(0.0),
+                width: Some(LAZY_WIDTH),
+                lift_by: Some("cpu".to_string()),
+                ..Default::default()
+            },
+        );
         Frame::named(
             PROCESSES,
             vec![
@@ -555,6 +617,7 @@ impl ProcessList {
                     },
                 ),
                 number(rows.iter().map(|r| r.cpu).collect(), "cpu", "percent"),
+                lazy,
                 cpu_time,
                 memory(rows.iter().map(|r| r.memory).collect(), "MemB"),
             ],
@@ -621,7 +684,10 @@ mod tests {
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
         let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, vec!["pid", "name", "user", "cpu", "cputime", "MemB"]);
+        assert_eq!(
+            names,
+            vec!["pid", "name", "user", "cpu", "lazy", "cputime", "MemB"]
+        );
         let rows = frame.len();
         assert!(rows > 0, "A machine runs at least one process.");
         assert!(
@@ -629,14 +695,15 @@ mod tests {
             "The fifth duty of a data source asks for one length."
         );
         assert_eq!(frame.fields[3].config.unit.as_deref(), Some("percent"));
-        assert_eq!(frame.fields[5].config.unit.as_deref(), Some("bytes"));
+        assert_eq!(frame.fields[4].config.unit.as_deref(), Some("percent"));
+        assert_eq!(frame.fields[6].config.unit.as_deref(), Some("bytes"));
         assert_eq!(
-            frame.fields[5].config.short,
+            frame.fields[6].config.short,
             Some(true),
             "The column MemB takes the short form, so a panel writes `855Mi`."
         );
         assert_eq!(
-            frame.fields[5].config.scale, None,
+            frame.fields[6].config.scale, None,
             "The column MemB leaves the scale to the panel."
         );
     }
@@ -647,7 +714,10 @@ mod tests {
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
         let widths: Vec<Option<u16>> = frame.fields.iter().map(|f| f.config.width).collect();
-        assert_eq!(widths, vec![Some(6), None, None, Some(4), Some(9), Some(5)]);
+        assert_eq!(
+            widths,
+            vec![Some(6), None, None, Some(4), Some(5), Some(9), Some(5)]
+        );
     }
 
     #[test]
@@ -655,7 +725,7 @@ mod tests {
         let mut sampler = ProcessSampler::new();
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
-        let column = &frame.fields[4];
+        let column = &frame.fields[5];
         assert_eq!(column.name, "cputime");
         assert!(column.is_numeric(), "The column is a series of numbers.");
         assert_eq!(column.config.unit.as_deref(), Some("duration"));
@@ -681,6 +751,7 @@ mod tests {
             name: "init".into(),
             user: "root".into(),
             cpu: 0.0,
+            lazy: 0.0,
             cpu_time,
             memory: 0.0,
         };
@@ -689,7 +760,7 @@ mod tests {
             taken_at: Some(1_000),
         };
         let frame = list.frame(0, 2_000);
-        let Values::F64(values) = &frame.fields[4].values else {
+        let Values::F64(values) = &frame.fields[5].values else {
             panic!("The column cputime must hold numbers.");
         };
         assert_eq!(values, &vec![Some(0.0), Some(0.0), Some(59.0), Some(187.0)]);
@@ -819,7 +890,7 @@ mod tests {
         sampler.sample_if_due(1_000_000, GAP);
         for (from, to) in [(0, 60_000), (1_000_001, 2_000_000)] {
             let frame = sampler.frame(from, to);
-            assert_eq!(frame.fields.len(), 6, "The columns must stay.");
+            assert_eq!(frame.fields.len(), 7, "The columns must stay.");
             assert!(
                 frame.is_empty(),
                 "This data source keeps no list from the past. {from} {to}"
@@ -1039,7 +1110,7 @@ mod tests {
     }
 
     #[test]
-    fn the_frame_holds_the_six_columns_in_order_with_their_widths() {
+    fn the_frame_holds_the_seven_columns_in_order_with_their_widths() {
         let mut sampler = ProcessSampler::new();
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
@@ -1055,6 +1126,7 @@ mod tests {
                 ("name", None),
                 ("user", None),
                 ("cpu", Some(4)),
+                ("lazy", Some(5)),
                 ("cputime", Some(9)),
                 ("MemB", Some(5)),
             ]
@@ -1067,7 +1139,10 @@ mod tests {
         sampler.sample_if_due(1_000, GAP);
         let frame = sampler.frame(0, 2_000);
         let weights: Vec<Option<u32>> = frame.fields.iter().map(|f| f.config.flex).collect();
-        assert_eq!(weights, vec![None, Some(3), Some(1), None, None, None]);
+        assert_eq!(
+            weights,
+            vec![None, Some(3), Some(1), None, None, None, None]
+        );
         assert_eq!(frame.fields[2].name, "user");
         assert_eq!(frame.fields[2].config.width, None);
         assert_eq!(frame.fields[1].config.width, None);
@@ -1134,7 +1209,108 @@ mod tests {
     #[test]
     fn a_reader_that_took_no_sample_returns_no_row() {
         let frame = ProcessSampler::new().frame(Timestamp::MIN, Timestamp::MAX);
-        assert_eq!(frame.fields.len(), 6);
+        assert_eq!(frame.fields.len(), 7);
         assert!(frame.is_empty());
+    }
+
+    #[test]
+    fn the_column_lazy_holds_the_share_over_the_life_and_lifts_by_the_column_cpu() {
+        let mut sampler = ProcessSampler::new();
+        sampler.sample_if_due(1_000, GAP);
+        let frame = sampler.frame(0, 2_000);
+        let lazy = &frame.fields[4];
+        assert_eq!(lazy.name, "lazy");
+        assert!(lazy.is_numeric(), "The column is a series of numbers.");
+        assert_eq!(lazy.config.unit.as_deref(), Some("percent"));
+        assert_eq!(lazy.config.min, Some(0.0));
+        assert_eq!(lazy.config.width, Some(LAZY_WIDTH));
+        assert_eq!(lazy.config.lift_by.as_deref(), Some("cpu"));
+        assert!(
+            frame
+                .fields
+                .iter()
+                .filter(|f| f.name != "lazy")
+                .all(|f| f.config.lift_by.is_none()),
+            "Only the column lazy lifts its rows."
+        );
+        let Values::F64(values) = &lazy.values else {
+            panic!("The column lazy must hold numbers. {lazy:?}");
+        };
+        assert!(
+            values
+                .iter()
+                .all(|v| v.is_some_and(|share| share.is_finite() && share >= 0.0)),
+            "Each share must be a finite number of 0 or more. {values:?}"
+        );
+    }
+
+    #[test]
+    fn the_frame_gives_each_row_its_share_over_the_life() {
+        let row = |pid: u32, lazy: f64| ProcessRow {
+            pid,
+            name: "init".into(),
+            user: "root".into(),
+            cpu: 0.0,
+            lazy,
+            cpu_time: 0,
+            memory: 0.0,
+        };
+        let list = ProcessList {
+            rows: vec![row(1, 12.5), row(2, 0.0), row(3, 250.0)],
+            taken_at: Some(1_000),
+        };
+        let Values::F64(values) = &list.frame(0, 2_000).fields[4].values else {
+            panic!("The column lazy must hold numbers.");
+        };
+        assert_eq!(values, &vec![Some(12.5), Some(0.0), Some(250.0)]);
+    }
+
+    #[test]
+    fn the_share_over_the_life_is_the_cpu_time_over_the_age() {
+        // One minute of CPU time over a life of two minutes is half a core.
+        assert_eq!(lifetime_share(60_000, 1_000, 1_120.0), 50.0);
+        // Two cores for the whole life give 200.
+        assert_eq!(lifetime_share(20_000, 1_000, 1_010.0), 200.0);
+        assert_eq!(
+            lifetime_share(0, 1_000, 5_000.0),
+            0.0,
+            "No CPU time gives 0."
+        );
+    }
+
+    #[test]
+    fn a_process_younger_than_one_second_takes_an_age_of_one_second() {
+        assert_eq!(lifetime_share(500, 1_000, 1_000.25), 50.0);
+        assert_eq!(
+            lifetime_share(500, 1_000, 999.0),
+            50.0,
+            "A start after the time now also takes one second."
+        );
+        assert_eq!(lifetime_share(500, 1_000, 1_002.0), 25.0);
+    }
+
+    #[test]
+    fn a_sample_gives_this_process_a_share_over_its_life() {
+        spin(Duration::from_millis(300));
+        let mut sampler = ProcessSampler::new();
+        sampler.sample_if_due(1_000, GAP);
+        let me = sampler
+            .list
+            .rows
+            .iter()
+            .find(|row| row.pid == std::process::id())
+            .expect("The list must hold this process.");
+        println!(
+            "This process: CPU time {} ms, share over the life {}.",
+            me.cpu_time, me.lazy
+        );
+        // The test runs in a process of its own. That process started a few
+        // seconds ago at most, so its share over its life is well above 1
+        // percent. A start of 1970 would give a share near 0.
+        assert!(
+            me.lazy > 1.0,
+            "This process held a core for 300 milliseconds. It reports {}.",
+            me.lazy
+        );
     }
 }

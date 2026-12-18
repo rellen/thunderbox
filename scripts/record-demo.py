@@ -1062,8 +1062,9 @@ kind = "testdata"
 # The dashboard of the scene `sort`. It holds the panel `processes` of the
 # built-in dashboard, with its thresholds, over the data source testdata. The
 # data source answers the query `processes` with a list of invented processes,
-# so the scene shows no data of this machine. The panel puts the rows in order
-# by `cpu`, and the keys of the sort move that order (ADR 0188).
+# so the scene shows no data of this machine. The panel puts the rows in the
+# lazy order of the column `lazy`, as the built-in dashboard does (ADR 0195),
+# and the keys of the sort move that order (ADR 0188).
 SORT_DASHBOARD = """
 title = "sort"
 refresh = "1s"
@@ -1078,7 +1079,7 @@ kind = "testdata"
 [[panel]]
 title = "processes"
 kind = "top"
-sort = "cpu"
+sort = "lazy"
 grid = { x = 0, y = 0, w = 24, h = 14 }
 [[panel.threshold]]
 value = 60.0
@@ -1187,6 +1188,41 @@ source = "test"
 expr = "sine"
 """
 
+
+# The dashboard of the scene `lazy`. It holds the panel `processes` of the
+# built-in dashboard, with its thresholds, over the data source testdata. The
+# window ends at a fixed moment, so the list of the invented processes stands
+# still. At that moment the first six rows of the lazy order are calm, so the
+# target of the lift is the low limit 10. The processes `indexer` and `player`
+# hold more than 10 percent now, so they move up to the top (ADR 0195). The
+# test `the_view_gives_the_field_lift_of_the_panel_to_the_top_panel` of
+# crates/thunderbox-dashboard/tests/panels.rs reads the same moment.
+LAZY_DASHBOARD = """
+title = "lazy"
+refresh = "1s"
+
+[time]
+from = "1767930932000"
+to = "1767931052000"
+
+[source.machine]
+kind = "testdata"
+
+[[panel]]
+title = "processes"
+kind = "top"
+sort = "lazy"
+grid = { x = 0, y = 0, w = 24, h = 15 }
+[[panel.threshold]]
+value = 60.0
+color = "warning"
+[[panel.threshold]]
+value = 85.0
+color = "critical"
+[[panel.target]]
+source = "machine"
+expr = "processes"
+"""
 
 # The dashboard of the scene `range_steps`. It is the dashboard of the how-to
 # guide `Choose the steps of the keys - and +`. The field `range_steps` states
@@ -1712,19 +1748,19 @@ SCENES = {
         ],
     },
     # This scene gives thunderbox the option `--help`. The program writes the
-    # help text and stops. The help text holds 129 lines, and the row of the key
+    # help text and stops. The help text holds 131 lines, and the row of the key
     # `f` takes two rows of a terminal of 82 columns. The cursor then stands on
-    # one more row, so the terminal holds 131 rows. The help text holds 25 more
+    # one more row, so the terminal holds 133 rows. The help text holds 25 more
     # lines since the options of the store file of ADR 0185, 12 more lines
     # since the keys of the sort of ADR 0188, 8 more lines since the steps
-    # of the keys - and + of ADR 0190, and 28 more lines since the mouse and
-    # the keys of the page of ADR 0194.
+    # of the keys - and + of ADR 0190, 28 more lines since the mouse and the
+    # keys of the page of ADR 0194, and 2 more lines since the lift of ADR 0195.
     "help": {
         "program": "target/debug/thunderbox",
         "args": ["--help"],
         "dashboard": stack_dashboard(None),
         "cols": 82,
-        "rows": 131,
+        "rows": 133,
         "steps": [
             (2.0, ""),  # The program stops by itself.
         ],
@@ -1815,6 +1851,23 @@ SCENES = {
             (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
+    # This scene records the lift of the lazy order. The window ends at a fixed
+    # moment, so the list stands still, and the status row draws the whole
+    # sentence of the held window. The scene sends only the keys that stop the
+    # program.
+    "lazy": {
+        "program": "target/debug/thunderbox",
+        "dashboard": LAZY_DASHBOARD,
+        "cols": 100,
+        # The panel holds 12 rows, the header, and two borders, below the
+        # title bar and above the status row.
+        "rows": 17,
+        "steps": [
+            (3.0, ""),
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
+        ],
+    },
     "short_names": {
         "program": "target/debug/thunderbox",
         "dashboard": SHORT_NAMES_DASHBOARD,
@@ -1857,9 +1910,10 @@ SCENES = {
     # This scene records the keys of the sort on a top panel. The terminal
     # holds 100 columns, so the status row holds the hint `,. sort` after the
     # list of the keys. The hint `z full screen` needs 103 columns beside it.
-    # The key `.` moves the order from `cpu` to `cputime` and then to `MemB`.
-    # The key `,` then moves it back to `cputime` and to `cpu`. The arrow
-    # beside each header shows the order, and no header moves.
+    # The panel starts in the lazy order of the column `lazy`. The key `.`
+    # moves the order from `lazy` to `cputime` and then to `MemB`. The key `,`
+    # then moves it back to `cputime` and to `lazy`. The arrow beside each
+    # header shows the order, and no header moves.
     "sort": {
         "program": "target/debug/thunderbox",
         "dashboard": SORT_DASHBOARD,
@@ -1870,7 +1924,7 @@ SCENES = {
             (1.5, "."),  # Put the rows in order by `cputime`.
             (1.5, "."),  # Put the rows in order by `MemB`.
             (2.0, ","),  # Put the rows in order by `cputime` again.
-            (1.5, ","),  # Put the rows in order by `cpu` again.
+            (1.5, ","),  # Put the rows in the lazy order again.
             (2.0, "q"),  # Open the dialog that asks whether to stop the program.
             (0.4, "y"),  # Press y in the dialog. The program stops.
         ],

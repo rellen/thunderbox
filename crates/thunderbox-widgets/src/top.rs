@@ -23,7 +23,7 @@
 //! The two panels draw a sheet with one function, so they share one layout.
 //! The module `sheet_panel` holds the struct of both panels.
 
-use thunderbox_core::{Field, Frame, Values};
+use thunderbox_core::{Field, Frame, Lift, Values};
 
 use crate::order::{SortKey, compare, key_of, largest_first as largest_value_first};
 use crate::scroll::{RowPlace, first_row};
@@ -127,6 +127,40 @@ pub(crate) fn home_column(headers: &[Header], sort: Option<&str>) -> Result<Opti
     }
 }
 
+/// Returns the column whose values lift the rows of the column `key`.
+///
+/// The first field of the column `key` that states `lift_by` names a header.
+/// The function returns the column that shows that header. It returns `None`
+/// in each of these cases:
+///
+/// - No field of the column states `lift_by`.
+/// - No column shows the header.
+/// - The header is the header of `key` itself.
+pub(crate) fn lift_column(
+    headers: &[Header],
+    lookup: &[Vec<Option<&Field>>],
+    key: usize,
+) -> Option<usize> {
+    let name = lookup
+        .iter()
+        .find_map(|fields| fields[key].and_then(|field| field.config.lift_by.as_deref()))?;
+    headers
+        .iter()
+        .position(|header| header.text == name)
+        .filter(|by| *by != key)
+}
+
+/// Returns the finite number of one row of a field.
+///
+/// The function returns `None` for a hole, for a value that is not finite, for
+/// a field of another type, and for no field.
+fn number_at(field: Option<&Field>, row: usize) -> Option<f64> {
+    match &field?.values {
+        Values::F64(values) => values.get(row).copied().flatten().filter(|v| v.is_finite()),
+        _ => None,
+    }
+}
+
 /// Returns the rows that the panel draws.
 ///
 /// The function builds one column for each header that a field of the frames
@@ -141,6 +175,12 @@ pub(crate) fn home_column(headers: &[Header], sort: Option<&str>) -> Result<Opti
 /// a key, and `chosen` then names it. That column gives the order, and the
 /// settings of the panel stay with the column of the dashboard. A `chosen`
 /// header that no column shows has no effect.
+///
+/// A column that gives the order and states `lift_by` then lifts its busy
+/// rows. [`lift_column`] finds the column that lifts, and [`Lift::apply`]
+/// moves the rows with the limits of `lift`. The lift comes before the view
+/// takes its place in the order. ADR 0195 in `docs/contributor/adr` records
+/// the rule.
 ///
 /// The `limit` argument states how many rows the panel can show. The argument
 /// `place` states where the view stands in the order. The function builds the
@@ -162,6 +202,7 @@ pub(crate) fn rank(
     sort: Option<&str>,
     chosen: Option<&str>,
     place: RowPlace,
+    lift: &Lift,
     options: &PanelOptions<'_>,
     theme: &Theme,
     limit: usize,
@@ -194,6 +235,11 @@ pub(crate) fn rank(
     // `sort_by` is a stable sort. Two rows that hold the same value therefore
     // keep the order of the data, and a list that refreshes stays calm.
     places.sort_by(|a, b| compare(&a.0, &b.0));
+    if let Some(by) = key.and_then(|k| lift_column(&headers, &lookup, k)) {
+        lift.apply(&mut places, |(_, frame, row)| {
+            number_at(lookup[*frame][by], *row)
+        });
+    }
 
     let shown = total.min(limit);
     // The view keeps its place by the position in the order, because the rows
@@ -891,6 +937,7 @@ mod tests {
             Some("cpu"),
             None,
             RowPlace::Follow,
+            &Lift::default(),
             &PanelOptions::default(),
             &theme,
             3,
@@ -1540,3 +1587,7 @@ mod tests {
         assert_eq!(at(22, 4), "user", "{header}");
     }
 }
+
+#[cfg(test)]
+#[path = "lift_tests.rs"]
+mod lift_tests;
