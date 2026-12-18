@@ -802,8 +802,8 @@ value changes.
 The three series of the load average add about 130 KiB to 140 KiB to the file
 of a full day. A made-up day gave 131,139 bytes for the values of macOS, and
 138,728 bytes for the values of Linux. The kernel changes the load average each
-5 seconds, so 5 samples in a row hold the same values, and gzip keeps each
-repeat in few bytes.
+5 seconds, so 5 samples in a row hold the same values. gzip keeps each repeat
+in few bytes. The repeats cost less than 1 percent of the file of a full day.
 
 ### Memory of the store
 

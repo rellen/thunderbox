@@ -109,16 +109,30 @@ follow a count of tasks that moves at random from 0 to 12. The count rises to
 each 5 seconds with the factors of the kernel. It writes the file with and
 without the three series, through gzip at the default level.
 
-| form of the values | the file with `cpu` alone | the bytes that the three series add | bytes for one sample of the load |
+| form of the values | the file with `cpu` alone | the bytes that the three series add, one sample each second | the bytes that the three series add, one sample each 5 seconds |
 |---|---|---|---|
-| macOS, a multiple of 1/2048 | 250,772 | 131,139, which is 128 KiB | 0.51 |
-| Linux, two decimal places | 250,772 | 138,728, which is 135 KiB | 0.54 |
+| macOS, a multiple of 1/2048 | 250,772 | 131,139, which is 128 KiB | 125,090, which is 122 KiB |
+| Linux, two decimal places | 250,772 | 138,728, which is 135 KiB | 93,163, which is 91 KiB |
 
 The command was
 `cargo nextest run -p thunderbox-source-sysinfo --no-capture -E 'test(the_three_series_of_the_load_of_one_day)'`,
 on 2026-12-18. The three series share the time column of the other series, so
-they add no moment. Five samples in a row hold the same values, and gzip
-stores each repeat in a few bytes. ADR 0185 measured about 6.0 MiB for a full
+they add no moment. Five samples in a row hold the same values. The last
+column takes each fifth sample of the same day, which is one sample for each
+value of the kernel. Such series hold moments of their own in the file.
+
+The kernel changes the load average each 5 seconds. On this Mac, a read of
+`os.getloadavg()` each 50 milliseconds for 31 seconds saw changes 5.03, 4.96,
+5.03, 4.99, and 5.04 seconds apart. Linux states the period as
+`LOAD_FREQ (5*HZ+1)` in `include/linux/sched/loadavg.h`. Nobody read that
+header on this machine, so that fact is INFERRED from the source of the
+kernel. At a collection of 1 second, 4 of each 5 samples therefore repeat the
+sample before.
+
+gzip makes a repeat cheap. The 4 repeats of each value cost 6,049 bytes for a
+day of macOS values, which is 5 percent of the three series. They cost 45,565
+bytes for a day of Linux values, which is 33 percent, or 45 KiB. A day of 59
+series takes about 6 MiB, so the repeats cost less than 1 percent of the file. ADR 0185 measured about 6.0 MiB for a full
 day of 56 series, so the load adds about 2 percent to such a file.
 
 In memory, a full day of one series at one sample each second takes 1.33 MiB
@@ -155,6 +169,22 @@ a pass with the budgets as they were.
 
 - **A chart in the built-in dashboard.** The owner said "no charts at this
   stage". A later record can add a chart.
+- **A step of 5 seconds for the three series.** One sample for each value of
+  the kernel would save 6,049 bytes of a day of the store file on macOS and
+  45,565 bytes on Linux. It would also save about 3.2 MiB of memory for a full
+  day, because each series would hold 17,281 samples in place of 86,401. The
+  design needs a second clock in the sampler, or a count of the samples. The
+  three series would then hold moments of their own and no run of the shared
+  column. The sampler does not know the moment when the kernel changes the
+  value. A sample each 5 seconds therefore shows a value up to 5 seconds late.
+  A sample each second shows it up to 1 second late. The saving is less than 1 percent of the file
+  and about 4 percent of the memory of a full day. The simpler design wins:
+  the three series follow the schedule `collect`, as each other series does.
+- **A sample only when the value changes.** A series would then hold no sample
+  for a long time on a machine whose load does not change. The age of a sample
+  counts from the newest sample of its series, so such a series would keep old
+  samples longer than the history. A chart would also draw no newest point at
+  its right edge. The repeats cost less than 1 percent of the file.
 - **A new version of the format.** Section 5 of the decision states that the
   file names each series. A new version would make each older program refuse
   each newer file, and the person would then lose the history of the older
