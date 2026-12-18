@@ -96,6 +96,12 @@ same parts.
 - The field changes no other part. The name of each meter follows its own
   rule, and the number keeps its place in the middle of the bar.
 
+The picture below shows two gauges of 2 rows inside the border. The left
+gauge states no field, so its bar takes one row and the range row takes the
+other. The right gauge states `range_row = false`, so its bar takes both rows.
+
+![Two gauges side by side. The left gauge draws a bar of one row and the range row below it. The right gauge draws a bar of two rows and no range row.](../../../media/range_row.gif)
+
 ## Range of a meter
 
 The panel finds each end of the range with the first rule that applies:
