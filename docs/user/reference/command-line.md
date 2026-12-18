@@ -9,7 +9,7 @@ The package `thunderbox` holds two programs, and the same code runs both:
 
 - `thunderbox` is the dashboard platform. With no file, it shows a dashboard
   over the data source `testdata`, which makes its own values. That dashboard
-  shows six types of panel, and it reads no data of this machine.
+  shows each type of panel, and it reads no data of this machine.
 - `floc` shows the state of this machine. With no file, it shows a dashboard
   that reads this machine through the data source `sysinfo`.
 
@@ -26,10 +26,11 @@ runs:
 The examples of this page show `thunderbox`, and floc writes `floc` in each
 such place.
 
-The command `thunderbox` with no file draws this dashboard. Each panel title
-names the type of the panel and its query:
+The command `thunderbox` with no file draws this dashboard. It holds a panel
+of each type. Each panel title names the type of the panel and its query. The
+row panel reads no query, so its title is the type alone:
 
-![thunderbox with no file draws seven panels of six types over the data source testdata. Each panel title names the type of the panel and its query. The key Tab moves the cyan border from panel to panel.](../../media/built_in.gif)
+![thunderbox with no file draws ten panels of nine types over the data source testdata. Each panel title names the type of the panel and its query. The key Tab moves the cyan border from panel to panel. The key Enter on the row panel hides the top panel and the grid panel, and the key Enter shows them again.](../../media/built_in.gif)
 
 Both programs use the same folder of the store file and the same variables.
 [ADR 0203](../../contributor/adr/0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md) records the decision.
@@ -56,7 +57,7 @@ floc --version
 
 | argument | what it is |
 |---|---|
-| `FILE` | The path of a dashboard file. [The dashboard file](dashboard-file.md) states its form. Each program shows its own dashboard when a person names no file. The dashboard of `thunderbox` shows six types of panel over the data source `testdata`. The dashboard of `floc` reads this machine through the data source `sysinfo`. |
+| `FILE` | The path of a dashboard file. [The dashboard file](dashboard-file.md) states its form. Each program shows its own dashboard when a person names no file. The dashboard of `thunderbox` shows each type of panel over the data source `testdata`. The dashboard of `floc` reads this machine through the data source `sysinfo`. |
 | `--` | The argument that ends the options. Each argument after it is a file name. |
 
 The program reads its arguments with these rules:

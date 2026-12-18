@@ -292,8 +292,8 @@ program at once, with no dialog.
 
 ## Next step
 
-- Run `cargo run -p thunderbox` with no file. The program thunderbox shows six
-  types of panel over the data source testdata.
+- Run `cargo run -p thunderbox` with no file. The program thunderbox shows each
+  type of panel over the data source testdata.
 - Follow [Write your first dashboard](write-your-first-dashboard.md) to make a
   dashboard of your own.
 - Read [The command line](../reference/command-line.md) for every key.

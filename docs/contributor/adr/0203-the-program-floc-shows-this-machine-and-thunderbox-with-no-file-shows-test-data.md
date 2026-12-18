@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0204](0204-the-dashboard-inside-thunderbox-shows-each-kind-of-panel.md) replaces the rule for the types of panel of the dashboard inside thunderbox. |
 | Recorded | 2026-12-18 |
 | Source | A request of the owner of the project, on 2026-12-18 |
 | Code | `crates/thunderbox/src/lib.rs`, `crates/thunderbox/src/main.rs`, `crates/thunderbox/src/bin/floc.rs`, `crates/thunderbox/src/floc.toml`, `crates/thunderbox/src/thunderbox.toml`, `crates/thunderbox/src/dialog.rs`, `crates/thunderbox/Cargo.toml`, `default.nix`, `flake.nix`, `scripts/record-demo.py` |

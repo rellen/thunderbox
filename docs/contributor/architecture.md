@@ -1419,7 +1419,9 @@ text that names the program. [ADR 0203](adr/0203-the-program-floc-shows-this-mac
 
 The program `thunderbox` with no file shows
 `crates/thunderbox/src/thunderbox.toml`, a dashboard over the data source
-`testdata` alone. The program `floc` with no file shows a dashboard over the
+`testdata` alone. That dashboard holds a panel of each kind of `PanelKind`,
+and [ADR 0204](adr/0204-the-dashboard-inside-thunderbox-shows-each-kind-of-panel.md)
+records the rule. The program `floc` with no file shows a dashboard over the
 data source `sysinfo`.
 [ADR 0010](adr/0010-the-program-that-runs-alone-is-a-dashboard-over-sysinfo.md)
 records that decision, and ADR 0203 gave it to floc.
@@ -1759,7 +1761,7 @@ documents of each feature that exists.
 |---|---|---|
 | the dashboard file | [reference](../user/reference/dashboard-file.md), [tutorial](../user/tutorials/write-your-first-dashboard.md) | 0014, 0041, 0073, 0074, 0080 |
 | the program that runs alone | [tutorial](../user/tutorials/watch-this-machine.md), [reference](../user/reference/command-line.md) | 0010, 0071, 0072, 0094, 0101 |
-| the two programs `thunderbox` and `floc`, and the dashboard of each with no file | [reference](../user/reference/command-line.md#two-programs), [tutorial](../user/tutorials/watch-this-machine.md), [how-to](../user/how-to/install-thunderbox.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0010, 0203 |
+| the two programs `thunderbox` and `floc`, and the dashboard of each with no file | [reference](../user/reference/command-line.md#two-programs), [tutorial](../user/tutorials/watch-this-machine.md), [how-to](../user/how-to/install-thunderbox.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0010, 0203, 0204 |
 | the field `refresh`, and the clock that starts a refresh of a whole count of seconds on the whole second | [reference of the dashboard file](../user/reference/dashboard-file.md#field-refresh), [explanation](../user/explanation/how-thunderbox-works.md#the-runtime-runs-the-queries) | 0094, 0114, 0136 |
 | the time series panel | [reference](../user/reference/panels/timeseries.md) | 0007, 0008, 0036, 0069, 0091, 0096 |
 | the field `gradient` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [time series panel](../user/reference/panels/timeseries.md#gradient), [how-to](../user/how-to/colour-a-chart-by-its-height.md) | 0102, 0109 |

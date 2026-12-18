@@ -38,7 +38,7 @@ draws a default dashboard when a person names no file:
 - The program `floc` draws a dashboard over the sysinfo data source, so it
   shows this machine.
 - The program `thunderbox` draws a dashboard over the testdata data source,
-  so it shows six types of panel and no data of this machine.
+  so it shows each type of panel and no data of this machine.
 
 Each default dashboard is an ordinary dashboard, and the same code draws every
 dashboard.

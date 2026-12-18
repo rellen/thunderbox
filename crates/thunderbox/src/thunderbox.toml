@@ -1,16 +1,18 @@
 # The dashboard that the program thunderbox shows when a person names no file.
 #
-# thunderbox is a dashboard platform, and this dashboard shows six of the types
-# of panel that a dashboard file can hold. The reference page of each type of
-# panel in docs/user/reference/panels shows the other types. Each panel reads the data source
-# testdata, which makes its own values. The dashboard therefore reads no data of
-# this machine. The program floc shows this machine with the dashboard of the
-# file floc.toml beside this file. ADR 0203 in docs/contributor/adr records the
-# decision.
+# thunderbox is a dashboard platform, and this dashboard shows each type of
+# panel that a dashboard file can hold. The reference page of each type of
+# panel in docs/user/reference/panels states its fields. Each panel reads the
+# data source testdata, which makes its own values. The dashboard therefore
+# reads no data of this machine. The program floc shows this machine with the
+# dashboard of the file floc.toml beside this file. ADR 0203 in
+# docs/contributor/adr records the decision, and ADR 0204 records the rule
+# that the dashboard holds a panel of each type.
 #
 # Each panel title is the value of the field kind of the panel, and then the
 # query of its first target. A person who reads the screen then knows what to
-# write in a file of their own.
+# write in a file of their own. The row panel holds no target, so its title is
+# the kind alone.
 title = "thunderbox"
 refresh = "1s"
 # Each title stands between two round corners of the border: ╭─╮stat: sine╭─╮.
@@ -31,6 +33,13 @@ kind = "testdata"
 seed = 7
 series = 4
 
+# The source two gives two series for each query. The table panel then holds
+# three columns: the time, and one column for each series.
+[source.two]
+kind = "testdata"
+seed = 3
+series = 2
+
 # A time series panel. The chart colours each cell by its height: green, then
 # yellow, then red.
 [[panel]]
@@ -40,7 +49,7 @@ unit = "percent"
 min = 0
 max = 100
 gradient = true
-grid = { x = 0, y = 0, w = 12, h = 8 }
+grid = { x = 0, y = 0, w = 8, h = 8 }
 [[panel.target]]
 source = "test"
 expr = "random_walk"
@@ -54,7 +63,7 @@ unit = "percent"
 min = 0
 max = 100
 legend = "border"
-grid = { x = 12, y = 0, w = 12, h = 8 }
+grid = { x = 8, y = 0, w = 8, h = 8 }
 [[panel.target]]
 source = "test"
 expr = "sine"
@@ -64,13 +73,48 @@ source = "test"
 expr = "ramp"
 legend = "ramp"
 
+# A strip panel draws several charts, one above the other, inside one border.
+# The chart cpu stacks the share of user code and the share of system code.
+# The chart heat writes degrees Celsius. Each header names a series by a
+# shorter name when the whole name does not fit.
+[[panel]]
+title = "strip: cpu.user"
+kind = "strip"
+grid = { x = 16, y = 0, w = 8, h = 8 }
+[[panel.target]]
+name = "user"
+source = "test"
+expr = "cpu.user"
+legend = ["user", "usr", "u"]
+[[panel.target]]
+name = "system"
+source = "test"
+expr = "cpu.system"
+legend = ["system", "sys", "s"]
+[[panel.target]]
+name = "heat"
+source = "test"
+expr = "temperature.cores"
+legend = "core {{core}}"
+[[panel.chart]]
+title = "cpu"
+targets = ["user", "system"]
+unit = "percent"
+min = 0
+max = 100
+stack_series = true
+[[panel.chart]]
+title = "heat"
+targets = ["heat"]
+unit = "celsius"
+
 # A stat panel shows the newest value in large digits.
 [[panel]]
 title = "stat: sine"
 kind = "stat"
 unit = "percent"
 decimals = 0
-grid = { x = 0, y = 8, w = 6, h = 5 }
+grid = { x = 0, y = 8, w = 4, h = 5 }
 [[panel.target]]
 source = "test"
 expr = "sine"
@@ -83,7 +127,7 @@ kind = "gauge"
 unit = "percent"
 min = 0.0
 max = 100.0
-grid = { x = 6, y = 8, w = 6, h = 5 }
+grid = { x = 4, y = 8, w = 5, h = 5 }
 [[panel.threshold]]
 value = 70.0
 color = "warning"
@@ -102,11 +146,34 @@ kind = "bargauge"
 unit = "percent"
 min = 0.0
 max = 100.0
-grid = { x = 12, y = 8, w = 12, h = 5 }
+grid = { x = 9, y = 8, w = 7, h = 5 }
 [[panel.target]]
 source = "four"
 expr = "random_walk"
-legend = "series {{series}}"
+legend = "S{{series}}"
+
+# A table panel draws every value of the answer in rows and columns. The newest
+# row stands at the bottom. The keys , and . put the rows in order by another
+# column.
+[[panel]]
+title = "table: sine"
+kind = "table"
+unit = "percent"
+decimals = 0
+grid = { x = 16, y = 8, w = 8, h = 5 }
+[[panel.target]]
+source = "two"
+expr = "sine"
+legend = "S{{series}}"
+
+# A row panel draws one line across the grid. It holds the panels below it, the
+# top panel and the grid panel. The key Enter on the selected row panel hides
+# those panels, and the panels above the row panel then grow. The key Enter
+# shows those panels again.
+[[panel]]
+title = "row"
+kind = "row"
+grid = { x = 0, y = 13, w = 24, h = 1 }
 
 # A top panel puts the rows in order by one column. The query processes of
 # testdata gives a list of 12 invented processes. The keys , and . select
@@ -115,7 +182,7 @@ legend = "series {{series}}"
 title = "top: processes"
 kind = "top"
 sort = "cpu"
-grid = { x = 0, y = 13, w = 14, h = 8 }
+grid = { x = 0, y = 14, w = 14, h = 8 }
 [[panel.threshold]]
 value = 85.0
 color = "critical"
@@ -129,7 +196,7 @@ expr = "processes"
 title = "grid: random_walk"
 kind = "grid"
 by = "series"
-grid = { x = 14, y = 13, w = 10, h = 8 }
+grid = { x = 14, y = 14, w = 10, h = 8 }
 [[panel.target]]
 name = "walk"
 source = "four"

@@ -31,7 +31,7 @@ records it.
 cargo run -p thunderbox
 ```
 
-The program thunderbox with no file shows six types of panel over the data
+The program thunderbox with no file shows each type of panel over the data
 source testdata. It reads no data of this machine.
 
 The program draws only on a terminal. It returns 1 when its output is not a

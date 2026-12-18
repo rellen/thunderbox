@@ -123,7 +123,7 @@ impl Program {
 const THUNDERBOX_ABOUT: &str = "\
 thunderbox is a dashboard platform for the terminal.
 
-The dashboard inside the program shows six types of panel over the data
+The dashboard inside the program shows each type of panel over the data
 source testdata, which makes its own values. It reads no data of this
 machine. The program floc shows this machine.
 ";
@@ -4237,12 +4237,9 @@ mod tests {
         );
     }
 
-    /// The dashboard inside thunderbox shows six types of panel, and it reads
-    /// no data of this machine. It holds no table panel, no strip panel, and
-    /// no row panel. The reference page of each type of panel shows that
-    /// type. ADR 0203 in
-    /// `docs/contributor/adr` records the rule, and the guard of the pictures
-    /// in `scripts/record-demo.py` depends on it.
+    /// The dashboard inside thunderbox reads no data of this machine. ADR 0203
+    /// in `docs/contributor/adr` records the rule, and the guard of the
+    /// pictures in `scripts/record-demo.py` depends on it.
     #[test]
     fn the_dashboard_inside_thunderbox_reads_test_data_alone() {
         let dash = load_dashboard(Program::Thunderbox, None)
@@ -4258,19 +4255,69 @@ mod tests {
                 "The data source {name} must be of the kind testdata."
             );
         }
-        for kind in [
-            PanelKind::TimeSeries,
-            PanelKind::Stat,
-            PanelKind::Gauge,
-            PanelKind::BarGauge,
-            PanelKind::Top,
-            PanelKind::Grid,
-        ] {
-            assert!(
-                dash.panels.iter().any(|panel| panel.kind == kind),
-                "The dashboard inside thunderbox must hold a panel of the type {kind:?}."
-            );
+    }
+
+    /// Each kind of [`PanelKind`], in the order of [`place_of_kind`].
+    const KINDS: [PanelKind; 9] = [
+        PanelKind::TimeSeries,
+        PanelKind::Stat,
+        PanelKind::Gauge,
+        PanelKind::BarGauge,
+        PanelKind::Table,
+        PanelKind::Top,
+        PanelKind::Row,
+        PanelKind::Grid,
+        PanelKind::Strip,
+    ];
+
+    /// Returns the place of a kind in [`KINDS`].
+    ///
+    /// The match holds no arm for every other kind. A new kind of
+    /// [`PanelKind`] therefore stops the build of these tests. Give the new
+    /// kind the next place here, and add it to [`KINDS`]. The dashboard
+    /// inside thunderbox then needs a panel of the new kind. ADR 0204 in
+    /// `docs/contributor/adr` records the rule.
+    const fn place_of_kind(kind: PanelKind) -> usize {
+        match kind {
+            PanelKind::TimeSeries => 0,
+            PanelKind::Stat => 1,
+            PanelKind::Gauge => 2,
+            PanelKind::BarGauge => 3,
+            PanelKind::Table => 4,
+            PanelKind::Top => 5,
+            PanelKind::Row => 6,
+            PanelKind::Grid => 7,
+            PanelKind::Strip => 8,
         }
+    }
+
+    #[test]
+    fn the_list_of_the_kinds_of_panel_holds_each_kind_at_its_place() {
+        for (place, kind) in KINDS.into_iter().enumerate() {
+            assert_eq!(place_of_kind(kind), place, "{kind:?}");
+        }
+    }
+
+    /// The dashboard inside thunderbox shows each kind of panel. A person who
+    /// runs thunderbox with no file then sees each kind that a dashboard file
+    /// can hold. ADR 0204 in `docs/contributor/adr` records the rule.
+    #[test]
+    fn the_dashboard_inside_thunderbox_shows_each_kind_of_panel() {
+        let dash = load_dashboard(Program::Thunderbox, None)
+            .expect("The dashboard inside thunderbox must be correct.");
+        let mut shown = [false; KINDS.len()];
+        for panel in &dash.panels {
+            shown[place_of_kind(panel.kind)] = true;
+        }
+        let missing: Vec<PanelKind> = KINDS
+            .into_iter()
+            .filter(|kind| !shown[place_of_kind(*kind)])
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "The dashboard inside thunderbox must hold a panel of each kind. \
+             These kinds are missing: {missing:?}."
+        );
     }
 
     #[test]
