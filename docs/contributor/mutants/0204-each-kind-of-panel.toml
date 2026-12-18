@@ -1,0 +1,76 @@
+# The mutants of ADR 0204 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0204-each-kind-of-panel.toml
+#
+# The package thunderbox alone reads the file thunderbox.toml, and the guard of
+# the pictures reads it too. The command therefore runs the self test of the
+# guard first, and then the tests of the package thunderbox. Both write the
+# form of libtest, so the script reads the tests that fail in each of them.
+command = "python3 scripts/record-demo.py --selftest && cargo nextest run -p thunderbox"
+
+[[mutant]]
+rule = "the dashboard inside thunderbox holds a table panel"
+file = "crates/thunderbox/src/thunderbox.toml"
+find = "title = \"table: sine\"\nkind = \"table\""
+replace = "title = \"table: sine\"\nkind = \"stat\""
+
+[[mutant]]
+rule = "the dashboard inside thunderbox holds a strip panel"
+file = "crates/thunderbox/src/thunderbox.toml"
+find = """
+[[panel]]
+title = "strip: cpu.user"
+kind = "strip"
+grid = { x = 16, y = 0, w = 8, h = 8 }
+[[panel.target]]
+name = "user"
+source = "test"
+expr = "cpu.user"
+legend = ["user", "usr", "u"]
+[[panel.target]]
+name = "system"
+source = "test"
+expr = "cpu.system"
+legend = ["system", "sys", "s"]
+[[panel.target]]
+name = "heat"
+source = "test"
+expr = "temperature.cores"
+legend = "core {{core}}"
+[[panel.chart]]
+title = "cpu"
+targets = ["user", "system"]
+unit = "percent"
+min = 0
+max = 100
+stack_series = true
+[[panel.chart]]
+title = "heat"
+targets = ["heat"]
+unit = "celsius"
+"""
+replace = ""
+
+[[mutant]]
+rule = "the dashboard inside thunderbox holds a row panel"
+file = "crates/thunderbox/src/thunderbox.toml"
+find = """
+[[panel]]
+title = "row"
+kind = "row"
+grid = { x = 0, y = 13, w = 24, h = 1 }
+"""
+replace = ""
+
+[[mutant]]
+rule = "the data source of the table panel is of the kind testdata"
+file = "crates/thunderbox/src/thunderbox.toml"
+find = "[source.two]\nkind = \"testdata\""
+replace = "[source.two]\nkind = \"sysinfo\""
+
+[[mutant]]
+rule = "the match gives each kind of panel its own place in the list of the kinds"
+file = "crates/thunderbox/src/lib.rs"
+find = "            PanelKind::Strip => 8,\n        }\n    }\n\n    #[test]\n    fn the_list_of_the_kinds_of_panel"
+replace = "            PanelKind::Strip => 7,\n        }\n    }\n\n    #[test]\n    fn the_list_of_the_kinds_of_panel"

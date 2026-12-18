@@ -1779,6 +1779,9 @@ SCENES = {
     # crates/thunderbox/src/thunderbox.toml, which reads the data source
     # testdata alone. The guard of the pictures therefore accepts the scene.
     # ADR 0203 in docs/contributor/adr records the dashboard.
+    # The dashboard holds a panel of each kind, and ADR 0204 records that rule.
+    # The key Tab selects each panel in the order of the file. The scene also
+    # collapses the row panel and expands it again.
     "built_in": {
         "program": "target/debug/thunderbox",
         "cols": 100,
@@ -1786,9 +1789,16 @@ SCENES = {
         "steps": [
             (1.5, ""),
             (0.6, "\t"),  # Select the time series panel of sine and ramp.
+            (0.6, "\t"),  # Select the strip panel.
             (0.6, "\t"),  # Select the stat panel.
             (0.6, "\t"),  # Select the gauge.
             (0.6, "\t"),  # Select the bar gauge.
+            (0.6, "\t"),  # Select the table panel.
+            (0.8, "\t"),  # Select the row panel.
+            # The key Enter collapses the row panel. The top panel and the grid
+            # panel leave, and the panels above the row panel grow.
+            (1.5, "\r"),
+            (1.0, "\r"),  # The key Enter expands the row panel again.
             (0.6, "\t"),  # Select the top panel of the invented processes.
             (0.6, "\t"),  # Select the grid panel.
             (0.8, "\t"),  # Return to the first panel.
