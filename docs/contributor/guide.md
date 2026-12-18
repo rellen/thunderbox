@@ -53,7 +53,7 @@ command inside this directory tree. The pin holds the output of clippy and of
 test` instead, or use a shell that direnv loaded.
 
 The workflow `checks` runs two jobs for each operating system. The newest job
-runs the twelve commands of section 4 of [CLAUDE.md](../../CLAUDE.md). The oldest
+runs the thirteen commands of section 4 of [CLAUDE.md](../../CLAUDE.md). The oldest
 job compiles the workspace and runs the tests with the oldest release. It runs
 nothing else. Section 4.1 of [CLAUDE.md](../../CLAUDE.md) gives the command that
 runs the oldest check on a machine that holds no rustup.
@@ -114,7 +114,7 @@ Every page follows the style of section 1 of [CLAUDE.md](../../CLAUDE.md).
 
 ## Check a change
 
-Run the twelve commands of section 4 of [CLAUDE.md](../../CLAUDE.md) before each
+Run the thirteen commands of section 4 of [CLAUDE.md](../../CLAUDE.md) before each
 commit. The newest job of the workflow `checks` runs the same commands in the
 same order. It runs the last two commands on Linux alone. The oldest job runs
 the tests with the oldest release.

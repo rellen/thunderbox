@@ -1,4 +1,4 @@
-# The checks that this project runs. CLAUDE.md section 4 lists the twelve
+# The checks that this project runs. CLAUDE.md section 4 lists the thirteen
 # commands of the newest job, and that job runs them in the same order.
 #
 # The matrix has two axes, so each run holds four jobs:
@@ -204,6 +204,15 @@ jobs:
         if: matrix.rust == 'newest'
         timeout-minutes: 5
         run: python3 scripts/profile.py --selftest
+
+      # The guard that keeps the data of this machine out of each picture. Its
+      # self test needs no build. It checks the rule of each program with no
+      # dashboard, and it checks each scene of scripts/record-demo.py. ADR 0203
+      # in docs/contributor/adr records the decision.
+      - name: Confirm that the guard of the pictures works
+        if: matrix.rust == 'newest'
+        timeout-minutes: 5
+        run: python3 scripts/record-demo.py --selftest
 
       - name: Check the format
         if: matrix.rust == 'newest'
