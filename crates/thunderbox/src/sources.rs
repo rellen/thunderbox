@@ -280,18 +280,18 @@ mod tests {
 
     #[test]
     fn the_dashboard_inside_the_program_names_a_type_that_this_program_makes() {
-        let text = include_str!("default.toml");
+        let text = include_str!("floc.toml");
         let dash = Dashboard::from_toml(text).expect("The dashboard must be correct.");
         build(&dash).expect("The program must be able to make its own data sources.");
     }
 
     #[test]
     fn the_dashboard_inside_the_program_keeps_24_hours_of_history() {
-        // The comment above the table [source.machine] of default.toml states
+        // The comment above the table [source.machine] of floc.toml states
         // the history of the built-in dashboard and its reason. The default
         // of the data source stays at one hour. ADR 0187 in
         // docs/contributor/adr records that rule.
-        let dash = Dashboard::from_toml(include_str!("default.toml"))
+        let dash = Dashboard::from_toml(include_str!("floc.toml"))
             .expect("The dashboard must be correct.");
         let machine = dash
             .sources
@@ -310,10 +310,10 @@ mod tests {
 
     #[test]
     fn the_dashboard_inside_the_program_refreshes_each_2_seconds_and_takes_the_default_schedules() {
-        // The comment above the table [source.machine] of default.toml names
+        // The comment above the table [source.machine] of floc.toml names
         // both values and their reasons. ADR 0171 in docs/contributor/adr
         // records them.
-        let dash = Dashboard::from_toml(include_str!("default.toml"))
+        let dash = Dashboard::from_toml(include_str!("floc.toml"))
             .expect("The dashboard must be correct.");
         assert_eq!(
             dash.refresh.as_deref(),

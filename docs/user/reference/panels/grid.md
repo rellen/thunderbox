@@ -171,7 +171,7 @@ The program rejects a key that the kind of the part does not read.
 - A cell that is too narrow drops its bars with its charts, as the section
   [The panel at a small size](#the-panel-at-a-small-size) states.
 
-The built-in dashboard once held a grid `cores` with a label, a bar, and a
+The built-in dashboard, which floc shows now, once held a grid `cores` with a label, a bar, and a
 value.
 [ADR 0179](../../../contributor/adr/0179-the-built-in-dashboard-shows-no-bar-of-each-core.md)
 removed that panel. Its cells filled a column from the top before they started
@@ -341,7 +341,7 @@ min_width = 0
 | 12 | 4 | 0 |
 | 11 | none | none |
 
-The built-in dashboard states these keys for the panel `core charts`. On a
+The built-in dashboard of floc states these keys for the panel `core charts`. On a
 machine that reports one temperature for every core, the chart of the
 temperature is a flat line. It then leaves its room to the chart of the load.
 
@@ -619,8 +619,8 @@ data of this project. The title of each panel names its keys.
   cell, and the note keep their rules.
 - A panel draws inside its own area only.
 
-The built-in dashboard states `border = { columns = true }` for the panel
-`core charts`. That panel is the only grid of the built-in dashboard.
+The built-in dashboard of floc states `border = { columns = true }` for the panel
+`core charts`. That panel is the only grid of the built-in dashboard of floc.
 
 ## Fields that the panel reads
 

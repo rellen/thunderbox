@@ -1,0 +1,153 @@
+# The dashboard that the program thunderbox shows when a person names no file.
+#
+# thunderbox is a dashboard platform, and this dashboard shows six of the types
+# of panel that a dashboard file can hold. The reference page of each type of
+# panel in docs/user/reference/panels shows the other types. Each panel reads the data source
+# testdata, which makes its own values. The dashboard therefore reads no data of
+# this machine. The program floc shows this machine with the dashboard of the
+# file floc.toml beside this file. ADR 0203 in docs/contributor/adr records the
+# decision.
+#
+# Each panel title is the value of the field kind of the panel, and then the
+# query of its first target. A person who reads the screen then knows what to
+# write in a file of their own.
+title = "thunderbox"
+refresh = "1s"
+# Each title stands between two round corners of the border: ╭─╮stat: sine╭─╮.
+title_padding = "corners"
+
+[time]
+from = "now-2m"
+to = "now"
+
+# The source test gives one series for each query.
+[source.test]
+kind = "testdata"
+
+# The source four gives four series for each query. The label series of each
+# series holds 0, 1, 2, or 3.
+[source.four]
+kind = "testdata"
+seed = 7
+series = 4
+
+# A time series panel. The chart colours each cell by its height: green, then
+# yellow, then red.
+[[panel]]
+title = "timeseries: random_walk"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+gradient = true
+grid = { x = 0, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "random_walk"
+legend = "random_walk"
+
+# A time series panel of two targets, with its legend in the top border.
+[[panel]]
+title = "timeseries: sine"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+legend = "border"
+grid = { x = 12, y = 0, w = 12, h = 8 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+legend = "sine"
+[[panel.target]]
+source = "test"
+expr = "ramp"
+legend = "ramp"
+
+# A stat panel shows the newest value in large digits.
+[[panel]]
+title = "stat: sine"
+kind = "stat"
+unit = "percent"
+decimals = 0
+grid = { x = 0, y = 8, w = 6, h = 5 }
+[[panel.target]]
+source = "test"
+expr = "sine"
+legend = "sine"
+
+# A gauge shows one value against its range. The thresholds colour the bar.
+[[panel]]
+title = "gauge: ramp"
+kind = "gauge"
+unit = "percent"
+min = 0.0
+max = 100.0
+grid = { x = 6, y = 8, w = 6, h = 5 }
+[[panel.threshold]]
+value = 70.0
+color = "warning"
+[[panel.threshold]]
+value = 90.0
+color = "critical"
+[[panel.target]]
+source = "test"
+expr = "ramp"
+legend = "ramp"
+
+# A bar gauge shows one bar for each series.
+[[panel]]
+title = "bargauge: random_walk"
+kind = "bargauge"
+unit = "percent"
+min = 0.0
+max = 100.0
+grid = { x = 12, y = 8, w = 12, h = 5 }
+[[panel.target]]
+source = "four"
+expr = "random_walk"
+legend = "series {{series}}"
+
+# A top panel puts the rows in order by one column. The query processes of
+# testdata gives a list of 12 invented processes. The keys , and . select
+# another column of the order.
+[[panel]]
+title = "top: processes"
+kind = "top"
+sort = "cpu"
+grid = { x = 0, y = 13, w = 14, h = 8 }
+[[panel.threshold]]
+value = 85.0
+color = "critical"
+[[panel.target]]
+source = "test"
+expr = "processes"
+
+# A grid panel draws one cell for each value of a label. Each cell holds the
+# name of the series, a small chart, and the newest value.
+[[panel]]
+title = "grid: random_walk"
+kind = "grid"
+by = "series"
+grid = { x = 14, y = 13, w = 10, h = 8 }
+[[panel.target]]
+name = "walk"
+source = "four"
+expr = "random_walk"
+[[panel.part]]
+kind = "label"
+text = "S{{series}}"
+[[panel.part]]
+kind = "chart"
+target = "walk"
+min = 0.0
+max = 100.0
+gradient = true
+[[panel.part]]
+kind = "value"
+target = "walk"
+unit = "percent"
+decimals = 0
+min = 0.0
+max = 100.0
+gradient = true

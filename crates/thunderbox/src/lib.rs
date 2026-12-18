@@ -1,4 +1,9 @@
-//! The code of the thunderbox program.
+//! The code of the programs thunderbox and floc.
+//!
+//! The package builds two programs, and each one runs this library. The
+//! program `thunderbox` is the dashboard platform, and the program `floc` is
+//! the monitor of this machine. [`Program`] names them. ADR 0203 in
+//! `docs/contributor/adr` records the decision.
 //!
 //! The program owns the terminal and the event loop. It drives
 //! `thunderbox-dashboard`, which runs the queries. The same runtime serves this
@@ -6,9 +11,9 @@
 //! owner of the terminal changes. A server for SSH does not exist yet, and ADR
 //! 0013 in `docs/contributor/adr` states the plan for it.
 //!
-//! The file `src/main.rs` holds the program, and it calls [`main`]. The
-//! library exports that one function, so the lints of the documentation read
-//! one item.
+//! The files `src/main.rs` and `src/bin/floc.rs` hold the two programs, and
+//! each one calls [`main`]. The library exports that function and [`Program`]
+//! alone, so the lints of the documentation read two items.
 
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
@@ -46,27 +51,119 @@ use thunderbox_widgets::{
     ClockZone, NumberFormat, Theme, format_from_now, format_value, format_window,
 };
 
-/// The dashboard that the program shows when a person names no file.
-const DEFAULT_DASHBOARD: &str = include_str!("default.toml");
+/// The dashboard that floc shows when a person names no file. It reads this
+/// machine through the data source `sysinfo`.
+const FLOC_DASHBOARD: &str = include_str!("floc.toml");
 
-/// The text that the program writes for the `--help` option.
-const HELP: &str = "\
+/// The dashboard that thunderbox shows when a person names no file. It reads
+/// the data source `testdata` alone, so it shows no data of this machine.
+const THUNDERBOX_DASHBOARD: &str = include_str!("thunderbox.toml");
+
+/// A program of this package.
+///
+/// The package builds two programs, and each one runs this library through
+/// [`main`]. The two programs read the same dashboard files, options, keys,
+/// and variables. They differ in their names, and in the dashboard that they
+/// show when a person names no file. ADR 0203 in `docs/contributor/adr`
+/// records the decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Program {
+    /// The dashboard platform. With no file, it shows a dashboard over the data
+    /// source `testdata`, which reads no data of this machine.
+    Thunderbox,
+    /// The monitor of this machine. With no file, it shows a dashboard over the
+    /// data source `sysinfo`. That data source reads the processor, the
+    /// memory, the network, and the processes of this machine.
+    Floc,
+}
+
+impl Program {
+    /// Returns the name of the program. Each text that names the program
+    /// writes this name.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Thunderbox => "thunderbox",
+            Self::Floc => "floc",
+        }
+    }
+
+    /// Returns the text of the dashboard that the program shows when a person
+    /// names no file.
+    fn dashboard(self) -> &'static str {
+        match self {
+            Self::Thunderbox => THUNDERBOX_DASHBOARD,
+            Self::Floc => FLOC_DASHBOARD,
+        }
+    }
+
+    /// Returns the first lines of the help text, which describe the program
+    /// and its own dashboard.
+    fn about(self) -> &'static str {
+        match self {
+            Self::Thunderbox => THUNDERBOX_ABOUT,
+            Self::Floc => FLOC_ABOUT,
+        }
+    }
+
+    /// Returns the sentence of the help text that states what the program
+    /// shows when a person names no file.
+    fn no_file(self) -> &'static str {
+        match self {
+            Self::Thunderbox => {
+                "The program shows the\n            dashboard inside it when a person names no file."
+            }
+            Self::Floc => {
+                "The program shows the\n            state of this machine when a person names no file."
+            }
+        }
+    }
+}
+
+/// The first lines of the help text of thunderbox.
+const THUNDERBOX_ABOUT: &str = "\
 thunderbox is a dashboard platform for the terminal.
 
+The dashboard inside the program shows six types of panel over the data
+source testdata, which makes its own values. It reads no data of this
+machine. The program floc shows this machine.
+";
+
+/// The first lines of the help text of floc.
+const FLOC_ABOUT: &str = "\
+floc shows the state of this machine on the terminal.
+
 The dashboard inside the program reads this machine. It draws the processor,
-each core, the memory, the network, and the processes.
+each core, the memory, the network, and the processes. floc runs the code of
+thunderbox, so it also shows each dashboard file of thunderbox.
+";
 
-Usage:
-    thunderbox [OPTION] [--] [FILE]
-
+/// The paragraph of the help text that follows the line of the usage.
+const USAGE_NOTE: &str = "\
     The argument -- ends the options, and each argument after it is a file
     name. A file name that starts with a dash needs ./ in front of it, or --
     before it.
+";
 
-Arguments:
-    FILE    The dashboard to show, as a TOML file. The program shows the
-            state of this machine when a person names no file.
+/// Returns the text that the program writes for the `--help` option.
+///
+/// The text starts with the lines of the program: [`Program::about`], the
+/// usage, and the argument `FILE`. The shared text [`HELP`] follows, so both
+/// programs list the same options, variables, and keys from one source.
+fn help_text(program: Program) -> String {
+    let name = program.name();
+    format!(
+        "{about}\nUsage:\n    {name} [OPTION] [--] [FILE]\n\n{USAGE_NOTE}\nArguments:\n    \
+         FILE    The dashboard to show, as a TOML file. {no_file}\n\n{HELP}",
+        about = program.about(),
+        no_file = program.no_file(),
+    )
+}
 
+/// The part of the help text that both programs share.
+///
+/// It holds the options, the store file, the variables, and every key.
+/// [`help_text`] puts the lines of each program before it.
+const HELP: &str = "\
 Options:
     -h, --help           Write this text and stop.
     -V, --version        Write the version and stop.
@@ -86,7 +183,9 @@ Store file:
     file name holds the host name of the machine. The default folder is
     thunderbox in $XDG_STATE_HOME on Linux, or ~/.local/state/thunderbox
     when XDG_STATE_HOME is not set. On macOS, the default folder is
-    ~/Library/Application Support/thunderbox.
+    ~/Library/Application Support/thunderbox. The programs thunderbox and
+    floc use the same folder and the same variables, so floc keeps the
+    samples that thunderbox saved.
 
 Environment:
     THUNDERBOX_STORE_FILE    Do what --store-file does.
@@ -354,12 +453,14 @@ struct Run {
 #[derive(Debug, PartialEq)]
 enum ArgumentError {
     /// An argument starts with a dash, and the program knows no such option.
-    UnknownOption(OsString),
+    /// The message names the program.
+    UnknownOption(Program, OsString),
     /// The command line names a second file. The program shows one dashboard.
     SecondFile(PathBuf),
     /// An option that needs a value is the last argument, or its value is
-    /// empty. The text is the name of the option.
-    NoValue(&'static str),
+    /// empty. The text is the name of the option. The message names the
+    /// program.
+    NoValue(Program, &'static str),
     /// The command line holds both `--store-file` and `--state-dir`.
     FileAndFolder,
 }
@@ -367,11 +468,12 @@ enum ArgumentError {
 impl fmt::Display for ArgumentError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownOption(option) => write!(
+            Self::UnknownOption(program, option) => write!(
                 f,
-                "The program does not know the option {}. Run thunderbox --help to read the \
-                 list of the options.",
-                option.to_string_lossy()
+                "The program does not know the option {}. Run {} --help to read the list \
+                 of the options.",
+                option.to_string_lossy(),
+                program.name()
             ),
             Self::SecondFile(path) => write!(
                 f,
@@ -379,10 +481,11 @@ impl fmt::Display for ArgumentError {
                  only.",
                 path.display()
             ),
-            Self::NoValue(option) => write!(
+            Self::NoValue(program, option) => write!(
                 f,
-                "The option {option} needs a value. Run thunderbox --help to read the \
-                 list of the options."
+                "The option {option} needs a value. Run {} --help to read the list of the \
+                 options.",
+                program.name()
             ),
             Self::FileAndFolder => write!(
                 f,
@@ -422,6 +525,7 @@ const STATE_DIR_OPTION: &str = "--state-dir";
 /// This function returns [`ArgumentError::NoValue`] when the option is the
 /// last argument, or when its value is empty.
 fn option_value(
+    program: Program,
     option: &'static str,
     argument: &OsString,
     rest: &mut impl Iterator<Item = OsString>,
@@ -441,7 +545,7 @@ fn option_value(
     };
     match value {
         Some(value) if !value.is_empty() => Ok(Some(PathBuf::from(value))),
-        _ => Err(ArgumentError::NoValue(option)),
+        _ => Err(ArgumentError::NoValue(program, option)),
     }
 }
 
@@ -470,7 +574,7 @@ impl std::error::Error for ArgumentError {}
 ///
 /// The function takes each argument as an `OsString`, so it never fails on a
 /// name that is not text.
-fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, ArgumentError> {
+fn parse_arguments(program: Program, arguments: Vec<OsString>) -> Result<Command, ArgumentError> {
     let mut file: Option<PathBuf> = None;
     let mut store = StoreArgs::default();
     let mut no_mouse = false;
@@ -483,11 +587,12 @@ fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, ArgumentError> {
                 continue;
             }
             if argument == "-h" || argument == "--help" {
-                return Ok(Command::Write(HELP.to_string()));
+                return Ok(Command::Write(help_text(program)));
             }
             if argument == "-V" || argument == "--version" {
                 return Ok(Command::Write(format!(
-                    "thunderbox {}\n",
+                    "{} {}\n",
+                    program.name(),
                     env!("CARGO_PKG_VERSION")
                 )));
             }
@@ -499,16 +604,18 @@ fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, ArgumentError> {
                 no_mouse = true;
                 continue;
             }
-            if let Some(path) = option_value(STORE_FILE_OPTION, &argument, &mut arguments)? {
+            if let Some(path) = option_value(program, STORE_FILE_OPTION, &argument, &mut arguments)?
+            {
                 store.file = Some(path);
                 continue;
             }
-            if let Some(path) = option_value(STATE_DIR_OPTION, &argument, &mut arguments)? {
+            if let Some(path) = option_value(program, STATE_DIR_OPTION, &argument, &mut arguments)?
+            {
                 store.folder = Some(path);
                 continue;
             }
             if argument.as_encoded_bytes().starts_with(b"-") {
-                return Err(ArgumentError::UnknownOption(argument));
+                return Err(ArgumentError::UnknownOption(program, argument));
             }
         }
         if file.is_some() {
@@ -546,7 +653,7 @@ fn write_text(output: &mut impl Write, text: &str) -> Result<()> {
     }
 }
 
-/// Runs the program with the arguments of the command line.
+/// Runs the program `program` with the arguments of the command line.
 ///
 /// The function reads the arguments. It writes the help text or the version,
 /// or it shows a dashboard until a person or a signal stops it. A stop signal
@@ -556,15 +663,15 @@ fn write_text(output: &mut impl Write, text: &str) -> Result<()> {
 ///
 /// Returns an error when the program cannot read the command line, the
 /// dashboard, or the terminal. The caller writes the error and returns 1.
-pub fn main() -> Result<()> {
-    match parse_arguments(std::env::args_os().skip(1).collect())? {
+pub fn main(program: Program) -> Result<()> {
+    match parse_arguments(program, std::env::args_os().skip(1).collect())? {
         Command::Write(text) => write_text(&mut io::stdout().lock(), &text),
         Command::Run(options) => {
             let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()
                 .context("The program cannot start the async runtime.")?;
-            let code = runtime.block_on(run(options))?;
+            let code = runtime.block_on(run(program, options))?;
             drop(runtime);
             if code == 0 {
                 Ok(())
@@ -577,10 +684,11 @@ pub fn main() -> Result<()> {
     }
 }
 
-/// Reads the dashboard that a person named, or the default dashboard.
-fn load_dashboard(path: Option<PathBuf>) -> Result<Dashboard> {
+/// Reads the dashboard that a person named, or the dashboard inside the
+/// program.
+fn load_dashboard(program: Program, path: Option<PathBuf>) -> Result<Dashboard> {
     match path {
-        None => Dashboard::from_toml(DEFAULT_DASHBOARD)
+        None => Dashboard::from_toml(program.dashboard())
             .context("The dashboard inside the program is not correct."),
         Some(path) => {
             let text = std::fs::read_to_string(&path)
@@ -612,8 +720,8 @@ fn load_dashboard(path: Option<PathBuf>) -> Result<Dashboard> {
 /// The function returns the code that the program returns: 0 after a key that
 /// stops the program, and 128 plus the number of the signal after a stop
 /// signal.
-async fn run(options: Run) -> Result<i32> {
-    let dashboard = load_dashboard(options.file)?;
+async fn run(program: Program, options: Run) -> Result<i32> {
+    let dashboard = load_dashboard(program, options.file)?;
     // The dashboard names each data source that it needs, and the `sources`
     // module makes them. A person can therefore mix real values and test
     // values on one page.
@@ -674,7 +782,7 @@ async fn run(options: Run) -> Result<i32> {
         }
         end_mouse_on_panic();
     }
-    let result = draw_loop(&mut terminal, &mut dash, &signals, &files).await;
+    let result = draw_loop(program, &mut terminal, &mut dash, &signals, &files).await;
     if mouse {
         let _ = end_mouse(&mut io::stdout());
     }
@@ -1087,12 +1195,14 @@ fn with_full_screen_key(text: String, full_screen: bool, width: u16) -> String {
     }
 }
 
-/// The label that starts the footprint of the program in the status row.
+/// The word that ends the label of the footprint of the program in the status
+/// row.
 ///
 /// The footprint is the share of the processor and the memory that this
-/// program takes. The label names the program, and it does not name the title
-/// of the dashboard, because the two numbers describe the program.
-const FOOTPRINT_LABEL: &str = "thunderbox footprint:";
+/// program takes. The label is the name of the program and this word, as in
+/// `floc footprint:`. The label names the program, and it does not name the
+/// title of the dashboard, because the two numbers describe the program.
+const FOOTPRINT_WORD: &str = "footprint:";
 
 /// The gap between the two values of the footprint. The same gap is the
 /// smallest room between the status text and the footprint.
@@ -1101,14 +1211,15 @@ const FOOTPRINT_GAP: &str = "  ";
 /// Returns the footprint of the program, which the status row shows at its
 /// right end.
 ///
-/// The text `thunderbox footprint: cpu  17%  mem  32Mi` is an example. The
-/// argument `cpu` holds the text of the share of the processor, and `memory`
+/// The text `thunderbox footprint: cpu  17%  mem  32Mi` is an example, and
+/// floc writes `floc footprint: cpu  17%  mem  32Mi`. The argument `program`
+/// gives the name of the label. The argument `cpu` holds the text of the share of the processor, and `memory`
 /// holds the text of the memory. An empty text is a value that is not there,
 /// and the function writes nothing for it. The function returns an empty text
 /// when both values are not there, so the row then shows no label. `CLAUDE.md`
 /// lists the form in section 1.5, and ADR 0127 in `docs/contributor/adr`
 /// records the rule.
-fn footprint_text(cpu: &str, memory: &str) -> String {
+fn footprint_text(program: Program, cpu: &str, memory: &str) -> String {
     let values: Vec<&str> = [cpu, memory]
         .into_iter()
         .filter(|value| !value.is_empty())
@@ -1116,7 +1227,11 @@ fn footprint_text(cpu: &str, memory: &str) -> String {
     if values.is_empty() {
         return String::new();
     }
-    format!("{FOOTPRINT_LABEL} {}", values.join(FOOTPRINT_GAP))
+    format!(
+        "{} {FOOTPRINT_WORD} {}",
+        program.name(),
+        values.join(FOOTPRINT_GAP)
+    )
 }
 
 /// Returns the short form of the footprint of the program.
@@ -1129,8 +1244,8 @@ fn footprint_text(cpu: &str, memory: &str) -> String {
 /// value is not there. ADR 0133 in `docs/contributor/adr` records the rule.
 fn short_footprint(footprint: &str) -> &str {
     footprint
-        .strip_prefix(FOOTPRINT_LABEL)
-        .map_or("", str::trim_start)
+        .split_once(FOOTPRINT_WORD)
+        .map_or("", |(_, values)| values.trim_start())
 }
 
 /// Adds the footprint of the program to the right end of the status row.
@@ -1444,12 +1559,12 @@ impl UsageTexts {
         }
     }
 
-    /// Returns the footprint of the program for these texts.
+    /// Returns the footprint of the program `program` for these texts.
     ///
     /// See [`footprint_text`]. The text is empty for a dashboard that does not
     /// read this machine.
-    fn footprint(&self) -> String {
-        footprint_text(&self.cpu, &self.memory)
+    fn footprint(&self, program: Program) -> String {
+        footprint_text(program, &self.cpu, &self.memory)
     }
 }
 
@@ -2577,7 +2692,11 @@ impl<W: Write> Drop for SynchronizedUpdate<W> {
 /// # Errors
 ///
 /// Returns an error when the terminal cannot take the frame.
+// The name of the program reaches the dialog through this function, as each
+// fact of the frame does.
+#[allow(clippy::too_many_arguments)]
 fn draw_frame(
+    program: Program,
     terminal: &mut ratatui::DefaultTerminal,
     view: &DashboardView,
     dash: &DashboardRuntime,
@@ -2645,7 +2764,7 @@ fn draw_frame(
         // The dialog stands over the panels, so the program draws it after
         // them. The title bar and the status row keep their rows.
         let question = match dialog {
-            Dialog::Open => dialog::render(body, status.width, frame.buffer_mut()),
+            Dialog::Open => dialog::render(program.name(), body, status.width, frame.buffer_mut()),
             Dialog::Closed => None,
         };
         if let Some(text) = question {
@@ -2733,6 +2852,7 @@ fn view_of(dashboard: &Dashboard) -> DashboardView {
 /// the code of [`stop::exit_code_of`] after a signal. The caller restores the
 /// terminal in both cases.
 async fn draw_loop(
+    program: Program,
     terminal: &mut ratatui::DefaultTerminal,
     dash: &mut DashboardRuntime,
     signals: &stop::Signals,
@@ -2786,7 +2906,7 @@ async fn draw_loop(
                 size,
                 events: event_count,
                 rows: RowFacts::new(dash.variables(), waits, age)
-                    .with_footprint(usage.footprint())
+                    .with_footprint(usage.footprint(program))
                     .with_store(files.note()),
                 bar: BarFacts::new(dash.time_range(), now, view.clock_zone(dash.dashboard()))
                     .with_load(usage.load.clone()),
@@ -2802,7 +2922,9 @@ async fn draw_loop(
             let changed = must_draw(last.as_ref(), &facts);
             held = changed && holds_frame(last.as_ref(), &facts, answer);
             if changed && !held {
-                panel_area = draw_frame(terminal, &view, dash, &snapshot, &facts, age, dialog)?;
+                panel_area = draw_frame(
+                    program, terminal, &view, dash, &snapshot, &facts, age, dialog,
+                )?;
                 last = Some(facts.into_owned());
             }
         }
@@ -2989,14 +3111,16 @@ mod tests {
 
     #[test]
     fn the_dashboard_inside_the_program_is_correct() {
-        let dash = load_dashboard(None).expect("The default dashboard must be correct.");
-        assert_eq!(dash.title, "thunderbox");
+        let dash =
+            load_dashboard(Program::Floc, None).expect("The default dashboard must be correct.");
+        assert_eq!(dash.title, "floc");
         assert_eq!(dash.panels.len(), 6);
     }
 
     #[test]
     fn the_dashboard_inside_the_program_reads_this_machine() {
-        let dash = load_dashboard(None).expect("The default dashboard must be correct.");
+        let dash =
+            load_dashboard(Program::Floc, None).expect("The default dashboard must be correct.");
         assert_eq!(
             dash.sources.get("machine").map(|s| s.kind.as_str()),
             Some("sysinfo"),
@@ -3046,7 +3170,8 @@ mod tests {
     /// table panel.
     #[test]
     fn the_dashboard_inside_the_program_shows_every_type_of_panel() {
-        let dash = load_dashboard(None).expect("The default dashboard must be correct.");
+        let dash =
+            load_dashboard(Program::Floc, None).expect("The default dashboard must be correct.");
         for kind in [
             PanelKind::TimeSeries,
             PanelKind::Strip,
@@ -3666,7 +3791,8 @@ mod tests {
     /// recorded.
     #[test]
     fn the_dashboard_inside_the_program_declares_no_variable() {
-        let dash = load_dashboard(None).expect("The default dashboard must be correct.");
+        let dash =
+            load_dashboard(Program::Floc, None).expect("The default dashboard must be correct.");
         assert!(dash.variables.is_empty());
         assert_eq!(
             variable_row_text(&Variables::new(&dash.variables), 80),
@@ -3878,7 +4004,7 @@ mod tests {
 
     /// Returns the result of a command line that asks for the help text.
     fn help() -> Result<Command, ArgumentError> {
-        Ok(Command::Write(HELP.to_string()))
+        Ok(Command::Write(help_text(Program::Thunderbox)))
     }
 
     /// Returns the result of a command line that asks for the version.
@@ -3891,7 +4017,10 @@ mod tests {
 
     /// Returns the result of a command line that names an unknown option.
     fn unknown(option: &str) -> Result<Command, ArgumentError> {
-        Err(ArgumentError::UnknownOption(option.into()))
+        Err(ArgumentError::UnknownOption(
+            Program::Thunderbox,
+            option.into(),
+        ))
     }
 
     /// Returns the result of a command line that names a second file.
@@ -3962,15 +4091,15 @@ mod tests {
             ),
             (
                 vec!["--store-file"],
-                Err(ArgumentError::NoValue("--store-file")),
+                Err(ArgumentError::NoValue(Program::Thunderbox, "--store-file")),
             ),
             (
                 vec!["--store-file="],
-                Err(ArgumentError::NoValue("--store-file")),
+                Err(ArgumentError::NoValue(Program::Thunderbox, "--store-file")),
             ),
             (
                 vec!["--state-dir"],
-                Err(ArgumentError::NoValue("--state-dir")),
+                Err(ArgumentError::NoValue(Program::Thunderbox, "--state-dir")),
             ),
             (
                 vec!["--store-file", "/a.gz", "--state-dir", "/s"],
@@ -3981,7 +4110,7 @@ mod tests {
         ];
         for (arguments, expected) in cases {
             assert_eq!(
-                parse_arguments(line(&arguments)),
+                parse_arguments(Program::Thunderbox, line(&arguments)),
                 expected,
                 "The command line {arguments:?} gives the wrong result."
             );
@@ -3994,13 +4123,140 @@ mod tests {
         use std::os::unix::ffi::OsStringExt;
         let name = OsString::from_vec(b"bad\xFF.toml".to_vec());
         assert_eq!(
-            parse_arguments(vec![name.clone()]),
+            parse_arguments(Program::Thunderbox, vec![name.clone()]),
             Ok(Command::Run(Run {
                 file: Some(PathBuf::from(name)),
                 store: StoreArgs::default(),
                 no_mouse: false,
             }))
         );
+    }
+
+    #[test]
+    fn each_program_writes_its_own_name_and_the_version() {
+        for (program, name) in [(Program::Thunderbox, "thunderbox"), (Program::Floc, "floc")] {
+            assert_eq!(
+                parse_arguments(program, line(&["--version"])),
+                Ok(Command::Write(format!(
+                    "{name} {}\n",
+                    env!("CARGO_PKG_VERSION")
+                ))),
+                "The program {name} must write its own name before the version."
+            );
+        }
+    }
+
+    /// The help of each program starts with its own lines: the name, the
+    /// dashboard inside the program, and the line of the usage. ADR 0203 in
+    /// `docs/contributor/adr` records the rule.
+    #[test]
+    fn the_help_of_each_program_names_that_program_and_its_own_dashboard() {
+        let thunderbox = help_text(Program::Thunderbox);
+        assert!(
+            thunderbox.starts_with("thunderbox is a dashboard platform for the terminal.\n"),
+            "{thunderbox}"
+        );
+        assert!(
+            thunderbox.contains("\n    thunderbox [OPTION] [--] [FILE]\n"),
+            "{thunderbox}"
+        );
+        assert!(
+            thunderbox.contains("over the data\nsource testdata")
+                && thunderbox.contains("It reads no data of this\nmachine."),
+            "The help of thunderbox must name the data source of its dashboard. {thunderbox}"
+        );
+        let floc = help_text(Program::Floc);
+        assert!(
+            floc.starts_with("floc shows the state of this machine on the terminal.\n"),
+            "{floc}"
+        );
+        assert!(floc.contains("\n    floc [OPTION] [--] [FILE]\n"), "{floc}");
+        assert!(
+            floc.contains("The dashboard inside the program reads this machine."),
+            "The help of floc must state that its dashboard reads this machine. {floc}"
+        );
+        assert!(
+            !floc.contains("thunderbox [OPTION]"),
+            "The usage of floc must not name thunderbox. {floc}"
+        );
+        assert_eq!(
+            parse_arguments(Program::Floc, line(&["--help"])),
+            Ok(Command::Write(floc)),
+            "The option --help of floc must write the help of floc."
+        );
+    }
+
+    /// The two help texts hold one list of the options, the variables, and the
+    /// keys, so the two lists cannot become different.
+    #[test]
+    fn the_help_of_each_program_ends_with_the_shared_list_of_the_options_and_the_keys() {
+        for program in [Program::Thunderbox, Program::Floc] {
+            let text = help_text(program);
+            assert!(
+                text.ends_with(HELP),
+                "The help of {} must end with the shared text.",
+                program.name()
+            );
+            assert!(
+                text.contains("\n\nOptions:\n"),
+                "The help of {} must hold the options after a blank line.",
+                program.name()
+            );
+        }
+    }
+
+    #[test]
+    fn the_messages_of_the_command_line_name_the_program_that_runs() {
+        let unknown = parse_arguments(Program::Floc, line(&["--colour"]))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            unknown.contains("--colour") && unknown.contains("Run floc --help"),
+            "The message is wrong. {unknown}"
+        );
+        let no_value = parse_arguments(Program::Floc, line(&["--state-dir"]))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            no_value.contains("--state-dir") && no_value.contains("Run floc --help"),
+            "The message is wrong. {no_value}"
+        );
+    }
+
+    /// The dashboard inside thunderbox shows six types of panel, and it reads
+    /// no data of this machine. It holds no table panel, no strip panel, and
+    /// no row panel. The reference page of each type of panel shows that
+    /// type. ADR 0203 in
+    /// `docs/contributor/adr` records the rule, and the guard of the pictures
+    /// in `scripts/record-demo.py` depends on it.
+    #[test]
+    fn the_dashboard_inside_thunderbox_reads_test_data_alone() {
+        let dash = load_dashboard(Program::Thunderbox, None)
+            .expect("The dashboard inside thunderbox must be correct.");
+        assert_eq!(dash.title, "thunderbox");
+        assert!(
+            !dash.sources.is_empty(),
+            "The dashboard needs a data source."
+        );
+        for (name, source) in &dash.sources {
+            assert_eq!(
+                source.kind, "testdata",
+                "The data source {name} must be of the kind testdata."
+            );
+        }
+        for kind in [
+            PanelKind::TimeSeries,
+            PanelKind::Stat,
+            PanelKind::Gauge,
+            PanelKind::BarGauge,
+            PanelKind::Top,
+            PanelKind::Grid,
+        ] {
+            assert!(
+                dash.panels.iter().any(|panel| panel.kind == kind),
+                "The dashboard inside thunderbox must hold a panel of the type {kind:?}."
+            );
+        }
     }
 
     #[test]
@@ -4014,7 +4270,7 @@ mod tests {
 
     #[test]
     fn the_errors_of_the_options_of_the_store_file_name_each_option() {
-        let text = ArgumentError::NoValue("--state-dir").to_string();
+        let text = ArgumentError::NoValue(Program::Thunderbox, "--state-dir").to_string();
         assert!(
             text.contains("--state-dir") && text.contains("thunderbox --help"),
             "The message is wrong. {text}"
@@ -4087,7 +4343,7 @@ mod tests {
     #[test]
     fn the_usage_block_states_that_two_dashes_end_the_options() {
         assert!(
-            HELP.contains("The argument -- ends the options"),
+            help_text(Program::Thunderbox).contains("The argument -- ends the options"),
             "The help text must state the rule of --."
         );
     }
@@ -4158,9 +4414,12 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_there_returns_an_error_that_names_it() {
-        let error = load_dashboard(Some(PathBuf::from("/no/such/board.toml")))
-            .unwrap_err()
-            .to_string();
+        let error = load_dashboard(
+            Program::Thunderbox,
+            Some(PathBuf::from("/no/such/board.toml")),
+        )
+        .unwrap_err()
+        .to_string();
         assert!(
             error.contains("board.toml"),
             "The message is wrong. {error}"
@@ -5621,7 +5880,7 @@ mod tests {
 
     #[test]
     fn a_panel_of_the_built_in_dashboard_draws_a_round_corner_before_its_title_on_the_screen() {
-        let dashboard = Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard is correct.");
+        let dashboard = Dashboard::from_toml(FLOC_DASHBOARD).expect("The dashboard is correct.");
         let view = view_of(&dashboard);
         let area = ratatui::layout::Rect::new(0, 0, 110, 31);
         let mut buf = ratatui::buffer::Buffer::empty(area);
@@ -5634,7 +5893,7 @@ mod tests {
 
     #[test]
     fn the_built_in_dashboard_states_no_unit_color_so_each_unit_takes_plain_text() {
-        let dashboard = Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard is correct.");
+        let dashboard = Dashboard::from_toml(FLOC_DASHBOARD).expect("The dashboard is correct.");
         for panel in &dashboard.panels {
             assert!(!panel.unit_color, "The panel {:?}.", panel.title);
             for part in &panel.parts {
@@ -5642,7 +5901,7 @@ mod tests {
             }
         }
         assert!(
-            !DEFAULT_DASHBOARD.contains("unit_color"),
+            !FLOC_DASHBOARD.contains("unit_color"),
             "The file of the built-in dashboard must not state the field."
         );
     }
@@ -5714,11 +5973,11 @@ mod tests {
     /// both values.
     #[test]
     fn the_title_bar_of_the_built_in_dashboard_reads_refresh_2000_ms() {
-        let (_async_runtime, dash) = runtime_of(DEFAULT_DASHBOARD);
+        let (_async_runtime, dash) = runtime_of(FLOC_DASHBOARD);
         let refresh = refresh_text(dash.refresh_interval());
         assert_eq!(refresh, "refresh 2000 ms");
         let bar = title_bar(
-            "thunderbox",
+            &dash.dashboard().title,
             LIVE_RANGE,
             &refresh,
             NO_LOAD,
@@ -5727,8 +5986,7 @@ mod tests {
             &TitleBarLine::None,
         );
         assert!(
-            bar.text
-                .starts_with("thunderbox  now-2m to now  refresh 2000 ms"),
+            bar.text.starts_with("floc  now-2m to now  refresh 2000 ms"),
             "{}",
             bar.text
         );
@@ -6743,7 +7001,7 @@ mod tests {
         now.rows = now
             .rows
             .clone()
-            .with_footprint(UsageTexts::new(&invented_usage()).footprint());
+            .with_footprint(UsageTexts::new(&invented_usage()).footprint(Program::Thunderbox));
         assert!(draws(&last, &now), "A new footprint must draw a frame.");
     }
 
@@ -6753,7 +7011,9 @@ mod tests {
         let texts = UsageTexts::new(&invented_usage());
         let with_usage = |mut facts: Facts<'static>| {
             facts.bar = facts.bar.with_load(texts.load.clone());
-            facts.rows = facts.rows.with_footprint(texts.footprint());
+            facts.rows = facts
+                .rows
+                .with_footprint(texts.footprint(Program::Thunderbox));
             facts
         };
         let last = with_usage(facts(&variables).into_owned());
@@ -7303,6 +7563,25 @@ mod footprint_tests {
     /// The widest terminal that the tests measure.
     const WIDEST: u16 = 220;
 
+    /// The label of the footprint of floc names floc. Its short form holds no
+    /// label, so it is the short form of thunderbox. ADR 0203 in
+    /// `docs/contributor/adr` records the rule.
+    #[test]
+    fn the_footprint_of_floc_names_floc_and_its_short_form_holds_no_label() {
+        let footprint = footprint_text(Program::Floc, CPU, MEM);
+        assert_eq!(footprint, "floc footprint: cpu  17%  mem  32Mi");
+        assert_eq!(short_footprint(&footprint), SHORT);
+        assert_eq!(
+            UsageTexts {
+                load: String::new(),
+                cpu: CPU.to_string(),
+                memory: MEM.to_string(),
+            }
+            .footprint(Program::Floc),
+            footprint
+        );
+    }
+
     /// The facts of one status row, and a name for the messages of the tests.
     struct Case {
         name: &'static str,
@@ -7457,7 +7736,7 @@ mod footprint_tests {
 
     #[test]
     fn the_footprint_names_the_program_and_puts_two_spaces_between_its_two_values() {
-        assert_eq!(footprint_text(CPU, MEM), FOOTPRINT);
+        assert_eq!(footprint_text(Program::Thunderbox, CPU, MEM), FOOTPRINT);
         assert_eq!(cells(FOOTPRINT), 41);
     }
 
@@ -7468,13 +7747,19 @@ mod footprint_tests {
             cpu: 17.2,
             memory: 33_554_432.0,
         });
-        assert_eq!(texts.footprint(), FOOTPRINT);
+        assert_eq!(texts.footprint(Program::Thunderbox), FOOTPRINT);
     }
 
     #[test]
     fn a_value_that_is_not_there_shows_nothing_for_that_value() {
-        assert_eq!(footprint_text(CPU, ""), "thunderbox footprint: cpu  17%");
-        assert_eq!(footprint_text("", MEM), "thunderbox footprint: mem  32Mi");
+        assert_eq!(
+            footprint_text(Program::Thunderbox, CPU, ""),
+            "thunderbox footprint: cpu  17%"
+        );
+        assert_eq!(
+            footprint_text(Program::Thunderbox, "", MEM),
+            "thunderbox footprint: mem  32Mi"
+        );
     }
 
     /// The value that stays keeps its cells. The value is as wide as the same
@@ -7487,21 +7772,24 @@ mod footprint_tests {
             memory: 1_024.0,
         });
         assert_eq!(
-            footprint_text(&texts.cpu, ""),
+            footprint_text(Program::Thunderbox, &texts.cpu, ""),
             "thunderbox footprint: cpu   0%"
         );
         assert_eq!(
-            footprint_text("", &texts.memory),
+            footprint_text(Program::Thunderbox, "", &texts.memory),
             "thunderbox footprint: mem   1Ki"
         );
-        assert_eq!(cells(&texts.footprint()), 41);
-        assert_eq!(cells(short_footprint(&texts.footprint())), 19);
+        assert_eq!(cells(&texts.footprint(Program::Thunderbox)), 41);
+        assert_eq!(
+            cells(short_footprint(&texts.footprint(Program::Thunderbox))),
+            19
+        );
     }
 
     #[test]
     fn a_footprint_with_no_value_shows_no_label() {
-        assert_eq!(footprint_text("", ""), "");
-        assert_eq!(UsageTexts::default().footprint(), "");
+        assert_eq!(footprint_text(Program::Thunderbox, "", ""), "");
+        assert_eq!(UsageTexts::default().footprint(Program::Thunderbox), "");
     }
 
     /// A number that the machine does not give counts as a value that is there.
@@ -7514,7 +7802,7 @@ mod footprint_tests {
             memory: f64::NAN,
         });
         assert_eq!(
-            texts.footprint(),
+            texts.footprint(Program::Thunderbox),
             "thunderbox footprint: cpu    —  mem     —"
         );
     }
@@ -7526,7 +7814,7 @@ mod footprint_tests {
         )
         .expect("The dashboard is correct.");
         let mut usage = OwnUsage::for_dashboard(&dashboard);
-        let footprint = usage.texts(0).footprint();
+        let footprint = usage.texts(0).footprint(Program::Thunderbox);
         assert!(
             footprint.starts_with("thunderbox footprint: cpu "),
             "The label names the program, and not the title `machine`. {footprint}"
@@ -7541,7 +7829,7 @@ mod footprint_tests {
         )
         .expect("The dashboard is correct.");
         let mut usage = OwnUsage::for_dashboard(&dashboard);
-        let footprint = usage.texts(0).footprint();
+        let footprint = usage.texts(0).footprint(Program::Thunderbox);
         assert_eq!(footprint, "");
         for width in 0..=WIDEST {
             assert_eq!(
@@ -7560,9 +7848,18 @@ mod footprint_tests {
 
     #[test]
     fn the_short_form_draws_one_value_alone_when_the_other_value_is_not_there() {
-        assert_eq!(short_footprint(&footprint_text(CPU, "")), "cpu  17%");
-        assert_eq!(short_footprint(&footprint_text("", MEM)), "mem  32Mi");
-        assert_eq!(short_footprint(&footprint_text("", "")), "");
+        assert_eq!(
+            short_footprint(&footprint_text(Program::Thunderbox, CPU, "")),
+            "cpu  17%"
+        );
+        assert_eq!(
+            short_footprint(&footprint_text(Program::Thunderbox, "", MEM)),
+            "mem  32Mi"
+        );
+        assert_eq!(
+            short_footprint(&footprint_text(Program::Thunderbox, "", "")),
+            ""
+        );
         assert_eq!(short_footprint(""), "");
     }
 
@@ -7573,7 +7870,10 @@ mod footprint_tests {
             cpu: f64::NAN,
             memory: f64::NAN,
         });
-        assert_eq!(short_footprint(&texts.footprint()), "cpu    —  mem     —");
+        assert_eq!(
+            short_footprint(&texts.footprint(Program::Thunderbox)),
+            "cpu    —  mem     —"
+        );
     }
 
     #[test]

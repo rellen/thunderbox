@@ -14,7 +14,7 @@ explains when a program uses each way.
 
 | crate | what it holds | the crates of thunderbox that it depends on |
 |---|---|---|
-| [`thunderbox`](https://rellen.github.io/thunderbox/api/thunderbox/index.html) | A dashboard platform for the terminal. | `thunderbox-core`, `thunderbox-dashboard`, `thunderbox-source`, `thunderbox-source-prometheus`, `thunderbox-source-sysinfo`, `thunderbox-source-testdata`, `thunderbox-widgets` |
+| [`thunderbox`](https://rellen.github.io/thunderbox/api/thunderbox/index.html) | The programs thunderbox and floc. thunderbox is a dashboard platform for the terminal, and floc shows the state of this machine. | `thunderbox-core`, `thunderbox-dashboard`, `thunderbox-source`, `thunderbox-source-prometheus`, `thunderbox-source-sysinfo`, `thunderbox-source-testdata`, `thunderbox-widgets` |
 | [`thunderbox-core`](https://rellen.github.io/thunderbox/api/thunderbox_core/index.html) | The core types of thunderbox. This crate holds data frames, queries, and dashboards. | none |
 | [`thunderbox-dashboard`](https://rellen.github.io/thunderbox/api/thunderbox_dashboard/index.html) | The dashboard runtime of thunderbox. It runs the queries and holds the state. | `thunderbox-core`, `thunderbox-source`, `thunderbox-widgets` |
 | [`thunderbox-source`](https://rellen.github.io/thunderbox/api/thunderbox_source/index.html) | The data source trait and the data source registry of thunderbox. | `thunderbox-core` |
@@ -29,9 +29,13 @@ explains when a program uses each way.
 - Each crate needs release 1.88 of Rust or a later release.
 - Each crate is free software. A person can use it under the licence of the
   file `LICENSE-MIT`, or under the licence of the file `LICENSE-APACHE`.
-- The workspace holds two more crates, and neither one exports a library. The
-  crate `thunderbox` is the program. The crate `xtask` holds the tasks of this
-  repository, and it builds the documentation site.
+- The crate `thunderbox` holds the two programs `thunderbox` and `floc`. Its
+  library holds the code of both programs, and it exports the function `main`
+  and the enum `Program` alone. A program of yours uses the two crates of the
+  ways below, and not this crate. ADR 0203 in `docs/contributor/adr` records
+  the decision.
+- The workspace holds one more crate, `xtask`, and it exports no library. It
+  holds the tasks of this repository, and it builds the documentation site.
 
 ## Full interface
 

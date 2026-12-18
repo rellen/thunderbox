@@ -55,6 +55,7 @@ Quit thunderbox? y quit  n stay
 
 The status row writes the complete sentences
 `Do you want to quit thunderbox? Press y to quit, or n to stay.` when they fit.
+The program floc writes `floc` in place of `thunderbox` in both forms.
 A terminal of fewer than 4 rows holds no status row. For a dashboard that
 declares a variable, the limit is 5 rows. The question then takes the last row
 of the terminal, over the panels.

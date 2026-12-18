@@ -5,14 +5,14 @@ you change the interface while the program runs. A network interface is one
 way into the network of a machine: a cable, a wireless link, the loopback
 interface, or the tunnel of a private network.
 
-The panel `network` of the built-in dashboard first shows the sum of every
+The panel `network` of the built-in dashboard of floc first shows the sum of every
 interface. That sum counts the local traffic of the loopback interface. It also
 counts the bytes of a tunnel two times: one time in the tunnel, and one time in
 the link that carries the tunnel.
 
-## Choose an interface in the built-in dashboard
+## Choose an interface in the built-in dashboard of floc
 
-1. Run `thunderbox` with no file.
+1. Run `floc` with no file.
 2. Press `Tab` until the cyan border reaches the panel `network`. The status
    row then ends with `enter group` when the terminal is wide enough.
 3. Press `Enter`. A menu opens over the panel. It lists `all` and each

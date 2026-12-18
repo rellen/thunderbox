@@ -1,10 +1,12 @@
 # This file is the flake of this project. Nix is a package manager. A flake is
 # the file that tells Nix what a repository offers.
 #
-# This flake offers two things:
+# This flake offers these things:
 #
-# - the program `thunderbox`, which a person installs with Nix. default.nix
-#   holds that package;
+# - the package of the programs `thunderbox` and `floc`, which a person
+#   installs with Nix. default.nix holds that package;
+# - the app `floc`, so that `nix run .#floc` starts floc. `nix run` starts
+#   thunderbox;
 # - a shell that holds each tool that CLAUDE.md section 4, section 6, and
 #   section 9 name.
 #
@@ -115,6 +117,14 @@
           packages.default = thunderbox;
           devShells.default = shell;
 
+          # The package holds two programs, and `meta.mainProgram` names
+          # thunderbox. This app starts the second program.
+          apps.floc = {
+            type = "app";
+            program = "${thunderbox}/bin/floc";
+            meta.description = "floc, which shows the state of this machine on the terminal.";
+          };
+
           # `nix flake check` builds each check. The first check is the package,
           # and the build of the package runs the tests. The second check is the
           # shell, so a fault of the shell also stops that command.
@@ -134,12 +144,14 @@
     in
     {
       packages = forEachSystem "packages";
+      apps = forEachSystem "apps";
       checks = forEachSystem "checks";
       devShells = forEachSystem "devShells";
       formatter = forEachSystem "formatter";
 
       # An overlay adds a package to the package set of another configuration.
-      # A configuration that takes this overlay holds `pkgs.thunderbox`.
+      # A configuration that takes this overlay holds `pkgs.thunderbox`, and
+      # that package holds both programs.
       #
       # That package comes from the nixpkgs of the configuration, and it uses
       # the release of Rust of that nixpkgs. Cargo returns an error when that

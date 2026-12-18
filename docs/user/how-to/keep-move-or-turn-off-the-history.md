@@ -5,14 +5,18 @@ reads this machine, and it keeps a store of samples. The program saves the
 store to a file each 60 seconds and when it stops. The next run reads the file,
 so a chart still shows the samples from before a restart.
 
-The store file is on by default. It needs no step from you.
+The store file is on by default. It needs no step from you. The program
+`floc` shows this machine when you name no file, so the commands below run
+floc. The program `thunderbox` reads the same options, the same variables,
+and the same folder, for a dashboard file that declares the data source
+sysinfo.
 [The data source sysinfo](../reference/data-sources/sysinfo.md#store-file)
 states each rule of the file.
 
 ## Keep a longer history
 
 The store keeps each sample for the time that the option `history` states. The
-default of the data source is 1 hour. The built-in dashboard states 24 hours,
+default of the data source is 1 hour. The built-in dashboard of floc states 24 hours,
 which is the longest history, so it needs no step from you. The store file
 keeps the same time. Do the steps below for a dashboard file of your own.
 
@@ -46,7 +50,7 @@ keeps the same time. Do the steps below for a dashboard file of your own.
 
 A file of 24 hours takes about 4 MiB to 6 MiB on a disk, and more for values
 that change much from one sample to the next. A store of 24 hours takes about
-1.3 MiB of memory for each series, and the built-in dashboard of a machine of
+1.3 MiB of memory for each series, and the built-in dashboard of floc on a machine of
 10 cores keeps 59 series. The memory of the program therefore grows
 over the first day. The sections
 [Size of the store file](../reference/data-sources/sysinfo.md#size-of-the-store-file)
@@ -55,10 +59,10 @@ give the sizes.
 
 ## Keep a shorter history
 
-A shorter history keeps less memory and a smaller file. The built-in dashboard
+A shorter history keeps less memory and a smaller file. The built-in dashboard of floc
 always keeps 24 hours, so a shorter history needs a dashboard file of your own.
 
-1. Copy the built-in dashboard, the file `crates/thunderbox/src/default.toml`
+1. Copy the built-in dashboard of floc, the file `crates/thunderbox/src/floc.toml`
    of the repository, to a file such as `hour.toml`.
 2. Change the line `history = "24h"` under `[source.machine]` to
    `history = "1h"`.
@@ -78,13 +82,13 @@ Do one of these:
 - Name another folder with the option `--state-dir`:
 
   ```
-  thunderbox --state-dir /var/tmp/thunderbox
+  floc --state-dir /var/tmp/thunderbox
   ```
 
 - Name the whole path of the file with the option `--store-file`:
 
   ```
-  thunderbox --store-file /var/tmp/machine.bin.gz
+  floc --store-file /var/tmp/machine.bin.gz
   ```
 
 - Set the variable `THUNDERBOX_STATE_DIR` or `THUNDERBOX_STORE_FILE`. The
@@ -105,7 +109,7 @@ store. Do one of these:
 - Pass the option `--no-store` for one run:
 
   ```
-  thunderbox --no-store
+  floc --no-store
   ```
 
 - Set the variable `THUNDERBOX_NO_STORE` to `1` for each run of a shell:

@@ -9,7 +9,7 @@ for a core. The data source `sysinfo` keeps it as three series:
 - `load.15m`, the load average for 15 minutes.
 
 The title bar of the program shows the newest value of each, as
-`load 1.52 1.34 1.20`. The built-in dashboard draws no chart of the load. A
+`load 1.52 1.34 1.20`. The built-in dashboard of floc draws no chart of the load. A
 dashboard file of your own can draw one, and the store file keeps the history.
 
 ## Add the panel

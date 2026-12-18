@@ -1,6 +1,9 @@
 # Install thunderbox
 
-This guide installs the program `thunderbox`. Select one of the ways below.
+This guide installs the programs `thunderbox` and `floc`. The package
+`thunderbox` holds both, so each way below installs both. `thunderbox` is the
+dashboard platform, and `floc` shows the state of this machine. Select one of
+the ways below.
 
 ## Install with Cargo from GitHub
 
@@ -12,10 +15,11 @@ This guide installs the program `thunderbox`. Select one of the ways below.
    ```
 
 3. Run `thunderbox --version` to check that the command works.
+4. Run `floc --version` to check the second program.
 
-The program writes its version, for example `thunderbox 0.0.0`. Cargo puts the
-program in the folder `~/.cargo/bin`, and rustup adds that folder to the
-variable `PATH`.
+Each program writes its name and its version, for example `thunderbox 0.0.0`
+and `floc 0.0.0`. Cargo puts the two programs in the folder `~/.cargo/bin`,
+and rustup adds that folder to the variable `PATH`.
 
 ## Install with Cargo from a copy of the repository
 
@@ -27,15 +31,16 @@ variable `PATH`.
    cargo install --locked --path crates/thunderbox
    ```
 
-2. Run `thunderbox --version` to check that the command works.
+2. Run `thunderbox --version` and `floc --version` to check the two programs.
 
 The file `rust-toolchain.toml` of the copy names the release of Rust that Cargo
 uses inside the copy. Cargo can report that your machine does not hold that
 release. When it does, run `rustup toolchain install` in the copy. Then run the
 `cargo install` command again.
 
-To run the program and not install it, run
-`cargo run -p thunderbox -- my-dashboard.toml` in the copy.
+To run a program and not install it, run
+`cargo run -p thunderbox -- my-dashboard.toml` in the copy. Add `--bin floc`
+after `-p thunderbox` to run floc.
 
 ## Install a build that holds no Prometheus data source
 
@@ -58,13 +63,13 @@ Caused by:
 Nix is a package manager. A flake is the file that tells Nix what a repository
 offers, and the repository of thunderbox holds one.
 
-1. Run this command to install the program for your account:
+1. Run this command to install the two programs for your account:
 
    ```
    nix profile add github:rellen/thunderbox
    ```
 
-2. Run `thunderbox --version` to check that the command works.
+2. Run `thunderbox --version` and `floc --version` to check the two programs.
 
 An older release of Nix names the command of step 1 `nix profile install`.
 
@@ -79,10 +84,16 @@ These commands use the features `nix-command` and `flakes` of Nix. Add
 `--extra-experimental-features "nix-command flakes"` to each command when your
 configuration of Nix does not enable those features.
 
-This command runs the program one time, and it does not install it:
+This command runs thunderbox one time, and it does not install it:
 
 ```
 nix run github:rellen/thunderbox -- my-dashboard.toml
+```
+
+This command runs floc one time:
+
+```
+nix run github:rellen/thunderbox#floc
 ```
 
 A configuration of NixOS or of home-manager can name the flake as an input,

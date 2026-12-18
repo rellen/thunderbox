@@ -1057,7 +1057,7 @@ The tests of each function sit at `panel.rs:527-540` and at
 `table.rs:1286-1298`, and no test compares the two functions. `gauge.rs:1064`
 and `stat.rs:930` also compare against the words of the function of `panel.rs`.
 
-## 6.2 Three facts of the table of the doctests reach no file
+## 6.2 Two facts of the table of the doctests reach no file
 
 **doc silent**
 
@@ -1067,7 +1067,7 @@ doctest. `CLAUDE.md:355-368` holds four statements about the doctests. It gives
 the rule that the count must not fall, and it gives the count of 22. It holds a
 table with the count of each crate. It also states that no command compares the
 count against that number. The step at `.github/workflows/checks.yml:86-87` runs
-`cargo test --doc`, and that command fails only when a doctest fails. The three
+`cargo test --doc`, and that command fails only when a doctest fails. The two
 facts below reach no file.
 
 **Two of the doctests never run.** A fence that carries `no_run` on its first
@@ -1082,26 +1082,13 @@ both tests. `cargo test --doc` writes the word `compile` on the line of each of
 the two, and on no other line. The fence of `toml` at `:26-32` of the second
 file is not a doctest, because rustdoc tests a fence of Rust code alone.
 
-**`cargo test --doc` reads no part of the crate `thunderbox`.** Cargo collects the
-doctests of a library alone. `crates/thunderbox/src` holds `main.rs`, `sources.rs`
-and `default.toml`, and it holds no `lib.rs`. `crates/thunderbox/Cargo.toml`
-declares no `[lib]` table. `cargo test --doc` therefore writes the header
-`Doc-tests` seven times, one time for each library. It writes no such header for
-the crate `thunderbox`. The instruction at `CLAUDE.md:366-367` reads
-"Read the output of each crate yourself". `cargo test --doc` writes no output
-for that crate. The row `each other crate | 0` at `CLAUDE.md:363` gives that
-crate a count of zero. A count of zero says that Cargo read a library and found
-no doctest. That crate holds no library. The measurement:
-`cargo test --doc -p thunderbox` writes `no library targets found in package` and
-returns 101.
-
-**Three crates hold zero doctests, and no file names the three.** They are
-`thunderbox-source`, `thunderbox-source-sysinfo` and `thunderbox-source-testdata`. No
-file of the directory `src` of those three crates holds a fence. Each of the
-three crates holds a library, so `cargo test --doc` writes a line for each one.
+**Four crates hold zero doctests, and no file names the four.** They are
+`thunderbox`, `thunderbox-source`, `thunderbox-source-sysinfo` and
+`thunderbox-source-testdata`. No file of the directory `src` of those four
+crates holds a fence. Each of the four crates holds a library, so `cargo test --doc` writes a line for each one.
 That line reports zero tests, and it reports `0 passed`. `cargo test --doc`
 writes the same words for a crate that lost its last doctest. A person who reads
-the output therefore needs the names of the three crates, and the table gives a
+the output therefore needs the names of the four crates, and the table gives a
 count and no name.
 
 ## 6.4 The status row of `too_small` holds no list of the keys

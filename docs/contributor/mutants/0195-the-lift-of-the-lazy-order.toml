@@ -187,7 +187,7 @@ replace = "lazy.push(Some(used as f64 / lived * 10.0));"
 
 [[mutant]]
 rule = "the built-in dashboard sorts by the lazy order"
-file = "crates/thunderbox/src/default.toml"
+file = "crates/thunderbox/src/floc.toml"
 find = "sort = \"lazy\""
 replace = "sort = \"cpu\""
 
@@ -235,6 +235,6 @@ replace = "                    .any(|name| name.is_empty() && false)"
 
 [[mutant]]
 rule = "the built-in panel of the processes colours the column cpu too"
-file = "crates/thunderbox/src/default.toml"
+file = "crates/thunderbox/src/floc.toml"
 find = "threshold_columns = [\"cpu\"]"
 replace = "threshold_columns = []"

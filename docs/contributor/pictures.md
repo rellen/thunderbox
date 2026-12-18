@@ -38,7 +38,7 @@ picture of that scene in place of `docs/media/demo.gif`.
 
 | scene | what it records | the page that shows the picture |
 |---|---|---|
-| `app` | The whole program, over the layout of the dashboard that it holds, with the data source testdata. The title bar draws the form `corners` of its line. | [README](../../README.md), [Watch this machine](../user/tutorials/watch-this-machine.md) |
+| `app` | The program floc, over the layout of the dashboard that it holds, with the data source testdata. The title bar starts with `floc`, and it draws the form `corners` of its line. | [README](../../README.md), [Watch this machine](../user/tutorials/watch-this-machine.md) |
 | `panel_embed` | The example that draws one panel. | [Put a panel inside your program](../user/tutorials/put-a-panel-inside-your-program.md) |
 | `full_embed` | The example that holds a whole dashboard. | [Put a dashboard inside your program](../user/tutorials/put-a-dashboard-inside-your-program.md) |
 | `stack_none` | Two charts in one column, under no rule. | [Start each chart of a stack at the same cell](../user/how-to/start-each-chart-of-a-stack-at-the-same-cell.md) |
@@ -140,7 +140,7 @@ name, so no temporary path reaches the picture. A scene that holds no
   the data source testdata, or data that its program makes itself. The script
   stops before it records a scene that runs `thunderbox` with no dashboard, or
   a scene whose dashboard declares the data source `sysinfo`. The `app` scene
-  therefore draws the layout of the dashboard inside the program, with the data
+  therefore draws the layout of the dashboard inside floc, with the data
   source testdata in place of `sysinfo`.
 - **The font matters.** A recorder draws a box in place of each character that
   its font does not hold. Unifont and FreeMono both hold every braille

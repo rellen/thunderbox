@@ -1,5 +1,5 @@
-# This file is the package of the program `thunderbox`. It holds one function,
-# and nixpkgs gives that function each argument through `callPackage`.
+# This file is the package of the programs `thunderbox` and `floc`. It holds one
+# function, and nixpkgs gives that function each argument through `callPackage`.
 #
 # flake.nix calls this function two times:
 #
@@ -51,8 +51,9 @@ rustPlatform.buildRustPackage {
   # holds no hash, and a change to Cargo.lock needs no change here.
   cargoLock.lockFile = ./Cargo.lock;
 
-  # The workspace holds a second program, `xtask`. The package builds and
-  # installs the program `thunderbox` alone.
+  # The workspace holds another program, `xtask`. The package builds the package
+  # `thunderbox` alone, and it installs its two programs, `thunderbox` and
+  # `floc`. ADR 0203 in docs/contributor/adr records the two programs.
   cargoBuildFlags = [
     "--package"
     "thunderbox"
@@ -79,12 +80,13 @@ rustPlatform.buildRustPackage {
   __darwinAllowLocalNetworking = true;
 
   meta = {
-    description = "A dashboard platform for the terminal.";
+    description = "A dashboard platform for the terminal, and floc, which shows this machine.";
     homepage = workspace.repository;
     license = with lib.licenses; [
       mit
       asl20
     ];
+    # `nix run` starts this program. The flake gives floc an app of its own.
     mainProgram = "thunderbox";
   };
 }

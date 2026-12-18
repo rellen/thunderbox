@@ -129,7 +129,7 @@ expr = "sine"
 - A chart with its axis inside the plot takes no part in the rule
   `align = "column"`. It gives no width to the stack, and it takes none.
 
-The built-in dashboard states `axis = "inside"` for its panel `network`. That
+The built-in dashboard of floc states `axis = "inside"` for its panel `network`. That
 panel also states `time_labels = "inside"`, so its time axis stands on its zero
 line.
 
@@ -229,7 +229,7 @@ What to expect:
   label leaves first, and then the last label.
 - The labels hold the same texts as the labels below the line.
 
-The built-in dashboard states `time_labels = "in the line"` for its panels
+The built-in dashboard of floc states `time_labels = "in the line"` for its panels
 `cpu`, `user+system`, and `memory`.
 
 ## Put the time axis inside the plot
@@ -246,7 +246,7 @@ the axis `"inside"` hides the cells below it.
 The fourth chart of the picture above states this value. This dashboard file
 draws the bytes that the network cards of the machine receive above a zero
 line. It draws the bytes that they send below that line. It puts both axes inside the
-plot, as the panel `network` of the built-in dashboard does:
+plot, as the panel `network` of the built-in dashboard of floc does:
 
 ```toml
 title = "network"
@@ -306,7 +306,7 @@ What to expect:
 - A strip panel writes the axis over the plot of its last chart, and it gives
   the axis no row.
 
-The built-in dashboard states `time_labels = "inside"` for its panel `network`.
+The built-in dashboard of floc states `time_labels = "inside"` for its panel `network`.
 
 ## Let the top of the axis follow a percentile
 
@@ -386,7 +386,7 @@ What to expect:
 - The field never raises the top. A chart keeps the top of a panel with no
   field when that top is lower.
 - A diverging chart takes the percentile of each side by itself. The built-in
-  dashboard states `max_percentile = 90` for its panel `network`.
+  dashboard of floc states `max_percentile = 90` for its panel `network`.
 - A stacked chart takes the percentile of the sum of the stack.
 - The value `100` gives the axis of a panel that states no field.
 

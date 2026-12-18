@@ -2,10 +2,11 @@
 
 Nix is a package manager. A flake is the file that tells Nix what a repository
 offers. The file `flake.nix` at the root of this repository is the flake of
-thunderbox, and the file `default.nix` holds the package of the program.
+thunderbox. The file `default.nix` holds the package of the programs
+`thunderbox` and `floc`.
 
 The guide [Install thunderbox](../how-to/install-thunderbox.md) installs the
-program with Nix.
+two programs with Nix.
 
 ## Inputs
 
@@ -32,7 +33,8 @@ In the names below, `SYSTEM` stands for the name of one of these systems.
 
 | output | what it is |
 |---|---|
-| `packages.SYSTEM.default` | The program `thunderbox`. |
+| `packages.SYSTEM.default` | The package that holds the programs `thunderbox` and `floc`. |
+| `apps.SYSTEM.floc` | The program `floc` of that package. The command `nix run .#floc` starts it. |
 | `devShells.SYSTEM.default` | A shell that holds each tool that the project needs. |
 | `checks.SYSTEM.default` | The package. The build of the package runs the tests. |
 | `checks.SYSTEM.shell` | The shell. |
@@ -51,7 +53,9 @@ In the names below, `SYSTEM` stands for the name of one of these systems.
 - The check phase is the part of the build that runs the tests. It runs
   `cargo test` for the whole workspace. The package `cacert` gives that phase a
   file of certificates through the environment variable `SSL_CERT_FILE`.
-- The name of the program is `thunderbox`. Its licence is the licence of the
+- The package installs two programs, `bin/thunderbox` and `bin/floc`. The
+  field `meta.mainProgram` names `thunderbox`, so `nix run` starts that
+  program. The output `apps.SYSTEM.floc` starts the other program. The licence is the licence of the
   file `LICENSE-MIT`, or the licence of the file `LICENSE-APACHE`.
 
 A person can replace an argument of the package with `override`. This
@@ -95,9 +99,10 @@ it.
 
 | command | what it does |
 |---|---|
-| `nix run github:rellen/thunderbox` | Build the program, and start it with the dashboard inside the program. The command needs no copy of this repository. |
-| `nix run github:rellen/thunderbox -- my-dashboard.toml` | Build the program, and start it with a dashboard file. |
-| `nix profile add github:rellen/thunderbox` | Install the program for one person. An older release of Nix names this command `nix profile install`. |
+| `nix run github:rellen/thunderbox` | Build the package, and start thunderbox with the dashboard inside the program. That dashboard shows test data. The command needs no copy of this repository. |
+| `nix run github:rellen/thunderbox#floc` | Build the package, and start floc with the dashboard inside the program. That dashboard reads this machine. |
+| `nix run github:rellen/thunderbox -- my-dashboard.toml` | Build the package, and start thunderbox with a dashboard file. |
+| `nix profile add github:rellen/thunderbox` | Install both programs for one person. An older release of Nix names this command `nix profile install`. |
 | `nix build` | Build the package from a copy of this repository. |
 | `nix develop` | Start the shell of the flake. Run it from the root of the workspace. |
 | `nix flake check` | Build each check: the package, with its tests, and the shell. |

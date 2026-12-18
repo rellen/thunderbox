@@ -66,7 +66,7 @@ expr = "up"
 /// A dashboard whose six panels hold the grid columns that the default
 /// dashboard held when the project took the rule of the point limit.
 ///
-/// The default dashboard sits in `crates/thunderbox/src/default.toml`. Its panels
+/// The default dashboard sits in `crates/thunderbox/src/floc.toml`. Its panels
 /// held 16, 8, 8, 8, 8 and 24 columns of the grid of 24 columns, and they stood
 /// in three rows. A later change gave half of the last row to the panel of the
 /// processes. This dashboard keeps the old grid, because the test below records

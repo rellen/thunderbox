@@ -248,7 +248,7 @@ The panel keeps the place of the view with these rules:
   column that gives the order. They apply to no other column, with one
   exception.
 - The field `threshold_columns` names more columns that take the thresholds
-  of the panel, by their headers. The built-in dashboard states
+  of the panel, by their headers. The built-in dashboard of floc states
   `threshold_columns = ["cpu"]`, so its thresholds colour both `cpu` and
   `lazy`, whichever column gives the order. Such a column takes neither the
   unit nor the decimal places of the panel. A name that no header shows has

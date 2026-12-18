@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0203](0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md) replaces the rule for the program `thunderbox` with no file. |
 | Recorded | 2026-11-20 |
 | Source | `docs/ARCHITECTURE.md` section 7 |
 | Code | `crates/thunderbox/src/main.rs`, `crates/thunderbox/src/default.toml`, `crates/thunderbox-source-sysinfo` |

@@ -52,7 +52,7 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0007](0007-the-settings-of-a-panel-win-over-the-column.md) | The settings of a panel win over the configuration of a column | Accepted | `docs/ARCHITECTURE.md` section 5 |
 | [0008](0008-draw-each-chart-through-a-wrapper-of-the-project.md) | Draw each chart through a wrapper of the project | Accepted, not built | `docs/ARCHITECTURE.md` section 5, and section 13 item 3 |
 | [0009](0009-the-data-source-reduces-the-points.md) | The data source reduces the points | Accepted | `docs/ARCHITECTURE.md` section 6 |
-| [0010](0010-the-program-that-runs-alone-is-a-dashboard-over-sysinfo.md) | The program that runs alone is a dashboard over sysinfo | Accepted | `docs/ARCHITECTURE.md` section 7 |
+| [0010](0010-the-program-that-runs-alone-is-a-dashboard-over-sysinfo.md) | The program that runs alone is a dashboard over sysinfo | Accepted. [0203](0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md) replaces the rule for the program `thunderbox` with no file. | `docs/ARCHITECTURE.md` section 7 |
 | [0011](0011-add-a-data-source-as-code-behind-a-feature.md) | Add a data source as code behind a feature | Accepted | `docs/ARCHITECTURE.md` section 10 |
 | [0012](0012-the-five-duties-of-a-data-source.md) | The five duties of a data source | Accepted | `docs/ARCHITECTURE.md` section 10 |
 | [0013](0013-one-connection-carries-both-ways-over-ssh.md) | One connection carries both ways over SSH | Proposed | `docs/ARCHITECTURE.md` section 11 |
@@ -245,3 +245,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0200](0200-the-program-rejects-a-threshold-on-a-time-series-panel-a-strip-panel-or-a-row-panel.md) | The program rejects a threshold on a time series panel, a strip panel, or a row panel | Accepted | [ADR 0108](0108-a-gradient-can-colour-a-number-by-its-value.md), rule 5 |
 | [0201](0201-a-row-panel-and-a-chart-accept-fields-that-they-ignore.md) | A row panel and a chart accept fields that they ignore | Proposed | [ADR 0200](0200-the-program-rejects-a-threshold-on-a-time-series-panel-a-strip-panel-or-a-row-panel.md) |
 | [0202](0202-the-key-i-reverses-the-order-of-a-table-panel-or-a-top-panel.md) | The key i reverses the order of a table panel or a top panel | Accepted | A request of the owner of the project, on 2026-12-18. |
+| [0203](0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md) | The program floc shows this machine, and thunderbox with no file shows test data | Accepted | A request of the owner of the project, on 2026-12-18. |
