@@ -88,7 +88,15 @@ The script accepts these options:
 
 No picture shows data of the machine that records it. Each scene therefore reads
 the data source testdata, or data that its program makes itself. The script
-stops before it records a scene that can read this machine.
+stops before it records a scene that can read this machine. The function
+`machine_fault` holds that guard, and it reads the program that runs. The
+program floc with no dashboard reads this machine, and the program thunderbox
+with no dashboard reads test data alone. ADR 0203 in docs/contributor/adr
+records the rule.
+
+This command checks the guard and each scene, and it needs no build:
+
+    python3 scripts/record-demo.py --selftest
 
 A scene can still ask the script to give the machine work to do. See the `load`
 key of a scene, and the `start_load` function. No scene asks for it today.
@@ -2192,21 +2200,156 @@ def record(program, cols, rows, steps, out_path, workers=0, args=(), to_file=Fal
     return len(events), size
 
 
-def machine_fault(name, scene):
+# The dashboard inside each program of the package thunderbox. A program that
+# gets no file shows its own dashboard. ADR 0203 in docs/contributor/adr records
+# the two programs.
+BUILT_IN_DASHBOARDS = {
+    "thunderbox": ROOT / "crates" / "thunderbox" / "src" / "thunderbox.toml",
+    "floc": ROOT / "crates" / "thunderbox" / "src" / "floc.toml",
+}
+
+
+def reads_this_machine(dashboard):
+    """Returns True when the text of a dashboard declares the data source sysinfo."""
+    return 'kind = "sysinfo"' in dashboard
+
+
+def machine_fault(name, scene, program):
     """Returns the reason that a scene can show data of this machine, or `None`.
 
-    The program `thunderbox` with no dashboard reads this machine, and so does
-    each dashboard that declares the data source `sysinfo`.
+    The argument `program` is the program that runs. It is the program of the
+    scene, or the program of the option `--program`. A dashboard that declares
+    the data source `sysinfo` reads this machine.
+
+    A scene with no dashboard shows the dashboard inside its program, and the
+    same rule applies to that dashboard. `BUILT_IN_DASHBOARDS` holds the
+    dashboard of each program of the package thunderbox. An example of the
+    workspace makes its own data. Each other program with no dashboard is a
+    fault, because the script does not know what that program reads.
     """
     dashboard = scene.get("dashboard")
-    if scene["program"].endswith("/thunderbox") and dashboard is None:
-        return f"The scene {name} runs thunderbox with no dashboard, so it reads this machine."
-    if dashboard is not None and 'kind = "sysinfo"' in dashboard:
-        return f"The dashboard of the scene {name} declares sysinfo, so it reads this machine."
+    if dashboard is not None:
+        if reads_this_machine(dashboard):
+            return f"The dashboard of the scene {name} declares sysinfo, so it reads this machine."
+        return None
+    if "examples" in pathlib.PurePath(program).parts:
+        return None
+    base = pathlib.PurePath(program).name
+    path = BUILT_IN_DASHBOARDS.get(base)
+    if path is None:
+        return (
+            f"The scene {name} runs {base} with no dashboard, and the script does not"
+            " know the data of that program."
+        )
+    if reads_this_machine(path.read_text(encoding="utf-8")):
+        return f"The scene {name} runs {base} with no dashboard, so it reads this machine."
     return None
 
 
+def selftest():
+    """Checks the guard that keeps the data of this machine out of each picture.
+
+    The output holds one line for each check, in the form of libtest. The
+    script `scripts/mutate.py` can therefore read the self test as a test
+    command. The self test needs no build.
+    """
+    failures = 0
+
+    def check(test, passed, text=""):
+        nonlocal failures
+        if passed:
+            print(f"test {test} ... ok")
+        else:
+            print(f"test {test} ... FAILED")
+            print(f"    {text}")
+            failures += 1
+
+    quiet = stack_dashboard(None)
+    machine = quiet.replace('kind = "testdata"', 'kind = "sysinfo"', 1)
+    cases = [
+        (
+            "floc_with_no_dashboard_reads_this_machine",
+            {"program": "target/debug/floc"},
+            None,
+            True,
+        ),
+        (
+            "thunderbox_with_no_dashboard_reads_test_data_alone",
+            {"program": "target/debug/thunderbox"},
+            None,
+            False,
+        ),
+        (
+            "the_option_program_floc_reads_this_machine_in_a_scene_of_thunderbox",
+            {"program": "target/debug/thunderbox"},
+            "target/release/floc",
+            True,
+        ),
+        (
+            "an_example_with_no_dashboard_makes_its_own_data",
+            {"program": "target/debug/examples/full_embed"},
+            None,
+            False,
+        ),
+        (
+            "a_program_that_the_script_does_not_know_with_no_dashboard_is_a_fault",
+            {"program": "/usr/bin/top"},
+            None,
+            True,
+        ),
+        (
+            "a_dashboard_that_declares_sysinfo_reads_this_machine",
+            {"program": "target/debug/thunderbox", "dashboard": machine},
+            None,
+            True,
+        ),
+        (
+            "floc_with_a_dashboard_of_test_data_reads_test_data_alone",
+            {"program": "target/debug/floc", "dashboard": quiet},
+            None,
+            False,
+        ),
+    ]
+    for test, scene, override, fault in cases:
+        program = override or scene["program"]
+        reason = machine_fault(test, scene, program)
+        check(
+            f"guard::{test}",
+            (reason is not None) == fault,
+            f"The guard gave {reason!r} for the program {program}.",
+        )
+
+    for program, path in BUILT_IN_DASHBOARDS.items():
+        check(
+            f"guard::the_dashboard_inside_{program}_is_a_file_of_the_workspace",
+            path.is_file(),
+            f"The file {path} does not exist.",
+        )
+    check(
+        "guard::the_dashboard_inside_floc_declares_sysinfo",
+        reads_this_machine(BUILT_IN_DASHBOARDS["floc"].read_text(encoding="utf-8")),
+        "The guard then lets floc with no dashboard record this machine.",
+    )
+
+    for test, scene in SCENES.items():
+        reason = machine_fault(test, scene, scene["program"])
+        check(
+            f"scene::{test}_shows_no_data_of_this_machine",
+            reason is None,
+            reason or "",
+        )
+
+    print()
+    if failures:
+        print(f"test result: FAILED. {failures} checks failed.")
+        return 1
+    print("test result: ok. Each check passed.")
+    return 0
+
+
 def main():
+    if sys.argv[1:] == ["--selftest"]:
+        return selftest()
     parser = argparse.ArgumentParser(description="Record a thunderbox program.")
     parser.add_argument("scene", choices=sorted(SCENES), help="The scene to record.")
     parser.add_argument("output", help="The cast file to write.")
@@ -2228,7 +2371,7 @@ def main():
     if not os.path.exists(program):
         print(f"The program {program} is not there. Build it first.", file=sys.stderr)
         return 1
-    fault = machine_fault(options.scene, scene)
+    fault = machine_fault(options.scene, scene, program)
     if fault:
         print(fault, file=sys.stderr)
         return 1

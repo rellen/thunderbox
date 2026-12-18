@@ -426,6 +426,7 @@ python3 scripts/ste-lint.py
 python3 scripts/measure.py --selftest
 python3 scripts/mutate.py --selftest
 python3 scripts/profile.py --selftest
+python3 scripts/record-demo.py --selftest
 cargo fmt --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo nextest run --workspace
@@ -435,7 +436,7 @@ cargo xtask site check
 cargo xtask site build
 ```
 
-`.github/workflows/checks.yml` runs these twelve checks in the newest job, and it
+`.github/workflows/checks.yml` runs these thirteen checks in the newest job, and it
 runs them in this order. Section 4.1 states the oldest job. The two commands of
 `scripts/ste-lint.py` come first, so one fault in one Markdown file ends the
 run before the workflow compiles anything. The third command runs the self test
@@ -446,9 +447,11 @@ self test of the tool that takes each rule out of the code. Section 4.3 names
 that tool, and ADR 0186 in `docs/contributor/adr` records the decision. The
 fifth command runs the self test of the tool that tells where the program
 spends its processor time. `docs/contributor/processor-time.md` states how to
-use the tool, and ADR 0193 in `docs/contributor/adr` records the decision. No
-self test of the three tools needs a build, so each runs before the workflow
-compiles anything. The workflow sets `RUSTDOCFLAGS` for every step, so the
+use the tool, and ADR 0193 in `docs/contributor/adr` records the decision. The
+sixth command runs the self test of the guard that keeps the data of this
+machine out of each picture. Section 6 names that guard, and ADR 0203 in
+`docs/contributor/adr` records the decision. No self test of the four tools
+needs a build, so each runs before the workflow compiles anything. The workflow sets `RUSTDOCFLAGS` for every step, so the
 command `cargo doc --no-deps` there carries no such prefix.
 
 nextest is a test runner that another project publishes. It runs each test in a
@@ -507,7 +510,7 @@ ADR 0095 in `docs/contributor/adr` records the decision.
 
 The workflow runs a matrix of the operating system and the release, so each run
 holds four jobs. Each operating system gets a newest job and an oldest job. The
-newest job runs the twelve commands above. The oldest job installs the oldest
+newest job runs the thirteen commands above. The oldest job installs the oldest
 release, and it runs these three commands and nothing else:
 
 ```
@@ -630,7 +633,7 @@ section 4.
 installs the program. ADR 0055 and ADR 0056 record the decisions of the flake.
 
 `nix develop` starts the shell. The flake reads the release of Rust from
-`rust-toolchain.toml`, so the twelve commands above then run with the newest
+`rust-toolchain.toml`, so the thirteen commands above then run with the newest
 release. A machine that holds no rustup otherwise runs them with another
 release, and it reports nothing.
 
@@ -933,8 +936,20 @@ do. The key `dashboard` gives the scene a dashboard of its own.
 
 No picture shows data of the machine that records it. Each scene therefore reads
 the data source testdata, or data that its program makes itself. The function
-`machine_fault` of the script stops a scene that runs `thunderbox` with no
-dashboard, and a scene whose dashboard declares the data source `sysinfo`. The value of that
+`machine_fault` of the script reads the program that runs, which the option
+`--program` can replace. It stops a scene whose dashboard declares the data
+source `sysinfo`. A scene with no dashboard shows the dashboard inside its
+program, so the guard reads that dashboard:
+
+- `floc` with no dashboard reads `crates/thunderbox/src/floc.toml`, which
+  declares `sysinfo`. The guard stops the scene.
+- `thunderbox` with no dashboard reads `crates/thunderbox/src/thunderbox.toml`,
+  which declares `testdata` alone. The guard accepts the scene.
+- An example makes its own data, and the guard accepts the scene.
+- The guard stops each other program with no dashboard.
+
+The command `python3 scripts/record-demo.py --selftest` checks each rule of the
+guard, and it checks each scene against the guard. The value of that
 key is the whole text of a dashboard file, and not a path. The function
 `stack_dashboard` of the same script builds such a text.
 

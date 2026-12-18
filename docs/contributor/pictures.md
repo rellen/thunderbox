@@ -138,8 +138,11 @@ name, so no temporary path reaches the picture. A scene that holds no
 
 - **No picture shows data of the machine that records it.** Each scene reads
   the data source testdata, or data that its program makes itself. The script
-  stops before it records a scene that runs `thunderbox` with no dashboard, or
-  a scene whose dashboard declares the data source `sysinfo`. The `app` scene
+  stops before it records a scene that runs `floc` with no dashboard, or a
+  scene whose dashboard declares the data source `sysinfo`. The program
+  `thunderbox` with no dashboard reads test data alone, so the script accepts
+  it. The command `python3 scripts/record-demo.py --selftest` checks the
+  guard. The `app` scene
   therefore draws the layout of the dashboard inside floc, with the data
   source testdata in place of `sysinfo`.
 - **The font matters.** A recorder draws a box in place of each character that
