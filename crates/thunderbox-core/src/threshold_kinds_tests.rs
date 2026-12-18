@@ -136,3 +136,23 @@ fn a_chart_that_states_a_threshold_and_unit_color_returns_the_error_of_the_thres
         assert_eq!(err, threshold_error(), "{kind}");
     }
 }
+
+/// The check of the field `range_row` of ADR 0199 comes before the check of
+/// the threshold. Each of the two checks names a field that only some kinds
+/// read, so the earlier field in the list of the checks wins.
+#[test]
+fn a_chart_that_states_range_row_and_a_threshold_returns_the_error_of_range_row() {
+    for kind in ["timeseries", "strip", "row"] {
+        let err = Dashboard::from_toml(&panel_of(kind, "range_row = false", THRESHOLD))
+            .expect_err("The panel reads neither field.")
+            .to_string();
+        assert_eq!(
+            err,
+            format!(
+                "{NOT_CORRECT}panel \"load\" states the field range_row. Only a panel of the \
+                 kind gauge reads that field"
+            ),
+            "{kind}"
+        );
+    }
+}
