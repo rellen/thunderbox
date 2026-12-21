@@ -53,9 +53,10 @@ command inside this directory tree. The pin holds the output of clippy and of
 test` instead, or use a shell that direnv loaded.
 
 The workflow `checks` runs two jobs for each operating system. The newest job
-runs the thirteen commands of section 4 of [CLAUDE.md](../../CLAUDE.md). The oldest
-job compiles the workspace and runs the tests with the oldest release. It runs
-nothing else. Section 4.1 of [CLAUDE.md](../../CLAUDE.md) gives the command that
+runs the first thirteen commands of section 4 of [CLAUDE.md](../../CLAUDE.md). The
+oldest job compiles the workspace and runs the tests with the oldest release. It
+runs nothing else. One more job, `advisories`, runs the last command of that
+section one time, on Linux. Section 4.1 of [CLAUDE.md](../../CLAUDE.md) gives the command that
 runs the oldest check on a machine that holds no rustup.
 
 rustup installs the release by itself when the machine does not hold it. A
@@ -114,10 +115,11 @@ Every page follows the style of section 1 of [CLAUDE.md](../../CLAUDE.md).
 
 ## Check a change
 
-Run the thirteen commands of section 4 of [CLAUDE.md](../../CLAUDE.md) before each
-commit. The newest job of the workflow `checks` runs the same commands in the
-same order. It runs the last two commands on Linux alone. The oldest job runs
-the tests with the oldest release.
+Run the fourteen commands of section 4 of [CLAUDE.md](../../CLAUDE.md) before each
+commit. The newest job of the workflow `checks` runs the first thirteen commands in
+the same order. It runs the two commands of the site on Linux alone. The job
+`advisories` runs the last command. The oldest job runs the tests with the oldest
+release.
 
 The command `cargo nextest run --workspace` runs the tests. nextest is a test
 runner that the shell of the flake holds. It stops a test that runs longer than
@@ -166,6 +168,35 @@ gives the commands.
 A change to a Nix file, to `flake.lock`, to `Cargo.lock`, or to
 `rust-toolchain.toml` also runs `nix flake check`. Section 4.4 of
 [CLAUDE.md](../../CLAUDE.md) states why.
+
+## Repair an error of the check of the advisories
+
+An advisory is a report of a fault in some releases of one crate. The command
+`cargo deny --locked check advisories` returns an error when an advisory names a
+crate of `Cargo.lock`. A new advisory arrives with no change of this repository,
+so the error can have no relation to your change. Follow these steps:
+
+1. Read the output. It gives the identifier of each advisory, the crate, and the
+   releases that repair the fault. The text `failed to fetch advisory database`
+   names a fault of the network. Run the command again after that text.
+2. Run `cargo update -p NAME` with the name of the crate.
+3. Read `git diff Cargo.lock`. The command returns 0 also when it moves no crate.
+   A second crate can stop the first one. Then name both crates in one command.
+   On 2026-12-22, `cargo update -p url` moved nothing, and
+   `cargo update -p url -p form_urlencoded` moved both.
+4. Run the commands of section 4 of [CLAUDE.md](../../CLAUDE.md), the commands of
+   its section 4.1, and `nix flake check`.
+5. Commit `Cargo.lock` in a commit of its own.
+
+Some advisories name no release that repairs the fault. Read such an advisory, and
+find out whether thunderbox reaches the fault. When it does not, a person can accept the
+advisory on purpose. Add an entry to the list `ignore` of `deny.toml`. The entry
+names the advisory and states the reason.
+
+Dependabot opens one pull request each month that raises the crates of
+`Cargo.lock`. It does not change a requirement of a `Cargo.toml` file.
+[ADR 0209](adr/0209-the-workflow-checks-cargo-lock-against-the-advisories-of-rustsec.md)
+records these decisions.
 
 ## Show the change in a pull request
 

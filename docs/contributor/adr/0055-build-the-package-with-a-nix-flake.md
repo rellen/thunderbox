@@ -7,7 +7,7 @@
 | Source | `CLAUDE.md` section 4.4 |
 | Code | `flake.nix`, `default.nix`, `flake.lock`, `rust-toolchain.toml`, `.github/workflows/flake.yml` |
 | Tests | No Rust test holds the decision. `nix flake check` builds the package, which runs `cargo test`, and it builds the shell. |
-| Related | [ADR 0056](0056-the-check-phase-of-the-package-reads-a-ca-file.md), [ADR 0064](0064-plain-http-needs-no-ca-file.md) |
+| Related | [ADR 0056](0056-the-check-phase-of-the-package-reads-a-ca-file.md), [ADR 0064](0064-plain-http-needs-no-ca-file.md), [ADR 0209](0209-the-workflow-checks-cargo-lock-against-the-advisories-of-rustsec.md) |
 
 ## Context
 
@@ -90,7 +90,8 @@ fifth rule.
   `flake.lock` pins.
 - **A new release of Rust can need a new `flake.lock`.** The flake takes each
   release from its input `rust-overlay`, and `flake.lock` pins one commit of
-  that input. Dependabot raises the release in `rust-toolchain.toml` alone. Run
+  that input. Dependabot raises the release of Rust in `rust-toolchain.toml`, and it
+  does not change `flake.lock`. Run
   `nix flake update rust-overlay` when Nix reports that it does not hold the
   release.
 - **The package links one C library that `cargo` alone does not link.**

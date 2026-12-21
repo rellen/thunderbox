@@ -110,6 +110,9 @@
               # nextest runs the tests, and it stops a test at a limit of
               # time. CLAUDE.md section 4 gives the command.
               pkgs.cargo-nextest
+              # cargo-deny compares Cargo.lock with the advisories of RustSec.
+              # CLAUDE.md section 4 gives the command.
+              pkgs.cargo-deny
             ];
           };
         in

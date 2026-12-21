@@ -245,7 +245,7 @@ that. A reader therefore checks all nine rules in each of these:
 - each comment of a file under `dashboards`, of
   `crates/thunderbox/src/floc.toml`, and of
   `crates/thunderbox/src/thunderbox.toml`;
-- each comment of `docs/book.toml`, of `docs/site.css`, and of
+- each comment of `docs/book.toml`, of `docs/site.css`, of `deny.toml`, and of
   `.cargo/config.toml`;
 - the text that opens each file under `scripts`;
 - each title line of a Markdown file;
@@ -434,10 +434,12 @@ cargo test --doc
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 cargo xtask site check
 cargo xtask site build
+cargo deny --locked check advisories
 ```
 
-`.github/workflows/checks.yml` runs these thirteen checks in the newest job, and it
-runs them in this order. Section 4.1 states the oldest job. The two commands of
+`.github/workflows/checks.yml` runs the first thirteen of these fourteen checks in
+the newest job, and it runs them in this order. The job `advisories` of the same
+file runs the last check. Section 4.1 states the oldest job. The two commands of
 `scripts/ste-lint.py` come first, so one fault in one Markdown file ends the
 run before the workflow compiles anything. The third command runs the self test
 of the tool that measures the frames and the processor time of the program.
@@ -473,7 +475,32 @@ the action that installs nextest, and it does not raise that number. Run
 `cargo nextest --version` in the shell after `nix flake update`, and compare
 the answer with that number.
 
-The workflow runs the last two commands on Linux alone. `cargo xtask site build`
+The last command compares `Cargo.lock` with the advisories of RustSec. An
+advisory is a report of a fault in some releases of one crate. RustSec is the
+project that collects the advisories for the crates of Rust. The command returns
+an error when an advisory names a crate of `Cargo.lock`. Its settings are in
+`deny.toml`. ADR 0209 in `docs/contributor/adr` records the decision. Four facts
+follow:
+
+- The command needs the program `cargo-deny`, which the shell of section 4.4
+  holds. It compiles nothing.
+- The command needs a network, because it downloads the database of RustSec. It
+  also returns an error when that download fails. Read the output to tell the two
+  errors apart.
+- The database changes with no change of this repository. The command can
+  therefore return an error for a commit that passed on the day before.
+  `docs/contributor/guide.md` gives the steps that follow such an error.
+- The word `advisories` is a part of the command. Without that word, the command
+  also checks the licences and the sources of the crates, and the project holds no
+  rule for them.
+
+cargo-deny has one release in two places, as nextest has. `checks.yml` names the
+release in the line `cargo-deny@0.22.2`, and the shell takes cargo-deny from the
+nixpkgs that `flake.lock` pins. Raise both places together. Run
+`cargo deny --version` in the shell after `nix flake update`, and compare the
+answer with that number.
+
+The workflow runs the two commands of the site on Linux alone. `cargo xtask site build`
 needs the program `mdbook`, which the shell of section 4.4 holds. It also reads
 the output of `cargo doc --no-deps`, so run that command first. Section 9 states
 what these two commands check.
@@ -508,9 +535,9 @@ The oldest release is the release that the field `rust-version` of `Cargo.toml`
 names. It is release 1.88 today. The newest release is the release of section 4.
 ADR 0095 in `docs/contributor/adr` records the decision.
 
-The workflow runs a matrix of the operating system and the release, so each run
+The workflow runs a matrix of the operating system and the release, so the matrix
 holds four jobs. Each operating system gets a newest job and an oldest job. The
-newest job runs the thirteen commands above. The oldest job installs the oldest
+newest job runs the first thirteen commands above. The oldest job installs the oldest
 release, and it runs these three commands and nothing else:
 
 ```
@@ -540,14 +567,16 @@ nix shell --inputs-from . rust-overlay#rust_1_88_0 -c cargo test --locked
 The name `rust_1_88_0` follows the number of `Cargo.toml`. Change the name when
 a person raises that number.
 
-The oldest job also passes `--locked`. No other job and no command of section 4
-passes it. Every command of section 4 lets Cargo write
-`Cargo.lock` again. Read `git status` after the checks, and commit a change to
+The oldest job also passes `--locked`. The command `cargo deny` of section 4 is
+the one other command that passes it. Each other cargo command of section 4 lets
+Cargo write `Cargo.lock` again. Read `git status` after the checks, and commit a change to
 that file on purpose.
 
-The workflow runs every job on Linux and on macOS, with one exception. The two
-commands `cargo xtask site check` and `cargo xtask site build` run on Linux
-with the newest release alone. `thunderbox-source-sysinfo` reads this machine,
+The workflow runs every job of the matrix on Linux and on macOS, with one
+exception. The two commands `cargo xtask site check` and `cargo xtask site build`
+run on Linux with the newest release alone. The job `advisories` is not a part of
+the matrix. It runs one time, on Linux, because `Cargo.lock` is the same on each
+system. `thunderbox-source-sysinfo` reads this machine,
 and the crate `sysinfo` holds a separate implementation for each operating
 system. The oldest job therefore runs the tests on both systems.
 
@@ -627,13 +656,13 @@ repository offers. `flake.nix` offers the package of the programs
 `thunderbox` and `floc`, and `default.nix` holds that package. The app
 `floc` of the flake starts the second program. `flake.nix` also offers a shell that holds
 each tool of section 4, of section 6, and of section 9. The shell holds the
-program `mdbook` for the site of section 9, and nextest for the tests of
-section 4.
+program `mdbook` for the site of section 9. It also holds nextest and
+`cargo-deny` for the checks of section 4.
 `docs/user/how-to/install-thunderbox.md` gives the commands for a person who
 installs the program. ADR 0055 and ADR 0056 record the decisions of the flake.
 
 `nix develop` starts the shell. The flake reads the release of Rust from
-`rust-toolchain.toml`, so the thirteen commands above then run with the newest
+`rust-toolchain.toml`, so the fourteen commands above then run with the newest
 release. A machine that holds no rustup otherwise runs them with another
 release, and it reports nothing.
 
@@ -672,7 +701,7 @@ The flake offers three systems, and one of them has no build:
 | `aarch64-linux` | Nobody built it. |
 
 The sandbox keeps a build away from the network and from the files of the
-machine.
+machine. `nix flake check` therefore cannot run the check of the advisories.
 
 Five rules follow from the way that the flake builds the package:
 
@@ -688,7 +717,8 @@ Five rules follow from the way that the flake builds the package:
   overlay. A person built it one time, with the nixpkgs that `flake.lock` pins.
 - **A new release of Rust can need a new `flake.lock`.** The flake takes each
   release from its input `rust-overlay`, and `flake.lock` pins one commit of
-  that input. Dependabot raises the release in `rust-toolchain.toml` alone. Run
+  that input. Dependabot raises the release of Rust in `rust-toolchain.toml`, and it
+  does not change `flake.lock`. Run
   `nix flake update rust-overlay` when Nix reports that it does not hold the
   release.
 - **The package links one C library that `cargo` alone does not link.** nixpkgs
