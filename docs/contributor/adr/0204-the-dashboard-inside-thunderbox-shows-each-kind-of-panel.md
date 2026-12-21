@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0206](0206-the-scene-built-in-records-the-dashboard-inside-thunderbox-on-a-terminal-of-116-columns.md) replaces the rule for the width of the scene `built_in`. |
 | Recorded | 2026-12-18 |
 | Source | A request of the owner of the project, on 2026-12-18: "The thunderbox tour shows only 6 panel types. Add a table panel and a strip panel, so that it shows every type." |
 | Code | `crates/thunderbox/src/thunderbox.toml`, `THUNDERBOX_ABOUT` in `crates/thunderbox/src/lib.rs`, the scene `built_in` of `scripts/record-demo.py` |
@@ -93,6 +93,8 @@ The rules of `with_row_key`, `with_sort_key`, and `with_full_screen_key` in
 them. The help text holds the complete sentence of each key. A terminal of 106
 columns or more shows `z full screen`. A terminal of 116 columns or more shows
 all three hints while a person selects a table panel or a top panel.
+[ADR 0206](0206-the-scene-built-in-records-the-dashboard-inside-thunderbox-on-a-terminal-of-116-columns.md) later made the scene `built_in` 116 columns wide, so that its
+picture shows each hint.
 
 **The space of each panel.** The grid holds 22 rows, and the row panel takes
 one line of the terminal. The two time series panels are 8 columns of the grid
@@ -137,4 +139,5 @@ then wrote each picture.
   states the cut columns.
 - **A wider scene.** A scene of 116 columns would show each hint. The request
   asked for a dashboard that stays readable at the size of the scene, so the
-  scene keeps 100 columns and 30 rows.
+  scene keeps 100 columns and 30 rows. A later request of the owner of the
+  project asked for this design, and [ADR 0206](0206-the-scene-built-in-records-the-dashboard-inside-thunderbox-on-a-terminal-of-116-columns.md) records it.
