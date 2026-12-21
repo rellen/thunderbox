@@ -295,6 +295,7 @@
   - [ADR 0203: The program floc shows this machine, and thunderbox with no file shows test data](contributor/adr/0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md)
   - [ADR 0204: The dashboard inside thunderbox shows each kind of panel](contributor/adr/0204-the-dashboard-inside-thunderbox-shows-each-kind-of-panel.md)
   - [ADR 0205: The program rejects a field of a number on a row panel, and the field reduce on a panel that reduces no column](contributor/adr/0205-the-program-rejects-a-field-of-a-number-on-a-row-panel-and-the-field-reduce-on-a-panel-that-reduces-no-column.md)
+  - [ADR 0206: The scene built_in records the dashboard inside thunderbox on a terminal of 116 columns](contributor/adr/0206-the-scene-built-in-records-the-dashboard-inside-thunderbox-on-a-terminal-of-116-columns.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)

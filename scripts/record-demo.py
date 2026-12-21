@@ -1782,9 +1782,15 @@ SCENES = {
     # The dashboard holds a panel of each kind, and ADR 0204 records that rule.
     # The key Tab selects each panel in the order of the file. The scene also
     # collapses the row panel and expands it again.
+    # The terminal holds 116 columns. The list of the keys and the hint
+    # `enter fold` take 91 columns. The hint `z full screen` then needs 106
+    # columns, and the hints `,.i sort` and `z full screen` together need 116
+    # columns. The status row therefore shows each hint while the scene
+    # selects the table panel or the top panel. ADR 0206 in docs/contributor/adr
+    # records the width.
     "built_in": {
         "program": "target/debug/thunderbox",
-        "cols": 100,
+        "cols": 116,
         "rows": 30,
         "steps": [
             (1.5, ""),
@@ -1793,7 +1799,8 @@ SCENES = {
             (0.6, "\t"),  # Select the stat panel.
             (0.6, "\t"),  # Select the gauge.
             (0.6, "\t"),  # Select the bar gauge.
-            (0.6, "\t"),  # Select the table panel.
+            # Select the table panel. The status row adds the hint `,.i sort`.
+            (0.6, "\t"),
             (0.8, "\t"),  # Select the row panel.
             # The key Enter collapses the row panel. The top panel and the grid
             # panel leave, and the panels above the row panel grow.
