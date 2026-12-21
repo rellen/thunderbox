@@ -1,0 +1,117 @@
+# The mutants of ADR 0207 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0207-the-reader-of-the-network-of-macos.toml
+#
+# Each rule and each test of the record lives in the crate
+# `thunderbox-source-sysinfo`, so the file runs the tests of that crate alone.
+# The mutants of `macos_net.rs` and of `sample.rs` need macOS, because only
+# macOS compiles that code.
+
+command = "cargo nextest run -p thunderbox-source-sysinfo"
+
+[[mutant]]
+rule = "a zero byte ends the name"
+file = "crates/thunderbox-source-sysinfo/src/network_table.rs"
+find = "    let length = name\n        .iter()\n        .position(|byte| *byte == 0)\n        .unwrap_or(NAME_BYTES);"
+replace = "    let length = NAME_BYTES;"
+
+[[mutant]]
+rule = "a name with no zero byte keeps each of its 16 bytes"
+file = "crates/thunderbox-source-sysinfo/src/network_table.rs"
+find = "        .unwrap_or(NAME_BYTES);"
+replace = "        .unwrap_or(0);"
+
+[[mutant]]
+rule = "an entry with an empty name gives no interface"
+file = "crates/thunderbox-source-sysinfo/src/network_table.rs"
+find = "    if length == 0 {\n        return None;\n    }\n"
+replace = ""
+
+[[mutant]]
+rule = "an entry that is shorter than the structure gives no interface"
+file = "crates/thunderbox-source-sysinfo/src/network_table.rs"
+find = "    if entry.len() < ENTRY_BYTES {"
+replace = "    if entry.len() < SENT_AT + 8 {"
+
+[[mutant]]
+rule = "the bytes received come from their own place"
+file = "crates/thunderbox-source-sysinfo/src/network_table.rs"
+find = "        received: number_at(entry, RECEIVED_AT),"
+replace = "        received: number_at(entry, SENT_AT),"
+
+[[mutant]]
+rule = "each total keeps 64 bits"
+file = "crates/thunderbox-source-sysinfo/src/network_table.rs"
+find = "    u64::from_ne_bytes(bytes)"
+replace = "    u64::from(u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))"
+
+[[mutant]]
+rule = "the reader starts at the number 1"
+file = "crates/thunderbox-source-sysinfo/src/network_table.rs"
+find = "    for index in 1..=last.min(LAST_INDEX_LIMIT) {"
+replace = "    for index in 0..=last.min(LAST_INDEX_LIMIT) {"
+
+[[mutant]]
+rule = "the reader asks for the largest number too"
+file = "crates/thunderbox-source-sysinfo/src/network_table.rs"
+find = "    for index in 1..=last.min(LAST_INDEX_LIMIT) {"
+replace = "    for index in 1..last.min(LAST_INDEX_LIMIT) {"
+
+[[mutant]]
+rule = "the reader asks for no number above 16 bits"
+file = "crates/thunderbox-source-sysinfo/src/network_table.rs"
+find = "    for index in 1..=last.min(LAST_INDEX_LIMIT) {"
+replace = "    for index in 1..=last {"
+
+[[mutant]]
+rule = "the reader skips a number for which the call returns an error"
+file = "crates/thunderbox-source-sysinfo/src/network_table.rs"
+find = "        if !calls.entry(index, &mut entry) {\n            continue;\n        }\n"
+replace = "        calls.entry(index, &mut entry);\n"
+
+[[mutant]]
+rule = "the entry with the larger number keeps a name"
+file = "crates/thunderbox-source-sysinfo/src/network_table.rs"
+find = "            found.insert(interface.name.clone(), interface);"
+replace = "            found.entry(interface.name.clone()).or_insert(interface);"
+
+[[mutant]]
+rule = "a failure of the call for the largest number gives an empty list"
+file = "crates/thunderbox-source-sysinfo/src/network_table.rs"
+find = "    let Some(last) = calls.last_index() else {\n        return Vec::new();\n    };"
+replace = "    let last = calls.last_index().unwrap_or(1);"
+
+[[mutant]]
+rule = "the entry of the kernel holds the general data of the interface"
+file = "crates/thunderbox-source-sysinfo/src/macos_net.rs"
+find = "        index,\n        libc::IFDATA_GENERAL,"
+replace = "        index,\n        libc::IFDATA_LINKSPECIFIC,"
+
+[[mutant]]
+rule = "a call that writes less than the whole entry gives no entry"
+file = "crates/thunderbox-source-sysinfo/src/macos_net.rs"
+find = "    code == 0 && bytes == ENTRY_BYTES"
+replace = "    code == 0"
+expect = "missed"
+reason = "The kernel writes the whole entry or returns an error. No test can make a call that succeeds and writes less, so the check only guards against a later release of macOS with a shorter structure."
+
+[[mutant]]
+rule = "a failed call for the largest number gives no number"
+file = "crates/thunderbox-source-sysinfo/src/macos_net.rs"
+find = "    (code == 0 && bytes == size_of::<u32>()).then_some(count)"
+replace = "    Some(count)"
+expect = "missed"
+reason = "When the call fails, the number keeps its first value 0, and the reader then asks for no entry. The list is empty with the check and without it. No test can make the call fail on a Mac. The made-up calls of the test a_failure_of_the_first_call_gives_an_empty_list hold the rule of the reader."
+
+[[mutant]]
+rule = "the sampler of macOS reads the network at each sample"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "            self.networks =\n                crate::network_table::read_interfaces(&mut crate::macos_net::MacNetworkCalls);"
+replace = ""
+
+[[mutant]]
+rule = "the bytes sent of macOS go to the total sent"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "                    transmitted: each.sent,"
+replace = "                    transmitted: each.received,"

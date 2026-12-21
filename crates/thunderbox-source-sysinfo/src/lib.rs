@@ -111,6 +111,9 @@
 //! `network.tx` keep the sum of every interface, and that sum also counts the
 //! loopback interface and each tunnel. ADR 0169 in `docs/contributor/adr`
 //! records the rules.
+//! On macOS the data source reads the totals of each interface with its own
+//! calls to the kernel. On every other system the crate `sysinfo` reads them.
+//! ADR 0207 in `docs/contributor/adr` records the reader.
 //!
 //! # The layers of the memory
 //!
@@ -238,8 +241,9 @@
 //! function. A system with no load average therefore gives `NaN` to the reader,
 //! and it gives no sample to the store. ADR 0198 in `docs/contributor/adr` records the rule.
 
-// ADR 0148 allows `unsafe` code in the module `macos_vm`, and ADR 0197 allows it
-// in the module `macos_procs`. No other module of the product code holds it.
+// ADR 0148 allows `unsafe` code in the module `macos_vm`, ADR 0197 allows it in
+// the module `macos_procs`, and ADR 0207 allows it in the module `macos_net`. No
+// other module of the product code holds it.
 // Each block needs a `SAFETY` comment.
 #![deny(clippy::undocumented_unsafe_blocks)]
 
@@ -250,10 +254,16 @@ mod history;
 mod keeper;
 mod kernel;
 #[cfg(target_os = "macos")]
+mod macos_net;
+#[cfg(target_os = "macos")]
 mod macos_procs;
 #[cfg(target_os = "macos")]
 mod macos_vm;
 mod memory;
+// Only macOS reads the network through the table in product code. The tests
+// run its rules on every system.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod network_table;
 mod process;
 // Only macOS reads the processes through the table in product code. The tests
 // run its rules on every system.

@@ -178,8 +178,9 @@ one piece of hardware therefore reports two entries for that piece.
 
 ## The network interfaces
 
-The crate `sysinfo` reports every network interface of the machine. That list
-holds the real links, the loopback interface, each tunnel of a private
+The data source reports every network interface of the machine. On macOS it
+reads the list from the kernel with its own calls. On Linux the crate `sysinfo`
+reads the list. That list holds the real links, the loopback interface, each tunnel of a private
 network, and each bridge. The queries `network.rx` and `network.tx` give the
 sum of every interface of that list. The sum therefore counts the local traffic of
 the loopback interface. It also counts the bytes of a tunnel two times: one

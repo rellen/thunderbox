@@ -1,12 +1,12 @@
 //! The calls to the kernel of macOS that list the processes and that read the
 //! numbers of one process.
 //!
-//! This module and the module `macos_vm` are the only places of the product
-//! code that hold `unsafe` code. Each `unsafe` block holds one call, and a
-//! `SAFETY` comment states why that call is sound. The functions here return
-//! plain values, and no type of the crate `libc` leaves this module. The module
-//! `process_table` holds the rules that turn the values into rows. ADR 0197 in
-//! `docs/contributor/adr` records the rules.
+//! This module, the module `macos_vm`, and the module `macos_net` are the only
+//! places of the product code that hold `unsafe` code. Each `unsafe` block
+//! holds one call, and a `SAFETY` comment states why that call is sound. The
+//! functions here return plain values, and no type of the crate `libc` leaves
+//! this module. The module `process_table` holds the rules that turn the values
+//! into rows. ADR 0197 in `docs/contributor/adr` records the rules.
 
 // The crate `libc` 0.2.189 marks `mach_timebase_info` as deprecated, and it
 // names the crate `mach2` instead. ADR 0148 does not take that crate, and the

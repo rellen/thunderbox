@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use sysinfo::{MemoryRefreshKind, Networks, RefreshKind, System};
+#[cfg(not(target_os = "macos"))]
+use sysinfo::Networks;
+use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 use thunderbox_core::{Error, Result, Timestamp, group};
 
 use crate::cpu_times::{CpuTimes, cpu_shares};
@@ -590,7 +592,14 @@ pub fn record_load(history: &mut History, at: Timestamp, load: Option<[f64; 3]>)
 /// The reader that takes one sample of the machine.
 pub struct Sampler {
     system: System,
+    /// The reader of the totals of each network interface.
+    #[cfg(not(target_os = "macos"))]
     networks: Networks,
+    /// The name and the totals of each network interface at the last read. On
+    /// macOS the sampler reads them with its own calls to the kernel. ADR 0207
+    /// in `docs/contributor/adr` records the rule.
+    #[cfg(target_os = "macos")]
+    networks: Vec<crate::network_table::Interface>,
     /// The totals of the last sample, so that the next one can report a rate.
     last: Option<NetworkTotals>,
     /// `true` after a query asked for the series of each interface. The
@@ -677,7 +686,10 @@ impl Sampler {
         );
         Self {
             system,
+            #[cfg(not(target_os = "macos"))]
             networks: Networks::new_with_refreshed_list(),
+            #[cfg(target_os = "macos")]
+            networks: Vec::new(),
             last: None,
             interfaces: false,
             last_each: BTreeMap::new(),
@@ -841,7 +853,7 @@ impl Sampler {
         }
         self.system.refresh_cpu_usage();
         self.system.refresh_memory();
-        self.networks.refresh(true);
+        self.refresh_networks();
 
         history.push("cpu", at, f64::from(self.system.global_cpu_usage()));
         let times = self.read_cpu_times();
@@ -881,6 +893,22 @@ impl Sampler {
         self.sample_network(history, at);
     }
 
+    /// Reads the totals of each network interface of the machine.
+    ///
+    /// On macOS the sampler makes one call for the largest number of an
+    /// interface, and one call for each number. The refresh of the crate
+    /// `sysinfo` took about thirty times the processor time on one Mac. ADR
+    /// 0207 in `docs/contributor/adr` records the rule.
+    fn refresh_networks(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.networks =
+                crate::network_table::read_interfaces(&mut crate::macos_net::MacNetworkCalls);
+        }
+        #[cfg(not(target_os = "macos"))]
+        self.networks.refresh(true);
+    }
+
     /// Returns the name and the totals of each interface of the machine, or
     /// the interfaces that a test stated.
     fn read_networks(&self) -> Vec<(String, NetworkTotals)> {
@@ -897,6 +925,29 @@ impl Sampler {
                 })
                 .collect();
         }
+        self.machine_networks()
+    }
+
+    /// Returns the name and the totals of each interface at the last read of
+    /// the machine.
+    #[cfg(target_os = "macos")]
+    fn machine_networks(&self) -> Vec<(String, NetworkTotals)> {
+        self.networks
+            .iter()
+            .map(|each| {
+                let totals = NetworkTotals {
+                    received: each.received,
+                    transmitted: each.sent,
+                };
+                (each.name.clone(), totals)
+            })
+            .collect()
+    }
+
+    /// Returns the name and the totals of each interface at the last read of
+    /// the machine.
+    #[cfg(not(target_os = "macos"))]
+    fn machine_networks(&self) -> Vec<(String, NetworkTotals)> {
         self.networks
             .iter()
             .map(|(name, data)| {
@@ -1740,5 +1791,64 @@ mod tests {
             message.contains("network.rx.interfaces, network.tx.interfaces"),
             "The error must list the new signals. {message}"
         );
+    }
+
+    /// The own reader of macOS and the crate `sysinfo` read the same counters
+    /// of the kernel. A read of the crate before and after the own read
+    /// encloses each total of the own read, because a counter only grows.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_sampler_reads_the_interfaces_and_the_totals_that_the_crate_sysinfo_reads() {
+        let mut networks = sysinfo::Networks::new_with_refreshed_list();
+        let theirs = |networks: &sysinfo::Networks| -> BTreeMap<String, (u64, u64)> {
+            networks
+                .iter()
+                .map(|(name, data)| {
+                    let totals = (data.total_received(), data.total_transmitted());
+                    (name.clone(), totals)
+                })
+                .collect()
+        };
+        let mut sampler = Sampler::new();
+        for _ in 0..5 {
+            networks.refresh(true);
+            let before = theirs(&networks);
+            sampler.refresh_networks();
+            let ours = sampler.read_networks();
+            networks.refresh(true);
+            let after = theirs(&networks);
+            if before.keys().ne(after.keys()) {
+                // An interface came or left between the reads. Read again.
+                continue;
+            }
+            let names: Vec<&String> = ours.iter().map(|(name, _)| name).collect();
+            assert_eq!(
+                names,
+                before.keys().collect::<Vec<_>>(),
+                "The names must agree."
+            );
+            for (name, totals) in &ours {
+                let (low_in, low_out) = before[name];
+                let (high_in, high_out) = after[name];
+                assert!(
+                    (low_in..=high_in).contains(&totals.received),
+                    "The interface {name} received {}, and the crate read {low_in} and then \
+                     {high_in}.",
+                    totals.received
+                );
+                assert!(
+                    (low_out..=high_out).contains(&totals.transmitted),
+                    "The interface {name} sent {}, and the crate read {low_out} and then \
+                     {high_out}.",
+                    totals.transmitted
+                );
+            }
+            assert!(
+                ours.iter().any(|(_, totals)| totals.received > 0),
+                "The interface lo0 carries bytes on each Mac."
+            );
+            return;
+        }
+        panic!("The list of the interfaces changed in each of 5 tries.");
     }
 }
