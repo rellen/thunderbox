@@ -213,7 +213,17 @@ impl Dashboard {
     ///   field `reduce`, also with the step `last`. Such a panel reduces no
     ///   column to one number. A grid panel returns the error of a grid panel,
     ///   which a later item of this list states;
+    /// - a panel of the kind timeseries, stat, gauge, bargauge, strip, row, or
+    ///   grid states the field `ranges`;
+    /// - a table panel or a top panel that states no gradient states the field
+    ///   `min`, `max`, or `ranges`. Such a panel reads the three fields for the
+    ///   range of the gradient alone. This check comes before the check of the
+    ///   order of `min` and `max`;
     /// - a panel sets a `min` that is not smaller than its `max`;
+    /// - a panel states a range for a column with an empty name;
+    /// - a panel states a range that holds a number that is not finite;
+    /// - a panel states a range whose first number is not smaller than its
+    ///   second number;
     /// - a panel that is not a top panel states a `sort` column;
     /// - a top panel states a `sort` column that has an empty name;
     /// - a panel that is not a table panel or a top panel states the field
@@ -476,6 +486,7 @@ impl Dashboard {
                     panel.title
                 )));
             }
+            Self::validate_ranges(panel)?;
             if let Some(sort) = &panel.sort {
                 // A panel of another kind ignores the field. A person who
                 // writes it on such a panel expects an order that the panel
@@ -1034,6 +1045,11 @@ impl Dashboard {
     /// [`Dashboard::validate_grid_fields`] returns the error of a grid panel
     /// later. ADR 0205 in `docs/contributor/adr` records the rules.
     ///
+    /// Only a table panel and a top panel read the field `ranges`. On those
+    /// two kinds the fields `min`, `max`, and `ranges` set the range of the
+    /// gradient alone, so a panel with no gradient ignores them. ADR 0208 in
+    /// `docs/contributor/adr` records the rules.
+    ///
     /// # Errors
     ///
     /// This method returns an error in each of the conditions that
@@ -1084,6 +1100,84 @@ impl Dashboard {
                         panel.title
                     )));
                 }
+            }
+        }
+        // Only a table panel and a top panel draw a column of numbers that
+        // a gradient colours. ADR 0208 in docs/contributor/adr records the
+        // rule.
+        let reads_ranges = match panel.kind {
+            PanelKind::Table | PanelKind::Top => true,
+            PanelKind::TimeSeries
+            | PanelKind::Stat
+            | PanelKind::Gauge
+            | PanelKind::BarGauge
+            | PanelKind::Strip
+            | PanelKind::Row
+            | PanelKind::Grid => false,
+        };
+        if !panel.ranges.is_empty() && !reads_ranges {
+            return Err(Error::Dashboard(format!(
+                "panel {:?} states the field ranges. Only a panel of the kind table or top \
+                 reads that field",
+                panel.title
+            )));
+        }
+        // A table panel and a top panel read these three fields for the
+        // range of the gradient alone. With no gradient the panel ignores
+        // them (ADR 0208 in docs/contributor/adr).
+        if reads_ranges && panel.gradient.is_none() {
+            for (field, stated) in [
+                ("min", panel.min.is_some()),
+                ("max", panel.max.is_some()),
+                ("ranges", !panel.ranges.is_empty()),
+            ] {
+                if stated {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field {field}, and it states no gradient. A \
+                         panel of the kind table or top reads that field for the range of the \
+                         gradient alone",
+                        panel.title
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks each entry of the field `ranges` of a panel.
+    ///
+    /// An entry names a column by the text of its header, so an empty name
+    /// names no column. A range holds two finite numbers, and the first number
+    /// is smaller than the second, as the `min` and the `max` of a panel are.
+    /// A name that no header shows has no effect, because the headers are
+    /// known only while the program runs. ADR 0208 in `docs/contributor/adr`
+    /// records the rules.
+    ///
+    /// # Errors
+    ///
+    /// This method returns an error in each of the conditions that
+    /// [`Dashboard::validate`] states for the field `ranges`.
+    fn validate_ranges(panel: &Panel) -> Result<()> {
+        if panel.ranges.keys().any(|name| name.trim().is_empty()) {
+            return Err(Error::Dashboard(format!(
+                "panel {:?} states a range for a column with an empty name",
+                panel.title
+            )));
+        }
+        for (name, [low, high]) in &panel.ranges {
+            if !low.is_finite() || !high.is_finite() {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the range [{low}, {high}] for the column {name:?}. Each \
+                     number of a range must be finite",
+                    panel.title
+                )));
+            }
+            if low >= high {
+                return Err(Error::Dashboard(format!(
+                    "panel {:?} states the range [{low}, {high}] for the column {name:?}. The \
+                     first number must be smaller than the second number",
+                    panel.title
+                )));
             }
         }
         Ok(())
@@ -1771,6 +1865,33 @@ pub struct Panel {
     /// and it rejects a name that is empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub threshold_columns: Vec<String>,
+    /// The range of the gradient for each named column.
+    ///
+    /// The key is the text that the header of a column shows. The value holds
+    /// two numbers, the low end and the high end of the range, as in
+    /// `ranges = { cpu = [0, 100], MemB = [0, 4000000000] }`. The numbers
+    /// count bits when the panel shows the column in bits, as `min` and `max`
+    /// do. A name that no header shows has no effect.
+    ///
+    /// A table panel gives each column its own range. The column takes the
+    /// entry of this table first, and then the `min` and the `max` of the
+    /// panel. It then takes the range that the data source attached to the
+    /// column, and then its own smallest and largest number. A top panel
+    /// colours the column of its field `sort` with the gradient. It also
+    /// colours each column that this table names, whatever column gives the
+    /// order.
+    /// The `min` and the `max` of a top panel describe the column of its
+    /// field `sort` alone. ADR 0208 in `docs/contributor/adr` records the
+    /// rules.
+    ///
+    /// Only a panel of the kind [`PanelKind::Table`] or [`PanelKind::Top`]
+    /// reads this field, and only with a gradient. [`Dashboard::validate`]
+    /// rejects the field on every other kind of panel, and on such a panel
+    /// with no gradient. It also rejects a name that is empty and a number
+    /// that is not finite. It rejects a range whose first number is not
+    /// smaller than its second number.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ranges: BTreeMap<String, [f64; 2]>,
     /// States whether a row panel starts collapsed.
     ///
     /// A collapsed row panel hides the panels that it holds, and the panels
@@ -7412,3 +7533,7 @@ mod threshold_kinds_tests;
 #[cfg(test)]
 #[path = "ignored_fields_tests.rs"]
 mod ignored_fields_tests;
+
+#[cfg(test)]
+#[path = "column_ranges_tests.rs"]
+mod column_ranges_tests;

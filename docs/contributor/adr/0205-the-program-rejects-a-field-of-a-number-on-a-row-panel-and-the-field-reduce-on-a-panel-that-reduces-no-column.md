@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0208](0208-a-table-panel-and-a-top-panel-give-each-column-its-own-range-of-the-gradient.md) replaces the rule for `min` and `max` on a table panel or a top panel with no gradient. |
 | Recorded | 2026-12-18 |
 | Source | [ADR 0201](0201-a-row-panel-and-a-chart-accept-fields-that-they-ignore.md), of the status Proposed, and a request of the owner of the project, on 2026-12-18 |
 | Code | `crates/thunderbox-core/src/dashboard.rs` (`Dashboard::validate`, `Dashboard::validate_ignored_fields`, `Panel::reduce`, `Panel::reduce_in_effect`), `crates/thunderbox-core/src/reduce.rs` (`Reduce::is_default`), `crates/thunderbox-widgets/src/panel.rs` (`PanelOptions::from_panel`), `crates/thunderbox-widgets/src/strip.rs` (`StripChart::from_chart`), `scripts/record-demo.py` (the scenes `row_field` and `reduce_chart`) |

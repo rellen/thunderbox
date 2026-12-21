@@ -103,18 +103,50 @@ expr = "sine"
 
 The panel finds each end of the range with the first rule that applies:
 
-1. The field `min` of the panel sets the lower end, and the field `max` sets
-   the upper end.
-2. A data source can attach a range to a column. The panel then takes that
+1. A table panel or a top panel reads the field `ranges`, which names a
+   column by its header. The column takes the range of its entry.
+2. The field `min` of the panel sets the lower end, and the field `max` sets
+   the upper end. A top panel gives these two fields to the column of its
+   field `sort` alone.
+3. A data source can attach a range to a column. The panel then takes that
    range.
-3. The panel takes the smallest and the largest value of the data in every
+4. The panel takes the smallest and the largest value of the data in every
    other condition. It adds zero to that range.
 
-The third rule gives a range that changes with the data. A number can then
+The last rule gives a range that changes with the data. A number can then
 change its colour while its value stays the same. State `min` and `max` to
 keep each colour at one place.
 
-A panel that states `bits = true` states `min`, `max`, and the levels in bits.
+A panel that states `bits = true` states `min`, `max`, `ranges`, and the
+levels in bits.
+
+A table panel can hold numbers of two units, such as a share of the
+processor and a count of bytes. Give each column of the second unit a range of
+its own with the field `ranges`:
+
+```toml
+title = "processes"
+
+[source.machine]
+kind = "testdata"
+
+[[panel]]
+title = "processes"
+kind = "table"
+gradient = true
+min = 0
+max = 100
+ranges = { cputime = [0, 1000000], MemB = [0, 4000000000] }
+grid = { x = 0, y = 0, w = 24, h = 8 }
+
+[[panel.target]]
+source = "machine"
+expr = "processes"
+```
+
+On a table panel and a top panel the three fields set the range of the
+gradient alone. The program therefore rejects `min`, `max`, and `ranges` on
+such a panel with no gradient.
 
 ## Know the parts that take the colour
 
@@ -124,7 +156,7 @@ A panel that states `bits = true` states `min`, `max`, and the levels in bits.
 | `gauge` | The bar, and the digits of the number where they stand on the empty part of the bar. The digits on the filled part are dark or light, by the colour of the bar. |
 | `bargauge` | The bar, and the digits of the number beside it. |
 | `table` | The digits of each number. |
-| `top` | The digits of each number of the column that gives the order. |
+| `top` | The digits of each number of the column that the field `sort` names, and of each column that `ranges` names. A key of the sort moves no colour. |
 
 These parts keep their colour: a time, a text, an identifier such as the number
 of a process, and the symbol `—` of a value that is not there.
@@ -162,8 +194,12 @@ shows how.
 - The values stay inside one part of the range. A value between 5 and 20 in a
   range from 0 to 100 stays in the first third, so it shows the first colour
   alone.
-- The panel is a top panel, and the number stands in a column that does not
-  give the order. The gradient colours the column that gives the order alone.
+- The panel is a top panel, and the number stands in a column that neither
+  `sort` nor `ranges` names. The gradient colours those columns alone. Add
+  the header of the column to `ranges` to colour it too.
+- The panel is a table panel or a top panel, and the range of `min` and `max`
+  does not fit the unit of the column. Give the column its own range with the
+  field `ranges`.
 
 ## Pages for the facts and the reasons
 

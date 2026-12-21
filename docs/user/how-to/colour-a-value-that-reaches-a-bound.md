@@ -48,7 +48,8 @@ These kinds of panel colour a value:
 - `gauge`, which colours the meter;
 - `bargauge`, which colours the bar;
 - `table`, which colours each cell;
-- `top`, which colours the column that gives the order, and no other column.
+- `top`, which colours the column that its field `sort` names, and each
+  column that its field `threshold_columns` names.
 
 A panel of the kind `timeseries` or `strip` draws no colour of a threshold,
 and the program rejects a threshold on it. The guide

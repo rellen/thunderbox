@@ -1,0 +1,148 @@
+# The mutants of ADR 0208 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0208-column-ranges.toml
+#
+# The checks live in Dashboard::validate of the crate thunderbox-core. The
+# range of each column lives in the crate thunderbox-widgets, and the view of
+# the crate thunderbox-dashboard gives the field to the panel. The command
+# therefore runs the tests of those three crates.
+command = "cargo nextest run -p thunderbox-core -p thunderbox-widgets -p thunderbox-dashboard"
+
+[[mutant]]
+rule = "validate returns an error for the field ranges on a kind that draws no column"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "        if !panel.ranges.is_empty() && !reads_ranges {"
+replace = "        if false && !panel.ranges.is_empty() && !reads_ranges {"
+
+[[mutant]]
+rule = "a table panel reads the field ranges"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            PanelKind::Table | PanelKind::Top => true,\n            PanelKind::TimeSeries\n"
+replace = "            PanelKind::Top => true,\n            PanelKind::Table\n            | PanelKind::TimeSeries\n"
+
+[[mutant]]
+rule = "a top panel reads the field ranges"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            PanelKind::Table | PanelKind::Top => true,\n            PanelKind::TimeSeries\n"
+replace = "            PanelKind::Table => true,\n            PanelKind::Top\n            | PanelKind::TimeSeries\n"
+
+[[mutant]]
+rule = "a time series panel reads no field ranges"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            PanelKind::Table | PanelKind::Top => true,\n            PanelKind::TimeSeries\n            | PanelKind::Stat\n"
+replace = "            PanelKind::Table | PanelKind::Top | PanelKind::TimeSeries => true,\n            PanelKind::Stat\n"
+
+[[mutant]]
+rule = "a row panel reads no field ranges"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            | PanelKind::Strip\n            | PanelKind::Row\n            | PanelKind::Grid => false,\n        };\n        if !panel.ranges"
+replace = "            | PanelKind::Strip\n            | PanelKind::Grid => false,\n            PanelKind::Row => true,\n        };\n        if !panel.ranges"
+
+[[mutant]]
+rule = "a grid panel reads no field ranges"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            | PanelKind::Strip\n            | PanelKind::Row\n            | PanelKind::Grid => false,\n        };\n        if !panel.ranges"
+replace = "            | PanelKind::Strip\n            | PanelKind::Row => false,\n            PanelKind::Grid => true,\n        };\n        if !panel.ranges"
+
+[[mutant]]
+rule = "a table panel or a top panel with no gradient returns an error for min, max, and ranges"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "        if reads_ranges && panel.gradient.is_none() {"
+replace = "        if false && reads_ranges && panel.gradient.is_none() {"
+
+[[mutant]]
+rule = "the check of a panel with no gradient reads the field min"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                (\"min\", panel.min.is_some()),\n                (\"max\", panel.max.is_some()),\n                (\"ranges\""
+replace = "                (\"min\", false),\n                (\"max\", panel.max.is_some()),\n                (\"ranges\""
+
+[[mutant]]
+rule = "the check of a panel with no gradient reads the field max"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                (\"max\", panel.max.is_some()),\n                (\"ranges\""
+replace = "                (\"max\", false),\n                (\"ranges\""
+
+[[mutant]]
+rule = "the check of a panel with no gradient reads the field ranges"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                (\"ranges\", !panel.ranges.is_empty()),"
+replace = "                (\"ranges\", false),"
+
+[[mutant]]
+rule = "validate returns an error for a range of a column with an empty name"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "        if panel.ranges.keys().any(|name| name.trim().is_empty()) {"
+replace = "        if panel.ranges.keys().any(|name| name.is_empty()) {"
+
+[[mutant]]
+rule = "validate returns an error for a number of a range that is not finite"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            if !low.is_finite() || !high.is_finite() {"
+replace = "            if !low.is_finite() {"
+
+[[mutant]]
+rule = "validate returns an error for a range whose first number is not smaller than the second"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            if low >= high {"
+replace = "            if low > high {"
+
+[[mutant]]
+rule = "the checks of the entries of ranges come after the check of the order of min and max"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            if let (Some(min), Some(max)) = (panel.min, panel.max)\n                && min >= max\n            {\n                return Err(Error::Dashboard(format!(\n                    \"panel {:?} has min {min} and max {max}; min must be smaller than max\",\n                    panel.title\n                )));\n            }\n            Self::validate_ranges(panel)?;"
+replace = "            Self::validate_ranges(panel)?;\n            if let (Some(min), Some(max)) = (panel.min, panel.max)\n                && min >= max\n            {\n                return Err(Error::Dashboard(format!(\n                    \"panel {:?} has min {min} and max {max}; min must be smaller than max\",\n                    panel.title\n                )));\n            }"
+
+[[mutant]]
+rule = "the checks of this record come after the check of the field reduce"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "        if panel.reduce.is_some() {\n            match panel.kind {"
+replace = "        if !panel.ranges.is_empty() && !matches!(panel.kind, PanelKind::Table | PanelKind::Top) {\n            return Err(Error::Dashboard(format!(\"panel {:?} states the field ranges. Only a panel of the kind table or top reads that field\", panel.title)));\n        }\n        if panel.reduce.is_some() {\n            match panel.kind {"
+
+[[mutant]]
+rule = "an entry of ranges replaces the min and the max of the options for its column"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "    match ranges.and_then(|ranges| ranges.get(header)) {"
+replace = "    match ranges.and_then(|ranges| ranges.get(header)).filter(|_| false) {"
+
+[[mutant]]
+rule = "a table panel gives each column its own range"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "            let settings = with_range(options, ranges, &header);"
+replace = "            let settings = *options;"
+
+[[mutant]]
+rule = "a top panel gives each column its own range"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "            let settings = with_range(&base, ranges, &header.text);"
+replace = "            let settings = base;"
+
+[[mutant]]
+rule = "a top panel colours each column that ranges names with the gradient"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "            let base = if home != Some(column) && named(&header.text) {"
+replace = "            let base = if false && home != Some(column) && named(&header.text) {"
+
+[[mutant]]
+rule = "the gradient of a top panel does not follow a key of the sort"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "            let base = if home != Some(column) && named(&header.text) {"
+replace = "            let base = if (home != Some(column) && named(&header.text)) || key == Some(column) {"
+
+[[mutant]]
+rule = "the column of the dashboard keeps the gradient while a key gives the order"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "            let base = if home == Some(column) {\n                *options\n"
+replace = "            let base = if home == Some(column) && key == home {\n                *options\n"
+
+[[mutant]]
+rule = "a column that ranges names takes no stated level of the gradient"
+file = "crates/thunderbox-widgets/src/top.rs"
+find = "    let named_gradient = even.as_ref().or(options.gradient);"
+replace = "    let named_gradient = options.gradient.or(even.as_ref());"
+
+[[mutant]]
+rule = "the view gives the field ranges to the table panel and the top panel"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "        .ranges(&panel.ranges)\n"
+replace = "\n"

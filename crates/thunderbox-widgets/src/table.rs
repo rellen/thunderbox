@@ -395,6 +395,29 @@ pub(crate) fn entry(
     }
 }
 
+/// Returns the settings of one column, with the range of the gradient that
+/// the field `ranges` gives that column.
+///
+/// The entry of the header `header` replaces the `min` and the `max` of the
+/// options. [`PanelOptions::bounds_for`] then reads that range before the
+/// range of the data source and the numbers of the column. A header that
+/// `ranges` does not name keeps the options as they are. ADR 0208 in
+/// `docs/contributor/adr` records the rule.
+pub(crate) fn with_range<'o>(
+    options: &PanelOptions<'o>,
+    ranges: Option<&BTreeMap<String, [f64; 2]>>,
+    header: &str,
+) -> PanelOptions<'o> {
+    match ranges.and_then(|ranges| ranges.get(header)) {
+        Some([low, high]) => PanelOptions {
+            min: Some(*low),
+            max: Some(*high),
+            ..*options
+        },
+        None => *options,
+    }
+}
+
 /// Returns the header of each column of a table panel, in the order of the
 /// frames and then of the fields.
 ///
@@ -485,6 +508,7 @@ pub(crate) fn collect(
     reversed: bool,
     place: RowPlace,
     options: &PanelOptions<'_>,
+    ranges: Option<&BTreeMap<String, [f64; 2]>>,
     theme: &Theme,
     limit: usize,
     clock: ClockZone<'_>,
@@ -541,23 +565,28 @@ pub(crate) fn collect(
 
     let columns = fields()
         .enumerate()
-        .map(|(index, (field, offset, header))| Column {
-            header,
-            entries: (0..rows)
-                .map(|n| match order.at(n).checked_sub(offset) {
-                    Some(row) => entry(field, row, options, theme, clock),
-                    None => missing_entry(theme),
-                })
-                .collect(),
-            right: matches!(field.values, Values::F64(_)),
-            left: false,
-            align_right: field.config.align_right,
-            width: field.config.width.map(|w| usize::from(w).max(1)),
-            flex: weight_of(&field.config),
-            sorted: key == Some(index),
-            sortable: true,
-            // The arrow of a reversed order points the other way.
-            largest_first: largest_first(&field.values) != (reversed && key == Some(index)),
+        .map(|(index, (field, offset, header))| {
+            // Each column takes the range of its own entry of the field
+            // `ranges` (ADR 0208 in docs/contributor/adr).
+            let settings = with_range(options, ranges, &header);
+            Column {
+                header,
+                entries: (0..rows)
+                    .map(|n| match order.at(n).checked_sub(offset) {
+                        Some(row) => entry(field, row, &settings, theme, clock),
+                        None => missing_entry(theme),
+                    })
+                    .collect(),
+                right: matches!(field.values, Values::F64(_)),
+                left: false,
+                align_right: field.config.align_right,
+                width: field.config.width.map(|w| usize::from(w).max(1)),
+                flex: weight_of(&field.config),
+                sorted: key == Some(index),
+                sortable: true,
+                // The arrow of a reversed order points the other way.
+                largest_first: largest_first(&field.values) != (reversed && key == Some(index)),
+            }
         })
         .collect();
     let (above, data_order) = match &order {
@@ -1769,6 +1798,7 @@ mod tests {
                 false,
                 RowPlace::Follow,
                 &options,
+                None,
                 &theme,
                 10,
                 ClockZone::Utc
@@ -1783,6 +1813,7 @@ mod tests {
                 false,
                 RowPlace::Follow,
                 &options,
+                None,
                 &theme,
                 10,
                 ClockZone::Utc
@@ -1802,6 +1833,7 @@ mod tests {
             false,
             RowPlace::Follow,
             &options,
+            None,
             &theme,
             2,
             ClockZone::Utc,
@@ -1825,6 +1857,7 @@ mod tests {
             false,
             RowPlace::Follow,
             &options,
+            None,
             &theme,
             0,
             ClockZone::Utc,

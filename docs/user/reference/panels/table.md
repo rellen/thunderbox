@@ -204,10 +204,65 @@ The panel keeps the place of the view with these rules:
   time, a text, and the symbol `—` keep their colour.
 - The unit of a number takes the colour of plain text, unless the panel states
   `unit_color`. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule.
-- The gradient divides one range for each column. The fields `min` and `max`
-  of the panel give that range. A panel that states neither takes the range
-  that the data source attached to the column. A column with no range takes
-  the smallest and the largest number of the column, and it adds zero.
+- The gradient divides one range for each column. The section
+  [Range of each column](#range-of-each-column) states the rule.
+
+## Range of each column
+
+A panel that states a gradient gives each column of numbers a range, and the
+gradient divides that range. A column takes its range with the first rule that
+applies:
+
+1. The field `ranges` names the header of the column. The column takes the two
+   numbers of that entry.
+2. The panel states `min` or `max`. The column takes each end that the panel
+   states.
+3. The data source attached a range to the column. The column takes that
+   range.
+4. The column takes the smallest and the largest number of the column, and it
+   adds zero.
+
+A table can hold numbers of two units, such as a share of the processor and a
+count of bytes. One range of 0 to 100 then fits the shares alone, and each
+count of bytes takes the colour of the top of the range. The field `ranges`
+gives each such column a range of its own. The example below is a part of a
+dashboard file, and it does not load alone:
+
+```toml
+[[panel]]
+title = "processes"
+kind = "table"
+gradient = true
+min = 0
+max = 100
+ranges = { cputime = [0, 1000000], MemB = [0, 4000000000] }
+grid = { x = 0, y = 0, w = 24, h = 8 }
+
+[[panel.target]]
+source = "machine"
+expr = "processes"
+```
+
+- The columns `cpu` and `lazy` take the range 0 to 100 of the panel. The
+  column `cputime` takes 0 to 1000000 seconds, and the column `MemB` takes 0
+  to 4000000000 bytes.
+- Each key of `ranges` is the text that the header of a column shows, as for
+  the field `left`. A name that matches no header has no effect.
+- Each value holds two numbers: the low end and the high end of the range. The
+  first number must be smaller than the second number, and both must be
+  finite.
+- The numbers count bits when the panel states `bits = true`, as `min` and
+  `max` do.
+- The panel reads `min`, `max`, and `ranges` for the range of the gradient
+  alone. The program rejects each of the three fields on a table panel that
+  states no gradient.
+- The stated levels of a gradient apply to each column, because each level is
+  a value and not a part of the range.
+
+![A table panel above a top panel, both of the processes of testdata. In the table, the columns cpu and lazy take the colours of the range 0 to 100. The columns cputime and MemB take the colours of their own ranges. The top panel colours cpu with the range 0 to 100 and MemB with its own range. The key of the sort moves the order of the top panel from cpu to MemB and back, and the colours stay.](../../../media/column_ranges.gif)
+
+[ADR 0208](../../../contributor/adr/0208-a-table-panel-and-a-top-panel-give-each-column-its-own-range-of-the-gradient.md)
+records the rules.
 
 ## Place of the numbers
 
@@ -316,13 +371,17 @@ The panel gives the width in these steps:
 | `[[panel.threshold]]` | The panel colours each number with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
 | `gradient` | The panel colours each number with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
 | `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
-| `min` | The lower end of the range of the gradient. A panel with no gradient ignores this field. |
-| `max` | The upper end of the range of the gradient. A panel with no gradient ignores this field. |
+| `min` | The lower end of the range of the gradient, for each column that `ranges` does not name. |
+| `max` | The upper end of the range of the gradient, for each column that `ranges` does not name. |
+| `ranges` | The range of the gradient for each column of these headers, as in `ranges = { MemB = [0, 4000000000] }`. |
 | `[[panel.target]]` | The panel shows the columns of the answer of each target. |
 
 The program rejects the field `reduce` on the panel, because the panel reduces
 no column to one number. It rejects the field `sort` on a table panel. The keys
-of the sort give the order of a table panel.
+of the sort give the order of a table panel. It rejects the fields `min`,
+`max`, and `ranges` on a panel that states no gradient. It rejects a name of
+`ranges` that is empty, and a number of a range that is not finite. It also
+rejects a range whose first number is not smaller than its second number.
 
 ## Texts that the panel can draw
 

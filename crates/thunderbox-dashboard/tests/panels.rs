@@ -48,7 +48,16 @@ fn frames() -> Vec<Frame> {
 }
 
 /// Returns a dashboard that holds one panel of this type.
+///
+/// A table panel and a top panel read `min` and `max` for the range of a
+/// gradient alone. The program rejects both fields on such a panel with no
+/// gradient (ADR 0208 in docs/contributor/adr). Those two kinds therefore
+/// state neither field.
 fn dashboard_of(kind: &str) -> Dashboard {
+    let range = match kind {
+        "table" | "top" => "",
+        _ => "min = 0.0\nmax = 100.0",
+    };
     let text = format!(
         r#"
 title = "one panel"
@@ -57,8 +66,7 @@ title = "one panel"
 title = "load"
 kind = "{kind}"
 unit = "percent"
-min = 0.0
-max = 100.0
+{range}
 grid = {{ x = 0, y = 0, w = 24, h = 10 }}
 "#
     );
@@ -801,4 +809,60 @@ async fn the_view_gives_the_threshold_columns_of_the_panel_to_the_top_panel() {
         with_cpu > lazy_alone,
         "The field gives the colour to the column cpu too: {with_cpu} cells against {lazy_alone}."
     );
+}
+
+/// Returns the count of the cells in the colour red of a panel of the kind
+/// `kind` that shows the processes of testdata at [`LIFT_MOMENT`].
+///
+/// The panel states the default gradient and the range 0 to 100, which fits
+/// the shares of the processor. Each count of bytes of the column `MemB` is
+/// above 100. Such a number takes the colour red, unless the line `field`
+/// gives the column a range of its own.
+async fn red_cells_of_processes(kind: &str, field: &str) -> usize {
+    let sort = if kind == "top" { "sort = \"MemB\"" } else { "" };
+    let file = format!(
+        r#"
+title = "one panel"
+
+[[panel]]
+title = "processes"
+kind = "{kind}"
+{sort}
+gradient = true
+min = 0
+max = 100
+{field}
+grid = {{ x = 0, y = 0, w = 24, h = 10 }}
+"#
+    );
+    let dashboard = Dashboard::from_toml(&file).expect("The test dashboard must be correct.");
+    let mut snapshot = Snapshot::loading(1, TimeRange::default());
+    snapshot.panels[0] = PanelState::Ready(Arc::new(process_list_at(LIFT_MOMENT).await));
+    let area = Rect::new(0, 0, 80, 16);
+    let mut buf = Buffer::empty(area);
+    DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
+    let red = ratatui_core::style::Color::Red;
+    buf.content()
+        .iter()
+        .filter(|cell| cell.symbol() != " " && cell.fg == red)
+        .count()
+}
+
+/// The field `ranges` gives the column `MemB` a range of its own on a table
+/// panel and on a top panel (ADR 0208 in docs/contributor/adr).
+#[tokio::test]
+async fn the_view_gives_the_ranges_of_the_panel_to_the_table_panel_and_the_top_panel() {
+    for kind in ["table", "top"] {
+        let one_range = red_cells_of_processes(kind, "").await;
+        let own_range = red_cells_of_processes(kind, "ranges = { MemB = [0, 40000000000] }").await;
+        assert!(
+            one_range > 0,
+            "{kind}: The range 0 to 100 colours each count of bytes red."
+        );
+        assert!(
+            own_range < one_range,
+            "{kind}: The column MemB takes its own range: {own_range} red cells against \
+             {one_range}."
+        );
+    }
 }

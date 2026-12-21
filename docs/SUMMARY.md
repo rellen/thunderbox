@@ -297,6 +297,7 @@
   - [ADR 0205: The program rejects a field of a number on a row panel, and the field reduce on a panel that reduces no column](contributor/adr/0205-the-program-rejects-a-field-of-a-number-on-a-row-panel-and-the-field-reduce-on-a-panel-that-reduces-no-column.md)
   - [ADR 0206: The scene built_in records the dashboard inside thunderbox on a terminal of 116 columns](contributor/adr/0206-the-scene-built-in-records-the-dashboard-inside-thunderbox-on-a-terminal-of-116-columns.md)
   - [ADR 0207: On macOS the data source sysinfo reads the network with its own code](contributor/adr/0207-on-macos-the-data-source-sysinfo-reads-the-network-with-its-own-code.md)
+  - [ADR 0208: A table panel and a top panel give each column its own range of the gradient](contributor/adr/0208-a-table-panel-and-a-top-panel-give-each-column-its-own-range-of-the-gradient.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)

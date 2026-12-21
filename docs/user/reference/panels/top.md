@@ -240,12 +240,13 @@ The panel keeps the place of the view with these rules:
 
 ## Configuration of the columns
 
-- In this section, the column that gives the order is the column that the
-  field `sort` names. For a panel that states no `sort` field, it is the first
-  column of numbers. A key of the sort moves the order to another column, and the
-  settings of this section stay with the first column.
+- In this section, the column of the dashboard is the column that the field
+  `sort` names. For a panel that states no `sort` field, it is the first
+  column of numbers. A key of the sort moves the order to another column. The
+  settings of this section stay with the column of the dashboard, and a key
+  moves no colour.
 - The fields `unit` and `decimals` and the thresholds of the panel apply to the
-  column that gives the order. They apply to no other column, with one
+  column of the dashboard. They apply to no other column, with one
   exception.
 - The field `threshold_columns` names more columns that take the thresholds
   of the panel, by their headers. The built-in dashboard of floc states
@@ -253,12 +254,14 @@ The panel keeps the place of the view with these rules:
   `lazy`, whichever column gives the order. Such a column takes neither the
   unit nor the decimal places of the panel. A name that no header shows has
   no effect.
-- The field `gradient` of the panel, with the fields `min` and `max` that give
-  its range, applies to the column that gives the order alone. The gradient
-  wins over each threshold that the data source attached to that column. The
-  panel writes the digits of each number of that column in the colour of the
-  gradient at the number. Every other column keeps the colour that its data
-  source gives.
+- The field `gradient` of the panel applies to the column of the dashboard,
+  also while a key gives the order to another column. It also applies to each
+  column that the field `ranges` names. The gradient wins over each threshold
+  that the data source attached to such a column. The panel writes the digits
+  of each number of such a column in the colour of the gradient at the
+  number. Every other column keeps the colour that its data source gives. The
+  section [Range of the gradient](#range-of-the-gradient) states the range of
+  each column.
 - The unit of a number takes the colour of plain text, unless the panel states
   `unit_color`. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule.
 - The fields `scale`, `short`, and `bits` apply to every column. A column that holds
@@ -266,6 +269,65 @@ The panel keeps the place of the view with these rules:
 - Every other column keeps the configuration that its data source states. A
   list of processes holds a share of the processor beside a count of bytes, and
   one unit cannot describe both.
+
+## Range of the gradient
+
+The gradient divides a range of values. The gradient colours the column of the
+dashboard and each column that the field `ranges` names. Each such column
+takes its range with the first rule that applies:
+
+1. The field `ranges` names the header of the column. The column takes the two
+   numbers of that entry.
+2. The column is the column of the dashboard, and the panel states `min` or
+   `max`. The column takes each end that the panel states.
+3. The data source attached a range to the column. The column takes that
+   range.
+4. The column takes the smallest and the largest number of the column, and it
+   adds zero.
+
+The fields `min` and `max` describe the column of the dashboard alone, as the
+field `unit` does. A share of the processor fits a range of 0 to 100, and a
+count of bytes does not. The field `ranges` therefore gives another column the
+gradient with a range of its own. The example below is a part of a dashboard
+file, and it does not load alone:
+
+```toml
+[[panel]]
+title = "processes"
+kind = "top"
+sort = "cpu"
+sortable = ["cpu", "MemB"]
+gradient = true
+min = 0
+max = 100
+ranges = { MemB = [0, 4000000000] }
+grid = { x = 0, y = 8, w = 24, h = 8 }
+
+[[panel.target]]
+source = "machine"
+expr = "processes"
+```
+
+- The gradient colours the column `cpu` and divides the range 0 to 100.
+- The gradient also colours the column `MemB` and divides the range 0 to
+  4000000000.
+- The key `.` puts the rows in order by `MemB`, and the key `,` puts them in
+  order by `cpu` again. Neither key changes a colour.
+- A stated level of a gradient holds a value in the unit of the column of the
+  dashboard. Another column that `ranges` names therefore takes the colours of
+  the gradient in equal parts of its range, and it takes no level.
+- Each key of `ranges` is the text that the header of a column shows. A name
+  that matches no header has no effect. Each value holds two finite numbers,
+  and the first number is smaller than the second number. The numbers count
+  bits when the panel states `bits = true`.
+- The panel reads `min`, `max`, and `ranges` for the range of the gradient
+  alone. The program rejects each of the three fields on a top panel that
+  states no gradient.
+
+![A table panel above a top panel, both of the processes of testdata. In the table, the columns cpu and lazy take the colours of the range 0 to 100. The columns cputime and MemB take the colours of their own ranges. The top panel colours cpu with the range 0 to 100 and MemB with its own range. The key of the sort moves the order of the top panel from cpu to MemB and back, and the colours stay.](../../../media/column_ranges.gif)
+
+[ADR 0208](../../../contributor/adr/0208-a-table-panel-and-a-top-panel-give-each-column-its-own-range-of-the-gradient.md)
+records the rules.
 
 ## Cells and the columns
 
@@ -343,16 +405,17 @@ The panel shares the layout of the [table panel](table.md):
 | `threshold_columns` | The thresholds of the panel also colour the columns of these headers. |
 | `left` | The panel keeps the columns of these headers at the left. |
 | `widths` | The panel gives the columns of these headers a fixed number of cells. |
-| `unit` | The panel writes the column that gives the order in this unit. |
-| `decimals` | The panel writes the column that gives the order with this number of decimal places. |
+| `unit` | The panel writes the column of the dashboard in this unit. |
+| `decimals` | The panel writes the column of the dashboard with this number of decimal places. |
 | `scale` | The panel writes each column of bytes on this scale. |
 | `short` | The panel writes each column of bytes with no letter `B` when the value is `true`. |
 | `bits` | The panel writes each column of bytes in bits when the value is `true`. |
-| `[[panel.threshold]]` | The panel colours each number of the column that gives the order with the colour of the threshold that it reaches. The bound counts bits when the panel states `bits = true`. |
-| `gradient` | The panel colours each number of the column that gives the order with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
+| `[[panel.threshold]]` | The panel colours each number of the column of the dashboard with the colour of the threshold that it reaches. The bound counts bits when the panel states `bits = true`. |
+| `gradient` | The panel colours each number of the column of the dashboard, and of each column that `ranges` names, with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
 | `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
-| `min` | The lower end of the range of the gradient. A panel with no gradient ignores this field. |
-| `max` | The upper end of the range of the gradient. A panel with no gradient ignores this field. |
+| `min` | The lower end of the range of the gradient on the column of the dashboard. |
+| `max` | The upper end of the range of the gradient on the column of the dashboard. |
+| `ranges` | The panel colours each column of these headers with the gradient, and with the range of its entry, as in `ranges = { MemB = [0, 4000000000] }`. |
 | `[[panel.target]]` | The panel puts the rows of the answer of each target into the list. |
 
 The program rejects the field `reduce` on the panel, because the panel reduces
@@ -361,7 +424,11 @@ no column to one number. It rejects the fields `sort` and `lift`, and a list
 rejects an empty name of `threshold_columns`. It rejects a limit of `lift` that
 is negative or that is not finite. It rejects the fields `left`, `widths`, and
 `sortable` on a panel of every kind except `table` and `top`. It also rejects a
-name of `sortable` that is empty.
+name of `sortable` that is empty. It rejects the field `ranges` on a panel
+of every kind except `table` and `top`. It rejects the fields `min`, `max`,
+and `ranges` on a top panel that states no gradient. It rejects a name of
+`ranges` that is empty, and a number of a range that is not finite. It also
+rejects a range whose first number is not smaller than its second number.
 
 ## Texts that the panel can draw
 

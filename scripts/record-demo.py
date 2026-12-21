@@ -1148,6 +1148,54 @@ expr = "processes"
 """
 
 
+# The dashboard of the scene `column_ranges`. The table panel above shows the
+# processes of testdata, with shares of the processor, a CPU time, and a count
+# of bytes in one table. The range 0 to 100 of the panel fits the shares, and
+# the field `ranges` gives the columns `cputime` and `MemB` a range of their
+# own. The top panel below colours the column `cpu` of its field `sort` and the
+# column `MemB` that `ranges` names, and a key of the sort moves no colour. ADR
+# 0208 in docs/contributor/adr records the rules.
+COLUMN_RANGES_DASHBOARD = """
+title = "column ranges"
+refresh = "1s"
+
+[time]
+from = "now-2m"
+to = "now"
+
+[source.machine]
+kind = "testdata"
+
+[[panel]]
+title = "table of the processes"
+kind = "table"
+gradient = true
+min = 0
+max = 100
+ranges = { cputime = [0, 1000000], MemB = [0, 4000000000] }
+grid = { x = 0, y = 0, w = 24, h = 8 }
+
+[[panel.target]]
+source = "machine"
+expr = "processes"
+
+[[panel]]
+title = "top of the processes"
+kind = "top"
+sort = "cpu"
+sortable = ["cpu", "MemB"]
+gradient = true
+min = 0
+max = 100
+ranges = { MemB = [0, 4000000000] }
+grid = { x = 0, y = 8, w = 24, h = 8 }
+
+[[panel.target]]
+source = "machine"
+expr = "processes"
+"""
+
+
 def sgr_mouse(button, column, row, release=False):
     """Returns the sequence of one event of the mouse in the SGR form.
 
@@ -2096,6 +2144,29 @@ SCENES = {
         "steps": [
             (4.0, ""),  # Let the bars move with the wave.
             (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
+        ],
+    },
+    # This scene records the range of the gradient of each column. The table
+    # panel above gives the columns `cpu` and `lazy` the range 0 to 100 of the
+    # panel, and the columns `cputime` and `MemB` the ranges of the field
+    # `ranges`. The program selects the table panel at the start, and the key
+    # `Tab` selects the top panel. Its gradient colours `cpu` with the range of
+    # the panel and `MemB` with its own range. The key `.` moves the order of
+    # the top panel from `cpu` to `MemB`, and the second key `.` returns it to
+    # `cpu`. The colours stay where they are. The terminal holds 100 columns,
+    # so the status row holds the hint `,.i sort`.
+    "column_ranges": {
+        "program": "target/debug/thunderbox",
+        "dashboard": COLUMN_RANGES_DASHBOARD,
+        "cols": 100,
+        "rows": 18,
+        "steps": [
+            # The program selects the table panel at the start.
+            (2.5, "\t"),  # Select the top panel. It colours cpu and MemB.
+            (2.5, "."),  # Put the rows in order by MemB. The colours stay.
+            (2.5, "."),  # Put the rows in order by cpu again. No colour moves.
+            (1.5, "q"),  # Open the dialog that asks whether to stop the program.
             (0.4, "y"),  # Press y in the dialog. The program stops.
         ],
     },
