@@ -1646,6 +1646,7 @@ shows. The example
 | the dashboard file in TOML | [ADR 0014](adr/0014-the-file-format-of-a-dashboard-is-toml.md) |
 | the Nix flake | [ADR 0055](adr/0055-build-the-package-with-a-nix-flake.md), [ADR 0056](adr/0056-the-check-phase-of-the-package-reads-a-ca-file.md) |
 | the workflow `checks`, its matrix, and the limit of time of each test and of each step | [ADR 0095](adr/0095-the-checks-run-with-the-newest-release-and-with-the-oldest-release.md), [ADR 0184](adr/0184-each-test-and-each-step-of-the-workflow-has-a-limit-of-time.md) |
+| the job `advisories` of the workflow `checks`, which compares `Cargo.lock` with the advisories of RustSec, and the updates of the crates | [ADR 0209](adr/0209-the-workflow-checks-cargo-lock-against-the-advisories-of-rustsec.md) |
 | the script that takes each rule out of the code and reports the tests that fail | [ADR 0186](adr/0186-one-script-of-the-project-takes-each-rule-out-of-the-code-and-reports-the-tests-that-fail.md) |
 | `tz-rs`, which reads the rules of a time zone | [ADR 0137](adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md), [the evidence](research.md#time-zone-library-tz-rs) |
 | the licence | [ADR 0057](adr/0057-license-under-mit-or-apache.md) |
@@ -1656,7 +1657,9 @@ shows. The example
 nextest runs the tests of the workflow `checks`. It stops a test after 120
 seconds, and the log names that test. Each step of both workflows holds a limit
 of its own: 15 minutes for a step of the tests or of `nix flake check`, and 5
-minutes for each other step. ADR 0184 gives each limit with its measurement.
+minutes for each other step. ADR 0184 gives each limit with its measurement. The
+job `advisories` compiles nothing, so its own limit is 10 minutes. ADR 0209 gives
+the times of that check.
 These are the main measurements of 2026-12-16:
 
 - The slowest test took 43.3 seconds, in the Linux job with the oldest

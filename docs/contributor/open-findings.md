@@ -247,7 +247,7 @@ rustls. A build of thunderbox then needs no C library."
 The default provider of rustls 0.23 is `aws-lc-rs`, which holds `aws-lc-sys`,
 which builds C source with `cc` and with `cmake`. The path is thunderbox, with the
 default feature `prometheus`, then `thunderbox-source-prometheus`, then `reqwest`,
-then rustls 0.23.43, then `aws-lc-rs` 1.18.0, then `aws-lc-sys` 0.44.0.
+then rustls 0.23.46, then `aws-lc-rs` 1.18.0, then `aws-lc-sys` 0.44.0.
 `Cargo.lock` names `cc`, `cmake` and `pkg-config` as the build dependencies of
 that last crate. `cargo run -p thunderbox --bin floc`, which is the first
 command of `README.md`, therefore needs a C compiler and `cmake` on the
@@ -597,18 +597,6 @@ Two results belong to a maintainer.
 # Facts of the repository and of its process
 
 **doc silent**, for each item of this part.
-
-- **No tool updates the crates that this workspace depends on, and no tool
-  audits them.** `.github/dependabot.yml` names `rust-toolchain` (`:19`) and
-  `github-actions` (`:32`), and it names no entry for `cargo`. No command runs
-  `cargo audit` or `cargo deny`. The whole chain of TLS sits in a lock file
-  that no tool reads again. That chain is `reqwest` 0.13.4, rustls 0.23.43 and
-  `aws-lc-sys` 0.44.0, inside a program that reads a network and that accepts a
-  password inside an address. `crates/thunderbox-source-sysinfo/Cargo.toml:14-16`
-  records an upgrade that waits. It reads "Move to 0.39 when the workspace
-  raises its own limit". No tool, no calendar and no document tracks that
-  upgrade. The rest of that file gives a reason for each choice, so the absence
-  looks like an accident and not a choice.
 
 - **A rule repairs a wrong picture, and no rule repairs a wrong sentence.**
   Section 6 of `CLAUDE.md` obliges a writer to repair a picture that the

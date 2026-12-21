@@ -1,7 +1,8 @@
-# The checks that this project runs. CLAUDE.md section 4 lists the thirteen
-# commands of the newest job, and that job runs them in the same order.
+# The checks that this project runs. CLAUDE.md section 4 lists fourteen
+# commands. The newest job runs the first thirteen of them in the same order, and
+# the job `advisories` runs the last one.
 #
-# The matrix has two axes, so each run holds four jobs:
+# The matrix has two axes, so it holds four jobs:
 #
 # - The operating system is Linux or macOS. The tests read this machine through
 #   the sysinfo crate, and that crate holds a separate implementation for each
@@ -282,6 +283,50 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: target/book
+
+  # This job compares Cargo.lock with the advisories of RustSec. An advisory is
+  # a report of a fault in some releases of one crate. The settings are in
+  # deny.toml. ADR 0209 in docs/contributor/adr records the decision.
+  #
+  # A new advisory arrives with no change of the code. The check is therefore a
+  # job of its own. An error marks the run and the pull request, and it stops no
+  # other job. The job `deploy` does not wait for this job, so the site still
+  # reaches its readers.
+  #
+  # Cargo.lock is the same for each operating system and for each release, so
+  # one run on Linux is enough.
+  advisories:
+    name: check the crates against the advisories
+    runs-on: ubuntu-latest
+    # The job compiles nothing. Each step takes 5 minutes, as each short step of
+    # the job `checks` does.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+
+      # cargo-deny runs `cargo metadata`, which reads the crates of the
+      # workspace. This step gives it the newest release, as the job `checks`
+      # does.
+      - name: Install the toolchain that rust-toolchain.toml names
+        timeout-minutes: 5
+        run: rustup toolchain install --no-self-update
+
+      # The step names the commit of the action that installs nextest above, for
+      # the same reason. The shell of flake.nix takes cargo-deny from the nixpkgs
+      # that flake.lock pins, and that release is the same today. Raise both
+      # places together.
+      - name: Install cargo-deny
+        timeout-minutes: 5
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: cargo-deny@0.22.2
+
+      # The step downloads the database of RustSec. It also returns an error
+      # when that download fails, and the log then names no advisory.
+      - name: Check the crates against the advisories
+        timeout-minutes: 5
+        run: cargo deny --locked check advisories
 
   # This job publishes the site that the Linux job with the newest release
   # uploaded. It waits for each job of the matrix, so a fault on macOS or with

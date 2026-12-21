@@ -48,3 +48,32 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # The crates of Cargo.lock. The job `advisories` of the workflow `checks`
+  # reports a crate that an advisory names. This entry raises the crates before
+  # that day. ADR 0209 in docs/contributor/adr records the decision.
+  #
+  # Each pull request of this entry starts the workflow `checks`. It also starts
+  # the workflow `flake`, which holds no cache. The entry therefore looks one
+  # time in each month.
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 1
+    rebase-strategy: "disabled"
+    # Dependabot changes Cargo.lock alone, and it keeps each requirement of each
+    # Cargo.toml file. The requirement `0.38.4` of `sysinfo` permits no release
+    # 0.39. That release needs a newer Rust than the oldest release of the
+    # workspace, and the oldest jobs would return an error. A person raises a
+    # requirement on purpose.
+    versioning-strategy: "lockfile-only"
+    # By default, Dependabot raises only a crate that a Cargo.toml file of the
+    # workspace names. Most crates of Cargo.lock come from another crate, and an
+    # advisory can name each of them.
+    allow:
+      - dependency-type: "all"
+    # One group holds every crate, so one pull request carries them all.
+    groups:
+      crates:
+        patterns: ["*"]

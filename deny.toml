@@ -1,0 +1,43 @@
+# The configuration of cargo-deny. cargo-deny is a program that another project
+# publishes. It compares Cargo.lock with the database of RustSec, which is the
+# project that collects the advisories for the crates of Rust. An advisory is a
+# report of a fault in some releases of one crate. CLAUDE.md section 4 gives the
+# command, and ADR 0209 in docs/contributor/adr records the decision.
+#
+# The workflow and a person read this one file, so the check gives the same
+# answer on each machine for the same database.
+#
+# The command names the word `advisories`, so cargo-deny checks the advisories
+# alone. The project took no decision about the licences or the sources of the
+# crates, so this file holds no table for them.
+
+[graph]
+# cargo-deny reads the crates of each feature of the workspace. It also reads
+# the crates of each operating system, because this file names no system.
+all-features = true
+
+[advisories]
+# An advisory of the kind `unsound` names code that can break the memory rules
+# of Rust. The default value `workspace` reports it only for a crate that a
+# Cargo.toml file of this workspace names. The value `all` also reports it for a
+# crate that only another crate names.
+unsound = "all"
+
+# An advisory of the kind `unmaintained` names a crate that nobody maintains. It
+# names no fault of the code. The value `workspace` reports it only for a crate
+# that a Cargo.toml file of this workspace names, because the project can
+# replace such a crate itself.
+unmaintained = "workspace"
+
+# The author of a crate can withdraw a release. That act is not an advisory. The
+# log therefore holds a warning, and the check passes.
+yanked = "warn"
+
+# This list holds each advisory that the project accepts on purpose. An entry
+# names the advisory and states the reason, as in this example:
+#
+#     { id = "RUSTSEC-2026-0001", reason = "The program never calls the function." },
+#
+# Remove an entry when Cargo.lock holds a repaired release. cargo-deny writes a
+# warning for an entry that matches no crate.
+ignore = []

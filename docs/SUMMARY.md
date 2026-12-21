@@ -298,6 +298,7 @@
   - [ADR 0206: The scene built_in records the dashboard inside thunderbox on a terminal of 116 columns](contributor/adr/0206-the-scene-built-in-records-the-dashboard-inside-thunderbox-on-a-terminal-of-116-columns.md)
   - [ADR 0207: On macOS the data source sysinfo reads the network with its own code](contributor/adr/0207-on-macos-the-data-source-sysinfo-reads-the-network-with-its-own-code.md)
   - [ADR 0208: A table panel and a top panel give each column its own range of the gradient](contributor/adr/0208-a-table-panel-and-a-top-panel-give-each-column-its-own-range-of-the-gradient.md)
+  - [ADR 0209: The workflow checks Cargo.lock against the advisories of RustSec](contributor/adr/0209-the-workflow-checks-cargo-lock-against-the-advisories-of-rustsec.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)
