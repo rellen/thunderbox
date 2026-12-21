@@ -120,11 +120,18 @@ fn a_row_panel_returns_an_error_for_each_field_of_a_number() {
     }
 }
 
+/// A table panel and a top panel read `min` and `max` for the range of a
+/// gradient alone (ADR 0208 in docs/contributor/adr). The test therefore gives
+/// those two kinds a gradient.
 #[test]
 fn each_kind_that_reads_a_number_loads_each_field_of_a_number() {
     for kind in NUMBER_KINDS {
         for (field, line) in NUMBER_FIELDS {
-            Dashboard::from_toml(&panel_of(kind, line, ""))
+            let lines = match (kind, field) {
+                ("table" | "top", "min" | "max") => format!("{line}\ngradient = true"),
+                _ => line.to_string(),
+            };
+            Dashboard::from_toml(&panel_of(kind, &lines, ""))
                 .unwrap_or_else(|e| panic!("A {kind} panel reads the field {field}. {e}"));
         }
     }

@@ -133,6 +133,9 @@ pub struct SheetPanel<'a, K> {
     /// The headers of the columns that take the thresholds of the panel
     /// besides the column of the dashboard. Only the top panel reads them.
     colored: &'a [String],
+    /// The range of the gradient for each named column. The value `None`
+    /// names no column.
+    ranges: Option<&'a BTreeMap<String, [f64; 2]>>,
     /// The mark of the row rule.
     kind: PhantomData<K>,
 }
@@ -197,6 +200,7 @@ impl<'a, K> SheetPanel<'a, K> {
             place: RowPlace::Follow,
             reversed: false,
             colored: &[],
+            ranges: None,
             kind: PhantomData,
         }
     }
@@ -236,7 +240,9 @@ impl<'a> SheetPanel<'a, Ranked> {
     /// that column comes last.
     ///
     /// The settings of [`SheetPanel::options`] describe this column, also
-    /// while a key gives the order to another column.
+    /// while a key gives the order to another column. A column that
+    /// [`SheetPanel::ranges`] names takes the gradient too (ADR 0208 in
+    /// `docs/contributor/adr`).
     ///
     /// The panel draws an error in place of the rows when no column shows this
     /// header.
@@ -472,6 +478,7 @@ impl<'a, K> SheetPanel<'a, K> {
                 self.reversed,
                 self.place,
                 &self.options,
+                self.ranges,
                 self.theme,
                 limit,
                 self.clock,
@@ -485,6 +492,7 @@ impl<'a, K> SheetPanel<'a, K> {
                 self.reversed,
                 self.colored,
                 &self.options,
+                self.ranges,
                 self.theme,
                 limit,
                 self.clock,
@@ -516,6 +524,31 @@ impl<'a, K> SheetPanel<'a, K> {
         self
     }
 
+    /// Gives the columns of these headers a range of the gradient of their
+    /// own.
+    ///
+    /// Each key is the text that the header of a column shows, as for
+    /// [`SheetPanel::left`]. Each value holds the low end and the high end of
+    /// the range. The numbers count bits when the panel shows the column in
+    /// bits, as the `min` and the `max` of [`SheetPanel::options`] do. A name
+    /// that matches no header has no effect, and a panel with no gradient
+    /// reads no range.
+    ///
+    /// A table panel colours each column of numbers with the gradient. Each
+    /// column takes the entry of this table first, and then the `min` and the
+    /// `max` of the options. It then takes the range of its data source, and
+    /// then its own numbers. A top panel colours the column of
+    /// [`TopPanel::sort_by`] and each column that this table names, whatever
+    /// column gives the order. Each column takes the entry of this table
+    /// first. The `min` and the `max` of the options reach the column of
+    /// [`TopPanel::sort_by`] alone. Another column that this table names takes
+    /// no stated level of the gradient. ADR 0208 in `docs/contributor/adr`
+    /// records the rules.
+    pub fn ranges(mut self, ranges: &'a BTreeMap<String, [f64; 2]>) -> Self {
+        self.ranges = Some(ranges);
+        self
+    }
+
     /// Keeps the columns of these headers at the left.
     ///
     /// The panel stands a column of numbers at the right, header and cells.
@@ -535,8 +568,10 @@ impl<'a, K> SheetPanel<'a, K> {
     /// The panel reads no step from these settings. It shows every value, and
     /// it turns no column into one number. It reads the `min` and the `max`
     /// for the range of a gradient alone. The top panel applies the settings
-    /// to the column that gives the order. Every other column keeps the
-    /// settings that its data source states.
+    /// to the column of [`TopPanel::sort_by`], also while a key gives the
+    /// order to another column. Every other column keeps the settings that
+    /// its data source states. A column that [`SheetPanel::ranges`] names
+    /// takes the gradient too, with its own range.
     pub fn options(mut self, options: PanelOptions<'a>) -> Self {
         self.options = options;
         self
@@ -640,3 +675,7 @@ mod sort_tests;
 #[cfg(test)]
 #[path = "scroll_tests.rs"]
 mod scroll_tests;
+
+#[cfg(test)]
+#[path = "column_ranges_tests.rs"]
+mod column_ranges_tests;

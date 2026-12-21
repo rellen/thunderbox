@@ -27,6 +27,13 @@ fn frames() -> Vec<Frame> {
 /// the range 0 to 100. The function returns each colour that the panel draws
 /// inside its border.
 fn colours(kind: &str, lines: &str) -> BTreeSet<String> {
+    colours_with(kind, "min = 0\nmax = 100", lines)
+}
+
+/// Draws a dashboard of one panel of this kind that states the lines `range`
+/// and then the lines `lines`. The function returns each colour that the panel
+/// draws inside its border.
+fn colours_with(kind: &str, range: &str, lines: &str) -> BTreeSet<String> {
     let text = format!(
         r#"
 title = "gradient"
@@ -34,8 +41,7 @@ title = "gradient"
 [[panel]]
 title = "load"
 kind = "{kind}"
-min = 0
-max = 100
+{range}
 grid = {{ x = 0, y = 0, w = 24, h = 8 }}
 {lines}
 "#
@@ -73,11 +79,19 @@ fn each_panel_of_numbers_that_states_gradient_true_draws_green_yellow_and_red() 
     }
 }
 
+/// A table panel reads `min` and `max` for the range of a gradient alone. The
+/// program rejects both fields on a table panel with no gradient (ADR 0208 in
+/// docs/contributor/adr). The table panel therefore states no range here.
 #[test]
 fn a_panel_of_numbers_that_states_no_gradient_draws_no_colour_of_the_gradient() {
     for kind in ["stat", "gauge", "bargauge", "table"] {
+        let range = if kind == "table" {
+            ""
+        } else {
+            "min = 0\nmax = 100"
+        };
         for lines in ["", "gradient = false"] {
-            let found = colours(kind, lines);
+            let found = colours_with(kind, range, lines);
             // The theme gives the series the colours cyan, magenta, and green.
             // Yellow and red therefore come from a gradient alone.
             assert!(

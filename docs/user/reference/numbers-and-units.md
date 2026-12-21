@@ -537,7 +537,7 @@ The panels apply the colour of a threshold in these places:
 | `gauge` | The bar. | the colour of the series |
 | `bargauge` | The bar. | the colour of the series |
 | `table` | The digits of each number. | grey |
-| `top` | The digits of each number of the column that gives the order. | grey |
+| `top` | The digits of each number of the column that the field `sort` names, and of each column that `ranges` names. | grey |
 | `grid` | The whole small chart of a part, and the digits of a value part. | the colour of the series of the theme for a chart, and the colour of ordinary text for a value |
 
 The panels `timeseries`, `strip`, and `row` read no threshold, and the program
@@ -560,10 +560,15 @@ lists that part for each kind.
   panel give the range. A panel that states neither takes the range that the
   data source attached to the column. A column with no range takes the
   smallest and the largest value of its data, with zero added.
+- A table panel and a top panel also read the field `ranges`, which gives a
+  named column a range of its own. The entry wins over `min` and `max` for
+  that column. The pages [Table panel](panels/table.md#range-of-each-column)
+  and [Top panel](panels/top.md#range-of-the-gradient) state the rules.
 - A gradient colours the digits of the number of a bar gauge. A threshold
   colours the bar of a bar gauge alone. A panel with no gradient writes the
   number in the colour of the text.
-- A top panel colours the numbers of the column that gives the order alone.
+- A top panel colours the numbers of the column that its field `sort` names,
+  and of each column that `ranges` names. A key of the sort moves no colour.
   Every other column keeps the colour of its data source.
 - The default gradient holds green, yellow, and red, in three equal parts of
   the range. A value that is equal to a level takes the colour above that

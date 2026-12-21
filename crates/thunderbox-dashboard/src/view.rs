@@ -1268,6 +1268,7 @@ fn sheet<'p, K>(
         .clock(clock)
         .left(&panel.left)
         .widths(&panel.widths)
+        .ranges(&panel.ranges)
         .focused(selected);
     match &panel.sortable {
         Some(list) => sheet.sortable(list),

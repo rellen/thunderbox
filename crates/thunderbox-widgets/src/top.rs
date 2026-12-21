@@ -15,20 +15,24 @@
 //! - The table panel puts the columns of two frames side by side. The top
 //!   panel puts the rows of every frame into one list. A column of one frame
 //!   joins the column of another frame that shows the same header.
-//! - The settings of the panel describe the column that gives the order. Every
-//!   other column keeps the settings that its data source states. A list of
-//!   processes holds a share of the processor beside a count of bytes, and one
-//!   unit cannot describe both.
+//! - The settings of the panel describe the column of the dashboard, which the
+//!   field `sort` names. Every other column keeps the settings that its data
+//!   source states. A list of processes holds a share of the processor beside
+//!   a count of bytes, and one unit cannot describe both. A column that the
+//!   field `ranges` names takes the gradient too, with its own range (ADR
+//!   0208 in `docs/contributor/adr`).
 //!
 //! The two panels draw a sheet with one function, so they share one layout.
 //! The module `sheet_panel` holds the struct of both panels.
 
-use thunderbox_core::{Field, Frame, Lift, Values};
+use std::collections::BTreeMap;
+
+use thunderbox_core::{Field, Frame, Gradient, Lift, Values};
 
 use crate::order::{SortKey, compare_in, key_of, largest_first as largest_value_first};
 use crate::scroll::{RowPlace, first_row};
 use crate::sheet_panel::Selected;
-use crate::table::{Column, Sheet, entry, missing_entry, plain, weight_of};
+use crate::table::{Column, Sheet, entry, missing_entry, plain, weight_of, with_range};
 use crate::{ClockZone, PanelOptions, Theme};
 
 /// Puts the larger number first, and a row that holds no number last.
@@ -178,6 +182,12 @@ fn number_at(field: Option<&Field>, row: usize) -> Option<f64> {
 /// names takes the thresholds of the panel too. It takes none of the other
 /// settings of the panel (ADR 0195 in `docs/contributor/adr`).
 ///
+/// Each column takes the range of its entry of `ranges` first. A column that
+/// `ranges` names also takes the gradient of the panel, whatever column gives
+/// the order. It takes the colours and the blend of the gradient, and no
+/// stated level. The `min` and the `max` of the panel reach the column of the
+/// dashboard alone. ADR 0208 in `docs/contributor/adr` records the rules.
+///
 /// The value `reversed = true` puts the rows in the reverse order of the
 /// column, and the arrow of the header points the other way. A reversed order
 /// lifts no row. ADR 0202 in `docs/contributor/adr` records the rule.
@@ -212,6 +222,7 @@ pub(crate) fn rank(
     reversed: bool,
     colored: &[String],
     options: &PanelOptions<'_>,
+    ranges: Option<&BTreeMap<String, [f64; 2]>>,
     theme: &Theme,
     limit: usize,
     clock: ClockZone<'_>,
@@ -262,7 +273,8 @@ pub(crate) fn rank(
     // The scale, the short form, and the form in bits describe a count of
     // bytes, and a column of another unit ignores all three. They therefore
     // reach every column. The gradient and its range describe one column, as
-    // the unit does, so they stay with the column of the dashboard.
+    // the unit does, so they stay with the column of the dashboard. A column
+    // that the field `ranges` names is the one exception.
     let plain_options = PanelOptions {
         scale: options.scale,
         short: options.short,
@@ -279,6 +291,22 @@ pub(crate) fn rank(
         thresholds: options.thresholds,
         ..PanelOptions::default()
     };
+    // A column that the field `ranges` names takes the gradient too, with its
+    // own range, whatever column gives the order. A stated level holds a
+    // value in the unit of the column of the dashboard. Such a column
+    // therefore takes the colours of the gradient in equal parts of its
+    // range. ADR 0208 in docs/contributor/adr records the rule.
+    let named = |text: &str| ranges.is_some_and(|ranges| ranges.contains_key(text));
+    let even = options
+        .gradient
+        .filter(|gradient| !gradient.levels.is_empty())
+        .filter(|_| ranges.is_some_and(|ranges| !ranges.is_empty()))
+        .map(|gradient| Gradient {
+            colors: gradient.colors.clone(),
+            levels: Vec::new(),
+            blend: gradient.blend,
+        });
+    let named_gradient = even.as_ref().or(options.gradient);
     let columns = headers
         .into_iter()
         .enumerate()
@@ -287,19 +315,31 @@ pub(crate) fn rank(
             // of the dashboard. Every other column keeps the settings of its
             // data source. A key that moves the order leaves the settings
             // where they are. ADR 0188 in docs/contributor/adr records why.
-            let settings = if home == Some(column) {
-                options
+            let base = if home == Some(column) {
+                *options
             } else if colored.contains(&header.text) {
-                &colored_options
+                colored_options
             } else {
-                &plain_options
+                plain_options
             };
+            // The `min` and the `max` of the panel reach the column of the
+            // dashboard alone. Each column takes the range of its own entry
+            // of the field `ranges`.
+            let base = if home != Some(column) && named(&header.text) {
+                PanelOptions {
+                    gradient: named_gradient,
+                    ..base
+                }
+            } else {
+                base
+            };
+            let settings = with_range(&base, ranges, &header.text);
             Column {
                 header: header.text,
                 entries: view
                     .iter()
                     .map(|(_, frame, row)| match lookup[*frame][column] {
-                        Some(field) => entry(field, *row, settings, theme, clock),
+                        Some(field) => entry(field, *row, &settings, theme, clock),
                         None => missing_entry(theme),
                     })
                     .collect(),
@@ -967,6 +1007,7 @@ mod tests {
             false,
             &[],
             &PanelOptions::default(),
+            None,
             &theme,
             3,
             ClockZone::Utc,

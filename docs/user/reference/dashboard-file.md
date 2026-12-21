@@ -459,8 +459,8 @@ kind.
 | `scale` | `"iec"` or `"si"` | `"iec"` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The scale that writes a count of bytes. The IEC scale counts in steps of 1024, with the letters `Ki`, `Mi`, and `Gi`. The SI scale counts in steps of 1000, with the letters `K`, `M`, and `G`. |
 | `short` | true or false | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The form of a count of bytes. The value `true` leaves out the letter `B`, so the text `1.5Ki` replaces `1.5KiB`. |
 | `bits` | true or false | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The unit of a count of bytes. The value `true` writes the count in bits. The column stays in bytes, and the panel multiplies each number by 8, so the text `95.4Mibit/s` replaces `11.9MiB/s`. The fields `min` and `max`, and the thresholds of the panel, then count bits. |
-| `min` | number | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The smallest value of the axis, of the small chart, or of the meter. It is also the lower end of the range of a gradient, and a table panel and a top panel read it for that range alone. The value counts bits when the panel states `bits = true`. |
-| `max` | number | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The largest value of the axis, of the small chart, or of the meter. It is also the upper end of the range of a gradient, and a table panel and a top panel read it for that range alone. The value counts bits when the panel states `bits = true`. |
+| `min` | number | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The smallest value of the axis, of the small chart, or of the meter. It is also the lower end of the range of a gradient, and a table panel and a top panel read it for that range alone. The program rejects it on a table panel or a top panel that states no gradient. The value counts bits when the panel states `bits = true`. |
+| `max` | number | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The largest value of the axis, of the small chart, or of the meter. It is also the upper end of the range of a gradient, and a table panel and a top panel read it for that range alone. The program rejects it on a table panel or a top panel that states no gradient. The value counts bits when the panel states `bits = true`. |
 | `max_percentile` | number more than 0 and not more than 100 | none | `timeseries`, `strip` | The percentile of the values in the window that sets the top of the axis of values. The value `90` puts the top at 1.2 times the 90th percentile in the first frame, in place of the round number above the largest value. The top then grows at once when the percentile passes it, and it shrinks when the percentile falls below half of it. A value above the top draws at the top, and the top cell of its column takes another colour. The value `100` gives the axis of a panel that states no field. The page [Time series panel](panels/timeseries.md#top-at-a-percentile) states the rules. |
 | `reduce` | text | `"last"` | `stat`, `gauge`, `bargauge` | The step that reduces a column of numbers to one number. |
 | `sort` | text | none | `top` | The header of the column that puts the rows in order. A column of numbers puts its largest number first, and a column of text puts its text in the order from A to Z. |
@@ -469,6 +469,7 @@ kind.
 | `threshold_columns` | list of headers | `[]` | `top` | More columns that take the thresholds of the panel, by the text of their headers, as in `threshold_columns = ["cpu"]`. The column of the field `sort` always takes them. A name that no header shows has no effect. The page [Top panel](panels/top.md#configuration-of-the-columns) states the rule. |
 | `left` | array of text | empty | `table`, `top` | The headers of the columns that stand at the left. Each name is the text that the header of a column shows. |
 | `widths` | table of whole numbers | empty | `table`, `top` | The number of cells of each named column. Each key is the text that the header of a column shows. Each value is 1 or more. The columns that state no width share the rest of the panel in equal parts. |
+| `ranges` | table of arrays of two numbers | empty | `table`, `top`, with a gradient | The range of the gradient for each named column, as in `ranges = { cpu = [0, 100], MemB = [0, 4000000000] }`. Each key is the text that the header of a column shows, and a name that no header shows has no effect. Each value holds the low end and the high end of the range. The entry wins over `min` and `max` for its column. The numbers count bits when the panel states `bits = true`. The pages [Table panel](panels/table.md#range-of-each-column) and [Top panel](panels/top.md#range-of-the-gradient) state the rules. |
 | `value_labels` | `"left"` or `"right"` | `"right"` | `timeseries`, `strip` | The side of the label column where the labels of the axis of values stand. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. |
 | `label_width` | whole number from 1 to 32 | none | `timeseries`, `strip` | The width of the label column of the chart, as a count of cells. A label that is wider shows the symbol `—` in place of its number. A panel that states no width plans it before the data arrives: from the range of the axis when both ends are known, or else from the widest label of the unit. A strip panel gives the width to each of its charts, and a chart cannot state the field. The page [Time series panel](panels/timeseries.md#the-label-column) states the rules. |
 | `axis` | `"full"`, `"inside"`, or `"inside right"` | `"full"` | `timeseries`, `strip` | The form of the value axis of the chart. The value `"full"` draws a column of value labels and a line of the value axis. The other values draw no such column and no such line, and they write the two ends of the range inside the plot. This field does not set the time axis. The field `time_labels` sets it. The old text `"inside with time"` still loads, as an old name for `"inside"`. The page [Time series panel](panels/timeseries.md#axes-inside-the-plot) states the rule. |
@@ -510,6 +511,12 @@ These rules apply to the fields of a panel:
   numbers of a panel that states no `sort` field. A key of the sort moves the
   order to another column, and the settings stay with that column. The panel
   applies `scale`, `short`, and `bits` to every column.
+- A top panel applies its gradient to the column that `sort` names, and to
+  each column that `ranges` names. A key of the sort moves no colour. Each
+  such column takes the range of its entry of `ranges`. The fields `min` and
+  `max` give the range of the column of `sort` alone.
+- A table panel gives each column the range of its entry of `ranges`, and each
+  other column the range of `min` and `max`.
 - A panel that states `bits = true` states `min`, `max`, and its thresholds in
   bits. A range or a threshold that a data source attaches to a column stays
   in bytes.
@@ -518,8 +525,9 @@ These rules apply to the fields of a panel:
 - A panel ignores a field that its kind does not read, with these exceptions.
   The program rejects `sort`, `lift`, and a list `threshold_columns` that
   holds a name on a panel that is not a top panel. It rejects
-  `left`, `widths`, and `sortable` on a panel that is not a table panel or a
-  top panel. It rejects
+  `left`, `widths`, `sortable`, and `ranges` on a panel that is not a table
+  panel or a top panel. It rejects `min`, `max`, and `ranges` on a table panel
+  or a top panel that states no gradient. It rejects
   `value_labels`, `axis`, `time_labels`, `step`, `marker`, `stack_series`,
   `max_percentile`, and `label_width` on a panel that is not a time series
   panel or a strip panel. It rejects `legend` and `legend_decimals` on a panel that is not a time
@@ -928,11 +936,16 @@ table `[time]`. Both texts name the same moment.
 | A panel reaches past the right edge of the grid. | `panel "NAME" spans past the 24-column grid (x=X w=W)` |
 | A row panel states the field `unit`, `decimals`, `scale`, `short`, `bits`, `min`, or `max`. | `panel "NAME" states the field FIELD. Only a panel of the kind timeseries, stat, gauge, bargauge, table, top, or strip reads that field` |
 | A panel of the kind `timeseries`, `strip`, `table`, `top`, or `row` states the field `reduce`, also as `reduce = "last"`. | `panel "NAME" states the field reduce. Only a panel of the kind stat, gauge, or bargauge reads that field` |
+| A panel that is not a table panel or a top panel states the field `ranges`. | `panel "NAME" states the field ranges. Only a panel of the kind table or top reads that field` |
+| A table panel or a top panel that states no gradient states the field `min`, `max`, or `ranges`. | `panel "NAME" states the field FIELD, and it states no gradient. A panel of the kind table or top reads that field for the range of the gradient alone` |
 | A panel states a `unit` that is not one of the six names. | `The panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius, duration.` |
 | A panel that is not a top panel or a strip panel states `scale`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field scale, and its unit is UNIT. Only a count of bytes has a scale` |
 | A panel that is not a top panel or a strip panel states `short`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field short, and its unit is UNIT. Only a count of bytes has a short form` |
 | A panel that is not a top panel or a strip panel states `bits`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field bits, and its unit is UNIT. Only a count of bytes has a form in bits` |
 | A panel states a `min` that is not smaller than its `max`. | `panel "NAME" has min MIN and max MAX; min must be smaller than max` |
+| A panel states a range for a column that has an empty name. | `panel "NAME" states a range for a column with an empty name` |
+| A panel states a range that holds a number that is not finite, such as `nan` or `inf`. | `panel "NAME" states the range [LOW, HIGH] for the column "COLUMN". Each number of a range must be finite` |
+| A panel states a range whose first number is not smaller than its second number. | `panel "NAME" states the range [LOW, HIGH] for the column "COLUMN". The first number must be smaller than the second number` |
 | A panel that is not a top panel states a `sort` column. | `panel "NAME" states the sort column "COLUMN". Only a panel of the kind top reads that field` |
 | A top panel states a `sort` column that has an empty name. | `panel "NAME" states a sort column with an empty name` |
 | A panel that is not a top panel states the field `lift`. | `panel "NAME" states the field lift. Only a panel of the kind top reads that field` |

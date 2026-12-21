@@ -796,7 +796,13 @@ the range that `PanelOptions::bounds_for` returns. Every other panel takes the
 colour of the threshold that the value reaches. Each panel that shows a number
 calls that method, so one rule holds for all five kinds.
 [ADR 0108](adr/0108-a-gradient-can-colour-a-number-by-its-value.md) records
-that rule.
+that rule. A table panel and a top panel give each column the range of its
+entry of the field `ranges`: `with_range` of `table.rs` copies the options of
+the column and puts the two numbers of the entry in the place of `min` and
+`max`. The gradient of a top panel colours the column of its field `sort`.
+`rank` of `top.rs` also gives the gradient, with no stated level, to each
+other column that `ranges` names. A key of the sort moves no colour
+([ADR 0208](adr/0208-a-table-panel-and-a-top-panel-give-each-column-its-own-range-of-the-gradient.md)).
 [ADR 0008](adr/0008-draw-each-chart-through-a-wrapper-of-the-project.md) states
 the wrapper that each chart must use, and that the code does not use yet.
 
@@ -1774,6 +1780,7 @@ documents of each feature that exists.
 | the time series panel | [reference](../user/reference/panels/timeseries.md) | 0007, 0008, 0036, 0069, 0091, 0096 |
 | the field `gradient` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [time series panel](../user/reference/panels/timeseries.md#gradient), [how-to](../user/how-to/colour-a-chart-by-its-height.md) | 0102, 0109 |
 | the field `gradient` of a panel of numbers | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [numbers and units](../user/reference/numbers-and-units.md#gradient-of-a-number), [how-to](../user/how-to/colour-a-number-by-its-value.md) | 0108 |
+| the field `ranges`, which gives each column of a table panel or a top panel its own range of the gradient | [table panel](../user/reference/panels/table.md#range-of-each-column), [top panel](../user/reference/panels/top.md#range-of-the-gradient), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/colour-a-number-by-its-value.md) | 0208 |
 | the field `unit_color` of a panel of numbers and of a part `value` | [numbers and units](../user/reference/numbers-and-units.md#colour-of-the-unit), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/colour-a-number-by-its-value.md#colour-the-unit-too) | 0129, 0134 |
 | the field `below` of a target, and the diverging chart | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [time series panel](../user/reference/panels/timeseries.md#diverging-chart), [how-to](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) | 0096, 0111 |
 | the field `stack_series` of a time series panel, and the stacked chart | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#stacked-chart), [how-to](../user/how-to/stack-the-series-of-a-chart.md) | 0140, 0141, 0192 |
