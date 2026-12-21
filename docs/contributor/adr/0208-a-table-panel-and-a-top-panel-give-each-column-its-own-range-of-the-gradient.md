@@ -269,12 +269,13 @@ with the dev profile, unless the item names another commit.
   gradient and the unit of the column of `sort` part at each key. A colour
   that moves at each key also hides the numbers that the person read a moment
   before. The owner chose the design of `threshold_columns`, which changes no
-  accepted rule.
+  accepted rule, so a key of the sort never moves a colour.
 - **The column of `sort` keeps the gradient, and the column that a key chose
   takes it too.** Two columns then hold the gradient while a key gives the
   order, and one column when the panel returns to its own order. A key then
   adds a colour and removes it again, which a person reads as a change of the
-  data. The owner rejected it with the design above.
+  data. The owner chose the design of `threshold_columns`, so a key of the
+  sort never moves a colour.
 - **The `min` and the `max` of a top panel reach each column that `ranges`
   names.** A range of 0 to 100 on the share of the processor then gives each
   count of bytes the colour of the top of the range. ADR 0188 names that fault
