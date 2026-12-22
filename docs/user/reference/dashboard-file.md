@@ -353,6 +353,10 @@ marker = "heavy line"
   order of the table. It changes each chart that states no marker, and the
   small chart of each stat panel and of each grid panel. It does not change a
   panel that states a marker.
+- A small chart draws no line. It draws bars with `"line"` and `"heavy line"`, and
+  the section
+  [Read the bars of a small chart](../how-to/change-the-glyph-of-a-chart.md#read-the-bars-of-a-small-chart)
+  lists them.
 - A stacked chart draws with braille while the marker is `"line"` or
   `"heavy line"`. The program accepts the two texts at the top level of each
   dashboard. The section

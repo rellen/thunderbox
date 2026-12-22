@@ -93,8 +93,11 @@ reads no threshold.
 - The chart draws a light shade, `░`, in the place of a hole in the data. The
   shade covers the time from the last number before the hole to the first
   number after it.
-- The glyph `block` gives each bar 3 levels. Every other glyph gives each bar 9
-  levels.
+- The glyph `block` draws a bar with the characters `▄` and `█` alone. Every
+  other glyph draws a bar with the eight characters from `▁` to `█`.
+- Each number draws a bar. The smallest number draws `▁` in the lowest row of the
+  chart, or `▄` with the glyph `block`. So does a number below the range. A
+  blank column therefore holds no data.
 - The fields `min` and `max` of the panel set the range of the chart. A panel
   that states neither takes the range of the column.
 - When the column states no range either, the chart takes the smallest and the
@@ -170,6 +173,8 @@ reads no threshold.
   adds a gradient to a panel.
 - [Architecture decision record 0108](../../../contributor/adr/0108-a-gradient-can-colour-a-number-by-its-value.md)
   states why a gradient and a threshold do not stand in one panel.
+- [Architecture decision record 0212](../../../contributor/adr/0212-a-small-chart-draws-a-bar-for-each-number.md)
+  states why each number draws a bar.
 - [Numbers and units](../numbers-and-units.md) lists the units and the steps of
   `reduce`.
 - [Architecture decision record 0065](../../../contributor/adr/0065-no-panel-cuts-a-number.md)

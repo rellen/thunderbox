@@ -67,8 +67,11 @@ pub(crate) fn scale_point(value: Option<f64>, min: f64, max: f64) -> Option<u64>
 }
 
 /// Returns the set of bar characters that the marker asks for.
+///
+/// The line markers take the eight bars `▁▂▃▄▅▆▇█` (ADR 0212 in
+/// `docs/contributor/adr`).
 pub(crate) fn bar_set(marker: Marker) -> symbols::bar::Set<'static> {
-    match marker.for_small_chart() {
+    match marker {
         // A plain terminal holds the half block character and the full block
         // character only.
         Marker::Block => symbols::bar::THREE_LEVELS,
@@ -76,15 +79,28 @@ pub(crate) fn bar_set(marker: Marker) -> symbols::bar::Set<'static> {
     }
 }
 
+/// Returns the smallest height of a bar in a chart of `rows` rows, on the scale
+/// of [`CHART_SCALE`].
+///
+/// The height fills one eighth of the lowest row, which draws `▁`. The marker
+/// [`Marker::Block`] holds no bar of that height, so its smallest height fills
+/// half of the lowest row, which draws `▄`.
+fn smallest_height(marker: Marker, rows: u16) -> u64 {
+    let eighths = if marker == Marker::Block { 4 } else { 1 };
+    (eighths * CHART_SCALE).div_ceil(8 * u64::from(rows.max(1)))
+}
+
 /// Draws one bar for each cell.
 ///
 /// The argument `cells` holds what each cell of the width shows, from the left
 /// edge. [`Series::cells`] returns that list. A cell with a number draws a bar,
 /// which the function scales against `bounds`. The argument `bounds` holds the
-/// smallest and the largest value. A cell in a hole draws a light shade in the
-/// style `absent`. A blank cell between two cells that are not blank also lies
-/// in a hole, and it draws the same shade. Each other blank cell draws nothing.
-/// The caller keeps the area inside the buffer.
+/// smallest and the largest value. The smallest number also draws a bar, and
+/// [`smallest_height`] gives its height. A cell with a number is therefore never
+/// blank (ADR 0212 in `docs/contributor/adr`). A cell in a hole draws a light
+/// shade in the style `absent`. A blank cell between two cells that are not
+/// blank also lies in a hole, and it draws the same shade. Each other blank cell
+/// draws nothing. The caller keeps the area inside the buffer.
 pub(crate) fn draw_bars(
     area: Rect,
     cells: &[Shown],
@@ -95,6 +111,7 @@ pub(crate) fn draw_bars(
     buf: &mut Buffer,
 ) {
     let (min, max) = bounds;
+    let smallest = smallest_height(marker, area.height);
     let cells = &cells[..cells.len().min(usize::from(area.width))];
     let (Some(first), Some(last)) = (
         cells.iter().position(|cell| *cell != Shown::Blank),
@@ -105,7 +122,9 @@ pub(crate) fn draw_bars(
     let data: Vec<Option<u64>> = cells[first..=last]
         .iter()
         .map(|cell| match cell {
-            Shown::Number(value) => scale_point(Some(*value), min, max),
+            Shown::Number(value) => {
+                scale_point(Some(*value), min, max).map(|height| height.max(smallest))
+            }
             Shown::Hole | Shown::Blank => None,
         })
         .collect();
@@ -297,9 +316,10 @@ impl<'a> Series<'a> {
 ///
 /// The chart draws each point with the marker. It works in an area of any
 /// height. One row is a normal case: a braille chart then holds 2 points and 4
-/// levels in each cell. The marker [`Marker::Block`] holds one level in a row.
-/// A chart of one row with that marker therefore draws the bar characters, as
-/// the stat panel does.
+/// levels in each cell. The marker [`Marker::Block`] and the two line markers
+/// hold one level in a row. A chart of one row with one of those markers
+/// therefore draws the bar characters, as the stat panel does. A chart of
+/// several rows draws a line marker as the marker [`Marker::Block`].
 ///
 /// A chart that knows its window puts each point on the column of its moment
 /// ([`SmallChart::window`]). Each other chart shows the most recent points that
@@ -357,8 +377,7 @@ impl<'a> SmallChart<'a> {
 
     /// Sets the marker that draws each point.
     pub(crate) fn marker(mut self, marker: Marker) -> Self {
-        // A line marker draws a small chart as the block marker does.
-        self.marker = marker.for_small_chart();
+        self.marker = marker;
         self
     }
 
@@ -479,7 +498,8 @@ impl Widget for SmallChart<'_> {
         if area.width == 0 || area.height == 0 || self.series.points.is_empty() {
             return;
         }
-        if self.marker == Marker::Block && area.height == 1 {
+        let one_level = self.marker == Marker::Block || self.marker.is_line();
+        if one_level && area.height == 1 {
             let shown = self.shown(area.width);
             draw_bars(
                 area,
@@ -560,7 +580,9 @@ mod tests {
     #[test]
     fn bar_set_reads_the_marker() {
         assert_eq!(bar_set(Marker::Block), symbols::bar::THREE_LEVELS);
-        assert_eq!(bar_set(Marker::Braille), symbols::bar::NINE_LEVELS);
+        for marker in [Marker::Braille, Marker::Line, Marker::HeavyLine] {
+            assert_eq!(bar_set(marker), symbols::bar::NINE_LEVELS, "{marker:?}");
+        }
     }
 
     /// Returns a chart with the limits 0 and 100.
@@ -594,17 +616,20 @@ mod tests {
         assert_eq!(one(Marker::Braille), vec!["  ⣠⣿"]);
         assert_eq!(one(Marker::Octant), vec!["  𜷋█"]);
         assert_eq!(one(Marker::HalfBlock), vec!["▄▄██"]);
-        assert_eq!(one(Marker::Block), vec!["  ██"]);
+        assert_eq!(one(Marker::Block), vec!["▄▄██"]);
         assert_eq!(three(Marker::Octant), vec!["   █", "  ▗█", "  𜷕█"]);
         assert_eq!(three(Marker::HalfBlock), vec!["  ██", " ▄██", "▄███"]);
         assert_eq!(three(Marker::Block), vec!["  ██", "  ██", "████"]);
+        for marker in [Marker::Line, Marker::HeavyLine] {
+            assert_eq!(three(marker), three(Marker::Block), "{marker:?}");
+        }
     }
 
     #[test]
     fn the_block_marker_in_one_row_draws_the_bar_characters() {
         let points = some(&[0.0, 30.0, 50.0, 100.0]);
         let chart = limited(&points).marker(Marker::Block);
-        assert_eq!(draw(chart, 4, 1), vec![" ▄▄█"]);
+        assert_eq!(draw(chart, 4, 1), vec!["▄▄▄█"]);
     }
 
     #[test]
@@ -650,7 +675,7 @@ mod tests {
     fn fixed_limits_clamp_a_value_outside_them_in_a_bar_chart() {
         let outside = some(&[500.0, -50.0]);
         let chart = limited(&outside).marker(Marker::Block);
-        assert_eq!(draw(chart, 2, 1), vec!["█ "]);
+        assert_eq!(draw(chart, 2, 1), vec!["█▄"]);
     }
 
     #[test]
@@ -979,5 +1004,185 @@ mod tests {
             .marker(Marker::Block)
             .window(&times, ten_seconds());
         assert_eq!(draw(chart, 10, 1), vec!["▄▄█       "]);
+    }
+
+    // The tests below hold the rules of ADR 0212 in docs/contributor/adr. A cell
+    // that shows a number is never blank.
+
+    /// The six markers.
+    const MARKERS: [Marker; 6] = [
+        Marker::Braille,
+        Marker::Octant,
+        Marker::HalfBlock,
+        Marker::Block,
+        Marker::Line,
+        Marker::HeavyLine,
+    ];
+
+    /// The numbers of the table of ADR 0212, in percent of the range.
+    const PERCENTS: [f64; 8] = [0.0, 10.0, 24.0, 25.0, 50.0, 87.0, 88.0, 100.0];
+
+    /// Returns the points of a chart that shows each number in one cell.
+    fn one_cell_each(values: &[f64], marker: Marker) -> Vec<Option<f64>> {
+        values
+            .iter()
+            .flat_map(|v| vec![Some(*v); usize::from(marker.horizontal_subcells())])
+            .collect()
+    }
+
+    /// Draws the numbers as bars of the colour red, as a stat tile does.
+    fn bars(cells: &[Shown], height: u16, marker: Marker) -> Vec<String> {
+        let area = Rect::new(0, 0, cells.len() as u16, height);
+        let mut buf = Buffer::empty(area);
+        draw_bars(
+            area,
+            cells,
+            (0.0, 100.0),
+            Color::Red,
+            Style::default(),
+            marker,
+            &mut buf,
+        );
+        rows(&buf)
+    }
+
+    #[test]
+    fn a_chart_of_one_row_draws_each_number_with_each_marker() {
+        let drawn: Vec<(Marker, String)> = MARKERS
+            .into_iter()
+            .map(|marker| {
+                let points = one_cell_each(&PERCENTS, marker);
+                let chart = limited(&points).marker(marker);
+                (marker, draw(chart, 8, 1).remove(0))
+            })
+            .collect();
+        let expected = [
+            (Marker::Braille, "⣀⣀⣤⣤⣤⣿⣿⣿"),
+            (Marker::Octant, "▂▂▄▄▄███"),
+            (Marker::HalfBlock, "▄▄▄▄▄███"),
+            (Marker::Block, "▄▄▄▄▄▄██"),
+            (Marker::Line, "▁▁▁▂▄▆▇█"),
+            (Marker::HeavyLine, "▁▁▁▂▄▆▇█"),
+        ];
+        assert_eq!(drawn, expected.map(|(marker, row)| (marker, row.into())));
+    }
+
+    #[test]
+    fn the_bars_of_a_stat_tile_of_one_row_draw_each_number_with_each_marker() {
+        let cells = PERCENTS.map(Shown::Number);
+        for marker in MARKERS {
+            let expected = if marker == Marker::Block {
+                "▄▄▄▄▄▄██"
+            } else {
+                "▁▁▁▂▄▆▇█"
+            };
+            assert_eq!(bars(&cells, 1, marker), vec![expected], "{marker:?}");
+        }
+    }
+
+    #[test]
+    fn the_smallest_bar_of_several_rows_draws_in_the_lowest_row_alone() {
+        let cells = [-5.0, 0.0, 1.0, 100.0].map(Shown::Number);
+        for marker in MARKERS {
+            let low = if marker == Marker::Block {
+                "▄▄▄█"
+            } else {
+                "▁▁▁█"
+            };
+            for height in [2, 3, 7] {
+                let mut expected = vec!["   █"; usize::from(height) - 1];
+                expected.push(low);
+                assert_eq!(bars(&cells, height, marker), expected, "{marker:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bar_of_a_range_of_no_width_draws_the_smallest_bar() {
+        let area = Rect::new(0, 0, 1, 1);
+        for (marker, symbol) in [(Marker::Braille, "▁"), (Marker::Block, "▄")] {
+            let mut buf = Buffer::empty(area);
+            let cells = [Shown::Number(5.0)];
+            let style = Style::default();
+            draw_bars(
+                area,
+                &cells,
+                (5.0, 5.0),
+                Color::Red,
+                style,
+                marker,
+                &mut buf,
+            );
+            assert_eq!(buf[(0, 0)].symbol(), symbol, "{marker:?}");
+        }
+    }
+
+    #[test]
+    fn a_cell_with_no_number_stays_blank_and_a_hole_keeps_the_light_shade() {
+        let zero = Shown::Number(0.0);
+        let cells = [Shown::Blank, zero, Shown::Hole, zero, Shown::Blank];
+        for marker in MARKERS {
+            let low = if marker == Marker::Block {
+                '▄'
+            } else {
+                '▁'
+            };
+            assert_eq!(
+                bars(&cells, 2, marker),
+                vec!["  ░  ".to_string(), format!(" {low}░{low} ")],
+                "{marker:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_chart_of_any_height_draws_the_lowest_row_of_each_cell_with_a_small_number() {
+        for marker in MARKERS {
+            for height in 1..=5 {
+                for value in [-50.0, 0.0, 0.1, 10.0] {
+                    let points = one_cell_each(&[value; 4], marker);
+                    let out = draw(limited(&points).marker(marker), 4, height);
+                    let lowest = out.last().expect("The chart must hold a row.");
+                    assert!(
+                        !lowest.contains(' '),
+                        "{marker:?}, height {height}, value {value}: {out:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_chart_with_a_window_draws_a_cell_for_each_cell_that_shows_a_number() {
+        // The points stand 3 seconds apart, so a line crosses some cells that
+        // hold no point. The two holes leave one number alone between them.
+        let points = [
+            Some(0.0),
+            Some(4.0),
+            None,
+            Some(0.0),
+            None,
+            Some(0.0),
+            Some(100.0),
+        ];
+        let times = [0, 1, 2, 4, 5, 6, 9].map(second);
+        for marker in MARKERS {
+            for height in 1..=3 {
+                let chart = || {
+                    limited(&points)
+                        .marker(marker)
+                        .window(&times, ten_seconds())
+                };
+                let width = 10 / marker.horizontal_subcells();
+                let out = draw(chart(), width, height);
+                for (x, value) in chart().cell_values(width).into_iter().enumerate() {
+                    let blank = out.iter().all(|row| row.chars().nth(x) == Some(' '));
+                    assert!(
+                        value.is_none() || !blank,
+                        "{marker:?}, height {height}, cell {x}: {out:?}"
+                    );
+                }
+            }
+        }
     }
 }

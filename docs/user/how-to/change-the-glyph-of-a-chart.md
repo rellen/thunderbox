@@ -27,9 +27,29 @@ own. It also changes the small chart of each stat panel and of each grid panel.
 The panels then ask their data sources again, because the glyph changes the number
 of points that a panel can draw. A time series panel that states a glyph in its
 field `marker` keeps it. The section "Start with a glyph that the file states"
-gives that field. The small chart draws the glyphs `line` and `heavy line` as
-it draws the glyph `block`. A stacked chart draws with the glyph `braille` in
-place of those two glyphs.
+gives that field. A stacked chart draws with the glyph `braille` in place of the
+glyphs `line` and `heavy line`.
+
+## Read the bars of a small chart
+
+A small chart is the chart of a stat panel or of a grid panel. The chart of a grid
+panel is one row high, and three glyphs draw bars in it:
+
+| glyph | bars, from the smallest number to the largest number |
+|---|---|
+| `block` | `▄` and `█` |
+| `line` and `heavy line` | `▁`, `▂`, `▃`, `▄`, `▅`, `▆`, `▇`, and `█` |
+
+The other glyphs draw dots or half blocks in that chart. The chart of a stat
+panel always draws bars. The glyph `block` gives it the two bars of the table, and
+each other glyph gives it the eight bars.
+
+Each number draws a bar, and the smallest number draws the first bar of its row
+of the table. A cell with no bar therefore holds no data. A light shade, `░`,
+stands in the place of a hole in the data.
+
+1. Press `m` until the small charts draw the eight bars, if you want to read the
+   height of each number.
 
 ## Repair a chart that draws boxes
 
@@ -40,6 +60,9 @@ the characters of the glyph.
 
 Every font holds the characters of those two glyphs. Most fonts also hold the
 box drawing characters of the glyphs `line` and `heavy line`.
+A small chart draws those last two glyphs with eight bars, and a font can lack
+some of those bars. The glyph `block` draws a small chart with `▄` and `█` alone,
+which every font holds.
 
 ## Draw a line and no fill
 

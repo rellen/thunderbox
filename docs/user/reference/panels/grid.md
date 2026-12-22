@@ -120,6 +120,15 @@ The program rejects a key that the kind of the part does not read.
 - A line joins two points that follow each other. A hole in the data draws no
   dot, and no line crosses it. The panel draws the chart with the marker of the
   program. The default marker is `braille`.
+- The marker `block` draws one bar in each cell, with the characters `▄` and `█`.
+  The markers `line` and `heavy line` draw one bar in each cell, with the eight
+  characters from `▁` to `█`. A hole in the data draws the light shade `░` with
+  these three markers.
+- Each cell that holds a number draws a character, with each marker. The
+  smallest number draws the smallest bar or the lowest dots. So does a number
+  below `min`. A blank cell therefore holds no data. The guide
+  [Change the glyph of a chart](../../how-to/change-the-glyph-of-a-chart.md#read-the-bars-of-a-small-chart)
+  shows the bars.
 - A chart keeps its shape while the window moves when the points stand on a
   grid of time and the range is fixed. The data sources `sysinfo` and `testdata`
   put their points on such a grid. A part needs `min` and `max` for this still
@@ -685,6 +694,8 @@ part reads `reduce`, because a value part always shows the last number.
   states the rules of the panel.
 - [Architecture decision record 0158](../../../contributor/adr/0158-a-chart-that-colours-each-cell-by-its-value-moves-by-whole-cells.md)
   states why a chart moves by whole cells.
+- [Architecture decision record 0212](../../../contributor/adr/0212-a-small-chart-draws-a-bar-for-each-number.md)
+  states why each number draws a bar.
 - [Architecture decision record 0125](../../../contributor/adr/0125-a-grid-panel-can-draw-lines-between-its-cells-a-frame-and-a-box-round-each-cell.md)
   states the rules of the field `border`.
 - [Architecture decision record 0107](../../../contributor/adr/0107-a-cell-of-a-grid-does-not-hold-a-whole-panel.md)

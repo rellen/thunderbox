@@ -1,0 +1,62 @@
+# The mutants of ADR 0212 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0212-small-bars.toml
+#
+# The code and its tests stand in the crate thunderbox-widgets. The command
+# therefore runs the tests of that crate alone.
+command = "cargo nextest run -p thunderbox-widgets"
+
+[[mutant]]
+rule = "a number draws the smallest bar at the least"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = ".map(|height| height.max(smallest))"
+replace = ".map(|height| height.max(smallest.min(0)))"
+
+[[mutant]]
+rule = "the smallest bar of the marker block is a half block"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = "if marker == Marker::Block { 4 } else { 1 }"
+replace = "if marker == Marker::Block { 1 } else { 1 }"
+
+[[mutant]]
+rule = "the smallest bar of each other marker is one eighth"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = "if marker == Marker::Block { 4 } else { 1 }"
+replace = "if marker == Marker::Block { 4 } else { 2 }"
+
+[[mutant]]
+rule = "the smallest height counts the rows of the chart"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = ".div_ceil(8 * u64::from(rows.max(1)))"
+replace = ".div_ceil(8 * u64::from(rows.clamp(1, 1)))"
+
+[[mutant]]
+rule = "the smallest height rounds up, so it reaches one eighth"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = "(eighths * CHART_SCALE).div_ceil(8 * u64::from(rows.max(1)))"
+replace = "(eighths * CHART_SCALE) / (8 * u64::from(rows.max(1)))"
+
+[[mutant]]
+rule = "a hole draws no bar"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = "            Shown::Hole | Shown::Blank => None,\n        })\n        .collect();"
+replace = "            Shown::Hole | Shown::Blank => Some(smallest),\n        })\n        .collect();"
+
+[[mutant]]
+rule = "a line marker draws the eight bars"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = "        Marker::Block => symbols::bar::THREE_LEVELS,"
+replace = "        Marker::Block | Marker::Line | Marker::HeavyLine => symbols::bar::THREE_LEVELS,"
+
+[[mutant]]
+rule = "the marker block keeps its two characters"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = "        Marker::Block => symbols::bar::THREE_LEVELS,"
+replace = "        Marker::Block => symbols::bar::NINE_LEVELS,"
+
+[[mutant]]
+rule = "a chart of one row draws bars with a line marker"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = "self.marker == Marker::Block || self.marker.is_line();"
+replace = "self.marker == Marker::Block;"

@@ -259,8 +259,8 @@ with braille while the other panels draw their lines.
 - A diverging chart draws each side with the same rules. The lower side mirrors
   the upper side below the zero line: a larger value is a fall on the screen,
   so the corners face the other way.
-- The small charts of the panels `stat` and `grid` keep their forms. They draw
-  the glyphs `line` and `heavy line` as they draw the glyph `block`.
+- The small charts of the panels `stat` and `grid` draw no line. They draw the
+  eight bars from `▁` to `█` with the glyphs `line` and `heavy line`.
 - A chart that draws with these glyphs asks the data source for one point for
   each cell of its width.
 

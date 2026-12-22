@@ -468,6 +468,10 @@ impl<'a> GridPanel<'a> {
     }
 
     /// Sets the characters that a chart draws a point with.
+    ///
+    /// The [`Marker::Block`] value draws the two bars `▄` and `█`. The two line
+    /// markers draw the eight bars from `▁` to `█`, and no line. Each number
+    /// draws a bar, so a blank cell holds no data.
     pub fn marker(mut self, marker: Marker) -> Self {
         self.marker = marker;
         self
@@ -2325,11 +2329,40 @@ mod tests {
         rows(&draw(&panel, 60, 4))
     }
 
+    /// Returns the characters of the chart of a load that rises from 0 to 100
+    /// in steps of 10.
+    fn rise_of_the_load(marker: Marker) -> String {
+        let load = (0..=10).map(|i| Some(f64::from(i) * 10.0)).collect();
+        let frames = vec![Frame::new(vec![
+            Field::time("time", (0..=10).map(|i| i * 1000).collect()),
+            Field::f64("cpu", load).with_label("core", "0"),
+        ])];
+        let parts = [GridPart::Chart {
+            target: "load",
+            min: Some(0.0),
+            max: Some(100.0),
+            thresholds: &[],
+            gradient: None,
+            width: Some(11),
+            flex: None,
+            min_width: None,
+        }];
+        let theme = Theme::default();
+        let panel = GridPanel::new("cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .targets(&[Some("load")])
+            .marker(marker);
+        rows(&draw(&panel, 13, 3)).remove(1)
+    }
+
     #[test]
-    fn a_line_marker_draws_the_parts_of_a_grid_as_the_block_marker_does() {
-        let block = with_marker(Marker::Block);
-        assert_eq!(with_marker(Marker::Line), block);
-        assert_eq!(with_marker(Marker::HeavyLine), block);
+    fn a_chart_part_draws_a_bar_for_each_number() {
+        // ADR 0212 in docs/contributor/adr records the rule.
+        assert_eq!(rise_of_the_load(Marker::Block), "│▄▄▄▄▄▄▄▄▄██│");
+        for marker in [Marker::Line, Marker::HeavyLine] {
+            assert_eq!(rise_of_the_load(marker), "│▁▁▁▂▃▄▄▅▆▇█│", "{marker:?}");
+        }
     }
 
     /// Returns a frame of one core whose load holds 100 at each moment, and the
