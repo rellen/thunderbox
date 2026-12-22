@@ -48,6 +48,8 @@ Each number draws a bar, and the smallest number draws the first bar of its row
 of the table. A cell with no bar therefore holds no data. A light shade, `░`,
 stands in the place of a hole in the data.
 
+![A grid panel at the left draws three small charts, and a stat panel at the right draws one number above a small chart. The charts first draw with the glyph block, so each cell of the grid holds a half block or a full block. The key m then selects the glyph line, and the same charts draw with eight heights of bars. The smallest number of each chart still draws a bar.](../../media/small_bars.gif)
+
 1. Press `m` until the small charts draw the eight bars, if you want to read the
    height of each number.
 

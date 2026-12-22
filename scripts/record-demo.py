@@ -821,6 +821,68 @@ expr = "sine"
 """
 
 
+# The dashboard of the small_bars scene.
+#
+# The grid panel draws one small chart for each of three series, and the stat
+# panel draws one number above its small chart. Each chart draws a sine from 5 to
+# 95 on a range from 0 to 100. The picture therefore shows the smallest bar of
+# each marker (ADR 0212). The dashboard states the marker `block`, and the key `m`
+# of the scene selects the arc line.
+SMALL_BARS_DASHBOARD = """
+title = "small bars"
+refresh = "1s"
+marker = "block"
+
+[time]
+from = "now-1m"
+to = "now"
+
+[source.test]
+kind = "testdata"
+series = 3
+
+[[panel]]
+title = "one bar for each number"
+kind = "grid"
+by = "series"
+columns = 1
+grid = { x = 0, y = 0, w = 16, h = 8 }
+[[panel.target]]
+name = "wave"
+source = "test"
+expr = "sine"
+[[panel.part]]
+kind = "label"
+text = "S{{series}}"
+[[panel.part]]
+kind = "chart"
+target = "wave"
+min = 0.0
+max = 100.0
+gradient = true
+[[panel.part]]
+kind = "value"
+target = "wave"
+unit = "percent"
+decimals = 0
+
+[[panel]]
+title = "now"
+kind = "stat"
+unit = "percent"
+decimals = 0
+min = 0
+max = 100
+grid = { x = 16, y = 0, w = 8, h = 8 }
+[[panel.target]]
+source = "one"
+expr = "sine"
+
+[source.one]
+kind = "testdata"
+"""
+
+
 # The dashboard of the line_markers scene.
 #
 # The first panel draws one series with a gradient, so each cell of the line
@@ -1407,8 +1469,10 @@ below = true
 # directory, and it gives the program the bare file name. A message of the
 # program then names that file name, and it names no temporary path.
 #
-# One scene changes the marker: `line_markers`. It presses the key `m` four
-# times in one step, so the program never draws the octant marker. The octant
+# Two scenes change the marker: `line_markers` and `small_bars`. The scene
+# `line_markers` presses the key `m` four times in one step, and the scene
+# `small_bars` starts with the block marker. The program therefore never draws the
+# octant marker. The octant
 # marker needs a font that holds the characters of Unicode 16, and few fonts
 # hold them. A recorder that has no such font draws a box in place of each
 # octant. Every other scene therefore keeps the braille marker, which almost
@@ -1755,6 +1819,24 @@ SCENES = {
             (0.4, "mmmm"),  # Braille, octant, half block, block, and then the arc line.
             (3.0, ""),
             (0.4, "m"),  # The heavy line.
+            (3.0, ""),
+            (0.4, "q"),  # Open the dialog that asks whether to stop the program.
+            (0.4, "y"),  # Press y in the dialog. The program stops.
+        ],
+    },
+    # This scene records the bars of the small charts. The dashboard states the
+    # block marker, so the charts first draw the two bars of that marker. The key
+    # `m` then selects the arc line, and the charts draw eight bars.
+    "small_bars": {
+        "program": "target/debug/thunderbox",
+        "dashboard": SMALL_BARS_DASHBOARD,
+        "cols": 80,
+        "rows": 13,
+        "steps": [
+            # The testdata data source builds the points of the whole window at
+            # once, so each chart is full from the first frame.
+            (3.0, ""),
+            (0.4, "m"),  # The arc line. The small charts draw eight bars.
             (3.0, ""),
             (0.4, "q"),  # Open the dialog that asks whether to stop the program.
             (0.4, "y"),  # Press y in the dialog. The program stops.
