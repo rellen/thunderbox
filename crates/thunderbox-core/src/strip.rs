@@ -23,7 +23,9 @@ use crate::{Error, Gradient, Panel, PanelKind, Result, Scale, UNITS};
 /// field of the panel.
 ///
 /// The panel alone states the fields `axis`, `value_labels`, `time_labels`,
-/// `step`, and `marker`. Every chart of the panel then draws the same form.
+/// `step`, and `marker`. Every chart of the panel then draws the same form. The
+/// one exception is a stacked chart, which draws with braille in place of a line
+/// marker ([`crate::Marker::for_chart`]).
 /// The reader rejects those fields in a chart.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -274,6 +276,21 @@ pub(crate) fn validate(panel: &Panel) -> Result<()> {
         return Err(Error::Dashboard(format!(
             "panel {:?} holds the target {name:?}, and no chart names it. Each target of a \
              strip belongs to a chart",
+            panel.title
+        )));
+    }
+    // The marker belongs to the panel, and the stack belongs to a chart. A
+    // chart that does not stack reads a line marker, so the marker is an error
+    // only when every chart stacks (ADR 0210 in docs/contributor/adr).
+    if let Some(marker) = panel.line_marker()
+        && panel
+            .charts
+            .iter()
+            .all(|chart| chart.fields_in(panel).stack_series)
+    {
+        return Err(Error::Dashboard(format!(
+            "panel {:?} states the marker {marker:?}, and each of its charts stacks its \
+             series. A stacked chart draws with no line marker",
             panel.title
         )));
     }

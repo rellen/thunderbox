@@ -825,8 +825,9 @@ expr = "sine"
 #
 # The first panel draws one series with a gradient, so each cell of the line
 # takes the colour of its row. The second panel draws two series. The later
-# series wins each cell that the two series share (ADR 0123). Both panels fix
-# the ends of the axis, so the lines keep their rows.
+# series wins each cell that the two series share (ADR 0123). The third panel
+# stacks two series, so it draws with braille in place of each line marker (ADR
+# 0210). Each panel fixes the ends of the axis, so the lines keep their rows.
 LINE_MARKERS_DASHBOARD = """
 title = "line markers"
 refresh = "1s"
@@ -865,6 +866,23 @@ legend = "sine"
 source = "test"
 expr = "random_walk"
 legend = "walk"
+
+[[panel]]
+title = "stack"
+kind = "timeseries"
+unit = "percent"
+min = 0
+max = 100
+stack_series = true
+grid = { x = 0, y = 10, w = 24, h = 10 }
+[[panel.target]]
+source = "test"
+expr = "cpu.user"
+legend = "user"
+[[panel.target]]
+source = "test"
+expr = "cpu.system"
+legend = "system"
 """
 
 # The dashboard of the scene `max_percentile`.
@@ -1729,7 +1747,7 @@ SCENES = {
         "program": "target/debug/thunderbox",
         "dashboard": LINE_MARKERS_DASHBOARD,
         "cols": 80,
-        "rows": 16,
+        "rows": 26,
         "steps": [
             # The testdata data source builds the points of the whole window at
             # once, so each chart is full from the first frame.

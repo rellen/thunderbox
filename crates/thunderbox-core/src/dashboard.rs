@@ -357,6 +357,8 @@ impl Dashboard {
     /// - a time series panel states `stack_series = true`, and one of its
     ///   targets draws below the zero line;
     /// - a time series panel states `stack_series = true` and a gradient;
+    /// - a time series panel states `stack_series = true` and the marker
+    ///   `line` or `heavy line`;
     /// - a target states an input unit, and its time series panel states the
     ///   unit `percent`, `seconds`, or `celsius`;
     /// - a panel that is not a strip panel states the list `chart` or the
@@ -378,6 +380,8 @@ impl Dashboard {
     /// - a chart draws below the zero line, and it has a `min`, a gradient, or
     ///   a stack;
     /// - a chart has a stack and a gradient;
+    /// - a strip panel states the marker `line` or `heavy line`, and each of
+    ///   its charts has a stack;
     /// - a chart has the unit `percent`, `seconds`, or `celsius`, and one of
     ///   its targets states an input unit.
     ///
@@ -954,6 +958,16 @@ impl Dashboard {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states the field stack_series and a gradient. Each band \
                          of a stack keeps the colour of its series",
+                        panel.title
+                    )));
+                }
+                // A stacked chart draws with braille in place of a line
+                // marker, so the panel would ignore its field `marker`. ADR
+                // 0210 in docs/contributor/adr records the check.
+                if let Some(marker) = panel.line_marker() {
+                    return Err(Error::Dashboard(format!(
+                        "panel {:?} states the field stack_series and the marker {marker:?}. A \
+                         stacked chart draws with no line marker",
                         panel.title
                     )));
                 }
@@ -2013,6 +2027,10 @@ pub struct Panel {
     /// change it. A chart that states no marker draws with the marker of the
     /// dashboard. ADR 0138 in `docs/contributor/adr` states the rule.
     ///
+    /// A stacked chart draws with braille in place of `line` and `heavy line`
+    /// ([`Marker::for_chart`]). [`Dashboard::validate`] therefore rejects the
+    /// two texts on a panel whose charts all stack (ADR 0210).
+    ///
     /// Only a panel of the kind [`PanelKind::TimeSeries`] or
     /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
     /// the field on every other kind of panel.
@@ -2583,6 +2601,36 @@ impl Panel {
     /// `docs/contributor/adr` states the rules.
     pub fn stacks(&self) -> bool {
         self.stack_series == Some(true)
+    }
+
+    /// Returns `true` when the panel draws a stacked chart.
+    ///
+    /// A strip panel draws one when one of its charts has a stack.
+    /// [`StripChart::fields_in`] holds the rule for a chart. A panel of each
+    /// other kind follows [`Panel::stacks`].
+    ///
+    /// The marker for the points of a panel is [`Marker::for_chart`] with this
+    /// value. The charts of a strip panel share one grid of time. A strip panel
+    /// with one stacked chart therefore takes the grid of braille for each of
+    /// its charts (ADR 0210 in `docs/contributor/adr`).
+    pub fn draws_a_stack(&self) -> bool {
+        if self.kind == PanelKind::Strip {
+            self.charts
+                .iter()
+                .any(|chart| chart.fields_in(self).stack_series)
+        } else {
+            self.stacks()
+        }
+    }
+
+    /// Returns the text of the line marker that the panel states, or `None`
+    /// when the panel states no line marker.
+    pub(crate) fn line_marker(&self) -> Option<&'static str> {
+        match self.marker? {
+            Marker::Line => Some("line"),
+            Marker::HeavyLine => Some("heavy line"),
+            Marker::Braille | Marker::Octant | Marker::HalfBlock | Marker::Block => None,
+        }
     }
 
     /// Returns `false` when the panel states `range_row = false`.
@@ -5567,6 +5615,51 @@ expr = "q"
             .is_ok(),
             "A panel that does not stack can state a gradient."
         );
+    }
+
+    /// ADR 0210 in `docs/contributor/adr` records the rule.
+    #[test]
+    fn validate_returns_an_error_for_stack_series_with_a_line_marker() {
+        for marker in ["line", "heavy line"] {
+            let error = Dashboard::from_toml(&two_targets_below(
+                "timeseries",
+                &format!("stack_series = true\nmarker = \"{marker}\""),
+                "",
+            ))
+            .expect_err("A stacked chart draws with no line marker.")
+            .to_string();
+            assert_eq!(
+                error,
+                format!(
+                    "The dashboard is not correct. panel \"net\" states the field stack_series \
+                     and the marker \"{marker}\". A stacked chart draws with no line marker"
+                )
+            );
+            Dashboard::from_toml(&two_targets_below(
+                "timeseries",
+                &format!("stack_series = false\nmarker = \"{marker}\""),
+                "",
+            ))
+            .expect("A chart that does not stack can state a line marker.");
+        }
+        for marker in ["braille", "octant", "half block", "block"] {
+            Dashboard::from_toml(&two_targets_below(
+                "timeseries",
+                &format!("stack_series = true\nmarker = \"{marker}\""),
+                "",
+            ))
+            .unwrap_or_else(|error| panic!("A stack accepts the marker {marker}. {error}"));
+        }
+    }
+
+    /// The key `m` changes the marker of the dashboard, so that marker
+    /// can be a line marker in a dashboard whose charts all stack.
+    #[test]
+    fn validate_accepts_a_line_marker_of_the_top_level_with_a_panel_that_stacks() {
+        let text = two_targets_below("timeseries", "stack_series = true", "");
+        let dash = Dashboard::from_toml(&format!("marker = \"line\"\n{text}"))
+            .expect("The marker of the top level belongs to no one panel.");
+        assert_eq!(dash.marker_in_effect(), Marker::Line);
     }
 
     #[test]

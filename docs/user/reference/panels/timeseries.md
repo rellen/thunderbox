@@ -3,7 +3,8 @@
 The kind `timeseries` draws one line for each series, against time. The panel
 fills the area below each line. The two glyphs `line` and `heavy line` are the
 exception: they draw the line alone. The section [Line glyphs](#line-glyphs)
-states their rules.
+states their rules. A stacked chart draws with braille in place of these two
+glyphs.
 
 A cell of the chart holds one colour. A chart of two series or more therefore
 chooses one series for each cell, and it follows these rules:
@@ -207,11 +208,17 @@ states the field.
 | `line` | `─` | `│` | `╯` | `╭` | `╮` | `╰` |
 | `heavy line` | `━` | `┃` | `┛` | `┏` | `┓` | `┗` |
 
-![Two time series panels draw their lines with box drawing characters. The panel one series colours each cell of its line by the height of its row. The panel two series draws two lines, and the later line wins each cell that both lines share. The first key press selects the arc line, and the second key press selects the heavy line.](../../../media/line_markers.gif)
+![Two time series panels at the top draw their lines with box drawing characters. The panel one series colours each cell of its line by the height of its row. The panel two series draws two lines, and the later line wins each cell that both lines share. The panel stack at the bottom draws two filled bands of braille characters. The first key press selects the arc line, and the second key press selects the heavy line. The panel stack keeps its bands of braille.](../../../media/line_markers.gif)
 
-The panel on the left draws one series with a gradient, and the panel on the
-right draws two series. Look at the corners of each line, and at the cells that
-the two lines share.
+The panel at the top left draws one series with a gradient, and the panel at the
+top right draws two series. Look at the corners of each line, and at the cells
+that the two lines share. The panel at the bottom stacks two series, so it draws
+with braille while the other panels draw their lines.
+
+- A stacked chart draws no line with these glyphs. It draws with braille, and
+  each of its cells is the cell of the glyph braille. The section
+  [Stacked chart](#stacked-chart) states the reason. The rules below hold for
+  each chart that does not stack.
 
 - A column of cells holds one point of each series, and a row of cells holds
   one level. The chart rounds each value to a row of the plot.
@@ -254,8 +261,8 @@ the two lines share.
   so the corners face the other way.
 - The small charts of the panels `stat` and `grid` keep their forms. They draw
   the glyphs `line` and `heavy line` as they draw the glyph `block`.
-- A chart with these glyphs asks the data source for one point for each cell of
-  its width.
+- A chart that draws with these glyphs asks the data source for one point for
+  each cell of its width.
 
 The grid of time gives one step to each column of cells. The character of a
 column depends on the value of its own step. It also depends on the value of the
@@ -508,9 +515,11 @@ The chart follows these rules:
 - A stacked chart is always filled.
 - The legend names the top band first, so its order is the order of the bands
   on the screen. Each name has the colour of its band.
-- The glyphs `line` and `heavy line` draw no fill. They draw the upper edge of
-  each band. A lower edge wins a cell that two edges share, so a band of 0
-  hides no edge below it.
+- A stacked chart draws with braille while its glyph is `line` or `heavy line`.
+  One row of those glyphs holds one level. The edges of two bands can therefore
+  share a row, and one of the two bands then does not show. The panel also asks
+  the data source for the points of braille. The field `stack_series` decides,
+  so a stacked chart of one series follows this rule too.
 - A chart of one series follows the same rules: the axis starts at 0, and a
   number below 0 counts as 0.
 - The fields `axis`, `value_labels`, and `step` apply as they do for each
@@ -518,7 +527,8 @@ The chart follows these rules:
   the window moves.
 - Such a panel cannot hold a target that states `below = true`, because a
   stack starts at the bottom of the axis. It cannot state a gradient, because
-  each band keeps the colour of its series. The page
+  each band keeps the colour of its series. It cannot state the marker `"line"`
+  or `"heavy line"`, because it would never draw with it. The page
   [The dashboard file](../dashboard-file.md#second-step-dashboardvalidate)
   gives the text of each error.
 
@@ -1105,8 +1115,13 @@ grid = { x = 12, y = 0, w = 12, h = 8 }
 - A chart that states `"line"` or `"heavy line"` keeps the shape of its
   columns while the window moves, as the section
   [Line glyphs](#line-glyphs) states.
-- Only a time series panel reads this field. The program rejects the field on
-  each other kind of panel.
+- The program rejects `"line"` and `"heavy line"` on a panel that states
+  `stack_series = true`. A stacked chart draws with braille in place of those
+  two markers. The same panel can stand in a dashboard whose top level states
+  `"line"`, and the key `m` can select the two markers. The chart then draws
+  with braille, and it asks for the points of braille.
+- A strip panel also reads this field. The program rejects the field on each
+  other kind of panel.
 
 ## Field `legend`
 
@@ -1416,7 +1431,8 @@ The point limit of the panel is its width in cells, times the sub-cells across
 one cell of the glyph. The width includes the border. A sub-cell is a part of a
 cell that the glyph can fill alone. Braille and octant hold 2 sub-cells across
 one cell. Half block, block, line, and heavy line hold 1. A panel of 80 cells
-that draws with braille therefore asks for 160 points.
+that draws with braille therefore asks for 160 points. A stacked chart asks for
+the points of braille while the glyph is `line` or `heavy line`.
 
 The page
 [Why each panel asks for its own points](../../explanation/why-each-panel-asks-for-its-own-points.md)
@@ -1439,7 +1455,7 @@ explains the rule.
 | `axis` | The panel draws the value axis in this form. The value `"full"` draws the column of labels and the line of the value axis. The values `"inside"` and `"inside right"` write the two ends of the range inside the plot. A panel that states no value uses `"full"`. This field does not set the time axis. The section [Axes inside the plot](#axes-inside-the-plot) states the rule. |
 | `time_labels` | The panel draws the time axis in this form. The value `"below"` draws the labels below the line of that axis. The value `"in the line"` writes them into the line, and the plot takes the row below it. The value `"none"` draws no line and no label. The value `"inside"` writes the line and the labels over one row of the plot. A panel that states no value uses `"below"`, for every value of `axis`. The sections [Time labels in the line](#time-labels-in-the-line) and [Time axis inside the plot](#time-axis-inside-the-plot) state the rules. |
 | `step` | The panel takes this width for one step of its grid of time. The value `"exact"` divides the window by the columns of dots of the plot. The value `"round"` takes a round time, such as 1 second. A panel that states no value uses `"exact"`. The section [Grid of time](#grid-of-time) states the rule. |
-| `marker` | The panel draws its chart with this marker. A panel that states no value uses the marker of the dashboard. The section [Field `marker`](#field-marker) states the rule. |
+| `marker` | The panel draws its chart with this marker. A panel that states no value uses the marker of the dashboard. A stacked chart draws with braille in place of `line` and `heavy line`. The section [Field `marker`](#field-marker) states the rule. |
 | `stack_series` | The value `true` draws each series on top of the sum of the series before it. A panel that states no value draws each series from the bottom of the axis. The section [Stacked chart](#stacked-chart) states the rules. |
 | `legend` | The panel shows its legend in this place. The value `"box"` draws a box in the plot. The value `"border"` writes the legend in the top border of the panel. The value `"none"` draws no legend. A panel that states no value uses `"box"`. The section [Field `legend`](#field-legend) states the rules. |
 | `legend_decimals` | The panel writes the values of its legend in the border with this number of decimal places. The value `0` writes a whole number of at most three digits. A panel that states no value writes them in the format of the axis of values. The section [Whole numbers in the legend](#whole-numbers-in-the-legend) states the rules. |
@@ -1528,5 +1544,7 @@ The legend names each series. The page
 - [Architecture decision record 0123](../../../contributor/adr/0123-a-chart-can-draw-its-line-with-box-drawing-characters.md)
   states why the glyphs `line` and `heavy line` draw no fill, and why the later
   series wins a shared cell.
+- [Architecture decision record 0210](../../../contributor/adr/0210-a-stacked-chart-draws-with-braille-in-place-of-a-line-marker.md)
+  states why a stacked chart draws with braille in place of those two glyphs.
 - [Architecture decision record 0113](../../../contributor/adr/0113-a-chart-puts-each-point-on-a-grid-of-time-that-does-not-move-with-the-window.md)
   states why a chart puts each point on a grid of time.

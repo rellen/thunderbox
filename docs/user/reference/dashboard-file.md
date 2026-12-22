@@ -353,6 +353,10 @@ marker = "heavy line"
   order of the table. It changes each chart that states no marker, and the
   small chart of each stat panel and of each grid panel. It does not change a
   panel that states a marker.
+- A stacked chart draws with braille while the marker is `"line"` or
+  `"heavy line"`. The program accepts the two texts at the top level of each
+  dashboard. The section
+  [Stacked chart](panels/timeseries.md#stacked-chart) states the reason.
 - A dashboard that states no `marker` starts with braille.
 - The marker decides how many points a panel asks for. A panel with a marker of
   1 part across asks for half the points of a braille panel of the same width.
@@ -477,7 +481,7 @@ kind.
 | `bar` | `"full"`, `"half"`, `"third"`, or `"line"` | `"full"` | `bargauge` | The height of each bar. The value `"full"` fills the whole height of the row, and a bar ends on one eighth of a cell. The other values draw a bar in the middle of the row, and a bar ends on one half of a cell. The value `"half"` is half the height of the row, the value `"third"` is one third, and the value `"line"` is a heavy line. The value `"half"` needs a font that knows Unicode 16, and the value `"third"` needs Unicode 13. |
 | `range_row` | true or false | `true` | `gauge` | The value `false` draws no range row below the bar of each meter, and the bar takes that row. The value `true` draws the smallest value of the range at the left of that row and the largest value at the right. The page [Gauge panel](panels/gauge.md#range-row) states the rule. |
 | `step` | `"exact"` or `"round"` | `"exact"` | `timeseries`, `strip` | The width of one step of the grid of time of the chart. The value `"exact"` divides the window by the columns of dots of the plot, so the plot shows the window. The value `"round"` takes a round time, such as 1 second, so the chart moves by the same count of columns on each refresh. The plot shows a little more than the window, and the program asks the data source for that time. The page [Time series panel](panels/timeseries.md#grid-of-time) states the rule. |
-| `marker` | text | the marker of the dashboard | `timeseries`, `strip` | The marker that this chart draws with. The texts are the six texts of the field `marker` of the top level. A chart that states a marker always draws with it, and the key `m` does not change it. The page [Time series panel](panels/timeseries.md#field-marker) states the rule. |
+| `marker` | text | the marker of the dashboard | `timeseries`, `strip` | The marker that this chart draws with. The texts are the six texts of the field `marker` of the top level. A chart that states a marker always draws with it, and the key `m` does not change it. A chart that stacks its series draws with braille in place of `"line"` and `"heavy line"`. The page [Time series panel](panels/timeseries.md#field-marker) states the rule. |
 | `stack_series` | true or false | `false` | `timeseries`, `strip` | The value `true` draws each series on top of the sum of the series before it. The first target lies at the bottom, and the upper edge of the last band is the sum of all the series. Each series shows as a band of its own colour, and the axis of values starts at 0. The page [Time series panel](panels/timeseries.md#stacked-chart) states the rules, and the guide [Stack the series of a chart](../how-to/stack-the-series-of-a-chart.md) shows an example. |
 | `legend` | `"box"`, `"border"`, or `"none"` | `"box"` | `timeseries` | The place of the legend of the chart. The value `"box"` draws a box in a corner of the plot. The value `"border"` writes the legend in the top border of the panel, at the right end, with the name and the newest value of each series. The value `"none"` draws no legend. The page [Time series panel](panels/timeseries.md#field-legend) states the rules. |
 | `legend_decimals` | whole number from 0 to 255 | none | `timeseries` | The number of decimal places of the values in the legend in the border. The value `0` writes each value as a whole number of at most three digits, as `9Ki/s` or `1Mi/s`. The field changes the legend alone, and a panel that states no value writes the legend values in the format of the axis of values. The field needs `legend = "border"`. The page [Time series panel](panels/timeseries.md#whole-numbers-in-the-legend) states the rules. |
@@ -546,7 +550,11 @@ These rules apply to the fields of a panel:
   chart. Such a panel cannot state `min`, and it cannot state a gradient.
 - A time series panel that states `stack_series = true` draws a stacked chart.
   Such a panel cannot hold a target that states `below = true`, and it cannot
-  state a gradient.
+  state a gradient. It cannot state the marker `"line"` or `"heavy line"`,
+  because a stacked chart draws with braille in place of those two markers.
+- A strip panel cannot state the marker `"line"` or `"heavy line"` when each of
+  its charts stacks its series. A strip panel with one chart that does not stack
+  can state it, and that chart draws the line.
 - A time series panel cannot state both `max` and `max_percentile`, because
   each of the two sets the top of the axis. A chart of a strip panel cannot
   have both.
@@ -1026,6 +1034,8 @@ table `[time]`. Both texts name the same moment.
 | A panel states a gradient, and one of its targets states `below = true`. | `panel "NAME" states a gradient, and a target of it draws below the zero line. That chart keeps the colour of each series` |
 | A panel states `stack_series = true`, and one of its targets states `below = true`. | `panel "NAME" states the field stack_series, and a target of it draws below the zero line. A stack starts at the bottom of the axis` |
 | A panel states `stack_series = true` and a gradient. | `panel "NAME" states the field stack_series and a gradient. Each band of a stack keeps the colour of its series` |
+| A time series panel states `stack_series = true` and the marker `"line"` or `"heavy line"`. | `panel "NAME" states the field stack_series and the marker "line". A stacked chart draws with no line marker` |
+| A strip panel states the marker `"line"` or `"heavy line"`, and each of its charts stacks its series. | `panel "NAME" states the marker "line", and each of its charts stacks its series. A stacked chart draws with no line marker` |
 | A panel that is not a time series panel or a strip panel states the field `label_width`. | `panel "NAME" states the field label_width. Only a panel of the kind timeseries or strip reads that field` |
 | A panel states a `label_width` of 0, or a `label_width` above 32. | `panel "NAME" states label_width = VALUE. The value must be a whole number from 1 to 32` |
 | A panel states `label_width` and an `axis` that is not `"full"`. | `panel "NAME" states the field label_width, and its axis is inside the chart. Such a chart has no label column` |

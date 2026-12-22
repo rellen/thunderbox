@@ -86,7 +86,7 @@ A strip panel reads these fields of the table `[[panel]]`:
 | `label_width` | The width of the label column of every chart, as a count of cells from 1 to 32. A chart cannot state this field. The section [Label column](#label-column) states the rules. |
 | `time_labels` | The time axis of the last chart: `"below"`, `"in the line"`, `"none"`, or `"inside"`. The default is `"below"` for every value of `axis`. The value `"inside"` writes the axis over a row of the plot of the last chart. |
 | `step` | The width of one step of the grid of time of every chart. |
-| `marker` | The marker of every chart. The key `m` does not change a marker that the panel states. |
+| `marker` | The marker of every chart. The key `m` does not change a marker that the panel states. A chart that stacks its series draws with braille in place of `line` and `heavy line`. The section [Line glyph beside a stack](#line-glyph-beside-a-stack) states the rules. |
 | `empty_chart` | What a chart with no series does: `"stays"` or `"leaves"`. The section [Chart with no series](#chart-with-no-series) states the rule. |
 | `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `max_percentile`, `gradient`, `stack_series` | The default of each chart. A chart that leaves out one of these fields takes the field of the panel. |
 
@@ -104,8 +104,10 @@ The table `[[panel.chart]]` holds these fields:
 A field that a chart leaves out takes the field of the panel. A field that
 neither states takes the value that the data source attaches to the column.
 The panel alone states `axis`, `value_labels`, `time_labels`, `step`, and
-`marker`, so every chart draws the same form. The program rejects those fields
-in a chart.
+`marker`, so every chart draws the same form. A stacked chart is the one
+exception, as the section
+[Line glyph beside a stack](#line-glyph-beside-a-stack) states. The program
+rejects those fields in a chart.
 
 The program rejects a `[[panel.threshold]]` table on a strip panel, because a
 chart colours no number by a threshold. A chart takes the colour of its series,
@@ -329,6 +331,27 @@ the charts move at the same moments.
 [Architecture decision record 0170](../../../contributor/adr/0170-the-charts-of-a-strip-panel-move-on-one-grid-of-time.md)
 states the rule.
 
+## Line glyph beside a stack
+
+A strip panel can hold a chart that stacks its series beside a chart that does
+not. These rules hold while the marker of the panel is `line` or `heavy line`:
+
+- The chart that stacks draws with braille, as a stacked
+  [time series panel](timeseries.md#stacked-chart) does.
+- Each other chart draws its line.
+- Every chart takes the grid of time of braille, which holds 2 columns of dots
+  in each cell. One moment then stands in the same cell of every chart. The
+  charts move by whole cells, and a cell of a line holds the largest value of
+  its 2 columns of dots.
+- Each target of the panel asks its data source for the points of braille.
+- The program rejects a strip panel that states one of the two markers while
+  each of its charts stacks. No chart would draw with that marker.
+
+A panel with no stacked chart keeps the grid of the line, which holds 1 column in
+each cell.
+[Architecture decision record 0210](../../../contributor/adr/0210-a-stacked-chart-draws-with-braille-in-place-of-a-line-marker.md)
+states the reason.
+
 ## Rules that each chart keeps
 
 Each chart is a time series chart, so each rule of that chart applies:
@@ -340,7 +363,7 @@ Each chart is a time series chart, so each rule of that chart applies:
 - the top at a percentile of the field `max_percentile`. The program keeps
   the top of each chart by itself;
 - the diverging chart of a target that states `below = true`;
-- each marker, and the key `m`;
+- each marker, and the key `m`. The section [Line glyph beside a stack](#line-glyph-beside-a-stack) states the rule for a stacked chart;
 - the field `clock` of the dashboard, which writes the clock labels of a held
   window under the last chart;
 - the short plot, which writes the two ends of its axis.

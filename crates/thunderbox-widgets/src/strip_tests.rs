@@ -1513,6 +1513,238 @@ fn a_window_that_moves_by_one_cell_moves_every_chart_by_one_cell() {
     assert_eq!(after, before.iter().map(|x| x - 1).collect::<Vec<_>>());
 }
 
+/// Draws the first two charts of [`spikes`] at 60 by 12 cells, with the window
+/// that ends at `end`. The chart `pressure` stacks its series, and the chart
+/// `swap` does not.
+fn draw_a_stack_and_a_line(at: i64, end: i64, marker: Marker, step: StepWidth) -> Buffer {
+    let (frames, mut charts) = spikes(at);
+    charts.truncate(2);
+    charts[0] = StripChart::new("pressure", &["share"]).stack_series(true);
+    let theme = Theme::default();
+    let targets = [Some("share"), Some("swap")];
+    let area = Rect::new(0, 0, 60, 12);
+    let mut buf = Buffer::empty(area);
+    StripPanel::new("strip", PanelData::Frames(&frames[..2]), &theme)
+        .charts(&charts)
+        .targets(&targets)
+        .marker(marker)
+        .step(step)
+        .window(window_at(end))
+        .render(area, &mut buf);
+    buf
+}
+
+/// The plot of the chart that stacks and the plot of the chart that does not,
+/// in the buffer of [`draw_a_stack_and_a_line`].
+const STACK_AND_LINE: [std::ops::Range<u16>; 2] = [2..5, 6..9];
+
+fn holds_braille(symbol: &str) -> bool {
+    symbol
+        .chars()
+        .any(|c| ('\u{2801}'..='\u{28ff}').contains(&c))
+}
+
+/// A strip panel gives one marker to its charts. The chart that stacks draws
+/// with braille in place of a line marker, and the other chart keeps the line
+/// (ADR 0210 in `docs/contributor/adr`).
+#[test]
+fn a_line_marker_reaches_each_chart_of_a_strip_that_does_not_stack() {
+    let charts = memory_charts();
+    let draw = |marker: Marker| {
+        draw_with(&Memory::new(), &charts, 60, 20, |panel| {
+            panel.marker(marker)
+        })
+    };
+    let braille = draw(Marker::Braille);
+    let text = rows_of(&braille);
+    let row = |title: &str| {
+        text.iter()
+            .position(|row| row.contains(&format!("│{title}")))
+            .expect("The panel must draw each header row.") as u16
+    };
+    let (ram, swap, io) = (row("ram"), row("swap"), row("swap in and out"));
+    for (marker, line) in [(Marker::Line, "─"), (Marker::HeavyLine, "━")] {
+        let buf = draw(marker);
+        for y in (0..swap).chain(17..20) {
+            for x in 0..60 {
+                assert_eq!(buf[(x, y)], braille[(x, y)], "{marker:?}, cell ({x}, {y})");
+            }
+        }
+        assert!((ram + 1..swap).any(|y| (12..59).any(|x| holds_braille(buf[(x, y)].symbol()))));
+        for rows in [swap + 1..io, io + 1..17] {
+            let cells: Vec<&str> = rows
+                .flat_map(|y| (12..59).map(move |x| (x, y)))
+                .map(|at| buf[at].symbol())
+                .collect();
+            assert!(cells.contains(&line), "{marker:?}: {:#?}", rows_of(&buf));
+            assert!(!cells.iter().any(|symbol| holds_braille(symbol)));
+        }
+    }
+}
+
+/// The charts of a strip share one axis of time, so they share one grid of
+/// time (ADR 0170 in `docs/contributor/adr`). A cell of braille holds 2 columns
+/// of dots, and a cell of a line holds 1. A round step of the one cell is not
+/// always two round steps of the other. The line therefore takes the grid of
+/// the stack (ADR 0210).
+#[test]
+fn a_stack_and_a_line_put_one_moment_in_the_same_cell_and_share_the_time_labels() {
+    for step in [StepWidth::Exact, StepWidth::Round] {
+        let mut seen = 0;
+        let inside = (0..=120).zip([0, 700, 1300, 2900].into_iter().cycle());
+        // Each of these points lies near the start of the plot, and some of
+        // them lie one column of dots before it.
+        let at_the_start = (0..8).flat_map(|at| (0..30).map(move |k| (at, k * 100)));
+        for (at, late) in inside.chain(at_the_start) {
+            let end = T + late;
+            let buf = draw_a_stack_and_a_line(at, end, Marker::HeavyLine, step);
+            let columns = STACK_AND_LINE.map(|rows| {
+                (11..59)
+                    .filter(|&x| rows.clone().any(|y| buf[(x, y)].symbol() != " "))
+                    .collect::<Vec<u16>>()
+            });
+            assert_eq!(
+                columns[0],
+                columns[1],
+                "{step:?}, second {at}, {late} ms late\n{}",
+                rows_of(&buf).join("\n")
+            );
+            seen += columns[0].len();
+            let braille = draw_a_stack_and_a_line(at, end, Marker::Braille, step);
+            assert_eq!(rows_of(&buf)[9..], rows_of(&braille)[9..], "{step:?}");
+        }
+        assert!(seen > 100, "The plots must hold the points. {seen}");
+    }
+}
+
+/// A line keeps its characters while the window moves, also on the grid of
+/// time of a stack (ADR 0113 and ADR 0210 in `docs/contributor/adr`).
+#[test]
+fn a_line_beside_a_stack_changes_no_column_but_the_oldest_and_the_newest() {
+    // A stack of one series shares no cell, so it does not ask for a move by
+    // whole cells. The line needs that move.
+    let charts = [
+        StripChart::new("ram", &["used"]).stack_series(true),
+        StripChart::new("swap", &["swap"]),
+    ];
+    let targets = [Some("used"), Some("swap")];
+    let theme = Theme::default();
+    let area = Rect::new(0, 0, 80, 16);
+    for step in [StepWidth::Exact, StepWidth::Round] {
+        let mut before: Option<Vec<String>> = None;
+        let mut moves = 0;
+        for k in 0..30 {
+            let ms = k * 1000;
+            let frames = [
+                long_series("used", unit("bytes"), k),
+                long_series("swap", unit("bytes"), k),
+            ];
+            let mut buf = Buffer::empty(area);
+            StripPanel::new("memory", PanelData::Frames(&frames), &theme)
+                .charts(&charts)
+                .targets(&targets)
+                .marker(Marker::Line)
+                .step(step)
+                .window(window_at(T + ms))
+                .render(area, &mut buf);
+            // The rows between the second header row and the axis of time.
+            let first = rows_of(&buf)
+                .iter()
+                .position(|row| row.contains("swap"))
+                .expect("The panel must draw the chart swap.") as u16
+                + 1;
+            let now: Vec<String> = (11..79)
+                .map(|x| (first..13).map(|y| buf[(x, y)].symbol()).collect())
+                .collect();
+            assert!(now.concat().contains('╭') && !holds_braille(&now.concat()));
+            if let Some(before) = &before {
+                let (changed, shift) = (0..=3)
+                    .map(|shift| {
+                        let count = (shift + 1..now.len() - 1)
+                            .filter(|&x| before[x] != now[x - shift])
+                            .count();
+                        (count, shift)
+                    })
+                    .min()
+                    .expect("The list of shifts holds four numbers.");
+                assert_eq!(
+                    changed,
+                    0,
+                    "{step:?}, frame {k}\n{}",
+                    rows_of(&buf).join("\n")
+                );
+                moves += shift;
+            }
+            before = Some(now);
+        }
+        assert!(moves > 5, "The chart must move. {moves}");
+    }
+}
+
+/// A line in a plot of one row shows each value by its colour alone. The colour
+/// and the line then read one grid of time. Each cell thus takes the colour that
+/// it takes with braille (ADR 0158 and ADR 0210 in `docs/contributor/adr`).
+#[test]
+fn a_line_of_one_row_beside_a_stack_takes_the_colours_of_the_braille_chart() {
+    let gradient = Gradient::default();
+    let charts = [
+        StripChart::new("swap", &["swap"]).stack_series(true),
+        StripChart::new("pressure", &["share"]).options(PanelOptions {
+            gradient: Some(&gradient),
+            min: Some(0.0),
+            max: Some(100.0),
+            ..PanelOptions::default()
+        }),
+    ];
+    // Each series is high for 7 seconds and then low for 7 seconds.
+    let frames_until = |end: i64| -> Vec<Frame> {
+        let seconds: Vec<i64> = (0..=(end - T + SPAN) / 1000).collect();
+        [("swap", "bytes"), ("share", "percent")]
+            .into_iter()
+            .map(|(name, of)| {
+                let stamps = seconds.iter().map(|s| T - SPAN + s * 1000).collect();
+                let values = seconds
+                    .iter()
+                    .map(|s| Some(if s % 14 < 7 { 90.0 } else { 20.0 }))
+                    .collect();
+                Frame::new(vec![
+                    Field::time("time", stamps),
+                    Field::f64(name, values).with_config(unit(of)),
+                ])
+            })
+            .collect()
+    };
+    let theme = Theme::default();
+    let targets = [Some("swap"), Some("share")];
+    let area = Rect::new(0, 0, 44, 8);
+    let draw = |marker: Marker, end: i64| {
+        let frames = frames_until(end);
+        let mut buf = Buffer::empty(area);
+        StripPanel::new("strip", PanelData::Frames(&frames), &theme)
+            .charts(&charts)
+            .targets(&targets)
+            .marker(marker)
+            .window(window_at(end))
+            .render(area, &mut buf);
+        buf
+    };
+    let colours = |buf: &Buffer| -> Vec<Color> { (1..43).map(|x| buf[(x, 4)].fg).collect() };
+    // In some of these windows, a point lies one column of dots before the plot.
+    for late in (0..60_000).step_by(1000) {
+        let line = draw(Marker::Line, T + late);
+        let braille = draw(Marker::Braille, T + late);
+        assert!(
+            rows_of(&line)[4].contains("──────────"),
+            "{:#?}",
+            rows_of(&line)
+        );
+        assert_eq!(colours(&line), colours(&braille), "{late} ms late");
+        let mut kinds = colours(&line);
+        kinds.dedup();
+        assert!(kinds.len() > 10, "The colours must differ. {kinds:?}");
+    }
+}
+
 /// The panel draws only inside its area, and it panics at no size.
 #[test]
 fn the_panel_draws_inside_its_area_at_every_size() {

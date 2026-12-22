@@ -1044,14 +1044,23 @@ impl DashboardRuntime {
             .collect()
     }
 
-    /// Returns the marker that a panel draws with.
+    /// Returns the marker that gives a panel its points.
     ///
     /// A panel that states a marker draws with it. Each other panel draws with
-    /// the marker of the dashboard. The point limit of a panel reads this
-    /// marker. So does the count of the columns of dots of a panel. Each of them
-    /// therefore agrees with the renderer.
+    /// the marker of the dashboard. A panel that draws a stacked chart takes
+    /// braille in place of a line marker ([`Marker::for_chart`]). The point
+    /// limit of a panel reads this marker. So does the count of the columns of
+    /// dots of a panel. Each of them therefore agrees with the renderer.
+    ///
+    /// The charts of a strip panel share one grid of time. A strip panel with
+    /// a stacked chart therefore takes the points of braille for each of its
+    /// charts. A chart that does not stack still draws the line (ADR 0210 in
+    /// `docs/contributor/adr`).
     fn marker_of(&self, panel: &Panel) -> Marker {
-        panel.marker.unwrap_or(self.marker)
+        panel
+            .marker
+            .unwrap_or(self.marker)
+            .for_chart(panel.draws_a_stack())
     }
 
     /// Returns the least and the most columns of dots that the plot of a panel

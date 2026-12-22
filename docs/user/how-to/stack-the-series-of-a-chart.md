@@ -23,7 +23,9 @@ the bottom of the axis.
    keeps the colour of its series.
 5. Remove the field `below` of each target, if a target states one. A stack
    starts at the bottom of the axis.
-6. Run the program with your dashboard file.
+6. Remove the field `marker` of the panel, if it states `"line"` or
+   `"heavy line"`. A stacked chart draws with no line.
+7. Run the program with your dashboard file.
 
 This dashboard file reads the test data, so it needs no server and it shows no
 data of the machine. The queries `cpu.user` and `cpu.system` of the data
@@ -84,6 +86,8 @@ thunderbox dashboards/stacked.toml
   thin band can therefore look a little thicker than it is.
 - A cell of half blocks can show two bands, one in each half. Press the key
   `m` two times to select the half blocks.
+- The key `m` also selects the glyphs `line` and `heavy line`. A stacked chart
+  draws with braille while one of those glyphs is on, so each band still shows.
 - A hole in one series leaves a hole in its band and in each band above it.
 
 ## Choose the top of the axis

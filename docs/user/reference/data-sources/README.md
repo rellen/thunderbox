@@ -67,7 +67,8 @@ list.
 Each panel asks for the points of its own width. The point limit is the width of
 the panel in cells, times the sub-cells across one cell of the glyph. A sub-cell
 is a part of a cell that the glyph can fill alone. Braille and octant hold 2
-sub-cells across one cell. Half block, block, line, and heavy line hold 1.
+sub-cells across one cell. Half block, block, line, and heavy line hold 1. A
+stacked chart draws with braille in place of line and heavy line.
 
 Each data source of this project returns that number of points or fewer.
 

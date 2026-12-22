@@ -11,7 +11,7 @@
 //! from the top. Each test states the rows of dots that it expects.
 
 use super::*;
-use thunderbox_core::{Field, FieldConfig, Frame, Gradient, TimeWindow};
+use thunderbox_core::{ChartAxis, Field, FieldConfig, Frame, Gradient, StepWidth, TimeWindow};
 
 /// Draws a panel into a plain buffer.
 fn render(panel: &TimeSeriesPanel<'_>, w: u16, h: u16) -> Buffer {
@@ -635,47 +635,126 @@ fn the_legend_lists_the_series_from_the_top_band_down_in_the_colour_of_each_band
     assert_eq!(buf[(x - 1, y - 1)].symbol(), "┌");
 }
 
-#[test]
-fn a_stacked_chart_with_a_line_marker_draws_the_upper_edge_of_each_band() {
-    // A line marker puts the value `v` on the row `round(v / 100 * 4)` of a
-    // plot of 5 rows, counted from the bottom. The edge of the first band
-    // (30) lies on row 1, and the edge of the second band (51) on row 2.
-    let theme = Theme::default();
+/// Asserts that a stacked chart draws each cell of the braille chart with
+/// both line markers. ADR 0210 in `docs/contributor/adr` records the rule.
+fn assert_braille_in_place_of_a_line(
+    what: &str,
+    (w, h): (u16, u16),
+    panel: &dyn Fn() -> TimeSeriesPanel<'static>,
+) {
+    let braille = render(&panel().marker(Marker::Braille), w, h);
+    assert!(
+        braille
+            .content()
+            .iter()
+            .any(|cell| ('\u{2801}'..='\u{28FF}').contains(&cell.symbol().chars().next().unwrap())),
+        "{what}: the chart must hold braille characters."
+    );
     for marker in [Marker::Line, Marker::HeavyLine] {
-        let f = frame_of(&[("user", flat(30.0, 30)), ("system", flat(21.0, 30))]);
-        let buf = render(&stacked(&f, &theme).marker(marker), 20, 9);
-        let flat_line = if marker == Marker::Line { "─" } else { "━" };
-        let (columns, _) = plot_of(&buf);
-        for x in columns.start + 1..columns.end {
-            assert_eq!(
-                column_at(&buf, &theme, x),
-                [
-                    " .".to_string(),
-                    " .".to_string(),
-                    format!("{flat_line}1"),
-                    format!("{flat_line}0"),
-                    " .".to_string()
-                ],
-                "{marker:?}, column {x}"
-            );
-        }
+        assert_eq!(
+            render(&panel().marker(marker), w, h),
+            braille,
+            "{what}, {marker:?}"
+        );
     }
 }
 
 #[test]
-fn a_line_marker_keeps_the_edge_of_a_lower_band_that_shares_a_row_with_a_band_of_0() {
-    // The second series holds 0, so both edges lie on row 1. The edge of the
-    // lower band stays, because the second band adds nothing.
+fn a_stacked_chart_with_a_line_marker_draws_each_cell_of_the_braille_chart() {
+    let theme: &'static Theme = Box::leak(Box::default());
+    let (a, b, _) = two_waves_and_their_sum();
+    let holes = a
+        .iter()
+        .enumerate()
+        .map(|(i, v)| if i % 9 == 4 { None } else { *v })
+        .collect();
+    let one: &'static [Frame] = frame_of(&[("a", a.clone())]).leak();
+    let two: &'static [Frame] = frame_of(&[("a", a), ("b", b.clone())]).leak();
+    let three: &'static [Frame] = frame_of(&[("a", holes), ("b", b), ("c", flat(12.0, 60))]).leak();
+    let window = TimeWindow {
+        from: 0,
+        to: 59_000,
+        now: 59_000,
+    };
+    for (count, frames) in [(1, one), (2, two), (3, three)] {
+        let plain = move || {
+            TimeSeriesPanel::new("cpu", PanelData::Frames(frames), theme).stack_series(true)
+        };
+        // A panel of 60 by 20 cells draws its legend box.
+        for size in [(60, 20), (50, 9), (40, 5)] {
+            let check = |what: &str, panel: &dyn Fn() -> TimeSeriesPanel<'static>| {
+                assert_braille_in_place_of_a_line(
+                    &format!("{what}, {count} series, {size:?}"),
+                    size,
+                    panel,
+                );
+            };
+            check("no window", &plain);
+            check("a window", &|| plain().window(window));
+            check("a round step", &|| {
+                plain().window(window).step(StepWidth::Round)
+            });
+            check("no fill", &|| plain().window(window).filled(false));
+            check("an axis inside the plot", &|| {
+                plain().window(window).axis(ChartAxis::Inside)
+            });
+            check("a top that clips values", &|| {
+                plain().window(window).max_percentile(Some(30.0))
+            });
+        }
+    }
+}
+
+/// The field decides, and not the count of the series, so a chart keeps its
+/// form when a series appears. A chart with no series still names the moments
+/// that its plot shows, and a round step takes them from the marker.
+#[test]
+fn a_stacked_chart_with_no_series_names_the_moments_of_the_braille_chart() {
     let theme = Theme::default();
-    let f = frame_of(&[("user", flat(30.0, 30)), ("system", flat(0.0, 30))]);
-    let buf = render(&stacked(&f, &theme).marker(Marker::Line), 20, 9);
-    let (columns, _) = plot_of(&buf);
-    for x in columns.start + 1..columns.end {
+    let window = TimeWindow {
+        from: 0,
+        to: 120_000,
+        now: 120_000,
+    };
+    let draw = |marker: Marker, stack: bool| {
+        let panel = TimeSeriesPanel::new("cpu", PanelData::Frames(&[]), &theme)
+            .axes_with_no_series(true)
+            .stack_series(stack)
+            .step(StepWidth::Round)
+            .marker(marker)
+            .window(window);
+        render(&panel, 60, 9)
+    };
+    // The plot holds about 50 cells: 5 seconds in each cell, or 2 seconds in
+    // each of the 2 columns of dots of a braille cell.
+    assert_ne!(draw(Marker::Line, false), draw(Marker::Braille, false));
+    for marker in [Marker::Line, Marker::HeavyLine] {
         assert_eq!(
-            column_at(&buf, &theme, x),
-            [" .", " .", " .", "─0", " ."],
-            "column {x}"
+            draw(marker, true),
+            draw(Marker::Braille, true),
+            "{marker:?}"
         );
+    }
+}
+
+/// The first band ends at 32 and the second band ends at 41. A line marker
+/// rounds both edges to one row of a plot of 6 rows, so the second band did not
+/// show (ADR 0210 in `docs/contributor/adr`).
+#[test]
+fn a_band_whose_edge_rounds_to_the_row_of_the_band_below_shows_with_a_line_marker() {
+    let theme = Theme::default();
+    let f = frame_of(&[("user", flat(32.0, 30)), ("system", flat(9.0, 30))]);
+    for marker in [Marker::Line, Marker::HeavyLine] {
+        let buf = render(&stacked(&f, &theme).marker(marker), 26, 10);
+        let (columns, rows) = plot_of(&buf);
+        assert_eq!(rows.len(), 6);
+        for x in columns {
+            assert_eq!(
+                column_at(&buf, &theme, x),
+                [" .", " .", " .", "⣤1", "⣿0", "⣿0"],
+                "{marker:?}, column {x}"
+            );
+        }
     }
 }
 
@@ -733,14 +812,20 @@ fn a_diverging_chart_does_not_stack_its_series() {
         Field::f64("rx", flat(30.0, 30)),
         upload,
     ])];
-    let plain = TimeSeriesPanel::new("net", PanelData::Frames(&f), &theme).show_legend(false);
-    let stack = TimeSeriesPanel::new("net", PanelData::Frames(&f), &theme)
-        .show_legend(false)
-        .stack_series(true);
-    assert_eq!(render(&stack, 30, 12), render(&plain, 30, 12));
-    let plain = plain.diverging(true);
-    let stack = stack.diverging(true);
-    assert_eq!(render(&stack, 30, 12), render(&plain, 30, 12));
+    // The chart does not stack, so it also keeps a line marker (ADR 0210).
+    for marker in [Marker::Braille, Marker::Line, Marker::HeavyLine] {
+        let plain = TimeSeriesPanel::new("net", PanelData::Frames(&f), &theme)
+            .marker(marker)
+            .show_legend(false);
+        let stack = TimeSeriesPanel::new("net", PanelData::Frames(&f), &theme)
+            .marker(marker)
+            .show_legend(false)
+            .stack_series(true);
+        assert_eq!(render(&stack, 30, 12), render(&plain, 30, 12));
+        let plain = plain.diverging(true);
+        let stack = stack.diverging(true);
+        assert_eq!(render(&stack, 30, 12), render(&plain, 30, 12));
+    }
 }
 
 #[test]

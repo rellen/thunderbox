@@ -470,3 +470,121 @@ async fn the_top_level_marker_reaches_the_charts_of_the_screen() {
     assert!(has_heavy_line(&text_of(&buf, LEFT)));
     assert!(has_heavy_line(&text_of(&buf, RIGHT)));
 }
+
+/// Returns the text of a dashboard of one strip panel that states the marker
+/// `line`. The panel spans 100 cells and holds two charts of one target each.
+/// The argument `panel` holds more lines of the panel. The argument `ram`
+/// holds the lines of the first chart.
+fn strip_text(panel: &str, ram: &str) -> String {
+    format!(
+        r#"
+title = "marker"
+[source.s]
+kind = "test"
+
+[time]
+from = "now-235s"
+to = "now"
+
+[[panel]]
+title = "memory"
+kind = "strip"
+marker = "line"
+{panel}
+grid = {{ x = 0, y = 0, w = 24, h = 8 }}
+[[panel.target]]
+name = "ram"
+source = "s"
+expr = "ram"
+[[panel.target]]
+name = "swap"
+source = "s"
+expr = "swap"
+
+[[panel.chart]]
+title = "ram"
+targets = ["ram"]
+{ram}
+[[panel.chart]]
+title = "swap"
+targets = ["swap"]
+"#
+    )
+}
+
+/// A stacked chart draws with braille in place of a line marker, so its panel
+/// asks for the points of braille (ADR 0210 in `docs/contributor/adr`).
+#[tokio::test]
+async fn a_stacked_panel_asks_for_the_points_of_braille_while_the_marker_is_a_line() {
+    let file = text("", "stack_series = true", "");
+    let (mut dash, source) = ready(&file).await;
+    let mut view = view_of(&dash);
+    for _ in 0..4 {
+        press_m(&dash, &mut view);
+    }
+    for marker in [Marker::Line, Marker::HeavyLine] {
+        assert_eq!(view.marker(), marker);
+        drive(&mut dash, &view).await;
+        source.take();
+        dash.refresh();
+        settle(&dash).await;
+        assert_eq!(
+            points(&source),
+            want(50, 100, 100),
+            "The chart that does not stack asks for the points of {marker:?}."
+        );
+        press_m(&dash, &mut view);
+    }
+}
+
+#[tokio::test]
+async fn a_round_step_of_a_stacked_panel_counts_the_columns_of_dots_of_braille() {
+    let both = "step = \"round\"\naxis = \"inside\"";
+    let (mut dash, source) = ready(&text("marker = \"line\"", "stack_series = true", both)).await;
+    dash.refresh();
+    settle(&dash).await;
+    let asked = source.take();
+    let of = |expr: &str| {
+        let found = asked.iter().find(|asked| asked.expr == expr).unwrap();
+        (found.points, found.span)
+    };
+    assert_eq!(of("dotted"), round_request(50, 48));
+    assert_eq!(of("lined"), round_request(100, 96));
+}
+
+/// The charts of a strip share one grid of time. One chart that stacks gives
+/// the grid of braille to each chart, so each query asks for those points.
+#[tokio::test]
+async fn a_strip_with_a_stack_asks_for_the_points_of_braille_while_the_marker_is_a_line() {
+    let round = "step = \"round\"\naxis = \"inside\"";
+    for (panel, ram, budget, dots) in [
+        ("", "", 100, 0),
+        ("", "stack_series = true", 200, 0),
+        ("", "stack_series = false", 100, 0),
+        (round, "", 100, 98),
+        (round, "stack_series = true", 200, 196),
+    ] {
+        let (mut dash, source) = ready(&strip_text(panel, ram)).await;
+        dash.refresh();
+        settle(&dash).await;
+        let want = if dots == 0 {
+            (budget, WINDOW_MS)
+        } else {
+            round_request(budget, dots)
+        };
+        let asked = source.take();
+        assert_eq!(asked.len(), 2);
+        for asked in asked {
+            assert_eq!((asked.points, asked.span), want, "{panel} {ram} {asked:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_stacked_panel_draws_braille_beside_a_panel_that_draws_the_line_of_the_dashboard() {
+    let file = text("marker = \"heavy line\"", "stack_series = true", "");
+    let buf = screen(&file, &view_of_text(&file)).await;
+    let (left, right) = (text_of(&buf, LEFT), text_of(&buf, RIGHT));
+    assert!(has_heavy_line(&left) && !has_braille(&left));
+    assert!(has_braille(&right) && !has_heavy_line(&right));
+}

@@ -260,6 +260,10 @@ impl<'a> StripPanel<'a> {
     }
 
     /// Sets the glyph that every chart draws each point with.
+    ///
+    /// A chart that stacks its series draws with braille in place of a line
+    /// marker, and each other chart keeps the line. Every chart then takes the
+    /// grid of time of braille (ADR 0210 in `docs/contributor/adr`).
     pub fn marker(mut self, marker: Marker) -> Self {
         self.marker = marker;
         self
@@ -469,6 +473,21 @@ impl<'a> StripPanel<'a> {
             .collect()
     }
 
+    /// Returns the marker whose columns of dots make the grid of time of every
+    /// chart.
+    ///
+    /// The charts share one grid of time (ADR 0170 in `docs/contributor/adr`).
+    /// A chart that stacks its series draws with braille in place of a line
+    /// marker. A cell of braille holds more columns of dots than a cell of
+    /// a line. One such chart therefore gives every chart the grid of braille
+    /// (ADR 0210). The rule reads the fields of the charts, and not the charts
+    /// that fit, so the runtime can follow the same rule
+    /// ([`thunderbox_core::Panel::draws_a_stack`]).
+    fn grid_marker(&self) -> Marker {
+        self.marker
+            .for_chart(self.charts.iter().any(|chart| chart.stack_series))
+    }
+
     /// Returns the time series panel that draws one chart, with no border,
     /// no legend, and an axis of time.
     fn chart<'p>(
@@ -482,6 +501,7 @@ impl<'a> StripPanel<'a> {
             .show_legend(false)
             .axes_with_no_series(true)
             .marker(self.marker)
+            .grid_marker(self.grid_marker())
             .options(chart.options)
             .stack_series(chart.stack_series)
             .diverging(chart.diverging)

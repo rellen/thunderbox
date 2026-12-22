@@ -597,6 +597,48 @@ fn a_strip_can_hold_a_stacked_chart_and_a_diverging_chart() {
     assert!(panel.charts[1].fields_in(&panel).diverges);
 }
 
+/// Returns [`board`] with no target below the zero line, so each chart can
+/// stack its series.
+fn board_of_stacks(panel: &str, ram: &str, swap: &str) -> String {
+    board(panel, ram, swap).replace("below = true\n", "")
+}
+
+/// The marker belongs to the panel, and the stack belongs to a chart. The
+/// marker is an error only when no chart reads it (ADR 0210 in
+/// `docs/contributor/adr`).
+#[test]
+fn validate_returns_an_error_for_a_line_marker_on_a_strip_whose_charts_all_stack() {
+    for marker in ["line", "heavy line"] {
+        let line = format!("marker = \"{marker}\"");
+        let all = format!("{line}\nstack_series = true");
+        for (panel, ram, swap) in [
+            (all.as_str(), "", ""),
+            (line.as_str(), "stack_series = true", "stack_series = true"),
+        ] {
+            assert_eq!(
+                error_of(&board_of_stacks(panel, ram, swap)),
+                format!(
+                    "{NOT_CORRECT}panel \"memory\" states the marker \"{marker}\", and each of \
+                     its charts stacks its series. A stacked chart draws with no line marker"
+                )
+            );
+        }
+        for (panel, ram, swap) in [
+            (line.as_str(), "", ""),
+            (line.as_str(), "stack_series = true", ""),
+            (line.as_str(), "", "stack_series = true"),
+            (all.as_str(), "", "stack_series = false"),
+        ] {
+            strip_panel(&board_of_stacks(panel, ram, swap));
+        }
+    }
+    strip_panel(&board_of_stacks(
+        "marker = \"octant\"\nstack_series = true",
+        "",
+        "",
+    ));
+}
+
 #[test]
 fn validate_accepts_each_field_of_the_whole_panel_on_a_strip() {
     let panel = strip_panel(&board(
