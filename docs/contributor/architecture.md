@@ -733,9 +733,13 @@ number and the same width ([ADR 0121](adr/0121-a-part-of-a-grid-can-draw-a-bar-a
 the wrapper of ADR 0008 for one series. The chart has no axis, no label, and no
 legend, so the plot fills the whole area, and the area can be one row high. It
 takes the points, optional limits, a colour, and a marker. A hole in the data
-draws no dot. The marker `Block` holds one level in a row, so a chart of one
-row with that marker draws the bar characters. The stat panel draws its own
-small chart with the same bar code. The grid panel uses the wrapper.
+draws no dot. The marker `Block` and the two line markers hold one level in a
+row. A chart of one row with one of them draws the bar characters. The marker
+`Block` draws `▄` and `█`, and the line markers draw the eight bars from `▁` to
+`█`. The stat panel draws its own small chart with the same bar code, `draw_bars`.
+That function gives each number a bar, so a blank cell holds no data
+([ADR 0212](adr/0212-a-small-chart-draws-a-bar-for-each-number.md)).
+The grid panel uses the wrapper.
 `Series` of the same file puts the points on the columns of the chart, and
 `Series::cells` gives what each cell shows. A chart with a window puts each
 point on the column of its moment, so it shows the whole window across its
@@ -869,8 +873,9 @@ and `draw_line` in `crates/thunderbox-widgets/src/linemarker.rs` hold the rules.
 `line_cell` chooses the character of one cell from the rows of two columns that
 follow each other, and it draws nothing.
 [ADR 0123](adr/0123-a-chart-can-draw-its-line-with-box-drawing-characters.md)
-records the rules. A small chart of a stat panel or of a grid panel draws a line
-marker as the marker `Block`.
+records the rules. A small chart of a stat panel or of a grid panel draws bars with
+a line marker, and no line
+([ADR 0212](adr/0212-a-small-chart-draws-a-bar-for-each-number.md)).
 
 A chart of one series can colour each cell by its height. The field `gradient`
 of a panel states the colours, the levels, and the blend. A `Dataset` of ratatui
@@ -1803,7 +1808,7 @@ documents of each feature that exists.
 | the strip panel, which draws several charts in one border with one column for each value axis, and its field `empty_chart` | [reference](../user/reference/panels/strip.md), [how-to](../user/how-to/show-several-charts-in-one-panel.md), [reference of the dashboard file](../user/reference/dashboard-file.md#table-panelchart) | 0149 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
 | the grid of time of a chart, and the field `step` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#grid-of-time), [explanation](../user/explanation/why-each-panel-asks-for-its-own-points.md) | 0113, 0158 |
-| the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065, 0155 |
+| the stat panel, the gauge panel, the bar gauge panel | [stat](../user/reference/panels/stat.md), [gauge](../user/reference/panels/gauge.md), [bar gauge](../user/reference/panels/bargauge.md) | 0007, 0065, 0155, 0212 |
 | the field `bar` of a bar gauge panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [bar gauge panel](../user/reference/panels/bargauge.md), [how-to](../user/how-to/draw-thin-bars-with-space-between-them.md) | 0115 |
 | the field `range_row` of a gauge panel, which gives the range row to the bar | [reference of the dashboard file](../user/reference/dashboard-file.md), [gauge panel](../user/reference/panels/gauge.md#range-row), [how-to](../user/how-to/give-the-bar-of-a-gauge-the-row-of-its-range.md) | 0199 |
 | the table panel | [reference](../user/reference/panels/table.md) | 0007, 0065, 0084, 0085, 0086, 0087, 0174, 0188, 0194 |
@@ -1814,7 +1819,7 @@ documents of each feature that exists.
 | the scroll bar of a table panel and a top panel, the counts of the rows above and below the view, the wheel and the clicks of the mouse, the keys `PgUp`, `PgDn`, `Home`, and `End`, the option `--no-mouse`, and the method `DashboardView::handle_mouse` | [table panel](../user/reference/panels/table.md#rows-that-do-not-fit), [top panel](../user/reference/panels/top.md#rows-that-do-not-fit), [command line](../user/reference/command-line.md#mouse), [how-to](../user/how-to/see-every-row-of-a-table-panel-or-a-top-panel.md) | 0174, 0194 |
 | the field `left` of a table panel and a top panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/show-the-busiest-processes.md) | 0085 |
 | the field `widths` of a table panel and a top panel, and the hint `width` of a column | [reference of the dashboard file](../user/reference/dashboard-file.md), [table panel](../user/reference/panels/table.md) | 0087 |
-| the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107, 0155, 0158 |
+| the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107, 0155, 0158, 0212 |
 | the part `bar` of a grid panel | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md#bar), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0121, 0179 |
 | the field `axis` of a time series panel, which draws the ends of the range inside the plot | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#axes-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md) | 0126, 0164 |
 | the field `max_percentile` of a time series panel and of a chart of a strip panel, which sets the top of the axis of values at a percentile of the values, and the built-in panel `network` | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#top-at-a-percentile), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile) | 0157 |

@@ -258,6 +258,19 @@ the load only when the label, the values, and that chart do not fit. The section
 [The smallest width of a part](../reference/panels/grid.md#the-smallest-width-of-a-part)
 states the order.
 
+## Change the characters of the charts
+
+The charts draw with braille when the program starts. The key `m` changes the
+marker of the dashboard, and each chart of the grid follows it:
+
+1. Press `m` until the charts draw the characters that you want.
+
+The marker `block` draws the bars `▄` and `█`. The markers `line` and
+`heavy line` draw the eight bars from `▁` to `█`. Each number draws a bar, so a
+blank cell of a chart holds no data. The guide
+[Change the glyph of a chart](change-the-glyph-of-a-chart.md#read-the-bars-of-a-small-chart)
+shows the bars.
+
 ## Draw a bar in place of a chart
 
 A part of the kind `bar` draws the last number of a series as a bar of one row.

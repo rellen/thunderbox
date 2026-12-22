@@ -126,7 +126,8 @@ impl<'a> StatPanel<'a> {
     ///
     /// The [`Marker::Block`] value selects the two characters that every font
     /// holds. Every other value selects the eight characters that give a bar a
-    /// finer height.
+    /// finer height. Each number draws a bar, and the smallest number draws the
+    /// smallest bar of the marker.
     pub fn marker(mut self, marker: Marker) -> Self {
         self.marker = marker;
         self
@@ -1102,24 +1103,45 @@ mod tests {
     }
 
     #[test]
-    fn a_line_marker_draws_the_small_chart_as_the_block_marker_does() {
+    fn a_line_marker_draws_the_small_chart_with_the_bars_of_braille() {
         let f = frames(vec![Some(1.0), Some(5.0), Some(9.0)]);
         let theme = Theme::default();
-        let draw = |marker| {
+        let draw = |marker, height| {
             let p = StatPanel::new("n", PanelData::Frames(&f), &theme).marker(marker);
-            render(&p, 20, 10)
+            render(&p, 20, height)
         };
-        for height in [3, 10] {
-            let block = {
-                let p = StatPanel::new("n", PanelData::Frames(&f), &theme).marker(Marker::Block);
-                render(&p, 20, height)
-            };
+        for height in [3, 4, 10] {
+            let braille = draw(Marker::Braille, height);
             for marker in [Marker::Line, Marker::HeavyLine] {
-                let p = StatPanel::new("n", PanelData::Frames(&f), &theme).marker(marker);
-                assert_eq!(render(&p, 20, height), block, "{marker:?}, height {height}");
+                assert_eq!(draw(marker, height), braille, "{marker:?}, {height}");
             }
         }
-        assert_eq!(draw(Marker::Line), draw(Marker::Block));
+        assert_ne!(draw(Marker::Line, 10), draw(Marker::Block, 10));
+    }
+
+    #[test]
+    fn the_small_chart_draws_a_bar_for_the_smallest_value() {
+        // ADR 0212 in docs/contributor/adr records the rule.
+        let theme = Theme::default();
+        let options = PanelOptions {
+            min: Some(0.0),
+            max: Some(100.0),
+            ..PanelOptions::default()
+        };
+        let f = frames(vec![Some(-5.0), Some(0.0), Some(100.0)]);
+        for (marker, bars) in [
+            (Marker::Braille, "▁▁█"),
+            (Marker::Line, "▁▁█"),
+            (Marker::HeavyLine, "▁▁█"),
+            (Marker::Block, "▄▄█"),
+        ] {
+            let p = StatPanel::new("n", PanelData::Frames(&f), &theme)
+                .options(options)
+                .marker(marker);
+            let buf = render(&p, 20, 10);
+            assert_eq!(cells(&buf, 15, 8, 4), format!(" {bars}"), "{marker:?}");
+            assert_eq!(cells(&buf, 15, 7, 4), "   █", "{marker:?}");
+        }
     }
 
     #[test]
