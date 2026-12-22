@@ -299,6 +299,7 @@
   - [ADR 0207: On macOS the data source sysinfo reads the network with its own code](contributor/adr/0207-on-macos-the-data-source-sysinfo-reads-the-network-with-its-own-code.md)
   - [ADR 0208: A table panel and a top panel give each column its own range of the gradient](contributor/adr/0208-a-table-panel-and-a-top-panel-give-each-column-its-own-range-of-the-gradient.md)
   - [ADR 0209: The workflow checks Cargo.lock against the advisories of RustSec](contributor/adr/0209-the-workflow-checks-cargo-lock-against-the-advisories-of-rustsec.md)
+  - [ADR 0210: A stacked chart draws with braille in place of a line marker](contributor/adr/0210-a-stacked-chart-draws-with-braille-in-place-of-a-line-marker.md)
   - [ADR 0211: floc colours the processor and each core with five colours](contributor/adr/0211-floc-colours-the-processor-and-each-core-with-five-colours.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)

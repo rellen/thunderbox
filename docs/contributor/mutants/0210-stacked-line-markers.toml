@@ -1,0 +1,98 @@
+# The mutants of ADR 0210 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0210-stacked-line-markers.toml
+#
+# The rules live in three crates, and the tests of those crates hold them. The
+# command therefore runs the tests of those crates alone.
+command = "cargo nextest run -p thunderbox-core -p thunderbox-widgets -p thunderbox-dashboard"
+
+[[mutant]]
+rule = "a stacked chart takes braille in place of a line marker"
+file = "crates/thunderbox-core/src/marker.rs"
+find = "        if stacks && self.is_line() {"
+replace = "        if false && stacks && self.is_line() {"
+
+[[mutant]]
+rule = "a chart that does not stack keeps its line marker"
+file = "crates/thunderbox-core/src/marker.rs"
+find = "        if stacks && self.is_line() {"
+replace = "        if (stacks || true) && self.is_line() {"
+
+[[mutant]]
+rule = "a stacked chart keeps each marker that is not a line marker"
+file = "crates/thunderbox-core/src/marker.rs"
+find = "        if stacks && self.is_line() {"
+replace = "        if stacks {"
+
+[[mutant]]
+rule = "the widget draws a stacked chart with the marker in effect"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "        self.marker.for_chart(self.stacks(plot))"
+replace = "        self.marker.for_chart(false && self.stacks(plot))"
+
+[[mutant]]
+rule = "a diverging chart that states stack_series keeps its line marker"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "        self.marker.for_chart(self.stacks(plot))"
+replace = "        self.marker.for_chart(self.stack_series || self.stacks(plot))"
+
+[[mutant]]
+rule = "a stacked chart of a strip panel gives every chart the grid of braille"
+file = "crates/thunderbox-widgets/src/strip.rs"
+find = "            .for_chart(self.charts.iter().any(|chart| chart.stack_series))"
+replace = "            .for_chart(self.charts.iter().all(|chart| chart.stack_series))"
+
+[[mutant]]
+rule = "a line on the grid of braille moves by whole cells"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "        if shares_cells || self.grid_subcells(&plot) != self.marker_of(&plot).horizontal_subcells()\n"
+replace = "        if shares_cells\n"
+
+[[mutant]]
+rule = "the grid of time of a chart takes the columns of dots of the strip panel"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "        let per_cell = u32::from(self.grid_subcells(plot));"
+replace = "        let per_cell = u32::from(self.marker_of(plot).horizontal_subcells());"
+
+[[mutant]]
+rule = "a line puts 2 columns of dots of the grid of braille in one cell"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "        let per_cell = i64::from(self.grid_subcells(plot));"
+replace = "        let per_cell = i64::from(self.marker_of(plot).horizontal_subcells());"
+
+[[mutant]]
+rule = "the runtime asks for the points of the marker in effect"
+file = "crates/thunderbox-dashboard/src/runtime.rs"
+find = "            .for_chart(panel.draws_a_stack())"
+replace = "            .for_chart(false && panel.draws_a_stack())"
+
+[[mutant]]
+rule = "one stacked chart of a strip panel gives the panel the points of braille"
+file = "crates/thunderbox-dashboard/src/runtime.rs"
+find = "            .for_chart(panel.draws_a_stack())"
+replace = "            .for_chart(panel.stacks())"
+
+[[mutant]]
+rule = "validate returns an error for a stacked time series panel with a line marker"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "                if let Some(marker) = panel.line_marker() {"
+replace = "                if let Some(marker) = panel.line_marker().filter(|_| false) {"
+
+[[mutant]]
+rule = "validate reads the marker heavy line as a line marker"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            Marker::HeavyLine => Some(\"heavy line\"),"
+replace = "            Marker::HeavyLine => None,"
+
+[[mutant]]
+rule = "validate returns an error for a line marker on a strip panel whose charts all stack"
+file = "crates/thunderbox-core/src/strip.rs"
+find = "    if let Some(marker) = panel.line_marker()\n"
+replace = "    if let Some(marker) = panel.line_marker().filter(|_| false)\n"
+
+[[mutant]]
+rule = "validate accepts a line marker on a strip panel with one chart that does not stack"
+file = "crates/thunderbox-core/src/strip.rs"
+find = "            .all(|chart| chart.fields_in(panel).stack_series)"
+replace = "            .any(|chart| chart.fields_in(panel).stack_series)"

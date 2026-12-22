@@ -842,6 +842,16 @@ the dashboard alone.
 [ADR 0138](adr/0138-the-dashboard-file-can-state-the-marker-of-a-chart.md)
 records the rule.
 
+A stacked chart draws with braille in place of a line marker, and
+`Marker::for_chart` holds that rule. `TimeSeriesPanel::marker_of` and
+`DashboardRuntime::marker_of` both call it, so the drawn chart and the point
+limit agree. A strip panel gives its charts one grid of time. One stacked chart
+therefore gives every chart of the strip the grid of braille, and
+`StripPanel::grid_marker` holds that rule for the renderer.
+`Panel::draws_a_stack` holds it for the runtime.
+[ADR 0210](adr/0210-a-stacked-chart-draws-with-braille-in-place-of-a-line-marker.md)
+records the rules.
+
 | marker | sub-cells in one cell | note |
 |---|---|---|
 | `Braille` (default) | 2 across, 4 down | Most fonts hold these characters. |
@@ -1003,7 +1013,7 @@ agree about the size of each panel.
 
 | subject | records |
 |---|---|
-| the width of each panel, and its point limit | [0023](adr/0023-each-panel-asks-for-the-points-of-its-own-width.md), [0138](adr/0138-the-dashboard-file-can-state-the-marker-of-a-chart.md) |
+| the width of each panel, and its point limit | [0023](adr/0023-each-panel-asks-for-the-points-of-its-own-width.md), [0138](adr/0138-the-dashboard-file-can-state-the-marker-of-a-chart.md), [0210](adr/0210-a-stacked-chart-draws-with-braille-in-place-of-a-line-marker.md) |
 | the rows of the grid | [0025](adr/0025-the-rows-of-the-grid-belong-to-the-dashboard.md) |
 | a panel that the renderer drops | [0024](adr/0024-a-panel-that-the-renderer-drops-asks-for-nothing.md), [0026](adr/0026-panel-state-gains-no-fourth-variant.md), [0031](adr/0031-a-snapshot-waits-in-a-third-case.md) |
 | a stack of charts | [0039](adr/0039-a-stack-of-charts-can-share-one-width.md) |
@@ -1786,7 +1796,7 @@ documents of each feature that exists.
 | the field `ranges`, which gives each column of a table panel or a top panel its own range of the gradient | [table panel](../user/reference/panels/table.md#range-of-each-column), [top panel](../user/reference/panels/top.md#range-of-the-gradient), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/colour-a-number-by-its-value.md) | 0208 |
 | the field `unit_color` of a panel of numbers and of a part `value` | [numbers and units](../user/reference/numbers-and-units.md#colour-of-the-unit), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/colour-a-number-by-its-value.md#colour-the-unit-too) | 0129, 0134 |
 | the field `below` of a target, and the diverging chart | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [time series panel](../user/reference/panels/timeseries.md#diverging-chart), [how-to](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) | 0096, 0111 |
-| the field `stack_series` of a time series panel, and the stacked chart | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#stacked-chart), [how-to](../user/how-to/stack-the-series-of-a-chart.md) | 0140, 0141, 0192 |
+| the field `stack_series` of a time series panel, and the stacked chart | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#stacked-chart), [how-to](../user/how-to/stack-the-series-of-a-chart.md) | 0140, 0141, 0192, 0210 |
 | the field `legend` of a time series panel, which writes the legend in the top border of the panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#field-legend), [how-to](../user/how-to/name-each-series.md#show-the-names-in-the-top-border), [tutorial](../user/tutorials/watch-this-machine.md) | 0159 |
 | the width of each value of the legend in the top border and of the header of a strip chart, which a chart plans before the data arrives | [time series panel](../user/reference/panels/timeseries.md#width-of-each-value), [strip panel](../user/reference/panels/strip.md#header-row), [how-to](../user/how-to/name-each-series.md#show-the-names-in-the-top-border), [tutorial](../user/tutorials/watch-this-machine.md) | 0166 |
 | the list of shorter names in the field `legend` of a target | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [legend patterns](../user/reference/legend-patterns.md#shorter-names), [time series panel](../user/reference/panels/timeseries.md#shorter-names-in-the-border), [strip panel](../user/reference/panels/strip.md#total-in-the-header), [how-to](../user/how-to/name-each-series.md#give-each-name-a-shorter-form), [tutorial](../user/tutorials/watch-this-machine.md) | 0165 |
@@ -1835,7 +1845,7 @@ documents of each feature that exists.
 | the field `title_padding`, which puts padding on each side of the title of a panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-title_padding), [how-to](../user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md) | 0112, 0116 |
 | one width for a stack of charts | [how-to](../user/how-to/start-each-chart-of-a-stack-at-the-same-cell.md) | 0039, 0089 |
 | the marker | [how-to](../user/how-to/change-the-glyph-of-a-chart.md) | 0009 |
-| the field `marker` of the dashboard and of a time series panel, which states the marker of a chart | [reference of the dashboard file](../user/reference/dashboard-file.md#field-marker), [reference of the panel](../user/reference/panels/timeseries.md#field-marker), [how-to](../user/how-to/change-the-glyph-of-a-chart.md#start-with-a-glyph-that-the-file-states), [reference](../user/reference/command-line.md) | 0138 |
+| the field `marker` of the dashboard and of a time series panel, which states the marker of a chart | [reference of the dashboard file](../user/reference/dashboard-file.md#field-marker), [reference of the panel](../user/reference/panels/timeseries.md#field-marker), [how-to](../user/how-to/change-the-glyph-of-a-chart.md#start-with-a-glyph-that-the-file-states), [reference](../user/reference/command-line.md) | 0138, 0210 |
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |
 | the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160, 0171, 0172, 0180, 0182, 0185, 0187, 0189, 0192, 0195, 0198 |
 | the three series `load.1m`, `load.5m`, and `load.15m` of the data source sysinfo, which keep the load average in the store and in the store file | [reference](../user/reference/data-sources/sysinfo.md#the-load-average), [how-to](../user/how-to/chart-the-load-average-of-this-machine.md), [command line](../user/reference/command-line.md#title-bar) | 0122, 0198 |

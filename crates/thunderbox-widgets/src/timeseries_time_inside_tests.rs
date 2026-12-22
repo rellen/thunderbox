@@ -330,6 +330,7 @@ fn panel_with<'a>(panel: &TimeSeriesPanel<'a>, place: TimeLabelPlace) -> TimeSer
         data: panel.data,
         theme: panel.theme,
         marker: panel.marker,
+        grid_marker: panel.grid_marker,
         options: panel.options,
         focused: panel.focused,
         filled: panel.filled,

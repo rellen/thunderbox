@@ -66,6 +66,7 @@ pub struct TimeSeriesPanel<'a> {
     data: PanelData<'a>,
     theme: &'a Theme,
     marker: Marker,
+    grid_marker: Option<Marker>,
     options: PanelOptions<'a>,
     focused: bool,
     filled: bool,
@@ -216,6 +217,7 @@ impl<'a> TimeSeriesPanel<'a> {
             data,
             theme,
             marker: Marker::default(),
+            grid_marker: None,
             options: PanelOptions::default(),
             focused: false,
             filled: true,
@@ -298,7 +300,7 @@ impl<'a> TimeSeriesPanel<'a> {
                     width,
                 ),
             });
-        if self.stack_series && !self.diverges(&plot) {
+        if self.stacks(&plot) {
             entries.rev().collect()
         } else {
             entries.collect()
@@ -374,7 +376,7 @@ impl<'a> TimeSeriesPanel<'a> {
         let plot = collect(frames)?;
         let format = self.legend_format(&plot.config);
         let diverges = self.diverges(&plot);
-        let sum = if self.stack_series && !diverges {
+        let sum = if self.stacks(&plot) {
             plot.series
                 .iter()
                 .filter_map(newest)
@@ -533,7 +535,10 @@ impl<'a> TimeSeriesPanel<'a> {
     /// - A cell takes the colour of the band that owns the most of its dots.
     ///   A cell of half blocks shows the band of each half.
     /// - A stacked chart is a filled chart, so [`TimeSeriesPanel::filled`]
-    ///   changes nothing. A line marker draws the upper edge of each band.
+    ///   changes nothing.
+    /// - A stacked chart draws with braille in place of a line marker. The edges
+    ///   of two bands can share one row of a line. [`Marker::for_chart`] holds
+    ///   the rule (ADR 0210).
     /// - A stacked chart draws no gradient. A diverging chart does not stack.
     ///
     /// The default is `false`.
@@ -897,9 +902,50 @@ impl<'a> TimeSeriesPanel<'a> {
     }
 
     /// Sets the glyph that the chart draws each point with.
+    ///
+    /// A chart that stacks its series ([`TimeSeriesPanel::stack_series`])
+    /// draws with [`Marker::Braille`] in place of a line marker.
+    /// [`Marker::for_chart`] holds the rule. A caller that asks a data source
+    /// for the points of the chart reads that method too (ADR 0210 in
+    /// `docs/contributor/adr`).
     pub fn marker(mut self, marker: Marker) -> Self {
         self.marker = marker;
         self
+    }
+
+    /// States the marker whose columns of dots make the grid of time.
+    ///
+    /// The default is the marker that the chart draws with. The charts of a
+    /// strip panel share one grid of time (ADR 0170 in `docs/contributor/adr`).
+    /// A chart that draws a line beside a stack of braille therefore takes the
+    /// grid of braille, which holds 2 columns of dots in each cell. The chart
+    /// then moves by whole cells ([`TimeSeriesPanel::moves_by_cells_in`]), and
+    /// each cell of its line holds the largest value of its 2 columns of dots.
+    /// ADR 0210 records the rule.
+    pub(crate) fn grid_marker(mut self, marker: Marker) -> Self {
+        self.grid_marker = Some(marker);
+        self
+    }
+
+    /// Returns `true` when the chart of this plot stacks its series. A
+    /// diverging chart does not stack (ADR 0140 in `docs/contributor/adr`).
+    fn stacks(&self, plot: &Plot) -> bool {
+        self.stack_series && !self.diverges(plot)
+    }
+
+    /// Returns the marker that the chart of this plot draws with
+    /// ([`Marker::for_chart`]). Each part of the panel that draws reads this
+    /// method, and not the marker that the caller stated.
+    fn marker_of(&self, plot: &Plot) -> Marker {
+        self.marker.for_chart(self.stacks(plot))
+    }
+
+    /// Returns the count of the columns of dots in one cell on the grid of
+    /// time ([`TimeSeriesPanel::grid_marker`]).
+    fn grid_subcells(&self, plot: &Plot) -> u16 {
+        self.grid_marker
+            .unwrap_or_else(|| self.marker_of(plot))
+            .horizontal_subcells()
     }
 
     /// Sets the unit and the number of decimal places.
@@ -1103,6 +1149,8 @@ impl<'a> TimeSeriesPanel<'a> {
     ///   cells;
     /// - a plot of one row with a gradient moves by whole cells (ADR 0158 in
     ///   `docs/contributor/adr`);
+    /// - a chart that draws a line on the grid of braille moves by whole cells
+    ///   (ADR 0210 in `docs/contributor/adr`);
     /// - each other chart moves by one column of dots.
     ///
     /// A chart that has no window, and a chart that has no series, move by one
@@ -1143,7 +1191,8 @@ impl<'a> TimeSeriesPanel<'a> {
         } else {
             plot.series.len() >= 2
         };
-        if shares_cells {
+        if shares_cells || self.grid_subcells(&plot) != self.marker_of(&plot).horizontal_subcells()
+        {
             return true;
         }
         if self.gradient_of(&plot).is_none() {
@@ -1585,9 +1634,8 @@ impl<'a> TimeSeriesPanel<'a> {
     /// The list `clipped` holds the places that [`TimeSeriesPanel::clip`]
     /// returns. The method finds the cell of each place with the rule of
     /// ratatui: the column of dots is `round((x - x0) * (dots - 1) / (x1 -
-    /// x0))`, and a cell holds [`Marker::horizontal_subcells`] columns of
-    /// dots. A line marker holds one column of dots in each cell, and
-    /// [`TimeSeriesPanel::render_line`] uses the same rule. ADR 0157 in
+    /// x0))`, and a cell holds [`TimeSeriesPanel::grid_subcells`] columns of
+    /// dots. [`TimeSeriesPanel::render_line`] uses the same rule. ADR 0157 in
     /// `docs/contributor/adr` states these rules:
     ///
     /// - The mark of the upper side stands in the first row of the plot. The
@@ -1616,7 +1664,7 @@ impl<'a> TimeSeriesPanel<'a> {
         if clipped.is_empty() || columns.is_empty() || rows.is_empty() || x1 <= x0 {
             return;
         }
-        let per_cell = f64::from(self.marker.horizontal_subcells());
+        let per_cell = f64::from(self.grid_subcells(plot));
         let dots = f64::from(columns.end - columns.start) * per_cell;
         // A legend lies over the plot. A cell that differs from the same cell
         // of the chart with no legend belongs to the legend.
@@ -1830,7 +1878,7 @@ impl<'a> TimeSeriesPanel<'a> {
         area: Rect,
         build: &dyn Fn(&Plot) -> ChartParts<'a>,
     ) -> Option<Settled<'a>> {
-        let per_cell = u32::from(self.marker.horizontal_subcells());
+        let per_cell = u32::from(self.grid_subcells(plot));
         let mut probed = plot_cells(&build(plot), plot, area);
         for _ in 0..3 {
             let (cells, rows) = probed.as_ref()?;
@@ -2090,7 +2138,7 @@ impl<'a> TimeSeriesPanel<'a> {
                     Layer::Identified => series_id(i),
                     Layer::Line | Layer::Area => self.theme.series_color(i),
                 };
-                let marker = self.marker.to_symbol();
+                let marker = self.marker_of(plot).to_symbol();
                 s.runs.iter().enumerate().map(move |(r, run)| {
                     let ds = Dataset::default()
                         .data(&s.points[run.clone()])
@@ -2197,7 +2245,7 @@ impl<'a> TimeSeriesPanel<'a> {
             areas: (0..plot.series.len())
                 .map(|k| draw(self.datasets(plot, k..k + 1, Layer::Area, false)))
                 .collect(),
-            marker: self.marker,
+            marker: self.marker_of(plot),
         };
         parts.chart(self.legend_datasets(plot)).render(area, buf);
         stack.paint(buf, area, &|k| self.theme.series_color(k));
@@ -2215,9 +2263,8 @@ impl<'a> TimeSeriesPanel<'a> {
     /// - A column of the plot holds one point of each series. The value of a
     ///   column is the largest value of its step ([`levels`]).
     /// - The panel draws no fill, whatever [`TimeSeriesPanel::filled`] holds.
-    /// - A later series replaces each cell that an earlier series drew. A
-    ///   stacked chart draws the upper edge of each band from the top band
-    ///   down. A lower series then replaces the cell of a later series.
+    /// - A later series replaces each cell that an earlier series drew. No
+    ///   stacked chart draws through this method (ADR 0210).
     /// - A cell of the legend keeps its text.
     /// - A chart of one series with a gradient colours each cell by the height
     ///   of its row. A plot of one row colours each cell by the value of its
@@ -2235,7 +2282,7 @@ impl<'a> TimeSeriesPanel<'a> {
     ) {
         let legend = self.legend_datasets(plot);
         parts.chart(legend).render(area, buf);
-        let (Some(set), (columns, rows)) = (line_set(self.marker), cells) else {
+        let (Some(set), (columns, rows)) = (line_set(self.marker_of(plot)), cells) else {
             return;
         };
         let count = usize::from(columns.end.saturating_sub(columns.start));
@@ -2255,24 +2302,19 @@ impl<'a> TimeSeriesPanel<'a> {
             _ => true,
         };
         let [x0, x1] = plot.x_bounds;
-        let last = count.saturating_sub(1) as f64;
+        // A cell can hold 2 columns of dots of the grid of time
+        // ([`TimeSeriesPanel::grid_marker`]). A column of dots before the plot
+        // lies in a cell before the plot, so the division takes the floor.
+        let per_cell = i64::from(self.grid_subcells(plot));
+        let last = (count as i64 * per_cell - 1).max(0) as f64;
         let column_of = |x: f64| {
             if x1 > x0 {
-                ((x - x0) / (x1 - x0) * last).round() as i64
+                (((x - x0) / (x1 - x0) * last).round() as i64).div_euclid(per_cell)
             } else {
                 0
             }
         };
-        // A stacked chart draws the edges from the top band down. A lower
-        // series then wins a cell that two edges share, and a band that adds
-        // nothing hides no edge below it (ADR 0140 in docs/contributor/adr).
-        let order: Vec<usize> = if plot.stacked {
-            (0..plot.series.len()).rev().collect()
-        } else {
-            (0..plot.series.len()).collect()
-        };
-        for k in order {
-            let series = &plot.series[k];
+        for (k, series) in plot.series.iter().enumerate() {
             let runs: Vec<Vec<(i64, f64)>> = series
                 .runs
                 .iter()
@@ -2453,7 +2495,7 @@ impl<'a> TimeSeriesPanel<'a> {
         else {
             return values;
         };
-        let sub = usize::from(self.marker.horizontal_subcells());
+        let sub = usize::from(self.marker_of(plot).horizontal_subcells());
         let dots = count * sub;
         let span = x1 - x0;
         let place = |x: f64| ((x - x0) * (dots.saturating_sub(1)) as f64 / span).round();
@@ -2534,7 +2576,8 @@ impl<'a> TimeSeriesPanel<'a> {
             return first_parts.draw_ends(&None, area, buf);
         };
         let count = rows.end - rows.start;
-        let axis = DotAxis::new(count, self.marker.vertical_subcells());
+        let marker = self.marker_of(&plot);
+        let axis = DotAxis::new(count, marker.vertical_subcells());
         let mut plot = plot;
         let mut clipped = self.clip(&mut plot, &|series| {
             if series.below { ends.lower } else { ends.upper }
@@ -2549,7 +2592,7 @@ impl<'a> TimeSeriesPanel<'a> {
         // A value past the end of its side fills that side up to the edge of
         // the plot. The end of a side can lie below a value when the panel
         // states `max`.
-        if self.filled && !self.marker.is_line() {
+        if self.filled && !marker.is_line() {
             diverged.cut_to_the_axis();
         }
         let cells = Some((columns.clone(), rows.clone()));
@@ -2574,7 +2617,7 @@ impl<'a> TimeSeriesPanel<'a> {
         }
         // A line marker draws each side with the same rule, and it draws no
         // fill (ADR 0123 in docs/contributor/adr).
-        if self.marker.is_line() {
+        if marker.is_line() {
             self.render_line(&diverged, &parts, (&columns, &rows), None, area, buf);
             self.mark_clipped(&clipped, &parts, &diverged, &cells, area, buf);
             return parts.draw_ends(&cells, area, buf);
@@ -2617,7 +2660,7 @@ impl<'a> TimeSeriesPanel<'a> {
         // A stacked chart draws the sum of the series below each band. A
         // diverging chart does not stack, because each of its sides starts at
         // the zero line (ADR 0140 in docs/contributor/adr).
-        if self.stack_series && !self.diverges(&plot) {
+        if self.stacks(&plot) {
             plot = stack_plot(&plot);
         }
         // The axis of values has round ends, so that it scales again only when
@@ -3547,13 +3590,15 @@ impl<'a> TimeSeriesPanel<'a> {
         let top = settled.plot.y_bounds[1];
         let clipped = self.clip(&mut settled.plot, &|_| Some(top));
         // An area fills up to the end of the axis where its edge passes that
-        // end. A stacked chart is a filled chart, whatever `filled` holds. A
-        // line marker draws no fill (ADR 0123 in docs/contributor/adr).
-        if (self.filled || settled.plot.stacked) && !self.marker.is_line() {
+        // end. A stacked chart is a filled chart, whatever `filled` holds, and
+        // it draws with no line marker (ADR 0210 in docs/contributor/adr). A
+        // line marker draws no fill (ADR 0123).
+        let marker = self.marker_of(&settled.plot);
+        if (self.filled || settled.plot.stacked) && !marker.is_line() {
             settled.plot.cut_to_the_axis();
         }
         let (plot, parts) = (&settled.plot, &settled.parts);
-        if self.marker.is_line() {
+        if marker.is_line() {
             let gradient = self.gradient_of(plot);
             let cells = settled
                 .probed

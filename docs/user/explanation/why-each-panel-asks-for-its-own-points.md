@@ -36,6 +36,9 @@ sub-cells across one cell:
 | `line` | 1 | 37 |
 | `heavy line` | 1 | 37 |
 
+A stacked chart draws with braille while the marker is `line` or `heavy line`, so
+it asks for the points of braille.
+
 That number matches what the panel can show. A panel that asked for more points
 would receive points that it cannot draw. Two points would then fall into one
 sub-cell, and the data source and the network would carry the second point for

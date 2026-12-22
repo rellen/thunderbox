@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0210](0210-a-stacked-chart-draws-with-braille-in-place-of-a-line-marker.md) replaces the rule for the grid of time of a strip panel that draws a line marker beside a stacked chart. |
 | Recorded | 2026-12-08 |
 | Source | The owner of the project wrote "ram and swap were not aligned, seems like they update at an offset" on 2026-12-08. |
 | Code | `TimeSeriesPanel::whole_cells`, `TimeSeriesPanel::moves_by_cells_in`, and `TimeSeriesPanel::place` in `crates/thunderbox-widgets/src/timeseries.rs`; `StripPanel::charts_on_one_grid` and `chart_areas` in `crates/thunderbox-widgets/src/strip.rs` |

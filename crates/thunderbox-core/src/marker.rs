@@ -44,7 +44,9 @@ pub enum Marker {
     /// The arc line. A chart draws its line with the box drawing characters
     /// `─`, `│`, `╭`, `╮`, `╯`, and `╰`. Each cell holds one point. A chart that
     /// holds two series or more draws no fill, and the later series wins each
-    /// cell that two series share (ADR 0123 in `docs/contributor/adr`).
+    /// cell that two series share (ADR 0123 in `docs/contributor/adr`). A
+    /// stacked chart draws with braille in place of this marker
+    /// ([`Marker::for_chart`]).
     #[serde(rename = "line")]
     Line,
     /// The heavy line. A chart draws its line with the box drawing characters
@@ -78,6 +80,27 @@ impl Marker {
     /// characters, which are [`Marker::Line`] and [`Marker::HeavyLine`].
     pub fn is_line(self) -> bool {
         matches!(self, Self::Line | Self::HeavyLine)
+    }
+
+    /// Returns the marker that a chart draws with, when the chart gets this
+    /// marker.
+    ///
+    /// The argument `stacks` states whether the chart stacks its series. One
+    /// row of a line marker holds one level. The edges of two bands of a stack
+    /// can therefore share a row, and one band then does not show. For this
+    /// reason, a stacked chart draws with [`Marker::Braille`] in place of a line
+    /// marker. Each other chart keeps its marker, and each other marker stays
+    /// the same for a stacked chart. ADR 0210 in `docs/contributor/adr` records
+    /// the rule.
+    ///
+    /// The code that draws a chart, and the code that asks a data source for
+    /// the points of a chart, both read this method.
+    pub fn for_chart(self, stacks: bool) -> Self {
+        if stacks && self.is_line() {
+            Self::Braille
+        } else {
+            self
+        }
     }
 
     /// Returns the next marker in the order of the marker key.
@@ -194,5 +217,25 @@ mod tests {
                 Marker::HeavyLine,
             ]
         );
+    }
+
+    #[test]
+    fn a_stacked_chart_takes_braille_in_place_of_each_line_marker_and_no_other_change() {
+        for marker in [
+            Marker::Braille,
+            Marker::Octant,
+            Marker::HalfBlock,
+            Marker::Block,
+            Marker::Line,
+            Marker::HeavyLine,
+        ] {
+            assert_eq!(marker.for_chart(false), marker);
+            let stacked = if marker.is_line() {
+                Marker::Braille
+            } else {
+                marker
+            };
+            assert_eq!(marker.for_chart(true), stacked, "{marker:?}");
+        }
     }
 }

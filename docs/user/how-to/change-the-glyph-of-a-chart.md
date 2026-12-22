@@ -28,7 +28,8 @@ The panels then ask their data sources again, because the glyph changes the numb
 of points that a panel can draw. A time series panel that states a glyph in its
 field `marker` keeps it. The section "Start with a glyph that the file states"
 gives that field. The small chart draws the glyphs `line` and `heavy line` as
-it draws the glyph `block`.
+it draws the glyph `block`. A stacked chart draws with the glyph `braille` in
+place of those two glyphs.
 
 ## Repair a chart that draws boxes
 
@@ -44,10 +45,11 @@ box drawing characters of the glyphs `line` and `heavy line`.
 
 1. Press `m` until the charts draw the glyph `line` or the glyph `heavy line`.
 
-Each time series panel then draws one line for each series, and it draws no
-fill. The glyph `heavy line` draws the thicker line. These glyphs suit series
+Each time series panel that does not stack its series then draws one line for
+each series, and it draws no fill. The glyph `heavy line` draws the thicker line. These glyphs suit series
 that lie far from each other, because a row holds one level. Where two series share a cell,
-the later series wins the cell. The section
+the later series wins the cell. A stacked chart keeps its bands, and it draws
+them with braille. The section
 [Line glyphs](../reference/panels/timeseries.md#line-glyphs) states the rules.
 
 ## Start with a glyph that the file states
@@ -65,7 +67,8 @@ title = "network"
 marker = "heavy line"
 ```
 
-The program then draws every chart with a heavy line when it starts. The key
+The program then draws every chart that does not stack with a heavy line when it
+starts. The key
 `m` goes on from that glyph to the next glyph in the order of the table above.
 
 ## Give one chart a glyph of its own
@@ -86,9 +89,10 @@ grid = { x = 12, y = 0, w = 12, h = 8 }
 
 That chart always draws with the glyph `line`. The key `m` does not change it,
 and the field `marker` of the top level does not change it. Each chart that
-states no glyph follows the field of the top level and the key `m`. Only a time
-series panel reads the field, and the program rejects it on each other kind of
-panel.
+states no glyph follows the field of the top level and the key `m`. A time series
+panel and a strip panel read the field, and the program rejects it on each other
+kind of panel. The program also rejects the texts `"line"` and `"heavy line"` on a
+panel whose charts all stack their series.
 
 ## Set the glyph in your own program
 
@@ -100,7 +104,9 @@ A program that holds thunderbox selects the glyph itself:
   `DashboardRuntime::set_marker` on each pass of its loop. The runtime and the
   view read the field `marker` of each panel themselves.
 - A program that draws one panel calls `.marker(Marker::Block)` on a
-  `TimeSeriesPanel` or a `StatPanel`.
+  `TimeSeriesPanel` or a `StatPanel`. A `TimeSeriesPanel` that stacks its series
+  draws with braille in place of a line glyph. Such a program calls
+  `marker.for_chart(true)` before it counts the points that it asks for.
 
 The type `Marker` is `thunderbox_core::Marker`. The crate `thunderbox-widgets`
 exports it again as `thunderbox_widgets::Marker`, and the crate
