@@ -302,11 +302,16 @@ impl Gradient {
         if !low.is_finite() || !high.is_finite() || high <= low {
             return None;
         }
-        let colors: Vec<GradientColor> = self
-            .colors
-            .iter()
-            .filter_map(|text| GradientColor::parse(text))
-            .collect();
+        // The list takes its whole room at once. A list that grows takes room
+        // for four colours first, so a fifth colour would ask for memory again.
+        // A small chart calls this method for each character that it draws. ADR
+        // 0211 in docs/contributor/adr records the count.
+        let mut colors: Vec<GradientColor> = Vec::with_capacity(self.colors.len());
+        colors.extend(
+            self.colors
+                .iter()
+                .filter_map(|text| GradientColor::parse(text)),
+        );
         let count = colors.len();
         let levels = if self.levels.is_empty() {
             (1..count)

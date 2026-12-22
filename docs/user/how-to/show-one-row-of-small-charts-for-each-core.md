@@ -4,9 +4,12 @@ This guide adds a grid panel to a dashboard file. The panel draws one cell for
 each core of this machine. A cell holds the name of the core, a small chart of
 its load, the load, a small chart of its temperature, and the temperature.
 The built-in dashboard of floc holds the same panel, so the command `floc`
-shows it with no file. The built-in panel also draws
-a line between its columns. The section
-[Draw lines between the cells](#draw-lines-between-the-cells) shows how.
+shows it with no file. The built-in panel differs in two ways:
+
+- It draws a line between its columns. The section
+  [Draw lines between the cells](#draw-lines-between-the-cells) shows how.
+- It colours each part with five colours. The section
+  [Colour a part by its number](#colour-a-part-by-its-number) shows how.
 
 ## Add the panel
 
@@ -122,6 +125,16 @@ to 100 degrees.
 
 2. Remove each `[[panel.part.threshold]]` table of that part. A part states a
    gradient or a threshold, and not both.
+
+The built-in dashboard of floc states this line in place of `gradient = true`:
+
+```toml
+gradient = { colors = ["magenta", "blue", "green", "yellow", "red"] }
+```
+
+The line states no level, so each colour takes one fifth of the range. One fifth
+of the load is 20 percentage points, and one fifth of the temperature is 12
+degrees.
 
 A part that states `gradient` and no `min` and `max` takes the smallest and the
 largest last number of all the cells. The colours then move with the data, so

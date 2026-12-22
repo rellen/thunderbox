@@ -665,6 +665,11 @@ The gradient divides a range of values:
   largest value of its data, and the range then always holds zero. The page
   for each kind states which parts of the panel take the colour.
 
+The built-in dashboard of floc states
+`gradient = { colors = ["magenta", "blue", "green", "yellow", "red"] }` for the
+panel `cpu`, and for each chart and each value of the panel `core charts`. The
+value `true` still gives three colours.
+
 A gradient of the panel wins over each threshold that a data source attached
 to a column. The guide
 [Colour a number by its value](../how-to/colour-a-number-by-its-value.md)

@@ -244,11 +244,24 @@ fn only_the_network_diverges_with_the_way_out_below_the_zero_line() {
     );
 }
 
-/// One panel states the default gradient. The panel `cpu` colours its chart
-/// by the height of each cell. It states the range 0 to 100, so the last
-/// colour means a load near 100 percent. No other panel states a gradient. The
-/// grid `core charts` states its gradient in its parts, and a later test reads
-/// them. The table of the cores also stated a gradient, and it left the
+/// Returns the gradient of five colours that the default dashboard states. It
+/// states no level and no blend, so each colour takes one fifth of the range.
+/// ADR 0211 in `docs/contributor/adr` records the decision.
+fn five_colours() -> Gradient {
+    Gradient {
+        colors: ["magenta", "blue", "green", "yellow", "red"]
+            .map(String::from)
+            .to_vec(),
+        levels: Vec::new(),
+        blend: false,
+    }
+}
+
+/// One panel states a gradient. The panel `cpu` colours its chart by the
+/// height of each cell, with the five colours of [`five_colours`]. It states
+/// the range 0 to 100, so the last colour means a load of 80 percent or more.
+/// No other panel states a gradient. The grid `core charts` states its gradient
+/// in its parts, and a later test reads them. The table of the cores also stated a gradient, and it left the
 /// built-in dashboard (ADR 0177 in `docs/contributor/adr`). The grid `cores`
 /// stated a gradient in its parts too, and it left as well (ADR 0179).
 #[test]
@@ -258,7 +271,7 @@ fn the_panel_of_the_processor_states_a_gradient_over_0_to_100() {
     let with_a_gradient = ["cpu"];
     for panel in &dashboard.panels {
         let stated = with_a_gradient.contains(&panel.title.as_str());
-        let expected = stated.then(Gradient::default);
+        let expected = stated.then(five_colours);
         assert_eq!(panel.gradient, expected, "The panel {:?}.", panel.title);
         if stated {
             assert_eq!(
@@ -613,9 +626,9 @@ fn the_panel_of_the_processes_takes_the_lazy_order_with_the_limits_of_btop() {
 
 /// The grid `core charts` joins the load and the temperature of each core. It
 /// holds five parts: a label, and a chart and a number for each of the two
-/// targets. Each chart and each number states the default gradient. The range of
-/// the load is 0 to 100 percent. The range of the temperature is 40 to 100
-/// degrees. A red part therefore means a core that is near its limit.
+/// targets. Each chart and each number states the gradient of
+/// [`five_colours`]. The range of the load is 0 to 100 percent. The range of the
+/// temperature is 40 to 100 degrees. A red part therefore means a core that is near its limit.
 #[test]
 fn the_grid_of_the_cores_colours_each_part_with_a_gradient_over_its_own_range() {
     let dashboard =
@@ -640,7 +653,7 @@ fn the_grid_of_the_cores_colours_each_part_with_a_gradient_over_its_own_range() 
     for (index, load) in [(1, true), (2, true), (3, false), (4, false)] {
         let part = &grid.parts[index];
         let range = if load { (0.0, 100.0) } else { (40.0, 100.0) };
-        assert_eq!(part.gradient, Some(Gradient::default()), "Part {index}.");
+        assert_eq!(part.gradient, Some(five_colours()), "Part {index}.");
         assert_eq!(
             (part.min, part.max),
             (Some(range.0), Some(range.1)),
@@ -654,6 +667,158 @@ fn the_grid_of_the_cores_colours_each_part_with_a_gradient_over_its_own_range() 
     assert_eq!(grid.parts[2].unit.as_deref(), Some("percent"));
     assert_eq!(grid.parts[2].decimals, Some(0));
     assert_eq!(grid.parts[4].unit.as_deref(), Some("celsius"));
+}
+
+/// The five colours of the default dashboard, from low to high, as a terminal
+/// draws them. Each one is a named colour, so the theme of the terminal
+/// decides its shade.
+const FIVE_COLOURS: [ratatui::style::Color; 5] = [
+    ratatui::style::Color::Magenta,
+    ratatui::style::Color::Blue,
+    ratatui::style::Color::Green,
+    ratatui::style::Color::Yellow,
+    ratatui::style::Color::Red,
+];
+
+/// Draws the default dashboard in an area of `width` by `height` cells, with
+/// `frames` in the panel `title`. Each other panel waits for its first answer.
+fn draw_with_frames(
+    title: &str,
+    frames: Vec<thunderbox_core::Frame>,
+    width: u16,
+    height: u16,
+) -> ratatui::buffer::Buffer {
+    let dashboard =
+        Dashboard::from_toml(DEFAULT_DASHBOARD).expect("The dashboard must be correct.");
+    let index = dashboard
+        .panels
+        .iter()
+        .position(|panel| panel.title == title)
+        .expect("The default dashboard must hold the panel.");
+    let mut snapshot = Snapshot::loading(dashboard.panels.len(), dashboard.time.clone());
+    snapshot.panels[index] = PanelState::Ready(Arc::new(frames));
+    snapshot.updated_at = Some(NETWORK_NOW);
+    let area = ratatui::layout::Rect::new(0, 0, width, height);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    thunderbox_dashboard::DashboardView::new().render(&dashboard, &snapshot, area, &mut buf);
+    buf
+}
+
+/// Returns the colour of each row of the plot of the panel `cpu`, from the
+/// bottom row to the top row. The load rises from 0 to 100 percent. Every other
+/// panel waits for its first answer, so each braille character of the screen
+/// belongs to that chart.
+fn colours_of_the_rows_of_the_panel_cpu(width: u16, height: u16) -> Vec<ratatui::style::Color> {
+    let stamps: Vec<i64> = (0..=120_i64)
+        .map(|i| NETWORK_NOW - 120_000 + i * 1000)
+        .collect();
+    let load = (0..=120).map(|i| Some(f64::from(i) / 1.2)).collect();
+    let frame =
+        thunderbox_core::Frame::new(vec![Field::time("time", stamps), Field::f64("cpu", load)]);
+    let buf = draw_with_frames("cpu", vec![frame], width, height);
+    let mut rows = Vec::new();
+    for y in (0..height).rev() {
+        let mut colours: Vec<_> = (0..width)
+            .map(|x| &buf[(x, y)])
+            .filter(|cell| {
+                let symbol = cell.symbol().chars().next().unwrap_or(' ');
+                ('\u{2801}'..='\u{28ff}').contains(&symbol)
+            })
+            .map(|cell| cell.fg)
+            .collect();
+        colours.dedup();
+        assert!(
+            colours.len() < 2,
+            "One row shows one colour. {y}: {colours:?}"
+        );
+        rows.extend(colours);
+    }
+    rows
+}
+
+/// The chart of the panel `cpu` shows the five colours from the bottom to the
+/// top at the size of the scene `app`. Each colour takes one fifth of the axis.
+/// ADR 0211 in `docs/contributor/adr` records the decision.
+#[test]
+fn the_chart_of_the_panel_cpu_shows_five_colours_from_the_bottom_to_the_top() {
+    let mut colours = colours_of_the_rows_of_the_panel_cpu(110, 30);
+    colours.dedup();
+    assert_eq!(colours, FIVE_COLOURS);
+}
+
+/// A chart of the panel `cpu` with fewer than 5 rows keeps the last colours of
+/// the list, as ADR 0109 in `docs/contributor/adr` states. The title bar and the
+/// status row take 2 rows of the terminal. A terminal of 24 rows then gives the
+/// chart 3 rows, and a terminal of 30 rows gives it 4 rows. A terminal of 31
+/// rows is the first one that shows every colour.
+#[test]
+fn a_short_chart_of_the_panel_cpu_keeps_the_last_colours() {
+    for (terminal, first) in [(24, 2), (30, 1), (31, 0)] {
+        assert_eq!(
+            colours_of_the_rows_of_the_panel_cpu(80, terminal - 2),
+            FIVE_COLOURS[first..],
+            "A terminal of {terminal} rows."
+        );
+    }
+}
+
+/// Each number of the grid `core charts` takes the colour of its fifth of the
+/// range. A fifth of the load is 20 percentage points, and a fifth of the
+/// temperature is 12 degrees. Each pair of values below stands at the lowest
+/// value of its fifth, and at a value near the end of its fifth. ADR 0211 in
+/// `docs/contributor/adr` records the decision.
+#[test]
+fn each_number_of_the_core_charts_takes_the_colour_of_its_fifth_of_the_range() {
+    let loads = [0.0, 19.0, 20.0, 39.0, 40.0, 59.0, 60.0, 79.0, 80.0, 100.0];
+    let heats = [40.0, 51.0, 52.0, 63.0, 64.0, 75.0, 76.0, 87.0, 88.0, 100.0];
+    let frame_of = |value: f64, core: usize| {
+        let mut field = Field::f64("value", vec![Some(value); 2]);
+        field.labels = [("core".to_string(), core.to_string())]
+            .into_iter()
+            .collect();
+        thunderbox_core::Frame::new(vec![
+            Field::time("time", vec![NETWORK_NOW - 60_000, NETWORK_NOW]),
+            field,
+        ])
+    };
+    // The view tells the two targets apart by the name of each frame.
+    let mut frames = Vec::new();
+    for (name, values) in [("load", loads), ("heat", heats)] {
+        for (core, value) in values.into_iter().enumerate() {
+            let mut frame = frame_of(value, core);
+            frame.target = Some(name.to_string());
+            frames.push(frame);
+        }
+    }
+    let buf = draw_with_frames("core charts", frames, 110, 30);
+    let rows: Vec<Vec<&str>> = (0..30)
+        .map(|y| (0..110).map(|x| buf[(x, y)].symbol()).collect())
+        .collect();
+    let dump = rows
+        .iter()
+        .map(|r| r.concat())
+        .collect::<Vec<_>>()
+        .join("\n");
+    // Returns the first place of `text` in a row, at the column `from` or after
+    // it.
+    let find = |y: usize, from: usize, text: &str| {
+        (from..rows[y].len()).find(|&x| rows[y][x..].concat().starts_with(text))
+    };
+    for core in 0..10 {
+        let label = format!("C{core} ");
+        let (y, left) = (0..rows.len())
+            .find_map(|y| find(y, 0, &label).map(|x| (y, x)))
+            .unwrap_or_else(|| panic!("The grid must show the core {core}. {dump}"));
+        for text in [format!("{}%", loads[core]), format!("{}°C", heats[core])] {
+            let x = find(y, left, &text)
+                .unwrap_or_else(|| panic!("The core {core} must show {text}. {dump}"));
+            assert_eq!(
+                buf[(x as u16, y as u16)].fg,
+                FIVE_COLOURS[core / 2],
+                "The core {core} shows {text}."
+            );
+        }
+    }
 }
 
 /// The grid `core charts` draws a line between two columns of cells, and it

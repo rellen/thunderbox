@@ -37,15 +37,23 @@ to = "now"
 kind = "sysinfo"
 history = "24h"
 
-# The chart colours each cell by its height: green, then yellow, then red.
-# The axis runs from 0 to 100, so the red part means a load near 100 percent.
+# The chart colours each cell by its height: magenta, then blue, then green,
+# then yellow, then red. The axis runs from 0 to 100, and each colour takes 20
+# percentage points of it. The red part therefore means a load of 80 percent or
+# more. The value gradient = true gives three colours, so the panel states its
+# five colours. ADR 0211 in docs/contributor/adr records the decision.
+#
+# A terminal of fewer than 31 rows gives the plot fewer than 5 rows. The plot
+# then keeps the last colours of the list, and it draws no magenta. A terminal of
+# 24 rows gives the plot 3 rows, which are green, yellow, and red from the bottom
+# to the top. ADR 0109 in docs/contributor/adr records that rule.
 [[panel]]
 title = "cpu"
 kind = "timeseries"
 unit = "percent"
 min = 0
 max = 100
-gradient = true
+gradient = { colors = ["magenta", "blue", "green", "yellow", "red"] }
 # The labels of the axis of time stand in the line of that axis, so the plot
 # takes the row below the line.
 time_labels = "in the line"
@@ -308,13 +316,15 @@ expr = "processes"
 # core, a small chart of its load and its load, and a small chart of its
 # temperature and its temperature. The two targets carry a name, and each part
 # reads the target that it names. The panel joins the two targets by the label
-# `core`. A part colours its chart and its number with a gradient. The load has
-# the range 0 to 100 percent, and the temperature has the range 40 to 100
-# degrees, so a red part means a core that is near its limit. A machine that
-# reports no temperature shows the symbol of a missing number. The field
-# `border` draws a line between two columns of cells, so a reader sees where
-# one core ends and the next core starts. The line stops after the last row of
-# cells.
+# `core`. A part colours its chart and its number with the five colours of the
+# panel cpu. The load has the range 0 to 100 percent, so each colour takes 20
+# percentage points. The temperature has the range 40 to 100 degrees, so each
+# colour takes 12 degrees. A red part therefore means a core that is near its
+# limit: a load of 80 percent or more, or a temperature of 88 degrees or more. A
+# machine that reports no temperature shows the symbol of a missing number. The
+# field `border` draws a line between two columns of cells, so a reader sees
+# where one core ends and the next core starts. The line stops after the last
+# row of cells.
 [[panel]]
 title = "core charts"
 kind = "grid"
@@ -337,7 +347,7 @@ kind = "chart"
 target = "load"
 min = 0.0
 max = 100.0
-gradient = true
+gradient = { colors = ["magenta", "blue", "green", "yellow", "red"] }
 flex = 3
 [[panel.part]]
 kind = "value"
@@ -346,13 +356,13 @@ unit = "percent"
 decimals = 0
 min = 0.0
 max = 100.0
-gradient = true
+gradient = { colors = ["magenta", "blue", "green", "yellow", "red"] }
 [[panel.part]]
 kind = "chart"
 target = "heat"
 min = 40.0
 max = 100.0
-gradient = true
+gradient = { colors = ["magenta", "blue", "green", "yellow", "red"] }
 flex = 1
 min_width = 0
 [[panel.part]]
@@ -361,4 +371,4 @@ target = "heat"
 unit = "celsius"
 min = 40.0
 max = 100.0
-gradient = true
+gradient = { colors = ["magenta", "blue", "green", "yellow", "red"] }

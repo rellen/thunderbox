@@ -1,0 +1,76 @@
+# The mutants of ADR 0211 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0211-five-colours.toml
+#
+# The tests of the built-in dashboard of floc stand in the crate thunderbox. The
+# budgets of the allocations stand in the crate thunderbox-dashboard, and the
+# tests of the default gradient stand in that crate and in thunderbox-widgets.
+# The command therefore runs the tests of those crates and of thunderbox-core.
+command = "cargo nextest run -p thunderbox -p thunderbox-core -p thunderbox-widgets -p thunderbox-dashboard"
+
+[[mutant]]
+rule = "the panel cpu states the five colours"
+file = "crates/thunderbox/src/floc.toml"
+find = "max = 100\ngradient = { colors = [\"magenta\", \"blue\", \"green\", \"yellow\", \"red\"] }\n"
+replace = "max = 100\ngradient = true\n"
+
+[[mutant]]
+rule = "the chart of the load of the panel core charts states the five colours"
+file = "crates/thunderbox/src/floc.toml"
+find = "kind = \"chart\"\ntarget = \"load\"\nmin = 0.0\nmax = 100.0\ngradient = { colors = [\"magenta\", \"blue\", \"green\", \"yellow\", \"red\"] }"
+replace = "kind = \"chart\"\ntarget = \"load\"\nmin = 0.0\nmax = 100.0\ngradient = true"
+
+[[mutant]]
+rule = "the value of the load of the panel core charts states the five colours"
+file = "crates/thunderbox/src/floc.toml"
+find = "decimals = 0\nmin = 0.0\nmax = 100.0\ngradient = { colors = [\"magenta\", \"blue\", \"green\", \"yellow\", \"red\"] }"
+replace = "decimals = 0\nmin = 0.0\nmax = 100.0\ngradient = true"
+
+[[mutant]]
+rule = "the chart of the temperature of the panel core charts states the five colours"
+file = "crates/thunderbox/src/floc.toml"
+find = "kind = \"chart\"\ntarget = \"heat\"\nmin = 40.0\nmax = 100.0\ngradient = { colors = [\"magenta\", \"blue\", \"green\", \"yellow\", \"red\"] }"
+replace = "kind = \"chart\"\ntarget = \"heat\"\nmin = 40.0\nmax = 100.0\ngradient = true"
+
+[[mutant]]
+rule = "the value of the temperature of the panel core charts states the five colours"
+file = "crates/thunderbox/src/floc.toml"
+find = "unit = \"celsius\"\nmin = 40.0\nmax = 100.0\ngradient = { colors = [\"magenta\", \"blue\", \"green\", \"yellow\", \"red\"] }"
+replace = "unit = \"celsius\"\nmin = 40.0\nmax = 100.0\ngradient = true"
+
+[[mutant]]
+rule = "the first colour is magenta, and not cyan"
+file = "crates/thunderbox/src/floc.toml"
+find = "max = 100\ngradient = { colors = [\"magenta\", \"blue\", \"green\", \"yellow\", \"red\"] }\n"
+replace = "max = 100\ngradient = { colors = [\"cyan\", \"blue\", \"green\", \"yellow\", \"red\"] }\n"
+
+[[mutant]]
+rule = "magenta is the first colour, and not the last colour"
+file = "crates/thunderbox/src/floc.toml"
+find = "max = 100\ngradient = { colors = [\"magenta\", \"blue\", \"green\", \"yellow\", \"red\"] }\n"
+replace = "max = 100\ngradient = { colors = [\"blue\", \"green\", \"yellow\", \"red\", \"magenta\"] }\n"
+
+[[mutant]]
+rule = "the panel cpu states no level, so each colour takes one fifth of the axis"
+file = "crates/thunderbox/src/floc.toml"
+find = "max = 100\ngradient = { colors = [\"magenta\", \"blue\", \"green\", \"yellow\", \"red\"] }\n"
+replace = "max = 100\ngradient = { colors = [\"magenta\", \"blue\", \"green\", \"yellow\", \"red\"], levels = [10, 50, 60, 90] }\n"
+
+[[mutant]]
+rule = "the panel cpu states no blend"
+file = "crates/thunderbox/src/floc.toml"
+find = "max = 100\ngradient = { colors = [\"magenta\", \"blue\", \"green\", \"yellow\", \"red\"] }\n"
+replace = "max = 100\ngradient = { colors = [\"magenta\", \"blue\", \"green\", \"yellow\", \"red\"], blend = true }\n"
+
+[[mutant]]
+rule = "the value true keeps three colours"
+file = "crates/thunderbox-core/src/gradient.rs"
+find = "    vec![\"green\".into(), \"yellow\".into(), \"red\".into()]\n"
+replace = "    [\"magenta\", \"blue\", \"green\", \"yellow\", \"red\"]\n        .map(String::from)\n        .to_vec()\n"
+
+[[mutant]]
+rule = "the list of the colours of an axis takes its whole room at once"
+file = "crates/thunderbox-core/src/gradient.rs"
+find = "Vec::with_capacity(self.colors.len());"
+replace = "Vec::new();"
