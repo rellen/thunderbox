@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0211](0211-floc-colours-the-processor-and-each-core-with-five-colours.md) replaces the rule for the gradient of the panel `cpu` of the built-in dashboard. |
 | Recorded | 2026-11-30 |
 | Source | new |
 | Code | `crates/thunderbox-core/src/gradient.rs`, `crates/thunderbox-core/src/dashboard.rs`, `crates/thunderbox-widgets/src/timeseries.rs`, `crates/thunderbox-dashboard/src/view.rs`, `crates/thunderbox/src/default.toml` |

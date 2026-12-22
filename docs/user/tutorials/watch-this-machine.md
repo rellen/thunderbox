@@ -86,9 +86,13 @@ The top row holds two panels:
 - The panel `cpu` draws the share of the processor that is in use, across every
   core. The chart shows the last 2 minutes. The program holds no value from
   before it started, so the line starts at the right edge and grows to the left.
-  The chart colours each cell by its height. The lowest third of the axis is
-  green, the middle third is yellow, and the highest third is red. The axis
-  runs from 0 to 100, so red means a share of about 67 percent or more. The
+  The chart colours each cell by its height. The axis runs from 0 to 100, and
+  each of five colours takes one fifth of it. The colours are magenta, blue,
+  green, yellow, and red, from the bottom to the top. Red therefore means
+  a share of 80 percent or more. A terminal of fewer than 31 rows gives the
+  chart fewer than five rows. The chart then leaves out the colours of the low
+  values. On a terminal of 24 rows it holds three rows, which are green, yellow,
+  and red from the bottom to the top. The
   panel states `time_labels = "in the line"`. The labels of the axis of time
   therefore stand in the line of that axis, and the plot takes the row below
   the line.
@@ -224,9 +228,21 @@ The chart of the load takes three quarters of the room of the two charts. The
 chart of the temperature takes the other quarter, and it leaves the cell first
 when the cell is narrow. Each chart shows the last 2 minutes across its width,
 as the panel `cpu` does. The program holds no value from before it started, so
-each chart starts at its right edge and grows to the left. Each chart takes a colour from a gradient, and so do the digits of each number. The unit of a number stays grey. The load runs from
-0 to 100 percent. The temperature runs from 40 to 100 degrees. A part is green
-at the low end of its range, yellow in the middle, and red at the high end.
+each chart starts at its right edge and grows to the left. Each character
+of a chart takes a colour from a gradient, and so do the digits of each number. The unit of a number stays grey. The gradient holds the five
+colours of the panel `cpu`, and each colour takes one fifth of the range:
+
+| colour | load | temperature |
+|---|---|---|
+| magenta | less than 20 percent | less than 52 degrees |
+| blue | 20 percent or more | 52 degrees or more |
+| green | 40 percent or more | 64 degrees or more |
+| yellow | 60 percent or more | 76 degrees or more |
+| red | 80 percent or more | 88 degrees or more |
+
+Each chart of this panel is one row high, and it can show every colour on a
+terminal of any height. The panel `processes` colours the share of a process by two limits of its own,
+so the same share can take another colour there.
 
 The panel takes the fewest columns that show every core. It adds a column only
 when the rows of the panel run out. A machine that has many cores can therefore
