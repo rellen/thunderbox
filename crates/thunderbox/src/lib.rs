@@ -15,6 +15,8 @@
 //! each one calls [`main`]. The library exports that function and [`Program`]
 //! alone, so the lints of the documentation read two items.
 
+#![forbid(unsafe_code)]
+
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::fmt;

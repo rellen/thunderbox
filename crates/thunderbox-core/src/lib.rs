@@ -11,6 +11,8 @@
 //! - [`variable`] holds the rule that puts a selected value into a query.
 //! - [`TimeGrid`] is a grid of time that does not move with a window.
 
+#![forbid(unsafe_code)]
+
 mod dashboard;
 mod error;
 mod frame;

@@ -42,6 +42,8 @@
 //! Use [`thunderbox_widgets`] alone when the program already holds its own data.
 //! That way needs no async runtime.
 
+#![forbid(unsafe_code)]
+
 mod full_screen;
 mod grid;
 mod kept;
