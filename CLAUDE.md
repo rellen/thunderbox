@@ -881,6 +881,13 @@ picture when the answer is not clear. Then compare that picture against the
 picture that `docs/media` already holds. Keep the old picture when the two show
 the same screen. Then write one sentence in the description that says so.
 
+A pin is a stored form of each cell of one frame, and the folder
+`crates/thunderbox-dashboard/tests/pin` holds two pins. A change that alters a pin
+is a sign that a person sees a different screen. Answer the question above again
+for such a change. A pin that stays the same proves nothing, because the pins do
+not hold every screen. `docs/contributor/guide.md` gives the steps to write a new
+pin, and ADR 0215 in `docs/contributor/adr` records the decision.
+
 ### Every scene that a change reaches
 
 The question above asks about one screen. A change often alters several screens.

@@ -1,0 +1,117 @@
+# The mutants of ADR 0215 in docs/contributor/adr. Each mutant takes one rule
+# out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0215-frame-pins.toml
+#
+# The first three mutants alter the screen, and no test caught them before the
+# pins. The other mutants change the test files of the pins. The command runs the
+# test file of the pins alone.
+command = "cargo nextest run -p thunderbox-dashboard --test frame_pins"
+
+[[mutant]]
+rule = "the name of each tile of a stat panel takes the style muted"
+file = "crates/thunderbox-widgets/src/stat.rs"
+find = "draw_centred(tile, tile.y, &series.name, self.theme.muted, buf);"
+replace = "draw_centred(tile, tile.y, &series.name, self.theme.text, buf);"
+
+[[mutant]]
+rule = "the scroll bar of a panel that is not selected takes the style border"
+file = "crates/thunderbox-widgets/src/sheet_panel.rs"
+find = "                self.theme.border\n"
+replace = "                self.theme.text\n"
+
+[[mutant]]
+rule = "the range row of a gauge takes the style muted"
+file = "crates/thunderbox-widgets/src/gauge.rs"
+find = "                Line::from(Span::styled(text, self.theme.muted)).render("
+replace = "                Line::from(Span::styled(text, self.theme.text)).render("
+
+[[mutant]]
+rule = "a pin holds the character of each cell"
+file = "crates/thunderbox-dashboard/tests/pin/mod.rs"
+find = "symbol: cell.symbol().to_string(),"
+replace = "symbol: \" \".to_string(),"
+
+[[mutant]]
+rule = "a pin holds the colour of the text"
+file = "crates/thunderbox-dashboard/tests/pin/mod.rs"
+find = "let mut name = color_name(cell.fg);"
+replace = "let mut name = color_name(Color::Reset);"
+
+[[mutant]]
+rule = "a pin holds the colour of the background"
+file = "crates/thunderbox-dashboard/tests/pin/mod.rs"
+find = "if cell.bg != Color::Reset {"
+replace = "if cell.bg != cell.bg {"
+
+[[mutant]]
+rule = "a pin holds the modifier"
+file = "crates/thunderbox-dashboard/tests/pin/mod.rs"
+find = "if cell.modifier.contains(modifier) {"
+replace = "if cell.modifier.contains(modifier) && text.is_empty() {"
+
+[[mutant]]
+rule = "the comparison reads the width and the height, and not the count of the cells"
+file = "crates/thunderbox-dashboard/tests/pin/mod.rs"
+find = "if (self.width, self.height) != (new.width, new.height) {"
+replace = "if self.cells.len() != new.cells.len() {"
+
+[[mutant]]
+rule = "a failure names the first cells that differ"
+file = "crates/thunderbox-dashboard/tests/pin/mod.rs"
+find = "const NAMED_CELLS: usize = 20;"
+replace = "const NAMED_CELLS: usize = 0;"
+
+[[mutant]]
+rule = "a text that the test does not write is not a pin"
+file = "crates/thunderbox-dashboard/tests/pin/mod.rs"
+find = "if pin.to_text()? == text {"
+replace = "if pin.to_text().is_ok() {"
+
+[[mutant]]
+rule = "a panel that shows no data fails the test before the comparison"
+file = "crates/thunderbox-dashboard/tests/frame_pins.rs"
+find = "check_data(self.name, dashboard, &snapshot, &buf)?;"
+replace = "let _ = check_data(self.name, dashboard, &snapshot, &buf);"
+
+[[mutant]]
+rule = "the check of the data reads the state of each panel"
+file = "crates/thunderbox-dashboard/tests/frames/mod.rs"
+find = "!matches!(state, PanelState::Ready(_))"
+replace = "!matches!(state, PanelState::Ready(_) | PanelState::Loading | PanelState::Error(_))"
+
+[[mutant]]
+rule = "the check of the data finds a panel with an empty result"
+file = "crates/thunderbox-dashboard/tests/frames/mod.rs"
+find = "if text.contains(NO_DATA) {"
+replace = "if text.contains(NO_DATA) && text.is_empty() {"
+
+[[mutant]]
+rule = "the check of the kinds names each kind that no frame holds"
+file = "crates/thunderbox-dashboard/tests/frames/mod.rs"
+find = ".filter(|kind| !found[place_of(*kind)])"
+replace = ".filter(|kind| !found[place_of(*kind)] && found.is_empty())"
+
+[[mutant]]
+rule = "the pinned frames hold a panel of each kind"
+file = "crates/thunderbox-dashboard/tests/frame_pins.rs"
+find = "dashboard: replace(EVERY_KIND, \"expr = \\\"sine\\\"\", \"expr = \\\"ramp\\\"\"),"
+replace = "dashboard: replace(OPTIONS, \"title = \\\"gradient\\\"\", \"title = \\\"a chart\\\"\"),"
+
+[[mutant]]
+rule = "no pinned frame reads the query sine"
+file = "crates/thunderbox-dashboard/tests/frame_pins.rs"
+find = "dashboard: replace(EVERY_KIND, \"expr = \\\"sine\\\"\", \"expr = \\\"ramp\\\"\"),"
+replace = "dashboard: EVERY_KIND.to_string(),"
+
+[[mutant]]
+rule = "a pinned frame holds a panel that a person selected"
+file = "crates/thunderbox-dashboard/tests/frame_pins.rs"
+find = "view.select(selected);"
+replace = "view.select(selected + dashboard.panels.len());"
+
+[[mutant]]
+rule = "a pinned frame draws the range row of a gauge"
+file = "crates/thunderbox-dashboard/tests/frame_pins.rs"
+find = "title = \"one meter\"\nkind = \"gauge\""
+replace = "title = \"one meter\"\nkind = \"gauge\"\nrange_row = false"

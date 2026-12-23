@@ -1,9 +1,14 @@
 //! The frames that the tests of a whole frame draw.
 //!
-//! A frame is one complete draw of the cells of the screen. The test file
-//! `allocations.rs` counts the allocations of a frame. The allocator that counts
-//! stays in that file, so a second test file can read this module without it.
-//! ADR 0176 in `docs/contributor/adr` records the count.
+//! A frame is one complete draw of the cells of the screen. Two test files read
+//! this module:
+//!
+//! - `allocations.rs` counts the allocations of a frame (ADR 0176);
+//! - `frame_pins.rs` compares each cell of a frame with a pin (ADR 0215).
+//!
+//! One copy of a dashboard keeps the two files in step. The allocator that
+//! counts stays in `allocations.rs`, so it reaches no other test program. The
+//! records are in `docs/contributor/adr`.
 
 use std::sync::Arc;
 
@@ -42,7 +47,7 @@ pub fn replace(text: &str, from: &str, to: &str) -> String {
 ///
 /// The row panel holds the panels below it, and it draws one line. Each other
 /// panel reads the data source testdata. A new panel here changes the budget of
-/// the counted frame.
+/// the counted frame, so a panel for a pin alone belongs to `frame_pins.rs`.
 pub const EVERY_KIND: &str = r#"
 title = "every kind"
 title_padding = "corners"
@@ -186,7 +191,7 @@ pub const KINDS: [PanelKind; 9] = [
 /// The match holds no arm for every other kind. A new kind of [`PanelKind`]
 /// therefore stops the build of each test that reads this module. Give the new kind the next place
 /// here, and add it to [`KINDS`]. Then add a panel of that kind to a counted
-/// frame.
+/// frame and to a pinned frame.
 pub const fn place_of(kind: PanelKind) -> usize {
     match kind {
         PanelKind::TimeSeries => 0,
