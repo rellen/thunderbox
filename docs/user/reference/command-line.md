@@ -32,6 +32,10 @@ row panel reads no query, so its title is the type alone:
 
 ![thunderbox with no file draws ten panels of nine types over the data source testdata. Each panel title names the type of the panel and its query. The key Tab moves the cyan border from panel to panel. The key Enter on the row panel hides the top panel and the grid panel, and the key Enter shows them again. The status row ends with the hints enter fold and z full screen. It adds the hint ,.i sort while the cyan border stands on the table panel or the top panel.](../../media/built_in.gif)
 
+No key, option, or variable of the programs sends a signal to another process,
+ends it, or changes its priority.
+[ADR 0214](../../contributor/adr/0214-a-test-fails-when-code-of-the-project-acts-on-another-process.md) records the rule.
+
 Both programs use the same folder of the store file and the same variables.
 [ADR 0203](../../contributor/adr/0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md) records the decision.
 

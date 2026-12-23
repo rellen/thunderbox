@@ -27,6 +27,10 @@ temperature of each core. The picture above draws the same panels over the data
 source testdata. No picture of this project shows data of the machine that
 records it.
 
+The code of floc sends no signal to another process, it does not end one, and it
+does not change its priority. It starts no program except `id`, which gives the
+name of a user.
+
 ```
 cargo run -p thunderbox
 ```

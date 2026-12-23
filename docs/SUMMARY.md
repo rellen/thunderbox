@@ -302,6 +302,7 @@
   - [ADR 0210: A stacked chart draws with braille in place of a line marker](contributor/adr/0210-a-stacked-chart-draws-with-braille-in-place-of-a-line-marker.md)
   - [ADR 0211: floc colours the processor and each core with five colours](contributor/adr/0211-floc-colours-the-processor-and-each-core-with-five-colours.md)
   - [ADR 0212: A small chart draws a bar for each number](contributor/adr/0212-a-small-chart-draws-a-bar-for-each-number.md)
+  - [ADR 0214: A test fails when code of the project acts on another process](contributor/adr/0214-a-test-fails-when-code-of-the-project-acts-on-another-process.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)
