@@ -125,8 +125,9 @@ of the program, and nobody could compare the new cost with a record.
   parent reads an error, it waits one second for the child. It then returns an
   error that names the program and the exit code of the child. A child that
   does not end in that second gets the signal `SIGKILL`, and the error states
-  that fault. `scripts/record-demo.py` does not change, and issue #189 stays
-  open.
+  that fault. The parent closes the terminal after that wait, because the close
+  sends the signal `SIGHUP` to a child that still runs. `scripts/record-demo.py`
+  does not change, and issue #189 stays open.
 - **The dialog of ADR 0156.** The key `q` opens the dialog, and the key `y`
   stops the program. The dialog draws frames after the stated time. The tool
   counts the frames inside the stated time, and it also writes the frames of
@@ -260,9 +261,15 @@ then returned 1:
 | the median takes the lower middle value | the median of an even count of runs |
 | the child does not call `os._exit(127)`, the fault of issue #189 | the program that cannot start |
 | the parent ignores the error of the child | the program that cannot start |
+| the parent closes the terminal before it waits for the child | the slow end of a failed start |
 | a stop before the end of the stated time is no error | the program that stops early |
 | an exit code that is not 0 is no error | the exit code that is not 0 |
 | the processor time comes from `getrusage(RUSAGE_CHILDREN)` | the processor time of each program alone |
+
+The row of the terminal records a fault that a later change repaired. The first
+form of the script closed the terminal before the wait. On macOS, 8 of 1,345
+failed starts then gave the code -1, which is the signal `SIGHUP`, in place of
+127. With the wait first, 0 of 1,169 starts did so.
 
 Each change below then ran `cargo test --no-fail-fast -p xtask`. No other
 crate depends on `xtask`.
