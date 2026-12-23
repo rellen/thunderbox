@@ -1,0 +1,345 @@
+# The mutants of ADR 0214 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0214-no-act-on-a-process.toml
+#
+# The check is a test of the crate xtask that reads the text of each other
+# crate. The command therefore builds the crate xtask alone. No command compiles
+# or runs a mutant that ends a process or starts a program.
+command = "cargo nextest run -p xtask"
+
+[[mutant]]
+rule = "no code ends a process through the crate sysinfo"
+file = "crates/thunderbox-source-sysinfo/src/usage.rs"
+find = "use sysinfo::System;\n"
+replace = "use sysinfo::System;\nfn mutant(process: &sysinfo::Process) -> bool {\n    process.kill()\n}\n"
+
+[[mutant]]
+rule = "no code sends a signal through the crate rustix"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "use rustix::fs::{FlockOperation, flock};\n"
+replace = "use rustix::fs::{FlockOperation, flock};\nfn mutant(pid: rustix::process::Pid) {\n    let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);\n}\n"
+
+[[mutant]]
+rule = "no code that only macOS compiles sends a signal"
+file = "crates/thunderbox-source-sysinfo/src/macos_procs.rs"
+find = "use std::mem::size_of;\n"
+replace = "use std::mem::size_of;\nfn mutant(pid: c_int) {\n    unsafe { libc::kill(pid, libc::SIGTERM) };\n}\n"
+
+[[mutant]]
+rule = "no key starts a program"
+file = "crates/thunderbox/src/lib.rs"
+find = "        KeyCode::Char('r') => {\n            dash.refresh();"
+replace = "        KeyCode::Char('r') => {\n            let _ = std::process::Command::new(\"true\").status();\n            dash.refresh();"
+
+[[mutant]]
+rule = "the file of lookup_user starts no second program"
+file = "crates/thunderbox-source-sysinfo/src/process.rs"
+find = "#[cfg(not(unix))]\nfn lookup_user(_uid: u32) -> Option<String> {\n"
+replace = "#[cfg(not(unix))]\nfn lookup_user(_uid: u32) -> Option<String> {\n    let _ = Command::new(\"true\").status();\n"
+
+[[mutant]]
+rule = "lookup_user starts the program id alone"
+file = "crates/thunderbox-source-sysinfo/src/process.rs"
+find = "Command::new(\"id\")"
+replace = "Command::new(\"true\")"
+
+[[mutant]]
+rule = "the crate root crates/thunderbox-core/src/lib.rs forbids unsafe code"
+file = "crates/thunderbox-core/src/lib.rs"
+find = "#![forbid(unsafe_code)]\n"
+replace = ""
+
+[[mutant]]
+rule = "the crate root crates/thunderbox-dashboard/src/lib.rs forbids unsafe code"
+file = "crates/thunderbox-dashboard/src/lib.rs"
+find = "#![forbid(unsafe_code)]\n"
+replace = ""
+
+[[mutant]]
+rule = "the crate root crates/thunderbox-source-prometheus/src/lib.rs forbids unsafe code"
+file = "crates/thunderbox-source-prometheus/src/lib.rs"
+find = "#![forbid(unsafe_code)]\n"
+replace = ""
+
+[[mutant]]
+rule = "the crate root crates/thunderbox-widgets/src/lib.rs forbids unsafe code"
+file = "crates/thunderbox-widgets/src/lib.rs"
+find = "#![forbid(unsafe_code)]\n"
+replace = ""
+
+[[mutant]]
+rule = "the crate root crates/thunderbox/src/lib.rs forbids unsafe code"
+file = "crates/thunderbox/src/lib.rs"
+find = "#![forbid(unsafe_code)]\n"
+replace = ""
+
+[[mutant]]
+rule = "the crate root crates/thunderbox/src/main.rs forbids unsafe code"
+file = "crates/thunderbox/src/main.rs"
+find = "#![forbid(unsafe_code)]\n"
+replace = ""
+
+[[mutant]]
+rule = "the crate root crates/thunderbox/src/bin/floc.rs forbids unsafe code"
+file = "crates/thunderbox/src/bin/floc.rs"
+find = "#![forbid(unsafe_code)]\n"
+replace = ""
+
+[[mutant]]
+rule = "the crate root crates/xtask/src/main.rs forbids unsafe code"
+file = "crates/xtask/src/main.rs"
+find = "#![forbid(unsafe_code)]\n"
+replace = ""
+
+[[mutant]]
+rule = "the crate root crates/thunderbox-source/src/lib.rs forbids unsafe code outside its tests"
+file = "crates/thunderbox-source/src/lib.rs"
+find = "#![cfg_attr(not(test), forbid(unsafe_code))]\n"
+replace = ""
+
+[[mutant]]
+rule = "the crate root crates/thunderbox-source-testdata/src/lib.rs forbids unsafe code outside its tests"
+file = "crates/thunderbox-source-testdata/src/lib.rs"
+find = "#![cfg_attr(not(test), forbid(unsafe_code))]\n"
+replace = ""
+
+[[mutant]]
+rule = "each crate of the workspace is in the directory crates"
+file = "Cargo.toml"
+find = "members = [\"crates/*\"]"
+replace = "members = [\"crates/*\", \"crates/xtask\"]"
+
+[[mutant]]
+rule = "each name that holds kill gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "(small.contains(\"kill\") && !small.contains(\"skill\"))"
+replace = "false"
+
+[[mutant]]
+rule = "the word skill is not a name that acts on a process"
+file = "crates/xtask/src/processes.rs"
+find = " && !small.contains(\"skill\")"
+replace = ""
+
+[[mutant]]
+rule = "each name that starts with setpriority gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "|| small.starts_with(\"setpriority\")"
+replace = ""
+
+[[mutant]]
+rule = "each name of the list ACTS gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "|| ACTS.contains(&word)"
+replace = ""
+
+[[mutant]]
+rule = "each name of the list STARTS gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "starts_count && STARTS.contains(&word)"
+replace = "false"
+
+[[mutant]]
+rule = "a path that holds process and Command gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "pair(\"process\", \"Command\") || "
+replace = ""
+
+[[mutant]]
+rule = "a path that holds process and CommandExt gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "pair(\"process\", \"CommandExt\") || "
+replace = ""
+
+[[mutant]]
+rule = "a path that holds Command and new gives a report"
+file = "crates/xtask/src/processes.rs"
+find = " || pair(\"Command\", \"new\")"
+replace = ""
+
+[[mutant]]
+rule = "another name for the crate std gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "whole_crate_renamed\n                || module"
+replace = "false\n                || module"
+
+[[mutant]]
+rule = "an item of std::process that is not in the list HARMLESS gives a report"
+file = "crates/xtask/src/processes.rs"
+find = ".is_some_and(|i| !words.get(i + 1)"
+replace = ".is_some_and(|i| false && !words.get(i + 1)"
+
+[[mutant]]
+rule = "a harmless item of std::process gives no report"
+file = "crates/xtask/src/processes.rs"
+find = ".is_some_and(|next| HARMLESS.contains(next))"
+replace = ".is_some_and(|_| false)"
+
+[[mutant]]
+rule = "a function of libc that starts a program gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "C_STARTS.contains(next) || *next == \"*\""
+replace = "*next == \"*\""
+
+[[mutant]]
+rule = "an import of each name of libc gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "C_STARTS.contains(next) || *next == \"*\""
+replace = "C_STARTS.contains(next)"
+
+[[mutant]]
+rule = "another name for the crate libc gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "|| whole_crate_renamed"
+replace = ""
+
+[[mutant]]
+rule = "an import of each name of a module process gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "\"process\" => words.get(1) == Some(&\"*\"),"
+replace = ""
+
+[[mutant]]
+rule = "an extern block that declares a start gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "starts_count && two[0].word() == \"fn\""
+replace = "false && two[0].word() == \"fn\""
+
+[[mutant]]
+rule = "the macro include gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "word == \"include\" && next_is('!')"
+replace = "false"
+
+[[mutant]]
+rule = "an attribute path that leaves the directory gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "path.contains(\"..\")"
+replace = "false"
+
+[[mutant]]
+rule = "an attribute path from the root gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "path.starts_with('/')"
+replace = "false"
+
+[[mutant]]
+rule = "an attribute path to a file that is not Rust gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "!path.ends_with(\".rs\")"
+replace = "false"
+
+[[mutant]]
+rule = "the crate xtask can start a program"
+file = "crates/xtask/src/processes.rs"
+find = "let starts_count = !file.starts_with(XTASK);"
+replace = "let starts_count = true;"
+
+[[mutant]]
+rule = "each other use of the word Command in the file of lookup_user gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "if permitted != Some(i) {"
+replace = "if false {"
+
+[[mutant]]
+rule = "an import that another module can read gets no permission"
+file = "crates/xtask/src/processes.rs"
+find = "name.place == Place::Import && words"
+replace = "words"
+
+[[mutant]]
+rule = "a permission that no code uses gives a report"
+file = "crates/xtask/src/processes.rs"
+find = "if file == START_FILE && permitted.is_none() {"
+replace = "if false {"
+
+[[mutant]]
+rule = "the permission names one program"
+file = "crates/xtask/src/processes.rs"
+find = ".is_some_and(|t| t.part == Part::Text(START_PROGRAM.to_string()))"
+replace = ".is_some_and(|t| matches!(t.part, Part::Text(_)))"
+
+[[mutant]]
+rule = "the permission names one function"
+file = "crates/xtask/src/processes.rs"
+find = ".is_some_and(|t| t.word() == START_FUNCTION)"
+replace = ".is_some()"
+
+[[mutant]]
+rule = "the check reads no item below the attribute of a test"
+file = "crates/xtask/src/processes.rs"
+find = "if !stands_at(tokens, i, attribute) {"
+replace = "if true {"
+
+[[mutant]]
+rule = "a comma ends the item of a test"
+file = "crates/xtask/src/processes.rs"
+find = "Part::Mark(';' | ',') => {"
+replace = "Part::Mark(';') => {"
+
+[[mutant]]
+rule = "the end of the block around a test ends the item"
+file = "crates/xtask/src/processes.rs"
+find = "Part::Mark(')' | ']' | '}') => break,\n                Part::Mark(';'"
+replace = "Part::Mark(')' | ']') => break,\n                Part::Mark(';'"
+
+[[mutant]]
+rule = "a comment inside a comment does not end the outer comment"
+file = "crates/xtask/src/processes.rs"
+find = "('/', '*') => (depth, i) = (depth + 1, i + 2),"
+replace = "('/', '*') => (depth, i) = (1, i + 2),"
+
+[[mutant]]
+rule = "a character of a string after a backslash does not end the string"
+file = "crates/xtask/src/processes.rs"
+find = "i += if chars[i] == '\\\\' { 2 } else { 1 };"
+replace = "i += 1;"
+
+[[mutant]]
+rule = "a comment with no end is an error"
+file = "crates/xtask/src/processes.rs"
+find = "return Err(format!(\"line {line}: The comment has no end.\"));"
+replace = "break;"
+
+[[mutant]]
+rule = "a bracket with no partner is an error"
+file = "crates/xtask/src/processes.rs"
+find = "return Err(format!(\"line {line}: The bracket `{c}` has no partner.\"));"
+replace = ""
+
+[[mutant]]
+rule = "the check must find each file that it must read"
+file = "crates/xtask/src/processes.rs"
+find = "if !files.iter().any(|(path, _)| path == file) {"
+replace = "if false {"
+
+[[mutant]]
+rule = "a crate root that the list does not name forbids unsafe code"
+file = "crates/xtask/src/processes.rs"
+find = ".then_some(FORBID)"
+replace = ".then_some(FORBID).filter(|_| false)"
+
+[[mutant]]
+rule = "the attribute must stand outside each block"
+file = "crates/xtask/src/processes.rs"
+find = "i = if tokens_of_file[i].is('{') {"
+replace = "i = if false {"
+
+[[mutant]]
+rule = "a symbolic link is an error"
+file = "crates/xtask/src/processes.rs"
+find = "if kind.is_symlink() {"
+replace = "if false {"
+
+[[mutant]]
+rule = "the check reads no test directory of a crate"
+file = "crates/xtask/src/processes.rs"
+find = "Some(\"tests\" | \"benches\" | \"target\")"
+replace = "Some(\"benches\" | \"target\")"
+
+[[mutant]]
+rule = "the check reads a directory tests below src"
+file = "crates/xtask/src/processes.rs"
+find = "let inside = relative.splitn(3, '/').nth(2);"
+replace = "let inside = relative.rsplit('/').next();"

@@ -255,3 +255,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0210](0210-a-stacked-chart-draws-with-braille-in-place-of-a-line-marker.md) | A stacked chart draws with braille in place of a line marker | Accepted | A decision of the owner of the project, on 2026-12-22. |
 | [0211](0211-floc-colours-the-processor-and-each-core-with-five-colours.md) | floc colours the processor and each core with five colours | Accepted | A request of the owner of the project, on 2026-12-22. Each other rule of ADR 0102 holds. |
 | [0212](0212-a-small-chart-draws-a-bar-for-each-number.md) | A small chart draws a bar for each number | Accepted | A decision of the owner of the project, on 2026-12-22. |
+| [0214](0214-a-test-fails-when-code-of-the-project-acts-on-another-process.md) | A test fails when code of the project acts on another process | Accepted | A request of the owner of the project, on 2026-12-23. |

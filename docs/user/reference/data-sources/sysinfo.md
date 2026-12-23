@@ -912,6 +912,9 @@ The query `processes` reads no store. Its answer holds one frame, named
   hold. It starts the program `id` for this, one time for each number, and it
   keeps the answer. A process whose user has no name at all shows the number of
   the user, for example `241`.
+- The data source only reads the processes. It sends no signal to a process, it
+  does not end one, and it does not change its priority. The program `id` is the
+  one program that the data source starts.
 - On macOS, the data source reads the list of the processes from the kernel
   with its own code. The list gives the number of the effective user of each
   process, also of a process of another user. The column `user` therefore shows a name for each

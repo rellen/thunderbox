@@ -14,6 +14,8 @@ mod crates;
 mod end_of_frame;
 mod links;
 mod markers;
+#[cfg(test)]
+mod processes;
 mod site;
 mod summary;
 

@@ -742,6 +742,55 @@ exist, and the test then read the file of the machine. Run the program of a
 test directly to see the fault. The test
 `the_error_of_the_client_names_its_cause` starts such a program.
 
+### 4.5 The rule that no code acts on another process
+
+thunderbox and floc read a machine, and they never act on its processes. The
+code of the project obeys these rules:
+
+1. The code sends no signal to another process. It does not end another
+   process, and it does not change the priority of another process.
+2. No key, event of the mouse, option, variable, or field of a dashboard file
+   does so.
+3. The code that a person installs starts no program. The one exception is the
+   program `id`, which the function `lookup_user` of the data source sysinfo
+   starts.
+4. Each crate root that needs no `unsafe` code holds the line
+   `#![forbid(unsafe_code)]`. A crate root is the first file of a library or of
+   a program. A root whose tests alone need `unsafe` code holds the line
+   `#![cfg_attr(not(test), forbid(unsafe_code))]`. The rule does not cover an
+   example or a file of the directory `tests`.
+
+The test `no_code_of_the_repository_acts_on_another_process` in
+`crates/xtask/src/processes.rs` holds the rules. It reads the text of each
+Rust file of each crate, so it also reads the code of another operating system.
+Its failure names the file, the line, and the rule. It is a part of
+`cargo nextest run --workspace`, so the checks of section 4 stay fourteen. ADR
+0214 in `docs/contributor/adr` records the decision.
+
+The test does not read these three kinds of code:
+
+- an item below the attribute `#[cfg(test)]`;
+- a file of the directory `tests` or `benches` of a crate;
+- the code of a dependency.
+
+A test of the first two kinds can start a program and end it. End only a
+process that the same test started. The rule about a start of a program does not
+cover the crate `xtask`, because no person installs that crate.
+
+Follow these steps before the code starts another program:
+
+1. Ask the owner of the project for the decision.
+2. Write a new record, which names the program and the function that starts it.
+3. Change the permission in `processes.rs`. The constants `START_FILE`,
+   `START_FUNCTION`, and `START_PROGRAM` hold it.
+4. Change the sentence about the program `id` in
+   `docs/user/reference/data-sources/sysinfo.md`.
+
+A new crate root that needs `unsafe` code takes a row in the constant `ROOTS` of
+the same file. A new module with `unsafe` code in the data source sysinfo needs
+no change there. Read each function of the system that a new dependency calls
+for the code, because the test does not read it.
+
 ---
 
 ## 5. The title of a pull request
