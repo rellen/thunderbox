@@ -224,10 +224,14 @@ def start(program, args, cols, rows):
     message = os.read(report, 4096)
     os.close(report)
     if message:
+        # The child stops before this process closes the terminal. The close of
+        # a terminal sends the signal SIGHUP to a child that still runs, and
+        # the child then stops with that signal in place of the code 127.
+        end = end_of_child(pid)
         os.close(master)
         raise MeasureError(
             f"The program {program} did not start. The error is "
-            f"{message.decode(errors='replace')}. {end_of_child(pid)}"
+            f"{message.decode(errors='replace')}. {end}"
         )
     return pid, master, began
 
@@ -746,6 +750,28 @@ def selftest():
             "did not start" in str(error) and "code 127" in str(error),
             f"The error is {error}.",
         )
+
+    # The child of a failed start gives its own code, also when it stops slowly.
+    # The child gets this slow `_exit` from the fork, and this process calls no
+    # `_exit`.
+    real_exit = os._exit
+
+    def slow_exit(code):
+        time.sleep(0.2)
+        real_exit(code)
+
+    os._exit = slow_exit
+    try:
+        measure(missing, [], 80, 24, 0.5, [b"q"])
+        check("a slow end of a failed start gives the code 127", False, "The run returned a result.")
+    except MeasureError as error:
+        check(
+            "a slow end of a failed start gives the code 127",
+            "code 127" in str(error),
+            f"The error is {error}.",
+        )
+    finally:
+        os._exit = real_exit
 
     # A program that stops before the end of the stated time gives an error.
     try:
