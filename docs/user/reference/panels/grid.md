@@ -99,6 +99,7 @@ The program rejects a key that the kind of the part does not read.
 
 - The key `text` is a pattern. A name between two pairs of brace brackets reads
   a label of the series. The pattern `C{{core}}` gives `C0` for the core 0. The
+  pattern `{{core_type}}{{core}}` gives `P0` for a performance core. The
   page [Legend patterns](../legend-patterns.md) states the rule.
 - The pattern reads the labels of the first series of the cell, in the first
   target that a part names. A pattern that finds no label gives the value of the

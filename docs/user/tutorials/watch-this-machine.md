@@ -214,11 +214,17 @@ The panel `core charts` is the fourth row. It stands under the other panels, and
 it holds the whole width of the screen. It draws one cell for each core. Each cell holds five
 parts, from the left to the right:
 
-1. the name of the core, such as `C0`;
+1. the name of the core, such as `P0`, `E1`, or `C2`;
 2. a small chart of the load of the core, which is one row high;
 3. the load, as a whole percent;
 4. a small chart of the temperature of the core;
 5. the temperature, as a whole number of degrees Celsius, such as `49°C`.
+
+The letter of the name states the type of the core. `P` stands for a performance
+core, which is fast. `E` stands for an efficiency core, which uses little power. `C`
+stands for a core whose type the system does not give. The section
+[The type of a core](../reference/data-sources/sysinfo.md#the-type-of-a-core)
+names the systems that give the type.
 
 The temperature appears at the second refresh. The data source reads the
 sensors only after a panel asks for a temperature, and the first answer comes

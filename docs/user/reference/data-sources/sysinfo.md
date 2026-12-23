@@ -116,13 +116,13 @@ ignores the spaces around the name.
 | query | what it reports | unit | range | label |
 |---|---|---|---|---|
 | `cpu` | The share of the processor in use, across every core. | `percent` | 0 to 100 | none |
-| `cpu.cores` | The share of each core in use. The data source returns one series for each core that the machine reports. | `percent` | 0 to 100 | `core` |
+| `cpu.cores` | The share of each core in use. The data source returns one series for each core that the machine reports. | `percent` | 0 to 100 | `core` and `core_type` |
 | `cpu.user` | The share of the processor in user code, in percent of the whole machine. The section "The user share and the system share" below states the rule. | `percent` | 0 to 100 | none |
 | `cpu.system` | The share of the processor in system code, in percent of the whole machine. | `percent` | 0 to 100 | none |
 | `load.1m` | The load average of the machine for 1 minute. Linux and macOS. The section "The load average" below states the rule. | none | 0 and more | none |
 | `load.5m` | The load average of the machine for 5 minutes. Linux and macOS. | none | 0 and more | none |
 | `load.15m` | The load average of the machine for 15 minutes. Linux and macOS. | none | 0 and more | none |
-| `temperature.cores` | The temperature of each core. The section "The temperature of a core" below states the rule. The data source returns one series for each core that `cpu.cores` returns. | `celsius` | 0 to 100 | `core` |
+| `temperature.cores` | The temperature of each core. The section "The temperature of a core" below states the rule. The data source returns one series for each core that `cpu.cores` returns. | `celsius` | 0 to 100 | `core` and `core_type` |
 | `memory` | The share of the memory in use. | `percent` | 0 to 100 | none |
 | `memory.bytes` | The memory in use. The section "The layers of the memory" below states the rule. | `bytes` | 0 to the total memory | none |
 | `memory.cache` | The memory that holds data of files and that the system can take back. | `bytes` | 0 to the total memory | none |
@@ -167,6 +167,9 @@ frame:
 - The signal `temperature.cores` names each column and each label in the same
   way. A target of `temperature.cores` and a target of `cpu.cores` therefore
   hold the same values of the label `core`.
+- Each column of `cpu.cores` and of `temperature.cores` also carries the label
+  `core_type`. It holds the letter of the type of the core. The section
+  [The type of a core](#the-type-of-a-core) states the letters.
 - The signals `network.rx.interfaces` and `network.tx.interfaces` name each
   column after its interface, such as `eth0`. Each such column carries the
   label `interface`, and the label holds the same name. The section "The
@@ -475,6 +478,40 @@ seconds. The reason is cost. A read at each sample of a collection of 1 second
 would spend 6 percent of one core. On the Mac above, a sample took 61 ms with a
 read, and less than 1 ms without one. The mean of 10 samples, one each second,
 fell from 68 ms to between 14 ms and 22 ms.
+
+## The type of a core
+
+Some processors hold two types of cores. A performance core is fast, and an
+efficiency core uses little power. The label `core_type` holds one letter:
+
+| letter | the type of the core |
+|---|---|
+| `P` | A performance core. |
+| `E` | An efficiency core. A low-power efficiency core has this letter too. |
+| `C` | The system does not give the type. |
+
+The pattern `{{core_type}}{{core}}` gives each core a name such as `P0`, `E1`, or
+`C2`. The panel `core charts` of floc uses that pattern.
+
+The data source reads the types one time, when it starts. The store file does not
+hold them. A read that fails gives each core the letter `C`, and it gives no
+error. These systems give the types:
+
+| system | where the type comes from |
+|---|---|
+| macOS with Apple Silicon | The property `cluster-type` of each core in the device tree. |
+| Linux with a hybrid processor of Intel | The files `cpu_core/cpus`, `cpu_atom/cpus`, and `cpu_lowpower/cpus` in the folder `/sys/bus/event_source/devices`. |
+| each other system | It gives no type, so each core has the letter `C`. An Intel Mac, an ARM processor on Linux, and an AMD processor are examples. |
+
+The data source never guesses a type. When the lists of Linux do not name exactly
+the cores of the machine, each core has the letter `C`. A container can cause that
+result.
+
+Only one machine measured the rule: a Mac with an M1 Max processor. No Linux
+machine measured it. The rule of Linux comes from the documents and the source
+code of the kernel.
+[ADR 0213](../../../contributor/adr/0213-the-data-source-sysinfo-gives-each-core-the-letter-of-its-type-and-floc-shows-it.md)
+states the reason for each rule.
 
 ## Collector
 

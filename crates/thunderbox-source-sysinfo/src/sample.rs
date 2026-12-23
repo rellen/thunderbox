@@ -7,6 +7,7 @@ use sysinfo::Networks;
 use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 use thunderbox_core::{Error, Result, Timestamp, group};
 
+use crate::core_types::{self, CoreType};
 use crate::cpu_times::{CpuTimes, cpu_shares};
 use crate::history::History;
 use crate::kernel::{self, KernelNumbers, SwapCounters, swap_rate};
@@ -26,6 +27,15 @@ use crate::vm_counts::VmCounts;
 /// stream of instructions that it can run. A machine that runs two streams on
 /// one piece of hardware therefore reports two entries for that piece.
 pub const CORE_LABEL: &str = "core";
+
+/// The name of the label that holds the type of a core.
+///
+/// The signals `cpu.cores` and `temperature.cores` give this label to each
+/// series, beside [`CORE_LABEL`]. The value is one letter: `P` for a
+/// performance core, `E` for an efficiency core, and `C` for a core with no
+/// known type. The value always holds one letter, so a text that a panel builds
+/// from it keeps its width. ADR 0213 in `docs/contributor/adr` records the rule.
+pub const CORE_TYPE_LABEL: &str = "core_type";
 
 /// The first part of the name that the store gives to one core.
 const CORE_PREFIX: &str = "cpu.core.";
@@ -226,11 +236,25 @@ impl Signal {
     ///
     /// The value of the label [`CORE_LABEL`] is the position of the core in the
     /// list that the machine reported. The value of the label
-    /// [`INTERFACE_LABEL`] is the name of the interface.
-    pub fn series_labels(self, series: &str) -> Vec<(&'static str, String)> {
+    /// [`CORE_TYPE_LABEL`] is the letter of the type of the core. The value of
+    /// the label [`INTERFACE_LABEL`] is the name of the interface.
+    ///
+    /// `types` holds the type of each core, in the order of the positions. A
+    /// core outside that list has no known type. An older store file can hold
+    /// such a core.
+    pub fn series_labels(
+        self,
+        series: &str,
+        types: &[Option<CoreType>],
+    ) -> Vec<(&'static str, String)> {
         match self {
             Self::CpuCores | Self::TemperatureCores => {
-                vec![(CORE_LABEL, self.field_name(series))]
+                let position = core_position(series, self.key()) as usize;
+                let core = types.get(position).copied().flatten();
+                vec![
+                    (CORE_LABEL, self.field_name(series)),
+                    (CORE_TYPE_LABEL, core_types::letter(core).to_string()),
+                ]
             }
             Self::NetworkRxInterfaces | Self::NetworkTxInterfaces => {
                 vec![(INTERFACE_LABEL, self.field_name(series))]
@@ -721,6 +745,21 @@ impl Sampler {
         self.totals
     }
 
+    /// Returns the number that the kernel gives to each core, in the order of
+    /// the crate `sysinfo`. The entry is `None` when the name of the core holds
+    /// no number.
+    ///
+    /// Linux names a core `cpu3`, and the number of a core differs from its
+    /// position when an earlier core is off. On macOS the crate counts the
+    /// names from 1, so no caller reads this number there.
+    pub fn core_numbers(&self) -> Vec<Option<u32>> {
+        self.system
+            .cpus()
+            .iter()
+            .map(|cpu| logical_number(cpu.name()))
+            .collect()
+    }
+
     /// Reads the ticks of the processor, or the ticks that a test stated.
     fn read_cpu_times(&self) -> Option<CpuTimes> {
         #[cfg(test)]
@@ -1051,11 +1090,14 @@ mod tests {
 
     #[test]
     fn each_series_of_the_temperature_signal_carries_the_position_of_its_core() {
-        let labels = Signal::TemperatureCores.series_labels("temperature.core.7");
+        let labels = Signal::TemperatureCores.series_labels("temperature.core.7", &[]);
         assert_eq!(
             labels,
-            vec![(CORE_LABEL, "7".to_string())],
-            "The label must have the same values as the label of cpu.cores."
+            vec![
+                (CORE_LABEL, "7".to_string()),
+                (CORE_TYPE_LABEL, "C".to_string())
+            ],
+            "The labels must have the same values as the labels of cpu.cores."
         );
         assert_eq!(Signal::TemperatureCores.unit(), Some("celsius"));
     }
@@ -1126,12 +1168,47 @@ mod tests {
 
     #[test]
     fn each_series_of_the_cores_signal_carries_the_position_of_its_core() {
-        let labels = Signal::CpuCores.series_labels("cpu.core.7");
+        let labels = Signal::CpuCores.series_labels("cpu.core.7", &[]);
         assert_eq!(
             labels,
-            vec![(CORE_LABEL, "7".to_string())],
-            "The label must separate one core from another."
+            vec![
+                (CORE_LABEL, "7".to_string()),
+                (CORE_TYPE_LABEL, "C".to_string())
+            ],
+            "The label core must separate one core from another."
         );
+    }
+
+    /// The store orders the names by the text, so the type must follow the
+    /// number of the core and not the place of the name.
+    #[test]
+    fn each_core_carries_the_letter_of_its_own_type() {
+        let mut types = vec![Some(CoreType::Performance); 11];
+        types[2] = Some(CoreType::Efficiency);
+        types[3] = None;
+        for (signal, prefix) in [
+            (Signal::CpuCores, CORE_PREFIX),
+            (Signal::TemperatureCores, TEMPERATURE_PREFIX),
+        ] {
+            // The core 11 stands outside the list, as a core of an older store
+            // file can.
+            for (core, letter) in [(1, "P"), (2, "E"), (3, "C"), (10, "P"), (11, "C")] {
+                let labels = signal.series_labels(&format!("{prefix}{core}"), &types);
+                assert_eq!(
+                    labels,
+                    vec![
+                        (CORE_LABEL, core.to_string()),
+                        (CORE_TYPE_LABEL, letter.to_string())
+                    ]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_sampler_gives_one_number_for_each_core() {
+        let sampler = Sampler::new();
+        assert_eq!(sampler.core_numbers().len(), sampler.system.cpus().len());
     }
 
     #[test]
@@ -1151,7 +1228,7 @@ mod tests {
             Signal::NetworkTx,
         ] {
             assert!(
-                signal.series_labels("anything").is_empty(),
+                signal.series_labels("anything", &[]).is_empty(),
                 "A label must separate two series. This signal returns one. {signal:?}"
             );
         }
@@ -1406,7 +1483,7 @@ mod tests {
             assert_eq!(signal.min(), Some(0.0));
             assert_eq!(signal.declared_max(totals), Some(1000.0), "{signal:?}");
             assert_eq!(signal.declared_max(Totals::default()), None);
-            assert!(signal.series_labels("x").is_empty());
+            assert!(signal.series_labels("x", &[]).is_empty());
         }
         for name in ["memory.apps", "memory.wired", "memory.compressed"] {
             assert!(Signal::names().contains(&name), "{name}");
@@ -1589,7 +1666,7 @@ mod tests {
             assert_eq!(signal.unit(), Some("percent"));
             assert_eq!(signal.min(), Some(0.0));
             assert_eq!(signal.declared_max(Totals::default()), Some(100.0));
-            assert!(signal.series_labels("x").is_empty());
+            assert!(signal.series_labels("x", &[]).is_empty());
         }
         for name in ["cpu.user", "cpu.system"] {
             assert!(Signal::names().contains(&name), "{name}");
@@ -1768,7 +1845,7 @@ mod tests {
         ] {
             let series = format!("{prefix}eth0");
             assert_eq!(
-                signal.series_labels(&series),
+                signal.series_labels(&series, &[]),
                 vec![(INTERFACE_LABEL, "eth0".to_string())]
             );
             assert_eq!(signal.field_name(&series), "eth0");

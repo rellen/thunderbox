@@ -1,0 +1,122 @@
+# The mutants of ADR 0213 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0213-core-types.toml
+#
+# The code and its tests stand in three packages. The command therefore runs the
+# tests of those packages alone.
+command = "cargo nextest run -p thunderbox-source-sysinfo -p thunderbox-source-testdata -p thunderbox"
+
+[[mutant]]
+rule = "a core with no known type has the letter C"
+file = "crates/thunderbox-source-sysinfo/src/core_types.rs"
+find = 'const NO_TYPE: &str = "C";'
+replace = 'const NO_TYPE: &str = "";'
+
+[[mutant]]
+rule = "a core of a series takes the type of its own position"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "types.get(position).copied().flatten()"
+replace = "types.first().copied().flatten().filter(|_| position < types.len())"
+
+[[mutant]]
+rule = "a query writes the types that the constructor read"
+file = "crates/thunderbox-source-sysinfo/src/lib.rs"
+find = "signal.series_labels(name, &self.core_types)"
+replace = "signal.series_labels(name, &self.core_types[..0])"
+
+[[mutant]]
+rule = "the constructor reads a type for each core"
+file = "crates/thunderbox-source-sysinfo/src/lib.rs"
+find = "core_types::read(&store.sampler.core_numbers())"
+replace = "core_types::read(&store.sampler.core_numbers()[..0])"
+
+[[mutant]]
+rule = "a range that goes down makes a list not correct"
+file = "crates/thunderbox-source-sysinfo/src/core_types.rs"
+find = "first > last || last > MAX_CORE"
+replace = "last > MAX_CORE"
+
+[[mutant]]
+rule = "a very large number makes a list not correct"
+file = "crates/thunderbox-source-sysinfo/src/core_types.rs"
+find = "first > last || last > MAX_CORE"
+replace = "first > last || last > MAX_CORE + 1"
+
+[[mutant]]
+rule = "a core in the lists of both types leaves no type"
+file = "crates/thunderbox-source-sysinfo/src/core_types.rs"
+find = "!fast.is_disjoint(&small) || named != known"
+replace = "named != known"
+
+[[mutant]]
+rule = "the lists must name exactly the cores of the machine"
+file = "crates/thunderbox-source-sysinfo/src/core_types.rs"
+find = "!fast.is_disjoint(&small) || named != known"
+replace = "!fast.is_disjoint(&small) || named.is_empty()"
+
+[[mutant]]
+rule = "the low-power cores are efficiency cores"
+file = "crates/thunderbox-source-sysinfo/src/core_types.rs"
+find = '["cpu_atom", "cpu_lowpower"]'
+replace = '["cpu_atom", "cpu_atom"]'
+
+[[mutant]]
+rule = "a list that the program cannot read leaves no type"
+file = "crates/thunderbox-source-sysinfo/src/core_types.rs"
+find = "other => other.ok(),"
+replace = "other => Some(other.unwrap_or_default()),"
+
+[[mutant]]
+rule = "a unit that does not exist gives an empty list"
+file = "crates/thunderbox-source-sysinfo/src/core_types.rs"
+find = "=> Some(String::new()),"
+replace = "=> None,"
+
+[[mutant]]
+rule = "the device tree must hold one entry for each core"
+file = "crates/thunderbox-source-sysinfo/src/core_types.rs"
+find = "if entries.len() != count {"
+replace = "if entries.len() > count {"
+
+[[mutant]]
+rule = "the device tree must hold each number one time"
+file = "crates/thunderbox-source-sysinfo/src/core_types.rs"
+find = "let Some(place @ None) = place else {"
+replace = "let Some(place) = place else {"
+
+[[mutant]]
+rule = "a letter that is not known gives no type"
+file = "crates/thunderbox-source-sysinfo/src/core_types.rs"
+find = "            _ => None,\n        });"
+replace = "            _ => Some(CoreType::Efficiency),\n        });"
+
+[[mutant]]
+rule = "the module of macOS reads the property of the type"
+file = "crates/thunderbox-source-sysinfo/src/macos_cores.rs"
+find = 'letter: property(&core, c"cluster-type")'
+replace = 'letter: property(&core, c"device_type")'
+
+[[mutant]]
+rule = "the first cores of testdata are the efficiency cores"
+file = "crates/thunderbox-source-testdata/src/lib.rs"
+find = "Some(count) if core < count"
+replace = "Some(count) if core <= count"
+
+[[mutant]]
+rule = "the type of a core changes no name of a series of testdata"
+file = "crates/thunderbox-source-testdata/src/lib.rs"
+find = "field.config.display_name = Some(field.display_name());"
+replace = ""
+
+[[mutant]]
+rule = "a series of testdata that is no core has no type"
+file = "crates/thunderbox-source-testdata/src/lib.rs"
+find = "if label == CORE_LABEL {"
+replace = "if !label.is_empty() {"
+
+[[mutant]]
+rule = "the grid of floc writes the letter of the type"
+file = "crates/thunderbox/src/floc.toml"
+find = 'text = "{{core_type}}{{core}}"'
+replace = 'text = "C{{core}}"'

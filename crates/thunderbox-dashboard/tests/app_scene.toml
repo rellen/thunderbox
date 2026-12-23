@@ -19,7 +19,9 @@
 # reads that source and shows two columns. A grid takes the fewest columns
 # that show every cell, and four cells would stand in one column. testdata
 # answers the queries `cpu.cores` and `temperature.cores` with one series for
-# each core, and it names each series with the label `core`, as sysinfo does.
+# each core, and it names each series with the label `core`, as sysinfo does. The
+# option `efficiency_cores` gives two cores the type E and each other core the
+# type P, so the grid shows both letters (ADR 0213).
 # The query `processes` needs no change, because testdata answers it with a
 # list of invented processes in the shape of the list of sysinfo. The
 # queries of the panel memory need no change either, because testdata answers
@@ -27,7 +29,7 @@
 
 [[replace]]
 from = "[source.machine]\nkind = \"sysinfo\"\nhistory = \"24h\""
-to = "[source.machine]\nkind = \"testdata\"\n\n[source.grid]\nkind = \"testdata\"\nseed = 7\nseries = 8"
+to = "[source.machine]\nkind = \"testdata\"\n\n[source.grid]\nkind = \"testdata\"\nseed = 7\nseries = 8\nefficiency_cores = 2"
 
 [[replace]]
 from = "name = \"load\"\nsource = \"machine\""

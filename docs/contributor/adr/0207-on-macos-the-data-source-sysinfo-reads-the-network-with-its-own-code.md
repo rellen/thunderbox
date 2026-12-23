@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0213](0213-the-data-source-sysinfo-gives-each-core-the-letter-of-its-type-and-floc-shows-it.md) replaces the list of the modules that hold `unsafe` code. |
 | Recorded | 2026-12-21 |
 | Source | A request of the owner of the project, on 2026-12-21. The owner asked for a probe first, and for own code only if the probe showed a clear gain: at most half of the processor time of the crate `sysinfo`, with ranges that do not overlap. |
 | Code | `crates/thunderbox-source-sysinfo/src/macos_net.rs`, `crates/thunderbox-source-sysinfo/src/network_table.rs`, `refresh_networks`, `read_networks`, and `machine_networks` of `Sampler` in `crates/thunderbox-source-sysinfo/src/sample.rs`, and the comment of `#![deny(clippy::undocumented_unsafe_blocks)]` in `crates/thunderbox-source-sysinfo/src/lib.rs` |

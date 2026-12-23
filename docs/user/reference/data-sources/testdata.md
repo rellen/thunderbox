@@ -29,10 +29,11 @@ The data source has two properties:
 |---|---|---|---|
 | `seed` | whole number, 0 or more | `195939070` | A number that selects one set of signals. Two data sources that have a different seed make a different signal. |
 | `series` | whole number, 0 or more | `1` | The number of series that one query returns. The data source raises 0 to 1. |
+| `efficiency_cores` | whole number, 0 or more | none | The count of the efficiency cores of the queries `cpu.cores` and `temperature.cores`. These cores come first, and each other core is a performance core. With no option, the cores have no known type. |
 
 - The data source ignores the field `url`.
 - Any other field gives the error
-  `The dashboard is not correct. a testdata source has no option "NAME"; it takes seed and series`.
+  `The dashboard is not correct. a testdata source has no option "NAME"; it takes seed, series, and efficiency_cores`.
 - A value that is not a whole number of 0 or more gives the error
   `The dashboard is not correct. the NAME of a testdata source must be a whole number that is 0 or more`.
 - The program writes each of these errors under the line
@@ -94,6 +95,10 @@ frame:
   `core` in place of the label `series`, and the unit `celsius`. The label
   holds `0` for the first core and `1` for the second core. The label of the
   query `cpu.cores` of the data source `sysinfo` follows the same rule.
+- Each column of `cpu.cores` and of `temperature.cores` also carries the label
+  `core_type`, as in the data source `sysinfo`. The label holds `E` for an
+  efficiency core, `P` for a performance core, and `C` with no option
+  `efficiency_cores`.
 - The queries of the memory and of the network are exceptions too. The
   sections "The queries of the memory" and "The queries of the network" below
   state their columns.

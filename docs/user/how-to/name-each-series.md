@@ -27,7 +27,7 @@ of the machine.
 
 | data source | the query | the pattern |
 |---|---|---|
-| `sysinfo` | `cpu.cores` | `core {{core}}` |
+| `sysinfo` | `cpu.cores` | `core {{core}}`, or `{{core_type}}{{core}}` for a name such as `P0` |
 | `testdata` | any signal, with the option `series` above 1 | `series {{series}}` |
 | `prometheus` | a query that keeps the label `instance` | `{{instance}}` |
 
