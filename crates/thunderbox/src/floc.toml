@@ -314,7 +314,13 @@ expr = "processes"
 
 # The grid panel draws one cell for each core. A cell holds the name of the
 # core, a small chart of its load and its load, and a small chart of its
-# temperature and its temperature. The two targets carry a name, and each part
+# temperature and its temperature. The name holds the letter of the type of the
+# core and its number: P0 for a performance core, and E1 for an efficiency core.
+# A core whose type the system does not give has the letter C, as in C2. The
+# label `core_type` always holds one letter, so the name keeps its width. ADR
+# 0213 in docs/contributor/adr records the decision.
+#
+# The two targets carry a name, and each part
 # reads the target that it names. The panel joins the two targets by the label
 # `core`. A part colours its chart and its number with the five colours of the
 # panel cpu. The load has the range 0 to 100 percent, so each colour takes 20
@@ -341,7 +347,7 @@ source = "machine"
 expr = "temperature.cores"
 [[panel.part]]
 kind = "label"
-text = "C{{core}}"
+text = "{{core_type}}{{core}}"
 [[panel.part]]
 kind = "chart"
 target = "load"

@@ -126,7 +126,7 @@ pages [Time series panel](panels/timeseries.md#field-legend) and
 
 | kind | the name of a column | the labels |
 |---|---|---|
-| `sysinfo` | The name of the query. The query `cpu.cores` names each column after the position of its core: `0`, `1`, and so on. The query `processes` names its columns `pid`, `name`, `user`, `cpu`, `lazy`, `cputime`, and `MemB`. | `core` on the query `cpu.cores` alone. |
+| `sysinfo` | The name of the query. The query `cpu.cores` names each column after the position of its core: `0`, `1`, and so on. The query `processes` names its columns `pid`, `name`, `user`, `cpu`, `lazy`, `cputime`, and `MemB`. | `core` and `core_type` on the queries `cpu.cores` and `temperature.cores`. `interface` on the queries `network.rx.interfaces` and `network.tx.interfaces`. |
 | `prometheus` | The name of the metric. A series with no name of a metric takes the text of the query. | Every label of the series, except `__name__`. |
 | `testdata` | The text of the query, for every series of one answer. The query `processes` names its columns `pid`, `name`, `user`, `cpu`, `lazy`, `cputime`, and `MemB`. | `series`, which holds `0`, `1`, and so on. The query `processes` attaches no label. |
 
@@ -135,6 +135,7 @@ These patterns give each series a name of its own:
 | kind | the query | the pattern | the names |
 |---|---|---|---|
 | `sysinfo` | `cpu.cores` | `core {{core}}` | `core 0`, `core 1` |
+| `sysinfo` | `cpu.cores` | `{{core_type}}{{core}}` | `E0`, `P1`, or `C0` for a core with no known type |
 | `prometheus` | `sum by (instance) (rate(node_network_receive_bytes_total[5m]))` | `{{instance}}` | one name for each machine |
 | `testdata` | `random_walk` | `series {{series}}` | `series 0`, `series 1` |
 

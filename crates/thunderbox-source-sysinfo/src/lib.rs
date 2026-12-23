@@ -100,6 +100,15 @@
 //! no sample, so the first answer of a temperature holds no point. The next
 //! sample of the collector reads the sensors, and the next refresh shows them.
 //!
+//! Each series of `cpu.cores` and of `temperature.cores` also carries the label
+//! `core_type`. Its value is one letter: `P` for a performance core, `E` for an
+//! efficiency core, and `C` for a core whose type the system does not give. A
+//! person writes `{{core_type}}{{core}}` in a pattern, and a core then takes a
+//! name such as `P0`, `E1`, or `C2`. The data source reads the types one time,
+//! when it starts. The store and its file do not hold them. The module
+//! `core_types` holds the rules, and ADR 0213 in `docs/contributor/adr` records
+//! them.
+//!
 //! The signals `network.rx.interfaces` and `network.tx.interfaces` return one
 //! series for each network interface that has carried a byte since the machine
 //! started. Each of those series carries the label `interface`, and its value
@@ -241,18 +250,22 @@
 //! function. A system with no load average therefore gives `NaN` to the reader,
 //! and it gives no sample to the store. ADR 0198 in `docs/contributor/adr` records the rule.
 
-// ADR 0148 allows `unsafe` code in the module `macos_vm`, ADR 0197 allows it in
-// the module `macos_procs`, and ADR 0207 allows it in the module `macos_net`. No
-// other module of the product code holds it.
+// ADR 0148 allows `unsafe` code in the module `macos_vm`, and ADR 0197 allows it
+// in the module `macos_procs`. ADR 0207 allows it in the module `macos_net`, and
+// ADR 0213 allows it in the module `macos_cores`. No other module of the product
+// code holds it.
 // Each block needs a `SAFETY` comment.
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 mod collect;
+mod core_types;
 mod cpu_times;
 mod file;
 mod history;
 mod keeper;
 mod kernel;
+#[cfg(target_os = "macos")]
+mod macos_cores;
 #[cfg(target_os = "macos")]
 mod macos_net;
 #[cfg(target_os = "macos")]
@@ -293,6 +306,7 @@ use thunderbox_source::{DataSource, SourceDescriptor};
 pub const KIND: &str = "sysinfo";
 
 use crate::collect::{Collector, Plan, Shared};
+use crate::core_types::CoreType;
 pub use crate::file::Fault as StoreFileFault;
 use crate::history::{DEFAULT_HISTORY_MS, History, MAX_HISTORY_MS, MIN_HISTORY_MS};
 use crate::keeper::{Keeper, SAVE_INTERVAL, WriteFault};
@@ -473,6 +487,9 @@ pub struct SysinfoSource {
     store: Mutex<Part<StoreSampler>>,
     /// The sampler of the list of the processes, or the thread that owns it.
     list: Mutex<Part<ProcessSampler>>,
+    /// The type of each core, in the order of the cores. The constructor reads
+    /// it one time.
+    core_types: Vec<Option<CoreType>>,
     /// `false` when the declaration states `store = false`.
     store_file: bool,
     /// The thread that writes the store file, while the data source keeps one.
@@ -603,10 +620,12 @@ impl SysinfoSource {
         if matches!(collect, Schedule::Every(_)) {
             store.sample(&shared, now_ms());
         }
+        let core_types = core_types::read(&store.sampler.core_numbers());
         Self {
             shared,
             collect,
             processes,
+            core_types,
             store: Mutex::new(Part::Idle(Box::new(store))),
             list: Mutex::new(Part::Idle(Box::new(ProcessSampler::new()))),
             store_file: true,
@@ -631,6 +650,7 @@ impl SysinfoSource {
             shared: Arc::new(Shared::new(history)),
             collect: DEFAULT_COLLECT,
             processes,
+            core_types: Vec::new(),
             store: Mutex::new(Part::Never),
             list: Mutex::new(list),
             store_file: true,
@@ -987,7 +1007,7 @@ impl DataSource for SysinfoSource {
                 max: signal.declared_max(totals),
                 ..Default::default()
             });
-            let labels = signal.series_labels(name);
+            let labels = signal.series_labels(name, &self.core_types);
             if !labels.is_empty() {
                 // `Field::display_name` writes the labels of a column beside
                 // the name of that column, when the configuration holds no
@@ -2353,6 +2373,54 @@ mod tests {
                 "Each column must carry the position of its own core."
             );
         }
+    }
+
+    /// The two queries give a core the same type, so a grid that joins them can
+    /// read the label from each one.
+    #[test]
+    fn each_column_of_a_core_carries_the_letter_of_its_type() {
+        let mut source = SysinfoSource::idle(History::new(), DEFAULT_PROCESSES);
+        source.core_types = vec![
+            Some(CoreType::Efficiency),
+            Some(CoreType::Performance),
+            None,
+        ];
+        {
+            let mut store = source.shared.store.lock().unwrap();
+            for core in 0..3 {
+                store
+                    .history
+                    .push(&format!("cpu.core.{core}"), 1_000_000, 1.0);
+                store
+                    .history
+                    .push(&format!("temperature.core.{core}"), 1_000_000, 50.0);
+            }
+        }
+        for expr in ["cpu.cores", "temperature.cores"] {
+            let frames = ask(&source, expr, 1_000_000).expect("The query must answer.");
+            let names: Vec<_> = frames[0]
+                .numeric_fields()
+                .map(|column| {
+                    (
+                        column.labels["core_type"].as_str(),
+                        column.labels["core"].as_str(),
+                        column.display_name(),
+                    )
+                })
+                .collect();
+            let want = [("E", "0"), ("P", "1"), ("C", "2")]
+                .map(|(letter, core)| (letter, core, core.to_string()));
+            assert_eq!(names, want, "{expr}");
+        }
+    }
+
+    /// The constructor reads the types, and it reads one for each core.
+    #[test]
+    fn a_new_data_source_holds_one_type_for_each_core() {
+        let source = SysinfoSource::new();
+        let numbers = Sampler::new().core_numbers();
+        assert_eq!(source.core_types, core_types::read(&numbers));
+        assert_eq!(source.core_types.len(), numbers.len());
     }
 
     /// A label would otherwise reach the name that a panel draws.

@@ -1248,7 +1248,7 @@ microseconds before the grid and 36 with it. A chart of 110 by 32 cells took
 | data source | crate that it reads | state |
 |---|---|---|
 | testdata | none | built. It makes test data, and the project built it first. |
-| sysinfo | `sysinfo`, and on macOS the kernel for the list of the processes and for the network | built. It makes the program that runs alone work. |
+| sysinfo | `sysinfo`, and on macOS the kernel for the list of the processes, for the network, and for the types of the cores | built. It makes the program that runs alone work. |
 | prometheus | `prometheus-http-query` 0.9 | built |
 | PromQL text | `promql-parser` 0.10 | later, and optional. It would check a query and complete it. |
 | influxdb | `influx_db_client` 0.7, `influxdb3-client` | later |
@@ -1258,6 +1258,7 @@ records govern the data sources that exist:
 
 - sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md), [0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md), [0171](adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [0180](adr/0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md), [0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md), [0187](adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md), [0189](adr/0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md), [0192](adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md), [0195](adr/0195-the-list-of-the-processes-shows-the-share-over-the-life-and-sorts-by-the-lazy-order-of-btop.md), [0197](adr/0197-on-macos-the-process-list-reads-the-kernel-with-its-own-code.md), [0198](adr/0198-the-data-source-sysinfo-keeps-the-load-average-as-three-series-and-the-built-in-dashboard-draws-no-chart-of-it.md);
 - the network of sysinfo: [0169](adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md), [0207](adr/0207-on-macos-the-data-source-sysinfo-reads-the-network-with-its-own-code.md);
+- the types of the cores of sysinfo: [0213](adr/0213-the-data-source-sysinfo-gives-each-core-the-letter-of-its-type-and-floc-shows-it.md);
 - prometheus: [0033](adr/0033-no-text-writes-the-password-of-an-address.md), [0064](adr/0064-plain-http-needs-no-ca-file.md), [0178](adr/0178-the-test-of-a-server-that-is-not-there-sends-its-query-to-port-0.md);
 - more than one data source on one dashboard: [0034](adr/0034-a-dashboard-reads-more-than-one-data-source.md).
 
@@ -1340,8 +1341,8 @@ collector, and these are its parts:
   nanoseconds with the timebase. It keeps the name and the ticks of each
   process for the next sample. On every other system the reader holds a
   `System` of the crate `sysinfo`. `UsageReader` takes the same split. The
-  modules `macos_procs`, `macos_vm`, and `macos_net` are the only modules of
-  the product code that hold `unsafe` code. ADR 0197 records the reader, and
+  modules `macos_procs`, `macos_vm`, `macos_net`, and `macos_cores` are the only
+  modules of the product code that hold `unsafe` code. ADR 0197 records the reader, and
   ADR 0148 records the rules of `unsafe` code.
   `NumberFormat` of `crates/thunderbox-widgets/src/value.rs` writes the form
   `H:MM:SS`. The column is a column of numbers, so it stands at the right with
@@ -1353,6 +1354,12 @@ collector, and these are its parts:
   interface. It then makes one call `sysctl` with `IFMIB_IFDATA` for each
   number. On every other system the sampler holds `Networks` of the crate
   `sysinfo`. ADR 0207 records the reader.
+- The constructor of `SysinfoSource` reads the type of each core one time,
+  with `read` of `core_types.rs`. The sampler gives the number of each core. On
+  macOS the module `macos_cores.rs` reads the device tree through IOKit, and on
+  Linux the function `read_lists` reads three files of the kernel. A query writes
+  the letter of the type into the label `core_type` of each series of a core. The
+  store and its file do not hold the types. ADR 0213 records the rules.
 - The thread waits with `recv_timeout` on the receiver of a channel. A drop of
   the data source drops the sender, so the wait ends at once. `Drop` then joins
   the thread.
@@ -1456,7 +1463,9 @@ data source `sysinfo`.
 records that decision, and ADR 0203 gave it to floc.
 `crates/thunderbox/src/floc.toml` holds the dashboard of floc. That dashboard
 holds six panels. It holds no table panel and no bar panel of the cores.
-The grid `core charts` shows the load of each core
+The grid `core charts` names each core by its type and its number
+([ADR 0213](adr/0213-the-data-source-sysinfo-gives-each-core-the-letter-of-its-type-and-floc-shows-it.md)).
+It shows the load of each core
 ([ADR 0177](adr/0177-the-built-in-dashboard-shows-no-table-of-the-cores.md),
 [ADR 0179](adr/0179-the-built-in-dashboard-shows-no-bar-of-each-core.md)). The panel `user+system` is a stacked chart of the user share
 and the system share of the processor ([ADR 0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md)).
@@ -1860,7 +1869,8 @@ documents of each feature that exists.
 | the option `history` of the data source sysinfo, which states how long the store keeps each sample | [reference](../user/reference/data-sources/sysinfo.md#options), [store of samples](../user/reference/data-sources/sysinfo.md#store-of-samples), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0160 |
 | the option `collect` of the data source sysinfo, which takes the samples on a clock apart from the refresh | [reference](../user/reference/data-sources/sysinfo.md#collector), [reference of the dashboard file](../user/reference/dashboard-file.md#field-refresh), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0171 |
 | the data source prometheus | [tutorial](../user/tutorials/read-a-prometheus-server.md), [how-to](../user/how-to/give-the-prometheus-source-a-ca-file.md), [reference](../user/reference/data-sources/prometheus.md) | 0009, 0033, 0064, 0073 |
-| the data source testdata | [reference](../user/reference/data-sources/testdata.md) | 0010, 0141, 0195 |
+| the type of each core: the label `core_type` of the queries `cpu.cores` and `temperature.cores`, and the option `efficiency_cores` of testdata | [data source sysinfo](../user/reference/data-sources/sysinfo.md#the-type-of-a-core), [data source testdata](../user/reference/data-sources/testdata.md#options), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#show-the-type-of-each-core), [tutorial](../user/tutorials/watch-this-machine.md) | 0213 |
+| the data source testdata | [reference](../user/reference/data-sources/testdata.md) | 0010, 0141, 0195, 0213 |
 | more than one data source | [how-to](../user/how-to/show-two-data-sources-on-one-dashboard.md) | 0034 |
 | one panel inside another program | [tutorial](../user/tutorials/put-a-panel-inside-your-program.md), [reference](../user/reference/crates.md) | 0004, 0015, 0070 |
 | a dashboard inside another program | [tutorial](../user/tutorials/put-a-dashboard-inside-your-program.md), [explanation](../user/explanation/two-ways-into-another-program.md) | 0015, 0016 |

@@ -1,8 +1,8 @@
 //! The calls to the kernel of macOS that give the memory statistics and the
 //! ticks of the processor.
 //!
-//! This module is the only place of the product code that holds `unsafe`
-//! code. Each `unsafe` block holds one call, and a `SAFETY` comment states why
+//! This module and the modules `macos_procs`, `macos_net`, and `macos_cores` are
+//! the only places of the product code that hold `unsafe` code. Each `unsafe` block holds one call, and a `SAFETY` comment states why
 //! that call is sound. The functions [`read`] and [`read_cpu`] return a plain
 //! structure of numbers, and no type of the crate `libc` leaves this module. ADR
 //! 0148 and ADR 0150 in `docs/contributor/adr` record the rule.

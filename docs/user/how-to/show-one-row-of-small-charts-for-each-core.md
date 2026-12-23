@@ -4,12 +4,14 @@ This guide adds a grid panel to a dashboard file. The panel draws one cell for
 each core of this machine. A cell holds the name of the core, a small chart of
 its load, the load, a small chart of its temperature, and the temperature.
 The built-in dashboard of floc holds the same panel, so the command `floc`
-shows it with no file. The built-in panel differs in two ways:
+shows it with no file. The built-in panel differs in three ways:
 
 - It draws a line between its columns. The section
   [Draw lines between the cells](#draw-lines-between-the-cells) shows how.
 - It colours each part with five colours. The section
   [Colour a part by its number](#colour-a-part-by-its-number) shows how.
+- It names each core by its type. The section
+  [Show the type of each core](#show-the-type-of-each-core) shows how.
 
 ## Add the panel
 
@@ -104,6 +106,23 @@ the target that it reads, so the chart and the value of the load read `load`.
 The query `cpu.cores` and the query `temperature.cores` both give one series for
 each core, with the label `core`. The field `by = "core"` tells the panel to make
 one cell for each value of that label.
+
+## Show the type of each core
+
+Some processors hold fast performance cores and small efficiency cores. The label
+`core_type` holds the letter `P` or `E` for them. It holds the letter `C` when
+the system does not give the type.
+
+1. Replace the text of the part `label`:
+
+   ```toml
+   text = "{{core_type}}{{core}}"
+   ```
+
+The cells then show names such as `E0`, `E1`, and `P2`. The cells stay in the order
+of the numbers. The panel `core charts` of floc states the same text. The section
+[The type of a core](../reference/data-sources/sysinfo.md#the-type-of-a-core)
+names the systems that give the type.
 
 ## Colour a part by its number
 
@@ -349,8 +368,8 @@ To try the panel with no data of the machine, change the data source:
 
 1. Change the field `kind` of `[source.machine]` to `"testdata"`.
 2. Add the field `series = 8` to that table. One series stands for one core.
-3. Change the query `cpu.cores` to `temperature.cores`. The data source
-   `testdata` holds no query `cpu.cores`.
+3. Add the field `efficiency_cores = 2` to that table when the panel shows the
+   type of each core. The first two cores then have the letter `E`.
 
 The panel then shows invented numbers. Both charts show a temperature.
 

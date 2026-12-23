@@ -68,8 +68,8 @@ async fn answer() -> Arc<Snapshot> {
 /// The sysinfo data source attaches a label to each series of the signal
 /// `cpu.cores`. The grid `core charts` states no pattern on its target `load`.
 /// Its names are the short names `0`, `1`, and one name for each other core.
-/// Its label part builds the text `C0`, `C1`, and the like from the label
-/// `core`.
+/// Its label part builds the text `P0`, `E1`, `C2`, and the like from the labels
+/// `core_type` and `core`.
 ///
 /// The store of that data source orders its names by the text, so a machine of
 /// ten cores or more once drew `C0, C1, C10, C11, C2`. It now draws the cores in
@@ -307,10 +307,20 @@ async fn draw_with_cores_and_width(cores: usize, width: u16) -> Vec<String> {
 /// Draws the default dashboard as `draw_with_cores` does, in a terminal of
 /// `width` cells and `height` rows.
 async fn draw_with_cores_in(cores: usize, width: u16, height: u16) -> Vec<String> {
+    let source = thunderbox_source_testdata::TestData::new().with_series(cores);
+    draw_with_source(source, width, height).await
+}
+
+/// Draws the default dashboard over the data source `source`, in a terminal of
+/// `width` cells and `height` rows.
+async fn draw_with_source(
+    source: thunderbox_source_testdata::TestData,
+    width: u16,
+    height: u16,
+) -> Vec<String> {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use thunderbox_dashboard::DashboardView;
-    use thunderbox_source_testdata::TestData;
 
     // The data source testdata answers the queries of the grid with the same
     // names as sysinfo. It knows no other query of the dashboard, so the text
@@ -325,7 +335,7 @@ async fn draw_with_cores_in(cores: usize, width: u16, height: u16) -> Vec<String
         .replace("expr = \"network.rx\"", "expr = \"ramp\"")
         .replace("expr = \"network.tx\"", "expr = \"sine\"");
     let dashboard = Dashboard::from_toml(&text).expect("The dashboard must be correct.");
-    let sources = Registry::new().with("machine", Arc::new(TestData::new().with_series(cores)));
+    let sources = Registry::new().with("machine", Arc::new(source));
     let mut runtime = DashboardRuntime::new(
         dashboard.clone(),
         sources,
@@ -773,7 +783,8 @@ fn each_number_of_the_core_charts_takes_the_colour_of_its_fifth_of_the_range() {
     let heats = [40.0, 51.0, 52.0, 63.0, 64.0, 75.0, 76.0, 87.0, 88.0, 100.0];
     let frame_of = |value: f64, core: usize| {
         let mut field = Field::f64("value", vec![Some(value); 2]);
-        field.labels = [("core".to_string(), core.to_string())]
+        field.labels = [("core", core.to_string()), ("core_type", "C".to_string())]
+            .map(|(label, value)| (label.to_string(), value))
             .into_iter()
             .collect();
         thunderbox_core::Frame::new(vec![
@@ -979,6 +990,45 @@ async fn the_load_chart_takes_three_quarters_of_the_charts_and_the_temperature_c
     let row = first_row(draw_with_cores_and_width(4, 20).await);
     assert_eq!(chart_widths(&row), vec![4], "{row}");
     assert!(row.contains("C0") && row.contains("°C"), "{row}");
+}
+
+/// The label of a cell of the grid `core charts` holds the letter of the type of
+/// the core and its number. A core with no known type keeps the letter `C`. Each
+/// letter takes one cell, so the charts keep their width. The cells stay in the
+/// order of the numbers. ADR 0213 in `docs/contributor/adr` records the decision.
+#[tokio::test]
+async fn the_grid_of_the_cores_names_each_core_by_its_type_and_its_number() {
+    use thunderbox_source_testdata::TestData;
+
+    let cells = |lines: Vec<String>| {
+        let top = lines
+            .iter()
+            .position(|l| l.contains("core charts"))
+            .expect("The panel must keep its title.");
+        let rows = &lines[top + 1..top + 5];
+        // Each cell starts after a line of the border or of the grid.
+        let label = |cell: &str| cell.trim().chars().take(3).collect::<String>();
+        let labels: Vec<String> = rows
+            .iter()
+            .flat_map(|row| row.split('│').map(label).collect::<Vec<_>>())
+            .filter(|text| !text.is_empty())
+            .collect();
+        let widths: Vec<_> = rows.iter().map(|row| chart_widths(row)).collect();
+        (labels, widths)
+    };
+    let source = TestData::new().with_series(8);
+    let (plain, plain_widths) = cells(draw_with_source(source.clone(), 110, 31).await);
+    let (typed, typed_widths) =
+        cells(draw_with_source(source.with_efficiency_cores(2), 110, 31).await);
+    assert_eq!(
+        plain,
+        ["C0 ", "C1 ", "C2 ", "C3 ", "C4 ", "C5 ", "C6 ", "C7 "]
+    );
+    assert_eq!(
+        typed,
+        ["E0 ", "E1 ", "P2 ", "P3 ", "P4 ", "P5 ", "P6 ", "P7 "]
+    );
+    assert_eq!(plain_widths, typed_widths, "The charts keep their width.");
 }
 
 /// The panel `network` states the axis `inside`, so its plot takes the room of

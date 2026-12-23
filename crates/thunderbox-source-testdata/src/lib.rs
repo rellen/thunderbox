@@ -181,6 +181,14 @@ const PRESSURE_MAX: f64 = 30.0;
 /// The sysinfo data source uses the same name.
 const INTERFACE_LABEL: &str = "interface";
 
+/// The name of the label that separates one invented core from another. The
+/// sysinfo data source uses the same name.
+const CORE_LABEL: &str = "core";
+
+/// The name of the label that holds the letter of the type of an invented core.
+/// The sysinfo data source uses the same name.
+const CORE_TYPE_LABEL: &str = "core_type";
+
 /// The invented interfaces of the queries of the network, in the order of
 /// their names.
 ///
@@ -245,8 +253,8 @@ impl Shape {
     /// signal.
     fn column(self) -> (&'static str, &'static str, f64, Option<f64>) {
         match self {
-            Self::Temperature => ("celsius", "core", 0.0, Some(100.0)),
-            Self::CpuCores => ("percent", "core", 0.0, Some(100.0)),
+            Self::Temperature => ("celsius", CORE_LABEL, 0.0, Some(100.0)),
+            Self::CpuCores => ("percent", CORE_LABEL, 0.0, Some(100.0)),
             Self::MemoryUsed
             | Self::MemoryCache
             | Self::MemoryFree
@@ -449,6 +457,9 @@ pub struct TestData {
     seed: u64,
     /// The number of series that each query returns.
     series: usize,
+    /// The count of the efficiency cores, which come first. The field `None`
+    /// states that the cores have no known type.
+    efficiency_cores: Option<usize>,
 }
 
 impl Default for TestData {
@@ -456,6 +467,7 @@ impl Default for TestData {
         Self {
             seed: 0x0BAD_CAFE,
             series: 1,
+            efficiency_cores: None,
         }
     }
 }
@@ -482,13 +494,35 @@ impl TestData {
         self
     }
 
+    /// Sets the count of the efficiency cores and returns the data source.
+    ///
+    /// The first `count` cores of the queries `cpu.cores` and
+    /// `temperature.cores` are then efficiency cores, and each other core is a
+    /// performance core. A data source that does not call this method has cores
+    /// with no known type. ADR 0213 in `docs/contributor/adr` records the rule.
+    pub fn with_efficiency_cores(mut self, count: usize) -> Self {
+        self.efficiency_cores = Some(count);
+        self
+    }
+
+    /// Returns the letter of the type of one invented core: `E`, `P`, or `C` for
+    /// a core with no known type. The sysinfo data source uses the same letters.
+    fn core_letter(&self, core: usize) -> &'static str {
+        match self.efficiency_cores {
+            None => "C",
+            Some(count) if core < count => "E",
+            Some(_) => "P",
+        }
+    }
+
     /// Returns a data source from the declaration in a dashboard.
     ///
     /// The function reads these options. It returns an error for any other
     /// option.
     ///
     /// - `seed`, which holds a whole number that is 0 or more;
-    /// - `series`, which holds the number of series that a query returns.
+    /// - `series`, which holds the number of series that a query returns;
+    /// - `efficiency_cores`, which holds the count of the efficiency cores.
     ///
     /// # Errors
     ///
@@ -502,10 +536,13 @@ impl TestData {
             match key.as_str() {
                 "seed" => source = source.with_seed(count(key, value)? as u64),
                 "series" => source = source.with_series(count(key, value)? as usize),
+                "efficiency_cores" => {
+                    source = source.with_efficiency_cores(count(key, value)? as usize);
+                }
                 other => {
                     return Err(Error::Dashboard(format!(
                         "a testdata source has no option {other:?}; it takes \
-                         seed and series"
+                         seed, series, and efficiency_cores"
                     )));
                 }
             }
@@ -784,6 +821,12 @@ impl DataSource for TestData {
             } else if !label.is_empty() {
                 field = field.with_label(label, s.to_string());
             }
+            if label == CORE_LABEL {
+                // The type of a core separates no series, so a target with no
+                // pattern keeps the name that it has with the label core alone.
+                field.config.display_name = Some(field.display_name());
+                field = field.with_label(CORE_TYPE_LABEL, self.core_letter(s));
+            }
             fields.push(field);
         }
         Ok(vec![Frame::named(req.query.expr.clone(), fields)])
@@ -971,6 +1014,62 @@ mod tests {
             labels("temperature.cores"),
             "A grid joins the two queries by the label core."
         );
+    }
+
+    /// Returns the label `core_type` of each series of a query.
+    fn letters(src: &TestData, expr: &str) -> Vec<String> {
+        let frames = run(src, expr, 10).unwrap();
+        frames[0]
+            .numeric_fields()
+            .map(|field| field.labels["core_type"].clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_core_has_no_known_type_when_the_declaration_states_none() {
+        let src = TestData::new().with_series(2);
+        for expr in ["cpu.cores", "temperature.cores"] {
+            assert_eq!(letters(&src, expr), ["C", "C"], "{expr}");
+        }
+    }
+
+    #[test]
+    fn the_first_cores_are_the_efficiency_cores_of_the_option() {
+        let declared = |count: i64| {
+            let text = format!("kind = \"testdata\"\nseries = 3\nefficiency_cores = {count}");
+            let declaration: SourceDecl = toml::from_str(&text).unwrap();
+            TestData::from_declaration(&declaration).unwrap()
+        };
+        for expr in ["cpu.cores", "temperature.cores"] {
+            assert_eq!(letters(&declared(2), expr), ["E", "E", "P"], "{expr}");
+            assert_eq!(letters(&declared(0), expr), ["P", "P", "P"], "{expr}");
+            assert_eq!(letters(&declared(9), expr), ["E", "E", "E"], "{expr}");
+        }
+    }
+
+    #[test]
+    fn the_type_of_a_core_changes_no_name_of_a_series() {
+        let src = TestData::new().with_series(2).with_efficiency_cores(1);
+        for expr in ["cpu.cores", "temperature.cores"] {
+            let frames = run(&src, expr, 10).unwrap();
+            let names: Vec<String> = frames[0]
+                .numeric_fields()
+                .map(Field::display_name)
+                .collect();
+            let want = [0, 1].map(|core| format!("{expr}{{core=\"{core}\"}}"));
+            assert_eq!(names, want);
+        }
+    }
+
+    #[test]
+    fn a_series_that_is_no_core_has_no_type() {
+        let src = TestData::new().with_efficiency_cores(1);
+        for expr in ["random_walk", "cpu.user", "network.rx.interfaces"] {
+            let frames = run(&src, expr, 10).unwrap();
+            for field in frames[0].numeric_fields() {
+                assert!(!field.labels.contains_key("core_type"), "{expr}");
+            }
+        }
     }
 
     #[test]

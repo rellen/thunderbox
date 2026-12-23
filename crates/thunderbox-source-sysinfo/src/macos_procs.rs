@@ -1,8 +1,8 @@
 //! The calls to the kernel of macOS that list the processes and that read the
 //! numbers of one process.
 //!
-//! This module, the module `macos_vm`, and the module `macos_net` are the only
-//! places of the product code that hold `unsafe` code. Each `unsafe` block
+//! This module and the modules `macos_vm`, `macos_net`, and `macos_cores` are
+//! the only places of the product code that hold `unsafe` code. Each `unsafe` block
 //! holds one call, and a `SAFETY` comment states why that call is sound. The
 //! functions here return plain values, and no type of the crate `libc` leaves
 //! this module. The module `process_table` holds the rules that turn the values
