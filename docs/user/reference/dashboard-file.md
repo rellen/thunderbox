@@ -651,7 +651,7 @@ gives each line below the name of a table to that table.
 | key | type | default | what it states |
 |---|---|---|---|
 | `colors` | list of texts | `["green", "yellow", "red"]` | The colours, from the colour of a low value to the colour of a high value. The list holds 2 colours or more. |
-| `levels` | list of numbers | empty | The values where one colour ends and the next colour starts, in the unit of the axis of values or of the number. A panel that shows bits states its levels in bits. The list holds one level less than `colors`, and each level is larger than the level before it. An empty list divides the range into equal parts. |
+| `levels` | list of numbers | empty | The values where one colour ends and the next colour starts, in the unit of the axis of values or of the number. A panel that shows bits states its levels in bits. The list holds one level less than `colors`, and each level is larger than the level before it. An empty list divides the range into equal parts. A chart of steps then gives each colour the same count of rows, and the rows that remain go to the hottest colours. |
 | `blend` | true or false | `false` | The value `true` mixes each colour into the next colour. The value `false` draws each part of the range in one colour. |
 
 A colour is one of these texts:
@@ -669,7 +669,11 @@ The gradient divides a range of values:
 
 - A time series panel colours its chart. The range is the axis of values. The
   page [Time series panel](panels/timeseries.md#gradient) states how the chart
-  uses each key.
+  uses each key. A chart that states no level can look hotter than its values,
+  because the rows that remain go to the hottest colours. With 7 rows and five
+  colours, the fourth colour starts at 43 percent of the axis in place of 60
+  percent. The fifth colour starts at 71 percent in place of 80 percent. State
+  `levels` when each colour must start at an exact value.
 - A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` colours
   each number by its value. The range is the `min` and the `max` of the panel.
   A panel that states no such field takes the range that the data source

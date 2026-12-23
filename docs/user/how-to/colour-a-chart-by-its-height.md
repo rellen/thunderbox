@@ -6,7 +6,8 @@ cell in the colour of its height, so a high value shows a warm colour.
 
 ![Four charts of one wave. The top left chart shows a green band, a yellow band, and a red band. The top right chart changes from green through yellow to red without a step. The low chart at the left holds two rows of cells, and it shows a yellow row below a red row. The low chart at the right holds one row of cells, and it shows green, yellow, and red characters along the wave.](../../media/gradient.gif)
 
-The left chart states `gradient = true`, and it draws three bands. The right
+The left chart states `gradient = true`, and it draws three bands. It holds 7
+rows of cells, so 2 rows are green, 2 rows are yellow, and 3 rows are red. The right
 chart states a blend, and each row of it has a colour of its own. The low chart
 states `gradient = true` too. It holds 2 rows of cells, so it shows yellow
 below red, and it shows no green. The low chart at the right holds one row of
@@ -46,8 +47,12 @@ source = "test"
 expr = "sine"
 ```
 
-The chart draws the lowest third of the axis in green, the middle third in
-yellow, and the highest third in red.
+The chart draws the lowest third of its rows in green, the middle third in
+yellow, and the highest third in red. The rows do not always divide equally. The
+rows that remain then go to the hottest colours, which are the last colours of
+the list. A chart of 7 rows has 2 green rows, 2 yellow rows, and 3 red rows, so
+red starts below two thirds of the axis. State the key `levels` when each colour
+must start at an exact value.
 
 ## State the colours, the levels, and the blend
 
@@ -59,7 +64,7 @@ yellow, and the highest third in red.
    terminal, or a 24-bit colour such as `#ff8800`.
 3. Write the values where one colour ends and the next colour starts in the
    key `levels`. Write one level less than the number of colours. Leave the
-   key out to divide the axis into equal parts.
+   key out to give each colour the same count of rows.
 4. Write `blend = true` to mix each colour into the next colour.
 
 This dashboard file states all three keys:
@@ -97,7 +102,7 @@ places, each row of cells shows a mix of the two colours.
 - The chart draws two series or more. The gradient colours a chart of one
   series alone.
 - The values stay inside one band. A wave between 5 and 20 on an axis from 0
-  to 100 stays in the first third, so the chart shows the first colour alone.
+  to 100 stays in the first band, so the chart shows the first colour alone.
 
 ## When the chart is one row of cells tall
 
@@ -134,5 +139,7 @@ no label for the middle of its axis.
   states why the colour follows the height of a cell.
 - [Architecture decision record 0109](../../contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
   states why a chart with few rows keeps the hot colours.
+- [Architecture decision record 0216](../../contributor/adr/0216-the-rows-of-a-chart-that-remain-go-to-the-hottest-colours.md)
+  states why the rows that remain go to the hottest colours.
 - [Architecture decision record 0117](../../contributor/adr/0117-a-chart-of-one-row-colours-each-character-by-its-own-value.md)
   states why a chart of one row colours each character by its own value.

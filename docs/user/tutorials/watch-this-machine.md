@@ -87,9 +87,10 @@ The top row holds two panels:
   core. The chart shows the last 2 minutes. The program holds no value from
   before it started, so the line starts at the right edge and grows to the left.
   The chart colours each cell by its height. The axis runs from 0 to 100, and
-  each of five colours takes one fifth of it. The colours are magenta, blue,
-  green, yellow, and red, from the bottom to the top. Red therefore means
-  a share of 80 percent or more. A terminal of fewer than 31 rows gives the
+  the chart divides its rows between five colours. The colours are magenta, blue,
+  green, yellow, and red, from the bottom to the top. The rows do not always
+  divide equally. The rows that remain then go to the hottest colours, so red
+  can start below a share of 80 percent. A terminal of fewer than 31 rows gives the
   chart fewer than five rows. The chart then leaves out the colours of the low
   values. On a terminal of 24 rows it holds three rows, which are green, yellow,
   and red from the bottom to the top. The

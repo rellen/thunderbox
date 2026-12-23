@@ -87,7 +87,8 @@ The two dashboards differ in one line, which is the line that states the rule.
 
 The scene `gradient` also holds a dashboard of its own. Its first two panels
 draw the same wave on an axis from 0 to 100, so a reader compares the steps
-with the blend. Its third panel is low, so its chart holds 2 rows of cells for
+with the blend. The first chart holds 7 rows of cells for 3 colours, so a reader
+sees that the row that remains is red. Its third panel is low, so its chart holds 2 rows of cells for
 3 colours. A reader sees there which colours a chart with few rows keeps. Its
 fourth panel holds one row of cells, and a reader sees there that each character
 takes the colour of its own value.

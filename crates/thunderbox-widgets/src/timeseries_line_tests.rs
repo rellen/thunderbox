@@ -442,7 +442,7 @@ fn a_chart_of_one_series_colours_each_cell_of_a_line_by_the_height_of_its_row() 
             colours_of_the_rows(&buf),
             vec![
                 vec![Color::Red],
-                vec![Color::Yellow],
+                vec![Color::Red],
                 vec![Color::Yellow],
                 vec![Color::Green]
             ],

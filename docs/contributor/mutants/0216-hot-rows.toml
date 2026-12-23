@@ -1,0 +1,68 @@
+# The mutants of ADR 0216 in docs/contributor/adr. Each mutant takes one rule
+# out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0216-hot-rows.toml
+#
+# The rule stands in thunderbox-core, and the chart that asks for it stands in
+# thunderbox-widgets. The command runs the tests of those two crates.
+command = "cargo nextest run -p thunderbox-core -p thunderbox-widgets"
+
+[[mutant]]
+rule = "the rows that remain go to the hottest colours, and not to the coldest colours"
+file = "crates/thunderbox-core/src/gradient.rs"
+find = "        let below_the_hottest = if from_top < hot_rows {\n            from_top / (each + 1)\n        } else {\n            remain + (from_top - hot_rows) / each\n        };"
+replace = "        let cold_rows = rows - hot_rows;\n        let below_the_hottest = if from_top < cold_rows {\n            from_top / each\n        } else {\n            count - remain + (from_top - cold_rows) / (each + 1)\n        };"
+
+[[mutant]]
+rule = "the rows that remain go to different colours, one row each"
+file = "crates/thunderbox-core/src/gradient.rs"
+find = "        let hot_rows = remain * (each + 1);\n        let below_the_hottest = if from_top < hot_rows {\n            from_top / (each + 1)\n        } else {\n            remain + (from_top - hot_rows) / each\n        };"
+replace = "        let below_the_hottest = from_top.saturating_sub(remain) / each;"
+
+[[mutant]]
+rule = "the hottest colour stands at the top"
+file = "crates/thunderbox-core/src/gradient.rs"
+find = "Some(self.colors[count - 1 - below_the_hottest])"
+replace = "Some(self.colors[below_the_hottest])"
+
+[[mutant]]
+rule = "a gradient that states its levels keeps them"
+file = "crates/thunderbox-core/src/gradient.rs"
+find = "if !self.equal_parts || self.blend || rows < count"
+replace = "if self.blend || rows < count"
+
+[[mutant]]
+rule = "a blend keeps the colour at the middle of each row"
+file = "crates/thunderbox-core/src/gradient.rs"
+find = "if !self.equal_parts || self.blend || rows < count"
+replace = "if !self.equal_parts || rows < count"
+
+[[mutant]]
+rule = "a plot with fewer rows than colours shares no rows"
+file = "crates/thunderbox-core/src/gradient.rs"
+find = "|| self.blend || rows < count || from_top >= rows"
+replace = "|| self.blend || rows == 0 || from_top >= rows"
+
+[[mutant]]
+rule = "a plot with one row for each colour shares its rows"
+file = "crates/thunderbox-core/src/gradient.rs"
+find = "|| self.blend || rows < count || from_top >= rows"
+replace = "|| self.blend || rows <= count || from_top >= rows"
+
+[[mutant]]
+rule = "a row outside the plot has no colour"
+file = "crates/thunderbox-core/src/gradient.rs"
+find = "|| self.blend || rows < count || from_top >= rows {"
+replace = "|| self.blend || rows < count {"
+
+[[mutant]]
+rule = "a chart asks for the rule"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "        .or_else(|| gradient.color_of_shared_rows(from_top, count))\n"
+replace = ""
+
+[[mutant]]
+rule = "the mark of a series keeps the colour of its value"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "entry.color = terminal_color(gradient.color_at(value));"
+replace = "entry.color = terminal_color(\n                    gradient\n                        .color_of_shared_rows(2, 7)\n                        .unwrap_or_else(|| gradient.color_at(value)),\n                );"
