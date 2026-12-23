@@ -19,17 +19,17 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::sync::Arc;
 
 use ratatui_core::buffer::Buffer;
-use ratatui_core::layout::Rect;
-use thunderbox_core::{Dashboard, PanelKind};
-use thunderbox_dashboard::widgets::{LOADING, NO_DATA, Theme};
-use thunderbox_dashboard::{DashboardRuntime, DashboardView, PanelState, Snapshot};
-use thunderbox_source::Registry;
-use thunderbox_source_testdata::TestData;
+use thunderbox_core::Dashboard;
 
 mod common;
+mod frames;
+
+use frames::{
+    EVERY_KIND, FIXED_WINDOW, KINDS, area_of, check_data, missing_kinds, place_of, replace,
+    screen_of, start, view_of,
+};
 
 /// The budget of the dashboard of the scene `app` on a terminal of 110 by 32
 /// cells.
@@ -121,29 +121,8 @@ fn count(work: impl FnOnce()) -> u64 {
     COUNT.with(Cell::get)
 }
 
-/// The window of each counted frame, in milliseconds since 1970.
-///
-/// The data of testdata follows the window. A window that follows the clock
-/// gives other data on each run, and a different count. This window is fixed,
-/// so each run counts the same data.
-const FIXED_WINDOW: &str = "from = \"1767225480000\"\nto = \"1767225600000\"";
-
 /// The window of the dashboard inside the program.
 const CLOCK_WINDOW: &str = "from = \"now-2m\"\nto = \"now\"";
-
-/// Returns the text with each place of `from` replaced with `to`.
-///
-/// # Panics
-///
-/// Panics when `from` is not in the text, because the dashboard then changed
-/// under the change.
-fn replace(text: &str, from: &str, to: &str) -> String {
-    assert!(
-        text.contains(from),
-        "The dashboard does not hold the text {from:?}. Correct the change."
-    );
-    text.replace(from, to)
-}
 
 /// Returns the dashboard of the scene `app`, with the fixed window.
 ///
@@ -169,271 +148,22 @@ fn app_dashboard() -> String {
     replace(&text, CLOCK_WINDOW, FIXED_WINDOW)
 }
 
-/// The dashboard that holds one panel of each kind of [`PanelKind`].
-///
-/// The row panel holds the panels below it, and it draws one line. Each other
-/// panel reads the data source testdata.
-const EVERY_KIND: &str = r#"
-title = "every kind"
-title_padding = "corners"
-
-[time]
-from = "1767225480000"
-to = "1767225600000"
-
-[source.test]
-kind = "testdata"
-seed = 7
-series = 3
-
-[[panel]]
-title = "a row"
-kind = "row"
-grid = { x = 0, y = 0, w = 24, h = 1 }
-
-[[panel]]
-title = "a chart"
-kind = "timeseries"
-unit = "percent"
-min = 0
-max = 100
-grid = { x = 0, y = 1, w = 8, h = 7 }
-[[panel.target]]
-source = "test"
-expr = "random_walk"
-
-[[panel]]
-title = "a number"
-kind = "stat"
-unit = "percent"
-grid = { x = 8, y = 1, w = 8, h = 7 }
-[[panel.target]]
-source = "test"
-expr = "sine"
-
-[[panel]]
-title = "a gauge"
-kind = "gauge"
-unit = "percent"
-min = 0
-max = 100
-grid = { x = 16, y = 1, w = 8, h = 7 }
-[[panel.target]]
-source = "test"
-expr = "random_walk"
-
-[[panel]]
-title = "bars"
-kind = "bargauge"
-unit = "percent"
-min = 0
-max = 100
-grid = { x = 0, y = 8, w = 8, h = 7 }
-[[panel.target]]
-source = "test"
-expr = "random_walk"
-
-[[panel]]
-title = "a table"
-kind = "table"
-unit = "percent"
-decimals = 0
-grid = { x = 8, y = 8, w = 8, h = 7 }
-[[panel.target]]
-source = "test"
-expr = "cpu.cores"
-legend = "C{{core}}"
-
-[[panel]]
-title = "processes"
-kind = "top"
-sort = "cpu"
-grid = { x = 16, y = 8, w = 8, h = 7 }
-[[panel.target]]
-source = "test"
-expr = "processes"
-
-[[panel]]
-title = "cores"
-kind = "grid"
-by = "core"
-grid = { x = 0, y = 15, w = 12, h = 7 }
-[[panel.target]]
-name = "load"
-source = "test"
-expr = "cpu.cores"
-[[panel.part]]
-kind = "label"
-text = "C{{core}}"
-[[panel.part]]
-kind = "chart"
-target = "load"
-min = 0.0
-max = 100.0
-[[panel.part]]
-kind = "value"
-target = "load"
-unit = "percent"
-decimals = 0
-
-[[panel]]
-title = "a strip"
-kind = "strip"
-grid = { x = 12, y = 15, w = 12, h = 7 }
-[[panel.target]]
-name = "walk"
-source = "test"
-expr = "random_walk"
-[[panel.target]]
-name = "wave"
-source = "test"
-expr = "sine"
-[[panel.chart]]
-title = "walk"
-targets = ["walk"]
-unit = "percent"
-[[panel.chart]]
-title = "wave"
-targets = ["wave"]
-unit = "percent"
-"#;
-
-/// Each kind of [`PanelKind`], in the order of [`place_of`].
-const KINDS: [PanelKind; 9] = [
-    PanelKind::TimeSeries,
-    PanelKind::Stat,
-    PanelKind::Gauge,
-    PanelKind::BarGauge,
-    PanelKind::Table,
-    PanelKind::Top,
-    PanelKind::Row,
-    PanelKind::Grid,
-    PanelKind::Strip,
-];
-
-/// Returns the place of a kind in [`KINDS`].
-///
-/// The match holds no arm for every other kind. A new kind of [`PanelKind`]
-/// therefore stops the build of this test. Give the new kind the next place
-/// here, add it to [`KINDS`], and add a panel of that kind to a counted frame.
-const fn place_of(kind: PanelKind) -> usize {
-    match kind {
-        PanelKind::TimeSeries => 0,
-        PanelKind::Stat => 1,
-        PanelKind::Gauge => 2,
-        PanelKind::BarGauge => 3,
-        PanelKind::Table => 4,
-        PanelKind::Top => 5,
-        PanelKind::Row => 6,
-        PanelKind::Grid => 7,
-        PanelKind::Strip => 8,
-    }
-}
-
-/// Returns a registry that holds one data source for each declaration.
-fn registry_of(dashboard: &Dashboard) -> Registry {
-    let mut registry = Registry::new();
-    for (uid, declaration) in &dashboard.sources {
-        let source = TestData::from_declaration(declaration)
-            .expect("Each data source of a counted frame must be testdata.");
-        registry.insert(uid.clone(), Arc::new(source));
-    }
-    registry
-}
-
-/// Returns the view that the program `thunderbox` draws for the dashboard.
-///
-/// This is a copy of `view_of` in `crates/thunderbox/src/lib.rs`. The title
-/// padding and the marker change the count, so the test draws the view that a
-/// person sees.
-fn view_of(dashboard: &Dashboard) -> DashboardView {
-    DashboardView::new()
-        .with_theme(Theme {
-            title_padding: dashboard.title_padding.clone(),
-            ..Theme::default()
-        })
-        .with_marker(dashboard.marker_in_effect())
-}
-
-/// Returns the text that the buffer holds.
-fn text_of(buf: &Buffer) -> String {
-    buf.content().iter().map(|cell| cell.symbol()).collect()
-}
-
-/// Checks that each panel of the frame stands on the screen and shows data.
-///
-/// A panel that shows no data makes fewer allocations, so a frame with such a
-/// panel would count less than a frame of the program. So does a panel that
-/// the renderer drops. A row panel shows no data, so the function reads only
-/// its title.
-///
-/// # Panics
-///
-/// Panics in each of these conditions:
-///
-/// - the buffer does not hold the title of a panel;
-/// - a panel waits for its first answer;
-/// - a panel holds an error;
-/// - the buffer holds [`LOADING`] or [`NO_DATA`].
-fn check_data(name: &str, dashboard: &Dashboard, snapshot: &Snapshot, buf: &Buffer) {
-    let text = text_of(buf);
-    assert_eq!(
-        dashboard.panels.len(),
-        snapshot.panels.len(),
-        "The snapshot of the frame {name:?} must hold one state for each panel."
-    );
-    for (panel, state) in dashboard.panels.iter().zip(&snapshot.panels) {
-        assert!(
-            text.contains(&panel.title),
-            "The panel {:?} of the frame {name:?} must stand on the screen.",
-            panel.title
-        );
-        if panel.kind == PanelKind::Row {
-            continue;
-        }
-        assert!(
-            matches!(state, PanelState::Ready(_)),
-            "The panel {:?} of the frame {name:?} must show data. Its state is {state:?}.",
-            panel.title
-        );
-    }
-    assert!(
-        !text.contains(LOADING),
-        "The frame {name:?} must show no panel that waits for data."
-    );
-    assert!(
-        !text.contains(NO_DATA),
-        "The frame {name:?} must show no panel without data."
-    );
-}
-
 /// Draws one frame of the dashboard, and returns the count of its allocations.
 ///
-/// The area of the panels is `width` by `height` cells, at row 1. The program
-/// gives the panels that area on a terminal two rows higher, with the title
-/// bar above it and the status row below it. The count does not hold the
-/// title bar, the row of the variables, or the status row.
+/// The area of the panels is the area of [`area_of`]. The count does not hold
+/// the title bar, the row of the variables, or the status row.
 ///
 /// The function first waits for the answers of the area. It then draws the
 /// frame three times. The first draw of a new view gives a different count on
 /// each run, so the function returns the count of the second draw. The third
 /// draw must give the same count.
 async fn count_frame(name: &str, text: &str, width: u16, height: u16) -> u64 {
-    let dashboard = Dashboard::from_toml(text).expect("A counted dashboard must be correct.");
-    let registry = registry_of(&dashboard);
-    let mut runtime = DashboardRuntime::new(dashboard, registry, tokio::runtime::Handle::current())
-        .expect("The runtime must start.");
-    common::settle(&runtime).await;
-    let area = Rect::new(0, 1, width, height);
-    // The program reports the area after its first frame. The data sources
-    // then answer with one point for each column of each panel.
-    runtime.set_panel_area(area.as_size());
-    common::settle(&runtime).await;
-
+    let runtime = start(text, width, height).await;
     let snapshot = runtime.snapshot();
     let dashboard = runtime.dashboard();
     let view = view_of(dashboard);
-    let screen = Rect::new(0, 0, width, height + 2);
+    let area = area_of(width, height);
+    let screen = screen_of(width, height);
     let draw = || {
         let mut buf = Buffer::empty(screen);
         let allocations = count(|| view.render(dashboard, &snapshot, area, &mut buf));
@@ -442,7 +172,9 @@ async fn count_frame(name: &str, text: &str, width: u16, height: u16) -> u64 {
     let _ = draw();
     let (second, buf) = draw();
     let (third, _) = draw();
-    check_data(name, dashboard, &snapshot, &buf);
+    if let Err(error) = check_data(name, dashboard, &snapshot, &buf) {
+        panic!("{error}");
+    }
     assert_eq!(
         second, third,
         "Two draws of the frame {name:?} with the same data must make the same \
@@ -502,19 +234,11 @@ fn each_kind_of_panel_has_its_own_place_in_the_list() {
 
 #[test]
 fn a_counted_frame_holds_a_panel_of_each_kind() {
-    let mut found = [false; KINDS.len()];
-    for text in [app_dashboard().as_str(), EVERY_KIND] {
-        let dashboard = Dashboard::from_toml(text).expect("A counted dashboard must be correct.");
-        for panel in &dashboard.panels {
-            found[place_of(panel.kind)] = true;
-        }
-    }
-    for (kind, found) in KINDS.iter().zip(found) {
-        assert!(
-            found,
-            "No counted frame holds a panel of the kind {kind:?}."
-        );
-    }
+    let missing = missing_kinds(&[app_dashboard().as_str(), EVERY_KIND]);
+    assert!(
+        missing.is_empty(),
+        "No counted frame holds a panel of these kinds: {missing:?}."
+    );
 }
 
 #[test]
