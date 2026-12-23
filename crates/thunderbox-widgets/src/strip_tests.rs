@@ -1402,6 +1402,40 @@ fn a_chart_of_one_series_takes_its_gradient() {
 }
 
 #[test]
+fn a_chart_of_four_rows_gives_the_fourth_row_to_the_hottest_colour_of_its_gradient() {
+    // ADR 0216 in docs/contributor/adr states the rule. The share stays at 100
+    // percent, so the fill reaches each row of the plot.
+    let memory = Memory {
+        frames: vec![series("share", unit_max("percent", 100.0), |_| 100.0)],
+        targets: vec![Some("share")],
+    };
+    let gradient = Gradient::default();
+    let charts = [
+        StripChart::new("pressure", &["share"]).options(PanelOptions {
+            gradient: Some(&gradient),
+            min: Some(0.0),
+            max: Some(100.0),
+            ..PanelOptions::default()
+        }),
+    ];
+    let rows = (6..16)
+        .map(|h| {
+            let buf = draw_with(&memory, &charts, 60, h, |panel| panel);
+            (0..h)
+                .map(|y| &buf[(50, y)])
+                .filter(|cell| {
+                    let symbol = cell.symbol().chars().next().unwrap_or(' ');
+                    ('\u{2801}'..='\u{28ff}').contains(&symbol)
+                })
+                .map(|cell| cell.fg)
+                .collect::<Vec<Color>>()
+        })
+        .find(|rows| rows.len() == 4)
+        .expect("One height of the panel must give the chart 4 rows.");
+    assert_eq!(rows, [Color::Red, Color::Red, Color::Yellow, Color::Green]);
+}
+
+#[test]
 fn the_border_takes_the_colour_of_the_selection() {
     let memory = Memory::new();
     let theme = Theme::default();

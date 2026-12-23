@@ -302,16 +302,21 @@ grid = { x = 0, y = 0, w = 16, h = 8 }
 The chart follows these rules:
 
 - The value `true` gives the default gradient. Its colours are `green`,
-  `yellow`, and `red`, and each colour takes one third of the axis of values.
+  `yellow`, and `red`. Each colour takes one third of the rows of the chart.
 - A table `[panel.gradient]` states the colours, the levels, and the blend. The
   page [The dashboard file](../dashboard-file.md#field-gradient) lists each
   key.
 - A level is the value where one colour ends and the next colour starts. A
   gradient that states no level divides the axis that the chart shows into
   equal parts.
-- Each row of cells of the chart has one colour. The chart takes the value of
-  the axis at the middle of the row, and it finds the colour of that value. A
-  value that is at a level takes the colour above that level.
+- Each row of cells of the chart has one colour.
+- A gradient of steps that states no level gives each colour the same count of
+  rows. The rows that remain go to the hottest colours, one row each. The
+  hottest colour is the last colour of the list. The table below gives the
+  counts.
+- A gradient that states its levels, and a gradient with `blend = true`, read
+  the value of the axis at the middle of the row. The row takes the colour of
+  that value. A value that is at a level takes the colour above that level.
 - A chart with 2 rows of cells or more, and fewer rows than the gradient has
   colours, cannot show each colour. It keeps the hot colours, which are the colours of the high
   values. The top row takes the last colour, and each row below it takes the
@@ -337,6 +342,24 @@ The chart follows these rules:
   one place.
 - A chart that shows bits reads each stated level as a count of bits. The chart
   divides each level by 8 before it compares the level with the axis.
+
+This table gives the count of the rows of each colour for a gradient of five
+colours that states no level:
+
+| rows of the chart | rows of each colour, from the coldest to the hottest |
+|---|---|
+| 5 | 1, 1, 1, 1, 1 |
+| 6 | 1, 1, 1, 1, 2 |
+| 7 | 1, 1, 1, 2, 2 |
+| 8 | 1, 1, 2, 2, 2 |
+| 9 | 1, 2, 2, 2, 2 |
+| 10 | 2, 2, 2, 2, 2 |
+
+A chart whose rows do not divide equally looks hotter than its values. With 7
+rows on an axis from 0 to 100, the fourth colour starts at 43 in place of 60.
+The fifth colour starts at 71 in place of 80. A number and the mark in a legend
+take the colour of their own value, so they can show a colder colour than the
+chart. State `levels` when each colour must start at an exact value.
 
 The key `blend = true` of the table removes the steps between the colours:
 
@@ -1534,6 +1557,9 @@ The legend names each series. The page
   series alone.
 - [Architecture decision record 0109](../../../contributor/adr/0109-a-short-chart-with-a-gradient-keeps-the-hot-colours.md)
   states why a chart with few rows keeps the hot colours.
+- [Architecture decision record 0216](../../../contributor/adr/0216-the-rows-of-a-chart-that-remain-go-to-the-hottest-colours.md)
+  states why the rows that remain go to the hottest colours, and the cost of
+  that rule.
 - [Architecture decision record 0117](../../../contributor/adr/0117-a-chart-of-one-row-colours-each-character-by-its-own-value.md)
   states why a chart of one row colours each character by its own value.
 - [Architecture decision record 0158](../../../contributor/adr/0158-a-chart-that-colours-each-cell-by-its-value-moves-by-whole-cells.md)

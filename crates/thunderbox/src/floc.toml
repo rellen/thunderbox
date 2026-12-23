@@ -38,9 +38,10 @@ kind = "sysinfo"
 history = "24h"
 
 # The chart colours each cell by its height: magenta, then blue, then green,
-# then yellow, then red. The axis runs from 0 to 100, and each colour takes 20
-# percentage points of it. The red part therefore means a load of 80 percent or
-# more. The value gradient = true gives three colours, so the panel states its
+# then yellow, then red. The axis runs from 0 to 100, and each colour takes the
+# same count of rows. The rows that remain go to the hottest colours, so red can
+# start below a load of 80 percent. ADR 0216 in docs/contributor/adr records
+# that rule. The value gradient = true gives three colours, so the panel states its
 # five colours. ADR 0211 in docs/contributor/adr records the decision.
 #
 # A terminal of fewer than 31 rows gives the plot fewer than 5 rows. The plot

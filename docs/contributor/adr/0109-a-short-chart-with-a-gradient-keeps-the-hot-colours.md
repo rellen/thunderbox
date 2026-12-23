@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0216](0216-the-rows-of-a-chart-that-remain-go-to-the-hottest-colours.md) replaces the rule for a plot with a row for each colour, for a gradient of steps that states no level. |
 | Recorded | 2026-11-30 |
 | Source | [ADR 0102](0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md) |
 | Code | `AxisGradient::color_of_short_plot` in `crates/thunderbox-core/src/gradient.rs`, `row_colour` in `crates/thunderbox-widgets/src/timeseries.rs` |

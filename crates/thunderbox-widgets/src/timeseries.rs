@@ -736,6 +736,11 @@ impl<'a> TimeSeriesPanel<'a> {
     /// [`thunderbox_core::AxisGradient::color_at`] holds the rule that selects
     /// the colour.
     ///
+    /// A gradient of steps that states no level gives each colour the same
+    /// count of rows. The rows that remain go to the hottest colours, one row
+    /// each. [`thunderbox_core::AxisGradient::color_of_shared_rows`] holds that
+    /// rule, and ADR 0216 in `docs/contributor/adr` records it.
+    ///
     /// A chart with fewer rows of cells than the gradient holds colours keeps
     /// the hot colours. The top row takes the last colour, and each row below
     /// it takes the colour before. ADR 0109 in `docs/contributor/adr` states
@@ -3832,11 +3837,17 @@ fn row_value(y: u16, rows: &Range<u16>, bounds: [f64; 2]) -> f64 {
 
 /// Returns the colour of one row of cells of the plot.
 ///
-/// A plot can hold a row for each colour of the gradient. Each row then takes
-/// the colour of the value at its middle. A plot of 2 rows or more that holds
-/// fewer rows keeps the hot end of the gradient, and
-/// [`AxisGradient::color_of_short_plot`] holds that rule. ADR 0102 and ADR
-/// 0109 in docs/contributor/adr record the two rules. A plot of one row has no
+/// The function follows the first of these rules that applies:
+///
+/// - A plot of 2 rows or more that holds fewer rows than the gradient holds
+///   colours keeps the hot end of the gradient.
+///   [`AxisGradient::color_of_short_plot`] holds that rule (ADR 0109).
+/// - A gradient of steps that states no level gives each colour the same count
+///   of rows. The rows that remain go to the hottest colours.
+///   [`AxisGradient::color_of_shared_rows`] holds that rule (ADR 0216).
+/// - Each row takes the colour of the value at its middle (ADR 0102).
+///
+/// The records are in docs/contributor/adr. A plot of one row has no
 /// colour for each row, because [`TimeSeriesPanel::values_of_one_row`] gives
 /// the colour of each cell (ADR 0117).
 fn row_colour(
@@ -3849,6 +3860,7 @@ fn row_colour(
     let from_top = usize::from(y.saturating_sub(rows.start));
     gradient
         .color_of_short_plot(from_top, count)
+        .or_else(|| gradient.color_of_shared_rows(from_top, count))
         .unwrap_or_else(|| gradient.color_at(row_value(y, rows, bounds)))
 }
 
@@ -6826,7 +6838,8 @@ ________________________________________________________________________________
         );
         assert_eq!(
             colours_of_each_row(4, &gradient, true, Marker::Braille),
-            vec![red, yellow.clone(), yellow, green]
+            vec![red.clone(), red, yellow, green],
+            "The fourth row goes to the hottest colour (ADR 0216)."
         );
     }
 
@@ -6966,7 +6979,7 @@ ________________________________________________________________________________
     }
 
     #[test]
-    fn the_colour_of_a_row_is_the_colour_at_its_middle_when_the_rows_are_enough() {
+    fn the_colour_of_a_row_is_the_colour_at_its_middle_when_the_rows_divide_equally() {
         let gradient = Gradient::default()
             .on_axis([0.0, 90.0])
             .expect("The gradient is correct.");
@@ -6978,6 +6991,150 @@ ________________________________________________________________________________
                 "Row {y}."
             );
         }
+    }
+
+    // The tests below hold the rule of ADR 0216 in docs/contributor/adr. The
+    // rows that remain go to the hottest colours.
+
+    /// Draws a plot of `rows` rows. Returns the count of the rows of each colour
+    /// of [`FIVE`], from the coldest colour to the hottest colour.
+    fn rows_of_each_of_five(rows: u16, gradient: &Gradient, marker: Marker) -> Vec<usize> {
+        let drawn = colours_of_each_row(rows, gradient, true, marker);
+        let mut runs: Vec<(Vec<Color>, usize)> = Vec::new();
+        for row in drawn {
+            match runs.last_mut() {
+                Some((colour, count)) if *colour == row => *count += 1,
+                _ => runs.push((row, 1)),
+            }
+        }
+        runs.reverse();
+        let colours: Vec<Vec<Color>> = runs.iter().map(|run| run.0.clone()).collect();
+        let five = [
+            Color::Blue,
+            Color::Cyan,
+            Color::Green,
+            Color::Yellow,
+            Color::Red,
+        ];
+        assert_eq!(colours, five.map(|colour| vec![colour]), "{rows} rows.");
+        runs.into_iter().map(|run| run.1).collect()
+    }
+
+    #[test]
+    fn the_rows_that_remain_go_to_the_hottest_colours_of_a_chart() {
+        for marker in MARKERS {
+            for (rows, want) in [
+                (6, [1, 1, 1, 1, 2]),
+                (7, [1, 1, 1, 2, 2]),
+                (8, [1, 1, 2, 2, 2]),
+                (9, [1, 2, 2, 2, 2]),
+                (10, [2, 2, 2, 2, 2]),
+            ] {
+                assert_eq!(
+                    rows_of_each_of_five(rows, &gradient_of(&FIVE), marker),
+                    want,
+                    "{rows} rows, the marker {marker:?}."
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn levels_that_a_file_states_keep_the_colour_at_the_middle_of_each_row() {
+        // The levels are the levels of equal parts. The chart showed these
+        // counts for equal parts too, before ADR 0216.
+        let gradient = Gradient {
+            levels: vec![18.0, 36.0, 54.0, 72.0],
+            ..gradient_of(&FIVE)
+        };
+        for (rows, want) in [
+            (6, [1, 1, 2, 1, 1]),
+            (7, [1, 2, 1, 2, 1]),
+            (8, [2, 1, 2, 1, 2]),
+            (9, [2, 2, 1, 2, 2]),
+            (10, [2, 2, 2, 2, 2]),
+        ] {
+            assert_eq!(
+                rows_of_each_of_five(rows, &gradient, Marker::Braille),
+                want,
+                "{rows} rows."
+            );
+        }
+    }
+
+    #[test]
+    fn a_blend_keeps_the_colour_at_the_middle_of_each_row() {
+        let blend = Gradient {
+            blend: true,
+            ..gradient_of(&FIVE)
+        };
+        let on_axis = blend
+            .on_axis([0.0, 90.0])
+            .expect("The gradient is correct.");
+        for rows in [5, 7, 9] {
+            let plot = 1..1 + rows;
+            let want: Vec<Vec<Color>> = plot
+                .clone()
+                .map(|y| {
+                    vec![terminal_color(on_axis.color_at(row_value(
+                        y,
+                        &plot,
+                        [0.0, 90.0],
+                    )))]
+                })
+                .collect();
+            assert_eq!(
+                colours_of_each_row(rows, &blend, true, Marker::Braille),
+                want,
+                "{rows} rows."
+            );
+        }
+    }
+
+    #[test]
+    fn a_chart_whose_axis_comes_from_the_data_gives_the_rows_that_remain_to_the_hot_colours() {
+        // The values are negative, and the panel states no end of the axis. The
+        // hot colour stands at the top, and not far from zero.
+        let f = frame_of(&[("load", (0..60).map(|i| Some(f64::from(i) - 80.0)).collect())]);
+        let theme = Theme::default();
+        let gradient = Gradient::default();
+        let p =
+            TimeSeriesPanel::new("Load", PanelData::Frames(&f), &theme).gradient(Some(&gradient));
+        let bounds = p.plot().expect("The panel holds data.").0.y_bounds;
+        assert!(bounds[0] < 0.0, "{bounds:?}");
+        let parts = p
+            .gradient_of(&p.plot().expect("The panel holds data.").0)
+            .expect("The chart has a gradient.");
+        let rows = 1..9;
+        let names: Vec<Option<&str>> = rows
+            .clone()
+            .map(|y| row_colour(y, &rows, bounds, &parts).name())
+            .collect();
+        let (red, yellow, green) = (Some("red"), Some("yellow"), Some("green"));
+        assert_eq!(names, [red, red, red, yellow, yellow, yellow, green, green]);
+    }
+
+    #[test]
+    fn the_mark_of_a_value_keeps_the_colour_of_that_value() {
+        // A load of 50 percent reaches the fourth colour of a plot of 7 rows.
+        // Its mark in the legend takes the third colour, which is its fifth of
+        // the axis.
+        let f = frame_of(&[("load", flat(50.0, 60))]);
+        let theme = Theme::default();
+        let gradient = gradient_of(&FIVE);
+        let p = TimeSeriesPanel::new("Load", PanelData::Frames(&f), &theme)
+            .options(PanelOptions {
+                min: Some(0.0),
+                max: Some(100.0),
+                ..PanelOptions::default()
+            })
+            .gradient(Some(&gradient));
+        let buf = render(&p, 60, 11);
+        let top = (1..8)
+            .map(|y| row_colours(&buf, y))
+            .find(|colours| !colours.is_empty());
+        assert_eq!(top, Some(vec![Color::Yellow]), "{}", text(&buf));
+        assert_eq!(p.border_entries()[0].color, Color::Green);
     }
 
     // The tests below hold the rules of a diverging chart. ADR 0111 in

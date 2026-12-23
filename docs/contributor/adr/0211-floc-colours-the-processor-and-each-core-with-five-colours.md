@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0216](0216-the-rows-of-a-chart-that-remain-go-to-the-hottest-colours.md) replaces the rule for the part of the axis that each colour of the chart `cpu` takes. |
 | Recorded | 2026-12-22 |
 | Source | A request of the owner of the project, on 2026-12-22 |
 | Code | The panels `cpu` and `core charts` of `crates/thunderbox/src/floc.toml`. `Gradient::on_axis` in `crates/thunderbox-core/src/gradient.rs`. |

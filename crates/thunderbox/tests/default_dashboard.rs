@@ -245,7 +245,8 @@ fn only_the_network_diverges_with_the_way_out_below_the_zero_line() {
 }
 
 /// Returns the gradient of five colours that the default dashboard states. It
-/// states no level and no blend, so each colour takes one fifth of the range.
+/// states no level and no blend. Each colour of a number therefore takes one
+/// fifth of the range. A chart divides its rows between the colours (ADR 0216).
 /// ADR 0211 in `docs/contributor/adr` records the decision.
 fn five_colours() -> Gradient {
     Gradient {
@@ -259,7 +260,7 @@ fn five_colours() -> Gradient {
 
 /// One panel states a gradient. The panel `cpu` colours its chart by the
 /// height of each cell, with the five colours of [`five_colours`]. It states
-/// the range 0 to 100, so the last colour means a load of 80 percent or more.
+/// the range 0 to 100, so the last colour means a load near 100 percent.
 /// No other panel states a gradient. The grid `core charts` states its gradient
 /// in its parts, and a later test reads them. The table of the cores also stated a gradient, and it left the
 /// built-in dashboard (ADR 0177 in `docs/contributor/adr`). The grid `cores`
@@ -747,7 +748,7 @@ fn colours_of_the_rows_of_the_panel_cpu(width: u16, height: u16) -> Vec<ratatui:
 }
 
 /// The chart of the panel `cpu` shows the five colours from the bottom to the
-/// top at the size of the scene `app`. Each colour takes one fifth of the axis.
+/// top at the size of the scene `app`. Each colour takes one row or more.
 /// ADR 0211 in `docs/contributor/adr` records the decision.
 #[test]
 fn the_chart_of_the_panel_cpu_shows_five_colours_from_the_bottom_to_the_top() {
@@ -770,6 +771,19 @@ fn a_short_chart_of_the_panel_cpu_keeps_the_last_colours() {
             "A terminal of {terminal} rows."
         );
     }
+}
+
+/// The rows that remain go to the hottest colours, as ADR 0216 in
+/// `docs/contributor/adr` states. The test names no height of the terminal,
+/// because another change of the dashboard can move that height.
+#[test]
+fn a_chart_of_the_panel_cpu_with_seven_rows_gives_two_rows_to_the_two_hottest_colours() {
+    let rows = (30..60)
+        .map(|height| colours_of_the_rows_of_the_panel_cpu(110, height))
+        .find(|rows| rows.len() == 7)
+        .expect("One height of the terminal must give the chart 7 rows.");
+    let [magenta, blue, green, yellow, red] = FIVE_COLOURS;
+    assert_eq!(rows, [magenta, blue, green, yellow, yellow, red, red]);
 }
 
 /// Each number of the grid `core charts` takes the colour of its fifth of the

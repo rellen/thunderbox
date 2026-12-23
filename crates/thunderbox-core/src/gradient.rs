@@ -191,7 +191,10 @@ pub struct Gradient {
     pub colors: Vec<String>,
     /// The values where one colour ends and the next colour starts, in the
     /// unit of the axis of values. A gradient of `n` colours holds `n - 1`
-    /// levels. An empty list divides the axis into equal parts.
+    /// levels. An empty list divides the axis into equal parts. A chart of
+    /// steps then gives each colour the same count of rows, and the rows that
+    /// remain go to the hottest colours
+    /// ([`AxisGradient::color_of_shared_rows`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub levels: Vec<f64>,
     /// States whether each colour changes into the next colour without a
@@ -323,6 +326,7 @@ impl Gradient {
         Some(AxisGradient {
             colors,
             levels,
+            equal_parts: self.levels.is_empty(),
             blend: self.blend,
             bounds,
         })
@@ -342,6 +346,9 @@ pub struct AxisGradient {
     /// The values where one colour ends and the next colour starts. The list
     /// holds one level less than `colors`.
     levels: Vec<f64>,
+    /// States whether the gradient states no level. The levels then divide the
+    /// axis into equal parts.
+    equal_parts: bool,
     /// States whether each colour changes into the next colour without a step.
     blend: bool,
     /// The two ends of the axis of values.
@@ -402,8 +409,10 @@ impl AxisGradient {
     /// plot has no row between two anchors, so it shows no mix.
     ///
     /// The method returns `None` when the plot holds a row for each colour.
-    /// [`AxisGradient::color_at`] then gives the colour of the value at the
-    /// middle of the row. The method also returns `None` for a row that is
+    /// [`AxisGradient::color_of_shared_rows`] then gives the colour of the row
+    /// for a gradient of steps that states no level. For every other gradient,
+    /// [`AxisGradient::color_at`] gives the colour of the value at the middle
+    /// of the row. The method also returns `None` for a row that is
     /// not a row of the plot. It returns `None` for a plot of one row too,
     /// because that plot colours each cell by its own value. ADR 0109 and ADR
     /// 0117 in `docs/contributor/adr` record the decisions.
@@ -418,6 +427,57 @@ impl AxisGradient {
         } else {
             color
         })
+    }
+
+    /// Returns the colour of one row of a plot whose rows a gradient of steps
+    /// shares between its colours.
+    ///
+    /// The `from_top` argument counts the rows from the top row, which is row
+    /// 0. The `rows` argument is the count of the rows of the plot.
+    ///
+    /// Each colour takes the same count of rows. Some rows can remain. The
+    /// hottest colours then take one more row each, and the hottest colour is
+    /// the last colour of the list. A hotter colour thus never has fewer rows
+    /// than a colder colour. Two colours differ by one row at most.
+    ///
+    /// The method returns `None` in each of these conditions:
+    ///
+    /// - the gradient states its levels, because each colour then starts at the
+    ///   value that the dashboard file states;
+    /// - the gradient is a blend, because each row then shows a mix;
+    /// - the plot holds fewer rows than the gradient holds colours.
+    ///   [`AxisGradient::color_of_short_plot`] holds the rule of that plot;
+    /// - the row is not a row of the plot.
+    ///
+    /// [`AxisGradient::color_at`] does not follow this rule, because it colours
+    /// one value and it knows no row. ADR 0216 in `docs/contributor/adr`
+    /// records the decision.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use thunderbox_core::Gradient;
+    /// let on_axis = Gradient::default().on_axis([0.0, 100.0]).unwrap();
+    /// let names: Vec<_> = (0..5)
+    ///     .map(|from_top| on_axis.color_of_shared_rows(from_top, 5).unwrap().name().unwrap())
+    ///     .collect();
+    /// assert_eq!(names, ["red", "red", "yellow", "yellow", "green"]);
+    /// ```
+    pub fn color_of_shared_rows(&self, from_top: usize, rows: usize) -> Option<GradientColor> {
+        let count = self.colors.len();
+        if !self.equal_parts || self.blend || rows < count || from_top >= rows {
+            return None;
+        }
+        let (each, remain) = (rows / count, rows % count);
+        // The hottest colours stand at the top, and each of them has one row
+        // more than each other colour.
+        let hot_rows = remain * (each + 1);
+        let below_the_hottest = if from_top < hot_rows {
+            from_top / (each + 1)
+        } else {
+            remain + (from_top - hot_rows) / each
+        };
+        Some(self.colors[count - 1 - below_the_hottest])
     }
 
     /// Returns the place of the colour of a value in a gradient of steps.
@@ -547,6 +607,106 @@ mod tests {
         for rows in 3..10 {
             for from_top in 0..rows {
                 assert_eq!(on_axis.color_of_short_plot(from_top, rows), None, "{rows}");
+            }
+        }
+    }
+
+    /// Returns five colours, from the coldest to the hottest.
+    fn five() -> [&'static str; 5] {
+        ["magenta", "blue", "green", "yellow", "red"]
+    }
+
+    /// Returns the count of the rows of each colour of `colors`, from the
+    /// coldest colour to the hottest colour. The function also checks that the
+    /// colours stand in their order, with the hottest colour at the top.
+    fn shared_rows(colors: &[&str], bounds: [f64; 2], rows: usize) -> Vec<usize> {
+        let on_axis = gradient(colors, &[]).on_axis(bounds).unwrap();
+        let places: Vec<usize> = (0..rows)
+            .map(|from_top| {
+                let color = on_axis
+                    .color_of_shared_rows(from_top, rows)
+                    .expect("Each row of the plot has a colour.");
+                colors
+                    .iter()
+                    .position(|name| Some(*name) == color.name())
+                    .expect("The colour is a colour of the gradient.")
+            })
+            .collect();
+        assert!(places.is_sorted_by(|a, b| a >= b), "{places:?}");
+        (0..colors.len())
+            .map(|place| places.iter().filter(|p| **p == place).count())
+            .collect()
+    }
+
+    #[test]
+    fn the_rows_that_remain_go_to_the_hottest_colours() {
+        for (rows, want) in [
+            (5, [1, 1, 1, 1, 1]),
+            (6, [1, 1, 1, 1, 2]),
+            (7, [1, 1, 1, 2, 2]),
+            (8, [1, 1, 2, 2, 2]),
+            (9, [1, 2, 2, 2, 2]),
+            (10, [2, 2, 2, 2, 2]),
+            (11, [2, 2, 2, 2, 3]),
+        ] {
+            assert_eq!(shared_rows(&five(), [0.0, 100.0], rows), want, "{rows}");
+        }
+    }
+
+    #[test]
+    fn a_hotter_colour_never_has_fewer_rows_and_two_colours_differ_by_one_row_at_most() {
+        let names = &COLOR_NAMES[1..8];
+        for count in 2..=names.len() {
+            for rows in count..=60 {
+                let shares = shared_rows(&names[..count], [0.0, 1.0], rows);
+                assert_eq!(shares.iter().sum::<usize>(), rows);
+                assert!(
+                    shares.is_sorted(),
+                    "{count} colours, {rows} rows. {shares:?}"
+                );
+                assert!(shares[count - 1] - shares[0] <= 1, "{shares:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_last_colour_is_the_hottest_on_an_axis_of_negative_values() {
+        for bounds in [[-100.0, 0.0], [-30.0, 70.0], [-90.0, -10.0]] {
+            assert_eq!(shared_rows(&five(), bounds, 7), [1, 1, 1, 2, 2]);
+        }
+    }
+
+    #[test]
+    fn stated_levels_a_blend_and_a_short_plot_share_no_rows() {
+        let stated = gradient(&["green", "yellow", "red"], &[30.0, 60.0]);
+        let blend = Gradient {
+            blend: true,
+            ..Gradient::default()
+        };
+        for gradient in [stated, blend] {
+            let on_axis = gradient.on_axis([0.0, 90.0]).unwrap();
+            for from_top in 0..4 {
+                assert_eq!(on_axis.color_of_shared_rows(from_top, 4), None);
+            }
+        }
+        let steps = Gradient::default().on_axis([0.0, 90.0]).unwrap();
+        for rows in 0..3 {
+            assert_eq!(steps.color_of_shared_rows(0, rows), None, "{rows}");
+        }
+        assert_eq!(steps.color_of_shared_rows(4, 4), None);
+        assert_eq!(steps.color_of_shared_rows(9, 4), None);
+    }
+
+    #[test]
+    fn a_row_for_each_colour_continues_the_rule_of_a_short_plot() {
+        // The top row takes the last colour, and each row below it takes the
+        // colour before. ADR 0109 states that order for fewer rows.
+        let on_axis = gradient(&five(), &[]).on_axis([0.0, 100.0]).unwrap();
+        for from_top in 0..5 {
+            let color = on_axis.color_of_shared_rows(from_top, 5);
+            assert_eq!(color.unwrap().name(), Some(five()[4 - from_top]));
+            if from_top < 4 {
+                assert_eq!(color, on_axis.color_of_short_plot(from_top, 4));
             }
         }
     }
