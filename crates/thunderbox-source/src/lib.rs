@@ -87,6 +87,10 @@
 //! A program that holds `thunderbox-widgets` alone reads no pattern. That
 //! program holds no target and no dashboard, and it names each column itself.
 
+// Only the tests of this crate hold `unsafe` code. ADR 0214 in
+// docs/contributor/adr records the rule.
+#![cfg_attr(not(test), forbid(unsafe_code))]
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;

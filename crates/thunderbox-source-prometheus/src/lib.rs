@@ -31,6 +31,8 @@
 //! timeout = "30s"
 //! ```
 
+#![forbid(unsafe_code)]
+
 mod convert;
 mod step;
 

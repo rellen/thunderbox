@@ -5,6 +5,8 @@
 //! current. Run `cargo xtask site build` to build the whole site. mdBook runs
 //! `cargo xtask mdbook-preprocessor` itself, and a person does not run it.
 
+#![forbid(unsafe_code)]
+
 #[cfg(test)]
 mod conflicts;
 mod crates;

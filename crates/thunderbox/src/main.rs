@@ -4,6 +4,8 @@
 //! program shows a dashboard over the data source testdata. ADR 0203 in
 //! `docs/contributor/adr` records the decision.
 
+#![forbid(unsafe_code)]
+
 fn main() -> anyhow::Result<()> {
     thunderbox::main(thunderbox::Program::Thunderbox)
 }

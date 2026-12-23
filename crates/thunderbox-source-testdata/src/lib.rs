@@ -42,6 +42,10 @@
 //! `docs/contributor/architecture.md` states that this data source comes before
 //! any data source that reads real values.
 
+// Only the tests of this crate hold `unsafe` code. ADR 0214 in
+// docs/contributor/adr records the rule.
+#![cfg_attr(not(test), forbid(unsafe_code))]
+
 use async_trait::async_trait;
 use thunderbox_core::{
     Error, Field, FieldConfig, Frame, QueryRequest, Result, SourceDecl, TimeGrid, Timestamp, Values,
