@@ -425,6 +425,10 @@ commit before that change. A probe of ADR 0194 counted the new size of each
 1.100.1, the probe measured 631,784 bytes before the change and 631,883 bytes
 after it.
 
+The test file `frame_pins.rs` beside it draws two whole frames. It compares each
+cell with a pin, which is a stored form of the frame
+([ADR 0215](adr/0215-a-test-compares-each-cell-of-two-whole-frames-with-a-pin.md)).
+
 Each frame lies between the start and the end of a synchronized update. This
 is a mode of a terminal. The sequence `ESC [?2026h` starts it, and
 `ESC [?2026l` ends it. A terminal that knows the mode keeps the last complete
@@ -1875,3 +1879,4 @@ documents of each feature that exists.
 | one panel inside another program | [tutorial](../user/tutorials/put-a-panel-inside-your-program.md), [reference](../user/reference/crates.md) | 0004, 0015, 0070 |
 | a dashboard inside another program | [tutorial](../user/tutorials/put-a-dashboard-inside-your-program.md), [explanation](../user/explanation/two-ways-into-another-program.md) | 0015, 0016 |
 | the Nix flake | [how-to](../user/how-to/install-thunderbox.md), [reference](../user/reference/nix-flake.md) | 0055, 0056 |
+| the pins of two whole frames, which hold each cell that the panels draw | [guide](guide.md#check-a-change) | 0215 |

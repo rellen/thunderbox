@@ -150,6 +150,29 @@ a panel can change a count. The test then returns an error that names the
 frame, the count, and the budget. Write the new count as the budget in the same
 commit. The commit message gives the old count and the new count.
 
+The test file `crates/thunderbox-dashboard/tests/frame_pins.rs` compares each cell
+of two whole frames with a pin. A pin is a stored form of each cell of one frame,
+and the folder `crates/thunderbox-dashboard/tests/pin` holds the two pins. A
+failure names the frame and the first cells that differ. Write a new pin only
+when the change alters the screen on purpose. Repair the code in every other
+case. Follow these steps to write a new pin:
+
+1. Run this command, which writes each pin:
+
+   ```
+   THUNDERBOX_WRITE_PINS=1 cargo test -p thunderbox-dashboard --test frame_pins write_each_pin -- --ignored
+   ```
+
+2. Read `git diff crates/thunderbox-dashboard/tests/pin`. Each cell that differs
+   must be a cell that the change alters on purpose.
+3. Commit the new pin with the change. Give the reason in the commit message.
+4. Record a picture when section 6 of [CLAUDE.md](../../CLAUDE.md) asks for one.
+
+After a rebase over a commit that also changed a pin, run the command again. Do
+not merge the two texts of a pin.
+[ADR 0215](adr/0215-a-test-compares-each-cell-of-two-whole-frames-with-a-pin.md) records the
+decision.
+
 A change to the loop of the program can change the cost of the program while
 nobody acts. A change to the code that draws a frame can do the same. The tool
 `scripts/measure.py` measures the frames and the processor time of a build. It

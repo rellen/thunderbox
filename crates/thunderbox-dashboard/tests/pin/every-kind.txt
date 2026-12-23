@@ -1,0 +1,69 @@
+size 110 by 32
+
+characters
+  0 |                                                                                                              |
+  1 |▾ a row ──────────────────────────────────────────────────────────────────────────────────────────────────────|
+  2 |╭─╮a chart╭────────────────────────╮╭─╮a number╭────────────────────────╮╭─╮a gauge╭─────────────────────────╮|
+  3 |│   100%│                        ⢀⡄││ramp{seri. ramp{seri.  ramp{seri.  ││random_walk{series="0"}            │|
+  4 |│       │⣄⣀ ⣴⣄   ⣀⣄   ⢀⢀⢀⣀⡀⢀⣀⣀⡀⡀⣠⣿⡀││  ▄▄▄        ▄▄▄         ▄▄▄       ││██████████████████████░░░░░░░░░░░░░│|
+  5 |│    50%│⣿⣶⣼⣦⣠⣷⣠⣀⣿⣿⢠⣦⣠⣠⣤⣾⣤⢀⡀⣿⣿⢀⣼⢠⣾⡇││  █ █        █ █         █ █       ││████████████████62% ██░░░░░░░░░░░░░│|
+  6 |│       │⣀⣀⣿⣿⣾⣿⣧⡀⣾⢀⢰⣶⣿⣧⢀⣤⣾⣿⣿⣿⣶⣿⣿⣦⣤⡆││  █▄█ %      █▄█ %       █▄█ %     ││random_walk{series="1"}            │|
+  7 |│     0%│⣿⣿⣾⣿⣿⣿⣿⣿⣷⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇││  ▂▇   ▂▇    ▂▇   ▂▇     ▂▇   ▂▇   ││██████████░░░░░░29%░░░░░░░░░░░░░░░░│|
+  8 |│       └──────────────────────────││▁▆██ ▁▆██  ▁▆██ ▁▆██   ▁▆██ ▁▆██   ││random_walk{series="2"}            │|
+  9 |│23:58:00         23:59:0  00:00:00││████▄████▁ ████▄████▁  ████▄████▁  ││████████████████88% ███████████░░░░│|
+ 10 |╰──────────────────────────────────╯╰───────────────────────────────────╯╰───────────────────────────────────╯|
+ 11 |╭─╮bars╭───────────────────────────╮╭─╮a table╭───────67 rows are above.╮╭─╮processes╭───────────────────────╮|
+ 12 |│random_wal. ███████████▎░░░░░░ 62%││time           C0       C1       C2▲│   pid name      us.  ▼cpu  lazy +2▲|
+ 13 |│random_wal. █████▎░░░░░░░░░░░░ 29%││23:59:50      38%      34%      56%░│   634 compiler  bui.  96%   90%   █|
+ 14 |│random_wal. ███████████████▊░░ 88%││23:59:51      34%      30%      66%░│  1478 indexer   dae.  53%    1%   █|
+ 15 |│                                  ││23:59:53      37%      27%      68%░│   423 editor    bui.  22%   25%   █|
+ 16 |│                                  ││23:59:55      46%      27%      69%░│   845 browser   gue.  22%   51%   █|
+ 17 |│                                  ││23:59:56      52%      26%      77%░│  1689 backup    root  14%   34%   ░|
+ 18 |│                                  ││23:59:58      59%      28%      84%█│  1267 server    web   13%   11%   ░|
+ 19 |│                                  ││00:00:00      62%      29%      88%▼│  1056 database  dae.   9%   43%   ▼|
+ 20 |╰──────────────────────────────────╯╰───────────────────────────────────╯╰──────────────────5 rows are below.╯|
+ 21 |╭─╮cores╭─────────────────────────────────────────────╮╭─╮a strip╭───────────────────────────────────────────╮|
+ 22 |│C0 ⣤⣤⣤⣤⣀⣠⣠⣤⣤⣤⣶⣦⣤⣴⣶⣶⣶⣶⣶⣦⣤⣤⣶⣶⣶⣶⣶⣤⣦⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣶⣤⣤⣴⣶⡆  62%││       │walk  62% of 100%                            │|
+ 23 |│C1 ⣶⣶⣶⣶⣶⣶⣶⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣶⣤⣤⣤⣤⣤⣴⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣤⣤⣤⣤⡄  29%││   100%│⣤⣤⣀⡀⣀⣀⣤⣤⣄⣀⡀⡀ ⢀⣀⣀⣠⣄⣀⡀⣀ ⣀⣀⣀⣀⢀⣀⣀⣀⣀⣀⣀⣀⣠⣀⣀⣀⣀⢀⣀⣤⣤⣶⡆│|
+ 24 |│C2 ⣶⣶⣶⣦⣤⣶⣶⣶⣶⣶⣦⣤⣤⣤⣠⣀⣀⣤⣤⣤⣤⣤⣤⣤⣤⣄⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣴⣶⣶⣶⣾⡇  88%││     0%│⣶⣶⣤⣿⣿⣤⣤⣿⣿⣿⣿⣷⣶⣦⣤⣤⣤⣤⣤⣶⣶⣾⣿⣿⣶⣤⣴⣶⣶⣶⣿⣿⣿⣿⣿⣶⣶⣾⣿⣿⣶⣶⣶⣶⡆│|
+ 25 |│                                                     ││       │wave   0% of 100%                            │|
+ 26 |│                                                     ││   100%│          ⣀⣀⣀⣠⣤⣤⣤⣶⣶⣶⣿⡇          ⢀⣀⣀⣀⣤⣤⣤⣴⣶⣶⣾⣿ │|
+ 27 |│                                                     ││     0%│⣠⣤⣤⣴⣶⣶⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣀⣤⣤⣤⣶⣶⣶⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇│|
+ 28 |│                                                     ││       └─────────────────────────────────────────────│|
+ 29 |│                                                     ││23:58:00                   23:59:00          00:00:00│|
+ 30 |╰─────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────╯|
+ 31 |                                                                                                              |
+
+styles
+  0: 0 reset
+  1: 0 dark-gray, 1 reset, 2 gray+bold, 7 reset, 8 dark-gray
+  2: 0 cyan, 3 gray+bold, 10 cyan, 36 dark-gray, 39 gray+bold, 47 dark-gray, 76 gray+bold, 83 dark-gray
+  3: 0 cyan, 1 dark-gray, 9 reset, 33 green, 35 cyan, 36 dark-gray, 47 reset, 48 dark-gray, 58 reset, 60 dark-gray, 70 reset, 72 dark-gray, 97 reset, 109 dark-gray
+  4: 0 cyan, 1 reset, 8 dark-gray, 9 green, 10 magenta, 11 reset, 12 green, 14 reset, 17 cyan, 19 reset, 22 cyan, 24 magenta, 32 green, 34 cyan, 36 dark-gray, 37 reset, 39 cyan, 42 reset, 50 magenta, 53 reset, 62 green, 65 reset, 72 dark-gray, 74 cyan, 109 dark-gray
+  5: 0 cyan, 1 dark-gray, 9 green, 12 magenta, 14 green, 15 magenta, 17 cyan, 19 magenta, 21 green, 22 magenta, 25 cyan, 26 green, 28 magenta, 30 green, 32 cyan, 36 dark-gray, 37 reset, 39 cyan, 40 reset, 41 cyan, 42 reset, 50 magenta, 51 reset, 52 magenta, 53 reset, 62 green, 63 reset, 64 green, 65 reset, 72 dark-gray, 74 cyan, 90 black on cyan, 93 reset on cyan, 94 cyan, 109 dark-gray
+  6: 0 cyan, 1 reset, 8 dark-gray, 9 cyan, 11 green, 12 magenta, 13 cyan, 14 magenta, 15 green, 17 magenta, 18 green, 31 magenta, 35 cyan, 36 dark-gray, 37 reset, 39 cyan, 42 reset, 43 gray, 44 reset, 50 magenta, 53 reset, 54 gray, 55 reset, 62 green, 65 reset, 66 gray, 67 reset, 72 dark-gray, 97 reset, 109 dark-gray
+  7: 0 cyan, 1 dark-gray, 9 cyan, 13 magenta, 14 green, 32 magenta, 35 cyan, 36 dark-gray, 37 cyan, 47 reset, 48 magenta, 58 reset, 60 green, 70 reset, 72 dark-gray, 74 magenta, 92 gray, 93 magenta, 109 dark-gray
+  8: 0 cyan, 1 reset, 8 dark-gray, 35 cyan, 36 dark-gray, 37 cyan, 47 reset, 48 magenta, 58 reset, 60 green, 70 reset, 72 dark-gray, 97 reset, 109 dark-gray
+  9: 0 cyan, 1 dark-gray, 9 reset, 18 dark-gray, 25 reset, 27 dark-gray, 35 cyan, 36 dark-gray, 37 cyan, 47 reset, 48 magenta, 58 reset, 60 green, 70 reset, 72 dark-gray, 74 green, 90 black on green, 93 reset on green, 94 green, 109 dark-gray
+ 10: 0 cyan, 36 dark-gray
+ 11: 0 dark-gray, 3 gray+bold, 7 dark-gray, 39 gray+bold, 46 dark-gray, 76 gray+bold, 85 dark-gray
+ 12: 0 dark-gray, 1 gray, 12 reset, 13 cyan, 25 dark-gray, 31 reset, 32 gray, 35 dark-gray, 37 gray+bold, 72 dark-gray, 74 gray+bold, 97 gray+bold+underlined, 100 gray+bold, 107 dark-gray+bold, 109 dark-gray
+ 13: 0 dark-gray, 1 gray, 12 reset, 13 magenta, 19 dark-gray, 31 reset, 32 gray, 35 dark-gray, 37 gray, 45 reset, 51 gray, 54 reset, 60 gray, 63 reset, 69 gray, 72 dark-gray, 74 reset, 77 gray, 80 reset, 81 gray, 89 reset, 91 gray, 95 reset, 97 gray, 100 reset, 103 gray, 106 reset, 109 dark-gray
+ 14: 0 dark-gray, 1 gray, 12 reset, 13 green, 29 dark-gray, 31 reset, 32 gray, 35 dark-gray, 37 gray, 45 reset, 51 gray, 54 reset, 60 gray, 63 reset, 69 gray, 72 dark-gray, 74 reset, 76 gray, 80 reset, 81 gray, 88 reset, 91 gray, 95 reset, 97 gray, 100 reset, 104 gray, 106 reset, 109 dark-gray
+ 15: 0 dark-gray, 1 reset, 35 dark-gray, 37 gray, 45 reset, 51 gray, 54 reset, 60 gray, 63 reset, 69 gray, 72 dark-gray, 74 reset, 77 gray, 80 reset, 81 gray, 87 reset, 91 gray, 95 reset, 97 gray, 100 reset, 103 gray, 106 reset, 109 dark-gray
+ 16: 0 dark-gray, 1 reset, 35 dark-gray, 37 gray, 45 reset, 51 gray, 54 reset, 60 gray, 63 reset, 69 gray, 72 dark-gray, 74 reset, 77 gray, 80 reset, 81 gray, 88 reset, 91 gray, 95 reset, 97 gray, 100 reset, 103 gray, 106 reset, 109 dark-gray
+ 17: 0 dark-gray, 1 reset, 35 dark-gray, 37 gray, 45 reset, 51 gray, 54 reset, 60 gray, 63 reset, 69 gray, 72 dark-gray, 74 reset, 76 gray, 80 reset, 81 gray, 87 reset, 91 gray, 95 reset, 97 gray, 100 reset, 103 gray, 106 reset, 109 dark-gray
+ 18: 0 dark-gray, 1 reset, 35 dark-gray, 37 gray, 45 reset, 51 gray, 54 reset, 60 gray, 63 reset, 69 gray, 72 dark-gray, 74 reset, 76 gray, 80 reset, 81 gray, 87 reset, 91 gray, 94 reset, 97 gray, 100 reset, 103 gray, 106 reset, 109 dark-gray
+ 19: 0 dark-gray, 1 reset, 35 dark-gray, 37 gray, 45 reset, 51 gray, 54 reset, 60 gray, 63 reset, 69 gray, 72 dark-gray, 74 reset, 76 gray, 80 reset, 81 gray, 89 reset, 91 gray, 95 reset, 98 gray, 100 reset, 103 gray, 106 reset, 109 dark-gray
+ 20: 0 dark-gray
+ 21: 0 dark-gray, 3 gray+bold, 8 dark-gray, 58 gray+bold, 65 dark-gray
+ 22: 0 dark-gray, 1 gray, 3 reset, 4 cyan, 49 reset, 51 gray, 54 dark-gray, 56 reset, 63 dark-gray, 64 gray+bold, 68 gray, 81 reset, 109 dark-gray
+ 23: 0 dark-gray, 1 gray, 3 reset, 4 cyan, 49 reset, 51 gray, 54 dark-gray, 64 green, 68 magenta, 69 green, 75 cyan, 76 reset, 77 cyan, 84 magenta, 85 reset, 86 cyan, 90 magenta, 103 green, 109 dark-gray
+ 24: 0 dark-gray, 1 gray, 3 reset, 4 cyan, 49 reset, 51 gray, 54 dark-gray, 64 cyan, 67 green, 69 cyan, 71 magenta, 74 green, 104 magenta, 109 dark-gray
+ 25: 0 dark-gray, 1 reset, 54 dark-gray, 56 reset, 63 dark-gray, 64 gray+bold, 68 gray, 81 reset, 109 dark-gray
+ 26: 0 dark-gray, 1 reset, 54 dark-gray, 64 reset, 74 green, 86 reset, 96 green, 108 reset, 109 dark-gray
+ 27: 0 dark-gray, 1 reset, 54 dark-gray, 64 green, 109 dark-gray
+ 28: 0 dark-gray, 1 reset, 54 dark-gray, 56 reset, 63 dark-gray
+ 29: 0 dark-gray, 1 reset, 54 dark-gray, 64 reset, 83 dark-gray, 91 reset, 101 dark-gray
+ 30: 0 dark-gray
+ 31: 0 reset
