@@ -121,6 +121,20 @@ the same order. It runs the two commands of the site on Linux alone. The job
 `advisories` runs the last command. The oldest job runs the tests with the oldest
 release.
 
+The newest job of Linux also checks the build that holds no Prometheus data
+source. The commands of section 4 cannot see a fault of that build, because they
+compile the default features. Run these two commands before you commit a change
+to `crates/thunderbox`, or a change to the dependencies or the features of a
+`Cargo.toml` file:
+
+```
+cargo clippy -p thunderbox --no-default-features --all-targets -- -D warnings
+cargo nextest run -p thunderbox --no-default-features
+```
+
+[ADR 0218](adr/0218-the-workflow-checks-the-build-that-holds-no-prometheus-data-source.md)
+records the decision.
+
 The command `cargo nextest run --workspace` runs the tests. nextest is a test
 runner that the shell of the flake holds. It stops a test that runs longer than
 its limit of time, and it names that test. A machine that holds no nextest runs

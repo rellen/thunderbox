@@ -559,19 +559,10 @@ Two results belong to a maintainer.
   while each held nothing. This is the fourth such fault, and a person who wants
   a faster suite reaches for it first.
 
-## 6.5 Three facts of the suite of tests
+## 6.5 Two facts of the suite of tests
 
 **doc silent**
 
-- **No command compiles the build that holds no default feature.**
-  `README.md:461` states this promise: "A build without the `prometheus` feature
-  reads this machine and the test data alone". Every step of the workflow reads the
-  default features or `--all-features` (`checks.yml:81`, `:84`, `:87`, `:89`,
-  `:125`). No step reads `--no-default-features`. That build passes today, and
-  it holds 35 unit tests in place of 38. Three tests sit behind
-  `#[cfg(feature = "prometheus")]`, at `sources.rs:119`, `:148` and `:187`, so
-  every run of the promised build drops those three. A run of `--all-features`
-  can never find a fault that the absence of a feature makes.
 - **Two crates hold a copy of `settle`, and six files hold a copy of one
   helper.** `crates/thunderbox-dashboard/tests/common/mod.rs:16-27` and
   `crates/thunderbox/tests/default_dashboard.rs:23-34` differ by the word `pub`

@@ -307,6 +307,7 @@
   - [ADR 0215: A test compares each cell of two whole frames with a pin](contributor/adr/0215-a-test-compares-each-cell-of-two-whole-frames-with-a-pin.md)
   - [ADR 0216: The rows of a chart that remain go to the hottest colours](contributor/adr/0216-the-rows-of-a-chart-that-remain-go-to-the-hottest-colours.md)
   - [ADR 0217: Tests compare the help text with the keys that the program reads](contributor/adr/0217-tests-compare-the-help-text-with-the-keys-that-the-program-reads.md)
+  - [ADR 0218: The workflow checks the build that holds no Prometheus data source](contributor/adr/0218-the-workflow-checks-the-build-that-holds-no-prometheus-data-source.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)

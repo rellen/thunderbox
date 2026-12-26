@@ -1,0 +1,69 @@
+# The mutants of ADR 0218 in docs/contributor/adr. Each mutant makes one fault
+# of the build that holds no Prometheus data source. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0218-no-prometheus.toml
+#
+# The command holds the two commands of the step of the workflow. The result
+# unviable therefore states that clippy returned an error, and that no test ran.
+command = "cargo clippy -p thunderbox --no-default-features --all-targets -- -D warnings && cargo nextest run -p thunderbox --no-default-features"
+
+[[mutant]]
+rule = "A: only the build with the feature holds the arm for the type prometheus"
+file = "crates/thunderbox/src/sources.rs"
+find = "        #[cfg(feature = \"prometheus\")]\n        thunderbox_source_prometheus::KIND => {"
+replace = "        thunderbox_source_prometheus::KIND => {"
+expect = "unviable"
+reason = "The arm names a crate that this build does not hold, so the code does not compile."
+
+[[mutant]]
+rule = "B: a function that only the arm for the type prometheus calls has the attribute cfg"
+file = "crates/thunderbox/src/sources.rs"
+find = """
+            Ok(Arc::new(Prometheus::from_declaration(declaration)?))
+        }
+        other => Err(Error::Dashboard(format!(
+            "the data source {uid:?} has the type {other:?}, and this program \\
+             makes these types: {}",
+            KINDS.join(", ")
+        ))),
+    }
+}
+"""
+replace = """
+            Ok(shared(Arc::new(Prometheus::from_declaration(declaration)?)))
+        }
+        other => Err(Error::Dashboard(format!(
+            "the data source {uid:?} has the type {other:?}, and this program \\
+             makes these types: {}",
+            KINDS.join(", ")
+        ))),
+    }
+}
+
+/// Returns the data source that it receives.
+fn shared(source: Arc<dyn DataSource>) -> Arc<dyn DataSource> {
+    source
+}
+"""
+expect = "unviable"
+reason = "The function has no caller in this build, and clippy returns an error for that warning. The tests alone pass, because the warning does not stop them."
+
+[[mutant]]
+rule = "C: only the build with the feature holds a test of the type prometheus"
+file = "crates/thunderbox/src/sources.rs"
+find = "    #[cfg(feature = \"prometheus\")]\n    #[test]\n    fn build_makes_a_prometheus_data_source()"
+replace = "    #[test]\n    fn build_makes_a_prometheus_data_source()"
+
+[[mutant]]
+rule = "D: the list of the types names prometheus only in the build with the feature"
+file = "crates/thunderbox/src/sources.rs"
+find = "    #[cfg(feature = \"prometheus\")]\n    thunderbox_source_prometheus::KIND,\n"
+replace = "    \"prometheus\",\n"
+
+[[mutant]]
+rule = "E: the crate names no part of tokio that only the client of Prometheus asks for"
+file = "crates/thunderbox/src/sources.rs"
+find = "/// The types of data source that this build of the program can make.\n"
+replace = "const _: Option<tokio::net::TcpStream> = None;\n\n/// The types of data source that this build of the program can make.\n"
+expect = "unviable"
+reason = "The crate thunderbox does not ask tokio for the feature net, so the type does not exist in this build and the code does not compile."

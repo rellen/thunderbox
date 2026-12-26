@@ -572,13 +572,32 @@ the one other command that passes it. Each other cargo command of section 4 lets
 Cargo write `Cargo.lock` again. Read `git status` after the checks, and commit a change to
 that file on purpose.
 
-The workflow runs every job of the matrix on Linux and on macOS, with one
-exception. The two commands `cargo xtask site check` and `cargo xtask site build`
-run on Linux with the newest release alone. The job `advisories` is not a part of
+The workflow runs every job of the matrix on Linux and on macOS, with two
+exceptions. The two commands `cargo xtask site check` and `cargo xtask site build`
+run on Linux with the newest release alone. The check of the build with no
+Prometheus data source, which the end of this section states, also runs there
+alone. The job `advisories` is not a part of
 the matrix. It runs one time, on Linux, because `Cargo.lock` is the same on each
 system. `thunderbox-source-sysinfo` reads this machine,
 and the crate `sysinfo` holds a separate implementation for each operating
 system. The oldest job therefore runs the tests on both systems.
+
+The newest job of Linux also checks one more build, which holds no Prometheus
+data source. `docs/user/how-to/install-thunderbox.md` offers that build to a
+person. The step `Check the build that holds no Prometheus data source` runs
+these two commands:
+
+```
+cargo clippy -p thunderbox --no-default-features --all-targets -- -D warnings
+cargo nextest run -p thunderbox --no-default-features
+```
+
+Section 4 does not list them. Run them before you commit a change to
+`crates/thunderbox`, or a change to the dependencies or the features of a
+`Cargo.toml` file. Keep `-p thunderbox` in both commands. With `--workspace`,
+Cargo gives this crate the features that another crate asks for, and the
+command then hides a fault. ADR 0218 in `docs/contributor/adr` records the
+decision.
 
 ### 4.2 The command that reads every target
 
