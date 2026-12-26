@@ -97,6 +97,10 @@ pub struct Shared {
     /// The list of the processes of the last sample. A query of `processes`
     /// reads it, and the sampler of the list writes it.
     pub list: Mutex<ProcessList>,
+    /// `true` when a test asks for a panic in the next read of a thread. The
+    /// thread of the store and the thread of the list both read it.
+    #[cfg(test)]
+    pub panics: AtomicBool,
 }
 
 impl Shared {
@@ -111,7 +115,19 @@ impl Shared {
             sensors: AtomicBool::new(false),
             interfaces: AtomicBool::new(false),
             list: Mutex::new(ProcessList::default()),
+            #[cfg(test)]
+            panics: AtomicBool::new(false),
         }
+    }
+
+    /// Panics when a test asked for it. A test then drives the end of a real
+    /// thread.
+    #[cfg(test)]
+    fn panic_when_a_test_asks(&self) {
+        assert!(
+            !self.panics.load(Ordering::Relaxed),
+            "A test asked for this panic."
+        );
     }
 
     /// Reads the machine one time, and moves the sample into the store.
@@ -133,6 +149,8 @@ impl Shared {
         if self.interfaces.load(Ordering::Relaxed) {
             sampler.start_interfaces();
         }
+        #[cfg(test)]
+        self.panic_when_a_test_asks();
         sampler.sample(staging, at);
         // A query that panicked while it held the lock leaves the store as it
         // was. The collector therefore keeps the store and continues.
@@ -148,6 +166,8 @@ impl Shared {
     /// lock of the list only to replace the list, so a query of `processes`
     /// never waits for a read.
     pub fn record_processes(&self, sampler: &mut ProcessSampler, read: Timestamp) {
+        #[cfg(test)]
+        self.panic_when_a_test_asks();
         sampler.sample(read);
         self.publish(sampler.take_list());
     }
@@ -379,6 +399,22 @@ impl Collector {
             start,
             list_job(shared, sampler),
         )
+    }
+
+    /// Returns the text of the fault of a thread that ended, or `None` while
+    /// the thread runs.
+    ///
+    /// The loop of the thread ends only when this value drops, so a thread that
+    /// ended before the drop panicked. The fault stands in the middle of the
+    /// text, because a panel cuts a long text at both ends. ADR 0225 in
+    /// `docs/contributor/adr` records the rule.
+    pub fn fault(&self) -> Option<String> {
+        let thread = self.thread.as_ref().filter(|thread| thread.is_finished())?;
+        let name = thread.thread().name().unwrap_or_default();
+        Some(format!(
+            "The thread {name} stopped after a panic, and it takes no more samples. \
+             Start the program again."
+        ))
     }
 
     /// Starts a thread that runs `job` on the grid of `plan`.

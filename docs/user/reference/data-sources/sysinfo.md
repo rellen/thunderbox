@@ -558,6 +558,18 @@ These rules hold in the mode of an interval:
   late, for example after the machine slept, takes one sample. It takes no
   sample for each interval that passed.
 - The thread starts no program. It stops when the program stops.
+- A panic is a stop of the code on a fault that the code did not expect. A
+  panic ends the thread, and the program does not start the thread again. Each
+  later query of a signal then gives this error in its panel:
+
+  ```
+  The data source returned an error. The thread thunderbox-sysinfo stopped after a panic, and it takes no more samples. Start the program again.
+  ```
+
+  A panel writes one line, and it cuts both ends of a text that does not fit.
+  The query `processes` still answers, because its list has a thread of its own.
+  [ADR 0225](../../../contributor/adr/0225-a-query-of-sysinfo-returns-an-error-after-its-collector-panicked.md)
+  records the rule.
 - A refresh that is faster than the collection draws the same newest sample
   more than one time. Such a dashboard can state a `collect` that is not
   longer than its `refresh`, or `collect = "query"`.
@@ -1045,6 +1057,10 @@ The query `processes` reads no store. Its answer holds one frame, named
 - In the mode of an interval, the thread keeps its clock while no panel asks,
   until the program stops. A panel inside a collapsed row then finds a list of
   the last interval when it returns.
+- A panic ends the thread of the list, as the section [Collector](#collector)
+  states for the thread of the store. Each later query of `processes` then
+  gives the same error, with the name `thunderbox-processes`. The queries of the
+  signals still answer.
 - The list carries the moment of its read. A window shows the list only when
   the window holds that moment.
 - In the mode `query`, a query of `processes` takes the list when the panel

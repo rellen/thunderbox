@@ -1336,6 +1336,10 @@ collector, and these are its parts:
   `Sampler`. The first query of `processes` starts the thread of the list,
   which owns the `ProcessSampler`. Each thread runs the same loop `run` with a
   job of its own.
+- A thread that ended after a panic does not start again. `start_part` runs at
+  each query, and it asks `Collector::fault` whether the thread ended. The part
+  then takes the value `Part::Failed`, and each later query of the part returns
+  an error that names the thread. ADR 0225 records the rule.
 - The thread of the list replaces the `ProcessList` in the shared part, and a
   query of `processes` builds its frame from that list. The list carries the
   moment of its read.
@@ -1876,7 +1880,7 @@ documents of each feature that exists.
 | the marker | [how-to](../user/how-to/change-the-glyph-of-a-chart.md) | 0009 |
 | the field `marker` of the dashboard and of a time series panel, which states the marker of a chart | [reference of the dashboard file](../user/reference/dashboard-file.md#field-marker), [reference of the panel](../user/reference/panels/timeseries.md#field-marker), [how-to](../user/how-to/change-the-glyph-of-a-chart.md#start-with-a-glyph-that-the-file-states), [reference](../user/reference/command-line.md) | 0138, 0210 |
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |
-| the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160, 0171, 0172, 0180, 0182, 0185, 0187, 0189, 0192, 0195, 0198 |
+| the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160, 0171, 0172, 0180, 0182, 0185, 0187, 0189, 0192, 0195, 0198, 0225 |
 | the three series `load.1m`, `load.5m`, and `load.15m` of the data source sysinfo, which keep the load average in the store and in the store file | [reference](../user/reference/data-sources/sysinfo.md#the-load-average), [how-to](../user/how-to/chart-the-load-average-of-this-machine.md), [command line](../user/reference/command-line.md#title-bar) | 0122, 0198 |
 | the store file of the data source sysinfo, which keeps the samples after a restart, the options `--no-store`, `--store-file`, and `--state-dir`, the variables of the store, and the field `store` | [how-to](../user/how-to/keep-move-or-turn-off-the-history.md), [store file](../user/reference/data-sources/sysinfo.md#store-file), [command line](../user/reference/command-line.md#store-file), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0185, 0187, 0198 |
 | the history of 24 hours of the built-in dashboard, and the growth of its footprint over the first day | [memory of the store](../user/reference/data-sources/sysinfo.md#memory-of-the-store), [how-to](../user/how-to/keep-move-or-turn-off-the-history.md#keep-a-shorter-history), [command line](../user/reference/command-line.md#footprint-of-the-program), [tutorial](../user/tutorials/watch-this-machine.md) | 0160, 0187 |
