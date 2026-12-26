@@ -1888,3 +1888,4 @@ documents of each feature that exists.
 | a dashboard inside another program | [tutorial](../user/tutorials/put-a-dashboard-inside-your-program.md), [explanation](../user/explanation/two-ways-into-another-program.md) | 0015, 0016 |
 | the Nix flake | [how-to](../user/how-to/install-thunderbox.md), [reference](../user/reference/nix-flake.md) | 0055, 0056 |
 | the pins of two whole frames, which hold each cell that the panels draw | [guide](guide.md#check-a-change) | 0215 |
+| the tests that compare the help text with the keys, the options, and the variables that the program reads | [reference](../user/reference/command-line.md#the-keys), [guide](guide.md#add-a-key-an-option-or-a-variable) | 0072, 0217 |

@@ -184,7 +184,9 @@ it stops, and it reads the file at the start. A restart then keeps the samples.
 The page of the data source
 [sysinfo](data-sources/sysinfo.md#store-file) states the rules of the file.
 
-These variables of the environment act as the options do:
+The program reads these variables of the environment. The first three act as the
+options do. The section [Mouse](#mouse) states the variable
+`THUNDERBOX_NO_MOUSE`.
 
 | variable | what the program does |
 |---|---|
@@ -193,6 +195,7 @@ These variables of the environment act as the options do:
 | `THUNDERBOX_STATE_DIR` | The program keeps the samples in a file in this folder, as `--state-dir` does. |
 | `XDG_STATE_HOME` | On Linux, the default folder is `thunderbox` in this folder. The program ignores a relative path. XDG is the X Desktop Group, which wrote the rules of the folders of a user on Linux. |
 | `HOME` | The default folder on Linux without `XDG_STATE_HOME`, and on macOS, starts in this folder. |
+| `TZ` | The variable names the time zone of a dashboard that states `clock = "local"`. The guide [Show the local time](../how-to/show-the-local-time.md) states its values. |
 
 The program takes the place in this order:
 
@@ -239,8 +242,8 @@ dashboard:
 
 The program reads a key when a person presses it. Two parts of the code bind the
 keys. The program binds most keys itself. The crate `thunderbox-dashboard` binds
-twelve keys, and it uses them inside the dashboard. It also takes every key
-while the menu of the groups is open.
+the keys of the second table, and it uses them inside the dashboard. It also
+takes every key while the menu of the groups is open.
 
 ### The keys that the program binds
 

@@ -141,6 +141,10 @@ and name the file in the record.
 [ADR 0186](adr/0186-one-script-of-the-project-takes-each-rule-out-of-the-code-and-reports-the-tests-that-fail.md)
 records the decision.
 
+The tests also compare the help text with the keys that the program reads. They
+compare the page of the command line and the hints of the status row with the
+help text. The next section gives the steps for a new key.
+
 The tests also fail when a file of the repository holds a line of a
 conflict marker. Section 7.1 of [CLAUDE.md](../../CLAUDE.md) states the rule.
 
@@ -191,6 +195,50 @@ gives the commands.
 A change to a Nix file, to `flake.lock`, to `Cargo.lock`, or to
 `rust-toolchain.toml` also runs `nix flake check`. Section 4.4 of
 [CLAUDE.md](../../CLAUDE.md) states why.
+
+## Add a key, an option, or a variable
+
+The tests of `crates/thunderbox/src/help_tests.rs` compare the help text with the
+program and with the page of the command line.
+[ADR 0217](adr/0217-tests-compare-the-help-text-with-the-keys-that-the-program-reads.md)
+records the rules.
+
+Follow these steps for a new key:
+
+1. Bind the key. `apply_key` of `crates/thunderbox/src/lib.rs` binds the keys of
+   the program, and `DashboardView::handle_key` binds the keys of the crate
+   `thunderbox-dashboard`.
+2. Add a row to the section `Keys` of the constant `HELP`. The names of the row
+   start at column 4, and the sentence starts at column 14.
+3. Add a row to a table of the keys in
+   [the command line](../user/reference/command-line.md).
+4. Read the constant `STATES` of `help_tests.rs`. Add a state when the key acts
+   in no state of that list. Add the panel to `EVERYTHING` when the key needs a
+   new kind of panel.
+5. Change `KEYS` only when the status row must name the key. Then change the
+   copy in `crates/thunderbox-dashboard/examples/full_embed.rs` too.
+6. Record the scene `help` again. Section 6 of [CLAUDE.md](../../CLAUDE.md) names
+   the other scenes that the change can reach.
+
+A key can act only together with a condition that no state holds. No test then
+reports the key, so step 4 needs a reader.
+
+Follow these steps for a new option:
+
+1. Read the option in `parse_arguments`. Write its whole name as one string, as
+   `"--no-store"` is.
+2. Add a row to the section `Options` of `HELP`. Write the name of the value in
+   capitals after an option that takes a value.
+3. Add a row to the table of the options in
+   [the command line](../user/reference/command-line.md). No test compares that
+   table.
+4. Record the scene `help` again.
+
+Add a row to the section `Environment` of `HELP` for a new variable. Write the
+name of the variable as a string in the call of `std::env::var_os`. A function
+that reads a variable through an argument needs a call in
+`variables_that_the_functions_read` of `help_tests.rs`. Then add the variable to
+the page, and record the scene `help` again.
 
 ## Repair an error of the check of the advisories
 

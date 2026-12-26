@@ -104,7 +104,7 @@ fn the_help_text_names_the_keys_of_the_sort() {
          by the column at the left of the column that gives the order now.",
         "    .  >      Put the rows of the selected table panel or top panel in order\n              \
          by the column at the right of the column that gives the order now.",
-        "    i         Reverse the order of the rows of the selected table panel or top\n              \
+        "    i, I      Reverse the order of the rows of the selected table panel or top\n              \
          panel. Press i again for the order of the column.",
     ] {
         assert!(

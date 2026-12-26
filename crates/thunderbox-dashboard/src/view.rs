@@ -1226,8 +1226,10 @@ pub enum Key {
     Down,
     /// The key `Enter`.
     ///
-    /// [`DashboardView::handle_key`] never uses this key. The program keeps
-    /// it, and it can pass the key to [`crate::row_key`].
+    /// [`DashboardView::handle_key`] opens the menu of the groups with this
+    /// key, when the panel that the key reaches states `group_by`. In the open
+    /// menu, the key chooses a group. A program can pass the key to
+    /// [`crate::row_key`] first, which acts on a row panel.
     Enter,
     /// The key `Esc`.
     ///
