@@ -63,7 +63,7 @@ impl Reduce {
             Self::Mean => {
                 let mut count = 0_usize;
                 let total = usable().inspect(|_| count += 1).sum::<f64>();
-                (count > 0).then(|| total / count as f64)
+                (count > 0).then_some(total / count as f64)
             }
             Self::Count => Some(usable().count() as f64),
         }
