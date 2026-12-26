@@ -308,6 +308,7 @@
   - [ADR 0216: The rows of a chart that remain go to the hottest colours](contributor/adr/0216-the-rows-of-a-chart-that-remain-go-to-the-hottest-colours.md)
   - [ADR 0217: Tests compare the help text with the keys that the program reads](contributor/adr/0217-tests-compare-the-help-text-with-the-keys-that-the-program-reads.md)
   - [ADR 0218: The workflow checks the build that holds no Prometheus data source](contributor/adr/0218-the-workflow-checks-the-build-that-holds-no-prometheus-data-source.md)
+  - [ADR 0222: The program moves only a damaged store file, and the exit names each fault of the file](contributor/adr/0222-the-program-moves-only-a-damaged-store-file-and-the-exit-names-each-fault-of-the-file.md)
   - [ADR 0224: The sum of the network adds the rate of each interface that two reads hold](contributor/adr/0224-the-sum-of-the-network-adds-the-rate-of-each-interface-that-two-reads-hold.md)
   - [ADR 0225: A query of sysinfo returns an error after its collector panicked](contributor/adr/0225-a-query-of-sysinfo-returns-an-error-after-its-collector-panicked.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)

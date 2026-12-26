@@ -508,6 +508,35 @@ pub fn compress(inner: &[u8], out: impl Write) -> io::Result<()> {
     encoder.finish()?.flush()
 }
 
+/// The two bytes at the start of each gzip stream.
+const GZIP: [u8; 2] = [0x1f, 0x8b];
+
+/// Returns `true` when `file` starts as a store file does.
+///
+/// A store file is a gzip stream whose content starts with [`MAGIC`]. The
+/// function reads the start of the file alone. A damaged stream can end before
+/// the last byte of the magic number. The function then returns `true` when the
+/// bytes before that point agree with the magic number.
+///
+/// # Errors
+///
+/// This function returns an error when the read of the first two bytes returns
+/// one.
+pub fn starts_as_store(mut file: impl Read) -> io::Result<bool> {
+    let mut head = Vec::new();
+    file.by_ref().take(2).read_to_end(&mut head)?;
+    if head != GZIP {
+        return Ok(false);
+    }
+    let mut start = Vec::new();
+    // A fault of the stream ends the read, and the bytes before the fault stay
+    // in the vector.
+    let _ = GzDecoder::new(head.chain(file))
+        .take(MAGIC.len() as u64)
+        .read_to_end(&mut start);
+    Ok(MAGIC.starts_with(&start))
+}
+
 /// Reads a gzip stream, and returns the bytes inside it.
 ///
 /// # Errors

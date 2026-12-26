@@ -722,7 +722,9 @@ fn load_dashboard(program: Program, path: Option<PathBuf>) -> Result<Dashboard> 
 /// sysinfo, when the dashboard reads this machine. A run that returns an
 /// error before that point therefore touches no file. After the draw loop, the
 /// program restores the terminal, and it then writes the store file one last
-/// time. ADR 0185 in `docs/contributor/adr` records the rules.
+/// time. It then writes one line to the standard error for each fault of the
+/// store file. ADR 0185 and ADR 0222 in `docs/contributor/adr` record the
+/// rules.
 ///
 /// The function returns the code that the program returns: 0 after a key that
 /// stops the program, and 128 plus the number of the signal after a stop
@@ -797,7 +799,11 @@ async fn run(program: Program, options: Run) -> Result<i32> {
     // The last write comes after the restore, so the terminal is free while
     // the program writes. A stop key, a stop signal, and an error of the loop
     // all reach this line.
-    files.close();
+    for line in files.close() {
+        // The terminal can be gone, for example after the signal SIGHUP. The
+        // line then reaches nobody, and the program must not panic.
+        let _ = writeln!(io::stderr(), "{line}");
+    }
     result
 }
 
@@ -943,10 +949,12 @@ fn behind<'a>(
 /// choice. `Variables::error` writes that sentence. The row of the variables
 /// is a row of short labels, so the sentence belongs here.
 ///
-/// The field `store` holds the sentence about the store file. The row writes
-/// it when the program keeps no store file against the wish of the person,
-/// and when a write returned an error. The module `store_file` writes that
-/// sentence, and ADR 0185 in `docs/contributor/adr` records the rule.
+/// The field `store` holds the note about the store file. The row writes it
+/// when the program keeps no store file against the wish of the person. It also
+/// writes it after a move of the old file and after a write that returned an
+/// error. The row writes the short form of the note only when its sentence does
+/// not fit. The module `store_file` holds both forms. ADR 0185 and ADR 0222 in
+/// `docs/contributor/adr` record the rules.
 ///
 /// The field `dropped` holds the number of panels that the renderer drops.
 /// thunderbox draws no panel under 3 cells wide or under 3 cells high, and
@@ -994,8 +1002,8 @@ fn status_text_of(facts: &StatusFacts<'_>, width: u16) -> String {
     if let Some(sentence) = variable {
         parts.push(sentence.to_string());
     }
-    if let Some(sentence) = store {
-        parts.push(sentence.to_string());
+    if let Some(note) = store {
+        parts.push(note.whole.to_string());
     }
     if waits {
         parts.push("The dashboard waits for an answer.".to_string());
@@ -1033,14 +1041,19 @@ fn status_text_of(facts: &StatusFacts<'_>, width: u16) -> String {
     // The row drops the last part while it is too wide. A part that names a
     // window becomes the short form first. A person who reads that the window
     // stands still, or that it moves on, needs the keys that change that. The
-    // short form names those keys too. The row drops the short form only when
-    // it does not fit either.
+    // short form names those keys too. The note about the store file becomes
+    // its short form in the same way. The row drops a short form only when it
+    // does not fit either.
     while row_width(&parts) > usize::from(width) {
         match (&window_forms, parts.last()) {
             (Some((sentence, short)), Some(last)) if last == sentence => {
                 let short = short.clone();
                 parts.pop();
                 parts.push(short);
+            }
+            (_, Some(last)) if store.is_some_and(|note| note.whole == last) => {
+                parts.pop();
+                parts.extend(store.map(|note| note.short.to_string()));
             }
             _ if parts.len() > 1 => {
                 parts.pop();
@@ -1306,8 +1319,8 @@ struct StatusFacts<'a> {
     dropped: usize,
     /// The sentence of a variable that has no choice.
     variable: Option<&'a str>,
-    /// The sentence about the store file. See [`store_file::Files::note`].
-    store: Option<&'a str>,
+    /// The note about the store file. See [`store_file::Files::note`].
+    store: Option<store_file::Note>,
     /// The age of the numbers.
     age: Option<Duration>,
     /// `true` while a set of queries has waited for [`SLOW_ANSWER`] or longer.
@@ -2271,11 +2284,11 @@ struct RowFacts<'a> {
     /// The variables already hold this fact. The field names it on its own,
     /// because the status row shows the sentence.
     variable_error: Option<String>,
-    /// The sentence about the store file. See [`store_file::Files::note`].
+    /// The note about the store file. See [`store_file::Files::note`].
     ///
     /// A write can return an error at any time, with no event and no new
-    /// snapshot, so the sentence is a fact of its own.
-    store: Option<&'static str>,
+    /// snapshot, so the note is a fact of its own.
+    store: Option<store_file::Note>,
     /// `true` while a set of queries has waited for [`SLOW_ANSWER`] or longer.
     waits: bool,
     /// The age of the numbers in the form that the status row shows. See
@@ -2307,8 +2320,8 @@ impl<'a> RowFacts<'a> {
         Self { footprint, ..self }
     }
 
-    /// Returns the same facts with the sentence about the store file.
-    fn with_store(self, store: Option<&'static str>) -> Self {
+    /// Returns the same facts with the note about the store file.
+    fn with_store(self, store: Option<store_file::Note>) -> Self {
         Self { store, ..self }
     }
 
@@ -4377,12 +4390,36 @@ mod tests {
             ..facts_of_a_plain_row()
         };
         let wide = status_text_of(&facts, 200);
-        assert_eq!(wide, format!("{}{GAP}{KEYS}", store_file::LOCKED));
+        assert_eq!(wide, format!("{}{GAP}{KEYS}", store_file::LOCKED.whole));
         let narrow = status_text_of(&facts, 80);
         assert_eq!(
             narrow,
-            store_file::LOCKED,
+            store_file::LOCKED.whole,
             "The list of the keys must give way first."
+        );
+    }
+
+    #[test]
+    fn the_status_row_writes_the_short_form_of_the_store_file_beside_another_sentence() {
+        let facts = StatusFacts {
+            errors: 3,
+            store: Some(store_file::LOCKED),
+            ..facts_of_a_plain_row()
+        };
+        assert_eq!(
+            status_text_of(&facts, 80),
+            "3 panels hold an error.    No samples saved: file in use."
+        );
+        assert_eq!(
+            status_text_of(&facts, 40),
+            "3 panels hold an error.",
+            "The short form must leave the row when it does not fit either."
+        );
+        let alone = StatusFacts { errors: 0, ..facts };
+        assert_eq!(
+            status_text_of(&alone, 40),
+            "No samples saved: file in use.",
+            "A narrow row must write the short form of its only sentence."
         );
     }
 
