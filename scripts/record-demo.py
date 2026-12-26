@@ -1915,14 +1915,15 @@ SCENES = {
         ],
     },
     # This scene gives thunderbox the option `--help`. The program writes the
-    # help text and stops. The help text holds 134 lines, and the row of the key
+    # help text and stops. The help text holds 141 lines, and the row of the key
     # `f` takes two rows of a terminal of 82 columns. The cursor then stands on
-    # one more row, so the terminal holds 136 rows. The help text holds 25 more
+    # one more row, so the terminal holds 143 rows. The help text holds 25 more
     # lines since the options of the store file of ADR 0185, 12 more lines
     # since the keys of the sort of ADR 0188, 8 more lines since the steps
     # of the keys - and + of ADR 0190, 28 more lines since the mouse and the
     # keys of the page of ADR 0194, 2 more lines since the lift of ADR 0195,
-    # and 3 more lines since the key i of ADR 0202.
+    # 3 more lines since the key i of ADR 0202, and 4 more lines since the
+    # variables HOME and TZ of ADR 0217.
     # The program thunderbox with no file shows the dashboard inside it,
     # crates/thunderbox/src/thunderbox.toml, which reads the data source
     # testdata alone. The guard of the pictures therefore accepts the scene.
@@ -1967,9 +1968,9 @@ SCENES = {
         "args": ["--help"],
         "dashboard": stack_dashboard(None),
         "cols": 82,
-        # The help holds 137 lines, and one line of 92 characters takes two
+        # The help holds 141 lines, and one line of 92 characters takes two
         # rows of 82 columns.
-        "rows": 139,
+        "rows": 143,
         "steps": [
             (2.0, ""),  # The program stops by itself.
         ],

@@ -1,0 +1,200 @@
+# The mutants of ADR 0217 in docs/contributor/adr. Each mutant makes one text
+# false, or takes one rule out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0217-help-keys.toml
+#
+# The tests stand in the module help_tests of the crate thunderbox. The command
+# runs that module alone. A mutant of another crate or of the page changes a file
+# that the module reads or a crate that it uses.
+command = "cargo nextest run -p thunderbox --lib help_tests"
+
+# The first seven mutants passed each test of the project before ADR 0217. The
+# next four failed a test already.
+
+[[mutant]]
+rule = "HELP names each key that acts, such as m"
+file = "crates/thunderbox/src/lib.rs"
+find = "    m         Change the glyph that a chart draws a point with.\n"
+replace = ""
+
+[[mutant]]
+rule = "each key that HELP names acts, and the case of the letter counts"
+file = "crates/thunderbox/src/lib.rs"
+find = "    r         Run the queries again.\n"
+replace = "    R         Run the queries again.\n"
+
+[[mutant]]
+rule = "HELP names no key that does nothing"
+file = "crates/thunderbox/src/lib.rs"
+find = "    r         Run the queries again.\n"
+replace = "    r         Run the queries again.\n    x         Close the selected panel.\n"
+
+[[mutant]]
+rule = "each option of HELP is an option of the parser"
+file = "crates/thunderbox/src/lib.rs"
+find = "    --no-store           Keep"
+replace = "    --nostore            Keep"
+
+[[mutant]]
+rule = "no key acts that HELP does not name"
+file = "crates/thunderbox/src/lib.rs"
+find = "        KeyCode::Char('r') => {\n            dash.refresh();"
+replace = "        KeyCode::Char('r' | 'x') => {\n            dash.refresh();"
+
+[[mutant]]
+rule = "the page names each key of HELP"
+file = "docs/user/reference/command-line.md"
+find = "| `m` | Change the marker of the dashboard, which is the glyph that a chart draws a point with. The key selects braille, octant, half block, block, line, and heavy line, in that order. Braille then follows heavy line. The program starts with the marker that the field `marker` of the dashboard file states, or with braille. A time series panel that states its own `marker` keeps it. A stacked chart draws with braille while the key selects line or heavy line. |\n"
+replace = ""
+
+[[mutant]]
+rule = "the page names no key that HELP does not name"
+file = "docs/user/reference/command-line.md"
+find = "| `r` | Run the queries again."
+replace = "| `R` | Run the queries again."
+
+[[mutant]]
+rule = "HELP names the keys i and I"
+file = "crates/thunderbox/src/lib.rs"
+find = "    i, I      Reverse the order of the rows of the selected table panel or top\n              panel. Press i again for the order of the column.\n"
+replace = ""
+
+[[mutant]]
+rule = "each variable of HELP is a variable that the program reads"
+file = "crates/thunderbox/src/lib.rs"
+find = "    THUNDERBOX_NO_MOUSE      Do"
+replace = "    THUNDERBOX_MOUSE_OFF     Do"
+
+[[mutant]]
+rule = "each key of KEYS stands in HELP"
+file = "crates/thunderbox/src/lib.rs"
+find = "const KEYS: &str =\n    \"q/esc quit  tab next panel  m marker"
+replace = "const KEYS: &str =\n    \"q/esc quit  tab next panel  g marker"
+
+[[mutant]]
+rule = "the example holds the text of KEYS"
+file = "crates/thunderbox-dashboard/examples/full_embed.rs"
+find = "    \"q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range\""
+replace = "    \"q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  9 range\""
+
+# The mutants below take each other rule of the record.
+
+[[mutant]]
+rule = "HELP names the key I beside i"
+file = "crates/thunderbox/src/lib.rs"
+find = "    i, I      Reverse"
+replace = "    i         Reverse"
+
+[[mutant]]
+rule = "no key acts with the key Ctrl when HELP does not name it"
+file = "crates/thunderbox/src/lib.rs"
+find = "        KeyCode::Char('r') => {\n            dash.refresh();"
+replace = "        KeyCode::Char('l') if key.modifiers.contains(KeyModifiers::CONTROL) => {\n            dash.refresh();\n            return false;\n        }\n        KeyCode::Char('r') => {\n            dash.refresh();"
+
+[[mutant]]
+rule = "no key of the crate thunderbox-dashboard acts when HELP does not name it"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "            Key::Char('m') => {"
+replace = "            Key::Char('m' | 'M') => {"
+
+[[mutant]]
+rule = "HELP names each key that acts in the dialog"
+file = "crates/thunderbox/src/dialog.rs"
+find = "KeyCode::Char('y' | 'q') | KeyCode::Enter => true"
+replace = "KeyCode::Char('y' | 'Y' | 'q') | KeyCode::Enter => true"
+
+[[mutant]]
+rule = "each key of the dialog in HELP acts"
+file = "crates/thunderbox/src/lib.rs"
+find = "\nDialog:\n    The keys y, Enter, and q stop"
+replace = "\nDialog:\n    The keys y, Enter, x, and q stop"
+
+[[mutant]]
+rule = "the section Dialog of HELP names the key Ctrl+C"
+file = "crates/thunderbox/src/lib.rs"
+find = "    and Ctrl+C still stops the program. The queries run behind the dialog.\n"
+replace = "    The queries run behind the dialog.\n"
+
+[[mutant]]
+rule = "HELP names each key that acts in the menu"
+file = "crates/thunderbox-dashboard/src/view.rs"
+find = "            Key::Up => Some(Menu {"
+replace = "            Key::Up | Key::Home => Some(Menu {"
+
+[[mutant]]
+rule = "the page names each key of the menu"
+file = "docs/user/reference/command-line.md"
+find = "| `Enter` | Show the group under the cursor, and close the menu. |\n"
+replace = ""
+
+[[mutant]]
+rule = "the example holds the list of the full screen"
+file = "crates/thunderbox-dashboard/examples/full_embed.rs"
+find = "\"esc back  q quit  tab next panel  m marker"
+replace = "\"esc back  q quit  tab next panel  g marker"
+
+[[mutant]]
+rule = "each key of the row of the variables stands in HELP"
+file = "crates/thunderbox/src/lib.rs"
+find = "\"v next variable  [] value\""
+replace = "\"b next variable  [] value\""
+
+[[mutant]]
+rule = "each key of a sentence of the status row stands in HELP"
+file = "crates/thunderbox/src/lib.rs"
+find = "const FOLLOWING_HINT: &str = \"Press f to"
+replace = "const FOLLOWING_HINT: &str = \"Press g to"
+
+[[mutant]]
+rule = "each key of the list of the menu stands in HELP"
+file = "crates/thunderbox/src/lib.rs"
+find = "\"arrows move  enter choose  esc close\""
+replace = "\"arrows move  space choose  esc close\""
+
+[[mutant]]
+rule = "HELP names each option that the parser accepts"
+file = "crates/thunderbox/src/lib.rs"
+find = "            if argument == NO_MOUSE_OPTION {"
+replace = "            if argument == NO_MOUSE_OPTION || argument == \"--quiet\" {"
+
+[[mutant]]
+rule = "HELP shows the value of an option that takes one"
+file = "crates/thunderbox/src/lib.rs"
+find = "    --store-file PATH    Keep"
+replace = "    --store-file         Keep"
+
+[[mutant]]
+rule = "a sentence of HELP names no option that the parser does not accept"
+file = "crates/thunderbox/src/lib.rs"
+find = "    The options --store-file and --state-dir together"
+replace = "    The options --store-file and --state-folder together"
+
+[[mutant]]
+rule = "HELP names each variable that a function reads"
+file = "crates/thunderbox/src/lib.rs"
+find = "    !no_mouse && "
+replace = "    !no_mouse && variable(\"THUNDERBOX_QUIET\").is_none() && "
+
+[[mutant]]
+rule = "HELP names each variable that the code reads by name"
+file = "crates/thunderbox/src/lib.rs"
+find = "    TZ                       Name the time zone of a dashboard that shows the\n                             local time.\n"
+replace = ""
+
+[[mutant]]
+rule = "HELP names the variable HOME"
+file = "crates/thunderbox/src/lib.rs"
+find = "    HOME                     Name the home folder, which the text above writes\n                             as ~.\n"
+replace = ""
+
+[[mutant]]
+rule = "the reader refuses a section with no lines"
+file = "crates/thunderbox/src/help_tests.rs"
+find = "    if lines.is_empty() {"
+replace = "    if false {"
+
+[[mutant]]
+rule = "the reader refuses a line of another form"
+file = "crates/thunderbox/src/help_tests.rs"
+find = "        if !sentence.starts_with(|c: char| c != ' ') {\n            return Err(fault());"
+replace = "        if !sentence.starts_with(|c: char| c != ' ') {\n            continue;"

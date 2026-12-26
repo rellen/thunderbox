@@ -83,8 +83,7 @@ and [Make the pictures again](pictures.md) now hold nine of them:
 
 The code now holds two more duties of a data source. It also holds the three
 helpers that use `unsafe`, and a comment on the two copies of the list of the
-keys. Item 6.3 below holds the facts about that list that the comment does not
-state.
+keys. The tests of ADR 0217 compare the texts that name the keys.
 
 ---
 
@@ -947,57 +946,6 @@ test therefore holds `true`. The fault reaches none of the three data sources.
 It reaches a program that embeds thunderbox, when the descriptor of the data
 source of that program holds `false`.
 
-## 6.3 Four texts name the keys of the program, and no test compares any pair
-
-**doc silent**
-
-The doc comment of `KEYS`, at `crates/thunderbox/src/main.rs:68-80`, states four
-facts about the copies. `full_embed.rs` holds a copy. The `--help` text and
-`README.md` hold the complete sentence of each key. `thunderbox-dashboard` cannot
-depend on `thunderbox`. No test compares the two copies, and no test reads either
-one against `DashboardView::handle_key`. The comment at `full_embed.rs:162-165`
-repeats the copy, the reason, and the absence of a test. The facts about the
-tests below, the two measurements, and the one repair reach no file.
-
-**Four texts name the keys of the program, and a person keeps each one by
-hand.** Two hold the same words, and two hold the same thirteen sentences.
-`KEYS` sits at `main.rs:81`, and the text at `full_embed.rs:168-169` is equal
-to it, character for character. The thirteen rows of `HELP`, at `main.rs:45-57`,
-and the thirteen rows of the table of `README.md:29-41` hold the same thirteen sentences.
-`crates/thunderbox-widgets/examples/panel_embed.rs:114` draws the two keys of a
-different program, so it is not a fifth copy. Three of the thirteen sentences
-name the keys of a variable, which `VARIABLE_KEYS` at `main.rs:88` holds, and
-`KEYS` names none of those three.
-
-**The code confirms the comment.** `crates/thunderbox-dashboard/Cargo.toml:13-26`
-names ten crates, and `thunderbox` is not one of them. `view.rs:136` binds `m`
-inside `DashboardView::handle_key`, and no test reads that arm against a copy.
-The one test that reads `KEYS` alone is
-`the_list_of_the_keys_fits_a_terminal_of_eighty_columns`, at `main.rs:617-628`.
-It checks `KEYS.chars().count() <= 80`. Four
-assertions compare the output of `status_text` against `KEYS`. Each one names
-`KEYS`, at `:483`, `:506`, `:532` and `:585`, and both sides read the same
-constant. Two tests read `HELP`, at `main.rs:786-798` and at `:803-817`, and
-each one holds its own rows. No test reads `README.md`.
-
-**A reader made two changes of the kind that section 4.3 of `CLAUDE.md` asks
-for.** `cargo test --no-fail-fast` runs 740 tests here, and it reports no
-failure. The reader wrote `0 rang` in place of `0 range` at
-`full_embed.rs:169`, and no test failed. `scripts/ste-lint.py` also reported no
-fault. The reader then deleted `m marker  ` from `KEYS`, while `view.rs:136`
-still bound `m`. The shorter text holds 65 characters, so it passes both
-assertions of the one test that reads `KEYS`. No test failed again, and the
-script reported no fault. No test reads the text of an example, and the script
-reads a comment line alone inside a file that ends in `.rs`.
-
-**The one repair is a rule about a picture, and not a test.**
-`CLAUDE.md:535-542` records that one change gave new words to `KEYS` and to
-the text of `full_embed.rs`. Two pictures then drew a list that neither program
-drew, and a later change repaired them. `CLAUDE.md:544-547` asks
-the next person who works on a scene to record its picture again. That rule is
-the whole repair, and the next difference between two copies reaches a reader
-alone.
-
 ## 5.5 Each `dropped_text` names the other function nowhere
 
 **doc silent**, and **doc wrong**
@@ -1123,46 +1071,22 @@ no scene reaches the change" asks two changes of `README.md` for a new scene
 (`CLAUDE.md:624-626`). It asks no change of that cell. The cell can therefore
 omit the next scene that runs `target/debug/thunderbox`.
 
-## 1.10 No test reads 21 of the 31 lines of text of the constant `HELP`
+## 1.10 No script reads the constant `HELP`
 
 **doc silent**
 
-`CLAUDE.md:67-71` places the constant `HELP` of `crates/thunderbox/src/main.rs`
-under the standard. `CLAUDE.md:216-219` states that `scripts/ste-lint.py` reads
-no Rust expression. Neither passage counts the lines. Another item held the
-number 1.10 for a different fault, until ADR 0171 repaired that fault.
+`CLAUDE.md` places the constant `HELP` of `crates/thunderbox/src/lib.rs` under
+the standard of section 1. It also states that `scripts/ste-lint.py` reads no
+Rust expression. ADR 0217 in `docs/contributor/adr` compares the names of the
+keys, the options, and the variables of `HELP` with the program. No test reads
+whether a sentence of `HELP` is true.
 
-`const HELP: &str = "\` stands at `main.rs:32`, and the `";` that closes it
-stands at `:70`. The 37 lines between them hold the text. Six of those lines
-are empty, so 31 lines hold words. The block `Options:` at `:49-51` names two
-options, and the block `Keys:` at `:53-69` holds sixteen rows. ADR 0072 in
-`docs/contributor/adr` states how the function `parse_arguments` reads each
-argument.
-
-Four tests read that text. The functions
-`the_help_text_lists_every_key_of_a_variable` and
-`the_help_text_lists_every_key_of_the_time_range` of `main.rs` read the eight
-whole rows of the block `Keys:`. The function
-`the_usage_block_states_that_two_dashes_end_the_options` reads the first line of
-the sentence about `--`. The test `the_help_option_writes_the_text_to_the_output`
-of `crates/thunderbox/tests/cli.rs` reads the one word `Usage` of `main.rs:38`.
-It also reads the whole text for one control character, and it holds no word of
-the text. Ten lines therefore reach a test. The other 21 lines of words reach no
-test. The rows of `q`, `Tab`, `Shift+Tab`, `m`, and `r` are five of the 21.
-
-`scripts/ste-lint.py` reads none of the 37 lines. `scripts/ste-lint.py:99-103`
-keeps a line of a `.rs` file only when that line starts with `//`, after any
-space, and it drops every other line. A reader took this measurement. The reader
-wrote four faults into line 29 of a copy of `main.rs`, inside `HELP`. Those
-faults are an em dash, the abbreviation that rule 9 forbids, and two words in
-the `-ing` form. The script wrote
-`The script found none of the common faults.`, and it returned 0. The script
-reported four faults for the same words on the `///` line at `:26` of a second
-copy, and it returned 1. A reader is therefore the only check of that text.
-
-`README.md:29-41` holds a table of the same thirteen keys, and each row of that
-table repeats the sentence of a row of `main.rs:45-57`. `main.rs:72-73` and
-`:86-87` state that relation, so the code names the pair. No file states that no
-check compares the two texts, and no such check exists. Five of the twenty-one
-lines above therefore stand twice, and a change to one copy leaves every test
-green.
+`scripts/ste-lint.py` reads no line of `HELP`. The script keeps a line of a file
+that ends in `.rs` only when that line starts with `//`, after any space. It
+drops every other line. A reader took this measurement on an earlier tree. The
+reader wrote four faults into one line of a copy of the file, inside `HELP`.
+Those faults are an em dash, the abbreviation that rule 9 forbids, and two words
+in the `-ing` form. The script wrote `The script found none of the common
+faults.`, and it returned 0. The script reported four faults for the same words
+on a `///` line of a second copy, and it returned 1. A reader is therefore the
+only check of the style of that text.

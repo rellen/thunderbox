@@ -197,6 +197,10 @@ Environment:
                              yes, or on.
     THUNDERBOX_NO_MOUSE      Do what --no-mouse does, for the value 1, true,
                              yes, or on.
+    HOME                     Name the home folder, which the text above writes
+                             as ~.
+    TZ                       Name the time zone of a dashboard that shows the
+                             local time.
 
     An option of the command line wins over each variable. The option
     --no-store and the variable THUNDERBOX_NO_STORE win over every place.
@@ -223,7 +227,7 @@ Keys:
               by the column at the left of the column that gives the order now.
     .  >      Put the rows of the selected table panel or top panel in order
               by the column at the right of the column that gives the order now.
-    i         Reverse the order of the rows of the selected table panel or top
+    i, I      Reverse the order of the rows of the selected table panel or top
               panel. Press i again for the order of the column.
     PgUp      Move the rows of the selected table panel or top panel up by one
               page.
@@ -241,8 +245,8 @@ Keys:
 
 Dialog:
     The keys y, Enter, and q stop the program. The keys n and Esc close the
-    dialog, and the dashboard stays as it was. Every other key does nothing.
-    The queries still run while the dialog shows.
+    dialog, and the dashboard stays as it was. Every other key does nothing,
+    and Ctrl+C still stops the program. The queries run behind the dialog.
 
 Menu:
     The menu lists the groups of a chart. The keys Up and Down move in the
@@ -314,10 +318,11 @@ const FOLLOWING_HINT_SHORT: &str = "f holds, 0 returns.";
 ///
 /// `crates/thunderbox-dashboard/examples/full_embed.rs` holds a copy of this
 /// text, character for character. That crate cannot depend on this one, so no
-/// constant serves both places. No test compares the two, and no test compares
-/// either one against the keys that `DashboardView::handle_key` binds. Change
-/// all of these together, and record each scene again that draws this row.
-/// `CLAUDE.md` section 6 names those scenes.
+/// constant serves both places. The tests of `help_tests.rs` compare the two.
+/// They also compare the keys of this list with [`HELP`], and the keys of
+/// [`HELP`] with the keys that act on the program. ADR 0217 in
+/// `docs/contributor/adr` records the rules. Record each scene again that draws
+/// this row when you change the list. `CLAUDE.md` section 6 names those scenes.
 const KEYS: &str =
     "q/esc quit  tab next panel  m marker  r refresh  arrows move  -+ width  0 range";
 
@@ -2969,6 +2974,10 @@ async fn draw_loop(
 mod group_tests;
 
 #[cfg(test)]
+#[path = "help_tests.rs"]
+mod help_tests;
+
+#[cfg(test)]
 #[path = "sort_tests.rs"]
 mod sort_tests;
 
@@ -3957,8 +3966,8 @@ mod tests {
             "    Ctrl+C    Stop the program at once, with no dialog.",
             "\nDialog:\n    \
              The keys y, Enter, and q stop the program. The keys n and Esc close the\n    \
-             dialog, and the dashboard stays as it was. Every other key does nothing.\n    \
-             The queries still run while the dialog shows.\n",
+             dialog, and the dashboard stays as it was. Every other key does nothing,\n    \
+             and Ctrl+C still stops the program. The queries run behind the dialog.\n",
         ] {
             assert!(
                 HELP.contains(text),

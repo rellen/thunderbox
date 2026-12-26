@@ -706,10 +706,11 @@ machine. `nix flake check` therefore cannot run the check of the advisories.
 Five rules follow from the way that the flake builds the package:
 
 - **The package names each path that the build reads.** The list `fileset` of
-  `default.nix` holds `Cargo.toml`, `Cargo.lock`, `crates`, `dashboards`, and
-  `scripts/measure.py`. A test of `crates/xtask` reads that script. Code that
-  includes a file from another directory compiles with `cargo`, and
-  `nix build` then returns an error. Add the path to that list.
+  `default.nix` holds `Cargo.toml`, `Cargo.lock`, `crates`, `dashboards`,
+  `docs/user/reference/command-line.md`, and `scripts/measure.py`. A test of
+  `crates/thunderbox` reads that page, and a test of `crates/xtask` reads that
+  script. Code that includes a file from another directory compiles with `cargo`,
+  and `nix build` then returns an error. Add the path to that list.
 - **The overlay does not use the pinned release.** `packages.default` gives
   `default.nix` the release that `rust-toolchain.toml` names. `overlays.default`
   gives it the nixpkgs of the configuration that takes the overlay, and that

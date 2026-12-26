@@ -306,6 +306,7 @@
   - [ADR 0214: A test fails when code of the project acts on another process](contributor/adr/0214-a-test-fails-when-code-of-the-project-acts-on-another-process.md)
   - [ADR 0215: A test compares each cell of two whole frames with a pin](contributor/adr/0215-a-test-compares-each-cell-of-two-whole-frames-with-a-pin.md)
   - [ADR 0216: The rows of a chart that remain go to the hottest colours](contributor/adr/0216-the-rows-of-a-chart-that-remain-go-to-the-hottest-colours.md)
+  - [ADR 0217: Tests compare the help text with the keys that the program reads](contributor/adr/0217-tests-compare-the-help-text-with-the-keys-that-the-program-reads.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)
