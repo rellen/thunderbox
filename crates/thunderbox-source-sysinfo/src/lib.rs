@@ -118,8 +118,8 @@
 //! start or stop inside the window, so each series holds a hole at each moment
 //! that its interface has no sample of. The signals `network.rx` and
 //! `network.tx` keep the sum of every interface, and that sum also counts the
-//! loopback interface and each tunnel. ADR 0169 in `docs/contributor/adr`
-//! records the rules.
+//! loopback interface and each tunnel. ADR 0169 and ADR 0224 in
+//! `docs/contributor/adr` record the rules.
 //! On macOS the data source reads the totals of each interface with its own
 //! calls to the kernel. On every other system the crate `sysinfo` reads them.
 //! ADR 0207 in `docs/contributor/adr` records the reader.
@@ -2830,12 +2830,10 @@ mod tests {
             bench.sampler.records_interfaces(),
             "The sample after the query must start the records of each interface."
         );
-        bench.sampler.network_override = Some(vec![("eth0".to_string(), 5_000, 2_500)]);
-        bench.sample(1_003_000);
         assert_eq!(
             stamps_of(&bench.source, "network.rx.interface.eth0"),
-            vec![1_003_000],
-            "The second sample after the query gives the first rate of the interface."
+            vec![1_002_000],
+            "The first sample after the query gives the first rate of the interface."
         );
     }
 

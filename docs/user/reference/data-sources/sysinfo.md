@@ -189,6 +189,15 @@ sum of every interface of that list. The sum therefore counts the local traffic 
 the loopback interface. It also counts the bytes of a tunnel two times: one
 time in the tunnel, and one time in the link that carries the tunnel.
 
+Each interface gives the sum its own rate. These rules apply to that rate:
+
+- The rate needs two samples in turn that both hold the interface. An interface
+  that joins the list adds nothing to the sum at its first sample.
+- An interface that leaves the list changes no rate of another interface. When
+  it returns, it adds nothing to the sum at its first sample.
+- A total can go back, for example when an interface starts again. That
+  interface then adds 0 to the sum.
+
 The queries `network.rx.interfaces` and `network.tx.interfaces` give one series
 for each interface. These rules apply to them:
 
@@ -202,11 +211,11 @@ for each interface. These rules apply to them:
   interface has no sample of.
 - The [collector](#collector) records the series of each interface only after
   the first query of one of the two signals. A dashboard that never asks for
-  them keeps no such series. The query takes no sample, and the first sample
-  after it gives no rate. Each interface therefore appears at the second sample
-  of the collector after that query, which comes one or two seconds later at
-  the default collection. The built-in dashboard of floc shows the interfaces from its
-  second or third refresh.
+  them keeps no such series. The query takes no sample. Each interface
+  therefore appears at the next sample of the collector after that query, when
+  the collector took a sample before it.
+- At each sample after that query, the series of the interfaces add up to
+  `network.rx` and `network.tx`.
 - An interface that leaves the list of the machine loses its last totals. When
   it returns, its next sample gives no rate, because one total gives no rate.
 
@@ -918,9 +927,8 @@ Some signals need two samples:
 - The first sample of `cpu` and of `cpu.cores` reports a share of 0. The
   machine needs two samples to measure a share.
 - The first sample adds no point to `network.rx` and `network.tx`. A rate needs
-  two totals. The first sample after the first query of
-  `network.rx.interfaces` or `network.tx.interfaces` adds no point to the
-  series of an interface, for the same reason.
+  two totals. The first sample that holds an interface adds no point to the
+  series of that interface, for the same reason.
 - The first sample adds no point to `swap.in` and `swap.out`. A rate needs two
   counters.
 - A machine that holds no swap area adds no point to `swap` and to
@@ -1144,6 +1152,8 @@ The data source states no longest wait. thunderbox therefore waits 60 seconds.
 - [Architecture decision record 0169](../../../contributor/adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md)
   states why the data source gives one series for each interface, and why the
   sum stays.
+- [Architecture decision record 0224](../../../contributor/adr/0224-the-sum-of-the-network-adds-the-rate-of-each-interface-that-two-reads-hold.md)
+  states how the data source builds the sum from the rate of each interface.
 - [Architecture decision record 0160](../../../contributor/adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md)
   states why the option `history` states a duration, and why its range stops
   at 24 hours.

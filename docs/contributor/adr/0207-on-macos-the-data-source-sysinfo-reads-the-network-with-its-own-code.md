@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted. [ADR 0213](0213-the-data-source-sysinfo-gives-each-core-the-letter-of-its-type-and-floc-shows-it.md) replaces the list of the modules that hold `unsafe` code. |
+| Status | Accepted. [ADR 0213](0213-the-data-source-sysinfo-gives-each-core-the-letter-of-its-type-and-floc-shows-it.md) replaces the list of the modules that hold `unsafe` code. [ADR 0224](0224-the-sum-of-the-network-adds-the-rate-of-each-interface-that-two-reads-hold.md) replaces the rule for the sum of the interfaces. |
 | Recorded | 2026-12-21 |
 | Source | A request of the owner of the project, on 2026-12-21. The owner asked for a probe first, and for own code only if the probe showed a clear gain: at most half of the processor time of the crate `sysinfo`, with ranges that do not overlap. |
 | Code | `crates/thunderbox-source-sysinfo/src/macos_net.rs`, `crates/thunderbox-source-sysinfo/src/network_table.rs`, `refresh_networks`, `read_networks`, and `machine_networks` of `Sampler` in `crates/thunderbox-source-sysinfo/src/sample.rs`, and the comment of `#![deny(clippy::undocumented_unsafe_blocks)]` in `crates/thunderbox-source-sysinfo/src/lib.rs` |
