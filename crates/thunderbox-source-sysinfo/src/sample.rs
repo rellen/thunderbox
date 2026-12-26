@@ -624,13 +624,13 @@ pub struct Sampler {
     /// in `docs/contributor/adr` records the rule.
     #[cfg(target_os = "macos")]
     networks: Vec<crate::network_table::Interface>,
-    /// The totals of the last sample, so that the next one can report a rate.
-    last: Option<NetworkTotals>,
     /// `true` after a query asked for the series of each interface. The
     /// sampler records those series only from then on. The collector sets it
     /// before its next sample.
     interfaces: bool,
-    /// The totals of each interface at the last sample.
+    /// The totals of each interface at the last sample, so that the next one
+    /// can report a rate. The sampler keeps them also while no query asks for
+    /// the interfaces, because the sum needs them.
     last_each: BTreeMap<String, NetworkTotals>,
     last_at: Option<Timestamp>,
     /// The reader of the sensors. It stays `None` until a query asks for a
@@ -687,7 +687,7 @@ fn rate(last: NetworkTotals, now: NetworkTotals, seconds: f64) -> (f64, f64) {
     )
 }
 
-/// The bytes that every network card had carried at one moment.
+/// The bytes that one network interface had carried at one moment.
 #[derive(Debug, Clone, Copy)]
 struct NetworkTotals {
     received: u64,
@@ -714,7 +714,6 @@ impl Sampler {
             networks: Networks::new_with_refreshed_list(),
             #[cfg(target_os = "macos")]
             networks: Vec::new(),
-            last: None,
             interfaces: false,
             last_each: BTreeMap::new(),
             last_at: None,
@@ -868,7 +867,8 @@ impl Sampler {
     /// method before its next sample. A dashboard that asks for neither
     /// therefore keeps no series of an interface in the store. One
     /// interface costs two series, of 16 bytes for each sample. The first
-    /// sample after this call gives no rate, because one total gives no rate.
+    /// sample after this call gives a rate for each interface that the sample
+    /// before it held.
     pub fn start_interfaces(&mut self) -> bool {
         if self.interfaces {
             return false;
@@ -1002,57 +1002,49 @@ impl Sampler {
     /// Adds the rate of the network to the store.
     ///
     /// A network card reports a total, and a panel draws a rate. The reader
-    /// therefore keeps the total of the last sample, and it divides the
-    /// difference by the time between the two samples. The first sample adds
-    /// nothing, because one total gives no rate.
+    /// therefore keeps the totals of each interface of the last sample. It
+    /// divides the difference by the time between the two samples. The first
+    /// sample of an interface gives no rate, because one total gives no rate.
     ///
-    /// The series `network.rx` and `network.tx` hold the sum of every
-    /// interface that the machine reports. That sum also counts the loopback
-    /// interface and each tunnel, so it can count one byte two times.
+    /// The series `network.rx` and `network.tx` hold the sum of the rates of
+    /// the interfaces. An interface that joins or leaves the list therefore
+    /// does not change the sum by its whole total. The sum also counts the
+    /// loopback interface and each tunnel, so it can count one byte two times.
     ///
     /// After [`Sampler::start_interfaces`], the reader also adds the rate of
     /// each interface that has carried a byte since the machine started. An
     /// interface that leaves the list of the machine loses its last totals, so
-    /// its return gives no rate from the totals of before. ADR 0169 in
-    /// `docs/contributor/adr` records the rules.
+    /// its return gives no rate from the totals of before. ADR 0169 and ADR
+    /// 0224 in `docs/contributor/adr` record the rules.
     fn sample_network(&mut self, history: &mut History, at: Timestamp) {
         let interfaces = self.read_networks();
-        let mut totals = NetworkTotals {
-            received: 0,
-            transmitted: 0,
-        };
-        for (_, each) in &interfaces {
-            totals.received = totals.received.saturating_add(each.received);
-            totals.transmitted = totals.transmitted.saturating_add(each.transmitted);
-        }
-
         let seconds = self
             .last_at
             .map(|last_at| at.saturating_sub(last_at) as f64 / 1000.0)
             .filter(|seconds| *seconds > 0.0);
-        if let (Some(last), Some(seconds)) = (self.last, seconds) {
-            let (rx, tx) = rate(last, totals, seconds);
-            history.push("network.rx", at, rx);
-            history.push("network.tx", at, tx);
-        }
-        if self.interfaces {
-            let mut now = BTreeMap::new();
-            for (name, each) in interfaces {
-                // An interface that never carried a byte would only make the
-                // list of the groups longer.
-                if each.received == 0 && each.transmitted == 0 {
-                    continue;
-                }
-                if let (Some(last), Some(seconds)) = (self.last_each.get(&name), seconds) {
-                    let (rx, tx) = rate(*last, each, seconds);
+        let (mut sum_rx, mut sum_tx) = (0.0, 0.0);
+        let mut now = BTreeMap::new();
+        for (name, each) in interfaces {
+            // An interface that never carried a byte would only make the list
+            // of the groups longer. The reader still keeps its totals, so its
+            // first bytes give a rate.
+            let carried = each.received > 0 || each.transmitted > 0;
+            if let (Some(last), Some(seconds)) = (self.last_each.get(&name), seconds) {
+                let (rx, tx) = rate(*last, each, seconds);
+                sum_rx += rx;
+                sum_tx += tx;
+                if self.interfaces && carried {
                     history.push(&format!("{RX_PREFIX}{name}"), at, rx);
                     history.push(&format!("{TX_PREFIX}{name}"), at, tx);
                 }
-                now.insert(name, each);
             }
-            self.last_each = now;
+            now.insert(name, each);
         }
-        self.last = Some(totals);
+        if seconds.is_some() {
+            history.push("network.rx", at, sum_rx);
+            history.push("network.tx", at, sum_tx);
+        }
+        self.last_each = now;
         self.last_at = Some(at);
     }
 }
@@ -1820,6 +1812,151 @@ mod tests {
             samples(&history, "network.rx.interface.eth0"),
             vec![(2_000, 2_000.0), (5_000, 1_000.0)]
         );
+    }
+
+    /// Gives the sampler one read of the made-up interfaces of `list`.
+    fn read(
+        sampler: &mut Sampler,
+        history: &mut History,
+        at: Timestamp,
+        list: &[(&str, u64, u64)],
+    ) {
+        let list = list
+            .iter()
+            .map(|(name, received, sent)| interface(name, *received, *sent))
+            .collect();
+        sampler.network_override = Some(list);
+        sampler.sample_network(history, at);
+    }
+
+    /// Returns the newest sample of the two sums: the bytes received and the
+    /// bytes sent in each second.
+    fn newest_sums(history: &History) -> (Option<f64>, Option<f64>) {
+        let newest = |name| samples(history, name).last().map(|(_, value)| *value);
+        (newest("network.rx"), newest("network.tx"))
+    }
+
+    #[test]
+    fn an_interface_that_leaves_the_list_takes_no_rate_from_the_sum_of_the_others() {
+        let (mut sampler, mut history) = two_samples();
+        read(&mut sampler, &mut history, 3_000, &[("tun0", 40, 5)]);
+        assert_eq!(newest_sums(&history), (Some(10.0), Some(5.0)));
+    }
+
+    #[test]
+    fn an_interface_that_returns_with_its_totals_gives_the_sum_no_peak() {
+        let (mut sampler, mut history) = two_samples();
+        read(&mut sampler, &mut history, 3_000, &[("tun0", 40, 5)]);
+        let list = [("eth0", 3_000, 1_500), ("tun0", 60, 6)];
+        read(&mut sampler, &mut history, 4_000, &list);
+        assert_eq!(newest_sums(&history), (Some(20.0), Some(1.0)));
+        let list = [("eth0", 3_300, 1_600), ("tun0", 60, 6)];
+        read(&mut sampler, &mut history, 5_000, &list);
+        assert_eq!(newest_sums(&history), (Some(300.0), Some(100.0)));
+    }
+
+    #[test]
+    fn a_total_that_goes_back_takes_no_rate_from_the_sum_of_the_others() {
+        let (mut sampler, mut history) = two_samples();
+        let list = [("eth0", 100, 1_600), ("tun0", 50, 0)];
+        read(&mut sampler, &mut history, 3_000, &list);
+        assert_eq!(newest_sums(&history), (Some(20.0), Some(100.0)));
+    }
+
+    #[test]
+    fn the_first_bytes_of_an_idle_interface_give_its_series_a_rate() {
+        let (mut sampler, mut history) = two_samples();
+        read(&mut sampler, &mut history, 3_000, &[("wlan0", 4_000, 70)]);
+        assert_eq!(
+            samples(&history, "network.rx.interface.wlan0"),
+            vec![(3_000, 4_000.0)]
+        );
+        assert_eq!(
+            samples(&history, "network.tx.interface.wlan0"),
+            vec![(3_000, 70.0)]
+        );
+    }
+
+    /// The reads hold the loopback interface, a link, and a tunnel. An
+    /// interface joins, leaves, returns, carries its first bytes, and starts
+    /// its totals again. One read holds no interface.
+    #[test]
+    fn the_series_of_the_interfaces_add_up_to_the_sum_at_each_sample() {
+        type Read<'a> = (Timestamp, &'a [(&'a str, u64, u64)], Option<(f64, f64)>);
+        let reads: [Read; 9] = [
+            (1_000, &[("eth0", 900, 90), ("lo", 50, 50)], None),
+            // The tunnel joins, and it carried bytes before this read.
+            (
+                2_000,
+                &[("eth0", 1_000, 100), ("lo", 60, 60), ("tun0", 7_000, 700)],
+                Some((110.0, 20.0)),
+            ),
+            (
+                4_000,
+                &[("eth0", 3_000, 200), ("lo", 60, 60), ("tun0", 9_000, 800)],
+                Some((2_000.0, 100.0)),
+            ),
+            // The link leaves, and an idle interface joins.
+            (
+                5_000,
+                &[("lo", 70, 70), ("tun0", 9_100, 900), ("wlan0", 0, 0)],
+                Some((110.0, 110.0)),
+            ),
+            // The link returns with its totals, and wlan0 carries its first
+            // bytes.
+            (
+                5_500,
+                &[
+                    ("eth0", 3_000, 200),
+                    ("lo", 70, 70),
+                    ("tun0", 9_100, 900),
+                    ("wlan0", 400, 0),
+                ],
+                Some((800.0, 0.0)),
+            ),
+            // The totals of the tunnel start again.
+            (
+                6_500,
+                &[
+                    ("eth0", 3_500, 300),
+                    ("lo", 70, 70),
+                    ("tun0", 5, 950),
+                    ("wlan0", 400, 8),
+                ],
+                Some((500.0, 158.0)),
+            ),
+            (7_500, &[], Some((0.0, 0.0))),
+            (8_500, &[("eth0", 9_000, 900)], Some((0.0, 0.0))),
+            (9_500, &[("eth0", 9_010, 920)], Some((10.0, 20.0))),
+        ];
+        let mut sampler = Sampler::new();
+        let mut history = History::new();
+        for (index, (at, list, sums)) in reads.into_iter().enumerate() {
+            if index == 1 {
+                sampler.start_interfaces();
+            }
+            read(&mut sampler, &mut history, at, list);
+            let sides = [
+                ("network.rx", RX_PREFIX, sums.map(|(rx, _)| rx)),
+                ("network.tx", TX_PREFIX, sums.map(|(_, tx)| tx)),
+            ];
+            for (sum, prefix, expected) in sides {
+                let now = |name: &str| {
+                    let found = samples(&history, name);
+                    found
+                        .into_iter()
+                        .find_map(|(moment, value)| (moment == at).then_some(value))
+                };
+                let names = history.names_with_prefix(prefix);
+                let parts: f64 = names.iter().filter_map(|name| now(name)).sum();
+                assert_eq!(now(sum), expected, "The sum {sum} at {at}.");
+                assert_eq!(
+                    parts,
+                    expected.unwrap_or(0.0),
+                    "The parts of {sum} at {at}."
+                );
+            }
+        }
     }
 
     #[test]

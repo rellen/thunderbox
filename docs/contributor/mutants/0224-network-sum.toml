@@ -1,0 +1,72 @@
+# The mutants of ADR 0224 in docs/contributor/adr. Each mutant takes one rule of
+# the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0224-network-sum.toml
+
+command = "cargo nextest run -p thunderbox-source-sysinfo --lib"
+
+[[mutant]]
+rule = "a total that goes back gives the rate 0"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "        now.received.saturating_sub(last.received) as f64 / seconds,"
+replace = "        now.received.abs_diff(last.received) as f64 / seconds,"
+
+[[mutant]]
+rule = "the sum adds the bytes received of each interface"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "                sum_rx += rx;"
+replace = "                sum_rx = rx;"
+
+[[mutant]]
+rule = "the sum adds the bytes sent of each interface"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "                sum_tx += tx;"
+replace = "                sum_tx = tx;"
+
+[[mutant]]
+rule = "the first read of an interface gives no rate"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "(self.last_each.get(&name), seconds)"
+replace = "(self.last_each.get(&name).or(Some(&NetworkTotals { received: 0, transmitted: 0 })), seconds)"
+
+[[mutant]]
+rule = "an interface that leaves the list loses its last totals"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "        self.last_each = now;"
+replace = "        self.last_each.extend(now);"
+
+[[mutant]]
+rule = "the sampler keeps the last totals of an idle interface"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "            now.insert(name, each);"
+replace = "            if carried {\n                now.insert(name, each);\n            }"
+
+[[mutant]]
+rule = "an interface that never carried a byte gets no series"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "                if self.interfaces && carried {"
+replace = "                if self.interfaces {"
+
+[[mutant]]
+rule = "an interface that carried bytes in one direction alone gets its series"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "let carried = each.received > 0 || each.transmitted > 0;"
+replace = "let carried = each.received > 0 && each.transmitted > 0;"
+
+[[mutant]]
+rule = "the sampler records no interface before a query asks for one"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "                if self.interfaces && carried {"
+replace = "                if carried {"
+
+[[mutant]]
+rule = "the sampler keeps the last totals while no query asks for the interfaces"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "        self.last_each = now;"
+replace = "        if self.interfaces {\n            self.last_each = now;\n        }"
+
+[[mutant]]
+rule = "the first sample of the network gives no sum"
+file = "crates/thunderbox-source-sysinfo/src/sample.rs"
+find = "        if seconds.is_some() {"
+replace = "        if seconds.is_some() || self.last_at.is_none() {"

@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0224](0224-the-sum-of-the-network-adds-the-rate-of-each-interface-that-two-reads-hold.md) replaces the rule for the sum of the interfaces. |
 | Recorded | 2026-12-08 |
 | Source | new |
 | Code | `crates/thunderbox-core/src/group.rs`, the field `Panel::group_by` and its checks in `Dashboard::validate` in `crates/thunderbox-core/src/dashboard.rs`, `crates/thunderbox-widgets/src/menu.rs`, the fields `groups` and `menu`, the type `Menu`, the methods `group`, `set_group`, `menu_is_open`, `selection_has_groups`, `handle_key`, and `render`, the functions `group_of`, `menu_key`, and `cursor_position`, and the variants `Key::Up` and `Key::Down` in `crates/thunderbox-dashboard/src/view.rs`, `KeptAxes::start_group` in `crates/thunderbox-dashboard/src/kept.rs`, `GROUP_KEY`, `MENU_KEYS`, `with_group_key`, `with_full_screen_key`, `status_text_of`, `status_row`, `draw_frame`, `translate`, `apply_key`, and `HELP` in `crates/thunderbox/src/main.rs`, the panel `network` of `crates/thunderbox/src/default.toml`, the signals `network.rx.interfaces` and `network.tx.interfaces` and `Sampler::start_interfaces` and `Sampler::sample_network` in `crates/thunderbox-source-sysinfo/src/sample.rs`, `moments_of` and `values_at` in `crates/thunderbox-source-sysinfo/src/lib.rs`, the queries of the network in `crates/thunderbox-source-testdata/src/lib.rs`, the keys of the menu in `crates/thunderbox-dashboard/examples/full_embed.rs`, and the scene `groups` of `scripts/record-demo.py` |
