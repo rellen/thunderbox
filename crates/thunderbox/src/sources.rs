@@ -163,6 +163,27 @@ mod tests {
         );
     }
 
+    /// Only the build with no feature `prometheus` holds this test, because
+    /// the default build makes that type. The dashboard declares another
+    /// unknown type. The error names the unknown type too, so a declaration of
+    /// `prometheus` would put that word into a correct error. ADR 0218 in
+    /// `docs/contributor/adr` records the check of this build.
+    #[cfg(not(feature = "prometheus"))]
+    #[test]
+    fn a_build_without_the_feature_prometheus_does_not_list_that_type() {
+        let error = build(&dashboard("[source.a]\nkind = \"influxdb\"\n"))
+            .unwrap_err()
+            .to_string();
+        let (_, kinds) = error
+            .split_once("this program makes these types: ")
+            .expect("The message must list the types that the program makes.");
+        assert_eq!(
+            kinds, "sysinfo, testdata",
+            "The list must name each type of this build and no other type. The page \
+             docs/user/how-to/install-thunderbox.md shows the same list."
+        );
+    }
+
     #[test]
     fn build_returns_an_error_that_names_a_data_source_with_a_wrong_option() {
         let error = build(&dashboard(
