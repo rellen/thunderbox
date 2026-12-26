@@ -2648,6 +2648,21 @@ impl Panel {
     pub fn reduce_in_effect(&self) -> Reduce {
         self.reduce.unwrap_or_default()
     }
+
+    /// Returns the step that the queries of the panel state in
+    /// [`crate::QueryRequest::reduce`].
+    ///
+    /// Returns [`Panel::reduce_in_effect`] for a panel that shows one number for
+    /// each series: a stat panel, a gauge panel, and a bar gauge panel. Returns
+    /// `None` for each other kind of panel. ADR 0223 in `docs/contributor/adr`
+    /// records the rule.
+    pub fn reduce_of_queries(&self) -> Option<Reduce> {
+        matches!(
+            self.kind,
+            PanelKind::Stat | PanelKind::Gauge | PanelKind::BarGauge
+        )
+        .then(|| self.reduce_in_effect())
+    }
 }
 
 /// Returns `true` when a value of the field `max_percentile` is more than 0

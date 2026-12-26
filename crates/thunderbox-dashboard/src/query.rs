@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use thunderbox_core::{
-    Frame, INPUT_UNITS, InputUnit, Query, QueryRequest, RelativeTime, Target, TimeGrid, TimeRange,
-    Timestamp, Values, legend, variable,
+    Frame, INPUT_UNITS, InputUnit, Query, QueryRequest, Reduce, RelativeTime, Target, TimeGrid,
+    TimeRange, Timestamp, Values, legend, variable,
 };
 use thunderbox_source::{DataSource, Registry};
 use tokio::task::JoinSet;
@@ -84,6 +84,9 @@ pub(crate) struct PanelQueries {
     /// of the panel for these two numbers. It cannot know the width of the label
     /// column before the data source answers.
     pub plot_dots: Option<(u32, u32)>,
+    /// The step that gives the one number of each series, for a panel that
+    /// shows such a number ([`thunderbox_core::Panel::reduce_of_queries`]).
+    pub reduce: Option<Reduce>,
 }
 
 /// Returns the range and the point limit that a panel asks about.
@@ -221,10 +224,13 @@ pub async fn run_all(
         // holds each one behind an `Arc`.
         let sources = sources.clone();
         let targets = one_panel.targets.clone();
+        let reduce = one_panel.reduce;
         let (range, budget) = plot_range(range, now, one_panel.budget, one_panel.plot_dots);
         let values = values.clone();
         asked.push(index);
-        jobs.push(async move { run_panel(&sources, &targets, &range, budget, now, &values).await });
+        jobs.push(async move {
+            run_panel(&sources, &targets, &range, budget, reduce, now, &values).await
+        });
     }
     for (index, answer) in asked.into_iter().zip(run_together(jobs).await) {
         answers[index] = answer.unwrap_or_else(|| PanelState::Error(PANEL_NO_ANSWER.to_string()));
@@ -329,6 +335,7 @@ async fn run_panel(
     targets: &[Target],
     range: &TimeRange,
     budget: u32,
+    reduce: Option<Reduce>,
     now: Timestamp,
     values: &BTreeMap<String, String>,
 ) -> PanelState {
@@ -344,7 +351,10 @@ async fn run_panel(
             Ok(source) => source.clone(),
             Err(error) => return PanelState::Error(error.to_string()),
         };
-        let request = QueryRequest::new(target.to_query(values), range, now, budget);
+        let request = QueryRequest {
+            reduce,
+            ..QueryRequest::new(target.to_query(values), range, now, budget)
+        };
         let limit = answer_limit(source.as_ref());
         let Ok(answer) = tokio::time::timeout(limit, source.query(request)).await else {
             return PanelState::Error(format!(
@@ -468,6 +478,12 @@ fn convert_input(input: &str, answer: &mut [Frame]) -> Result<(), String> {
                     }
                     *number = converted;
                 }
+            }
+            // A count of values holds no unit, so the factor never reaches it.
+            if let Some((step, number)) = &mut field.reduced
+                && *step != Reduce::Count
+            {
+                *number *= unit.factor();
             }
             field.config.unit = Some(unit.unit().to_string());
         }
@@ -694,6 +710,7 @@ mod tests {
                     targets,
                     budget,
                     plot_dots: None,
+                    reduce: None,
                 })
             })
             .collect()
@@ -710,11 +727,13 @@ mod tests {
                 targets: vec![target("wide", None)],
                 budget: 146,
                 plot_dots: None,
+                reduce: None,
             }),
             PanelJob::Ask(PanelQueries {
                 targets: vec![target("narrow", None)],
                 budget: 74,
                 plot_dots: None,
+                reduce: None,
             }),
         ];
         let snapshot = run_all(&sources, &panels, &range(), 1_000_000, &no_values()).await;
@@ -743,12 +762,14 @@ mod tests {
                 targets: vec![target("first", None)],
                 budget: 10,
                 plot_dots: None,
+                reduce: None,
             }),
             PanelJob::Skip(PanelState::Loading),
             PanelJob::Ask(PanelQueries {
                 targets: vec![target("third", None)],
                 budget: 10,
                 plot_dots: None,
+                reduce: None,
             }),
         ];
         let snapshot = run_all(&sources, &panels, &range(), 1_000_000, &no_values()).await;
@@ -950,7 +971,16 @@ mod tests {
 
     /// Returns the name that each column of numbers shows.
     async fn names(sources: &Registry, targets: &[Target]) -> Vec<String> {
-        let state = run_panel(sources, targets, &range(), 10, 1_000_000, &no_values()).await;
+        let state = run_panel(
+            sources,
+            targets,
+            &range(),
+            10,
+            None,
+            1_000_000,
+            &no_values(),
+        )
+        .await;
         let PanelState::Ready(frames) = state else {
             panic!("The data source must answer.");
         };
@@ -1018,6 +1048,7 @@ mod tests {
             &[target("up", None)],
             &range(),
             10,
+            None,
             1_000_000,
             &no_values(),
         )
@@ -1081,7 +1112,16 @@ mod tests {
     /// Returns the state that a panel of one target holds after the run.
     async fn run_fixed(frames: Vec<Frame>, target: Target) -> PanelState {
         let sources = Registry::new().with("s", Arc::new(Fixed(frames)));
-        run_panel(&sources, &[target], &range(), 10, 1_000_000, &no_values()).await
+        run_panel(
+            &sources,
+            &[target],
+            &range(),
+            10,
+            None,
+            1_000_000,
+            &no_values(),
+        )
+        .await
     }
 
     /// Returns the frames of a state that holds an answer.
@@ -1179,8 +1219,18 @@ mod tests {
         ]);
         let sources = Registry::new().with("s", Arc::new(Fixed(vec![frame])));
         let targets = [target_below(None), target_below(Some(true))];
-        let frames =
-            answered(run_panel(&sources, &targets, &range(), 10, 1_000_000, &no_values()).await);
+        let frames = answered(
+            run_panel(
+                &sources,
+                &targets,
+                &range(),
+                10,
+                None,
+                1_000_000,
+                &no_values(),
+            )
+            .await,
+        );
         let marks: Vec<Option<bool>> = frames.iter().map(|f| f.fields[1].config.below).collect();
         assert_eq!(marks, vec![None, Some(true)]);
     }
@@ -1199,6 +1249,22 @@ mod tests {
             Some("bytes"),
             "The column must hold the unit bytes, so that a panel chooses the letter."
         );
+    }
+
+    #[tokio::test]
+    async fn the_input_unit_reaches_the_reduced_number_and_never_a_count() {
+        let reduced = |step| Field {
+            reduced: Some((step, 3.0)),
+            ..Field::f64("used", vec![Some(1.0)])
+        };
+        let frame = Frame::new(vec![
+            Field::time("time", vec![0]),
+            reduced(Reduce::Min),
+            reduced(Reduce::Count),
+        ]);
+        let frames = answered(run_fixed(vec![frame], target_with_input("KiB")).await);
+        assert_eq!(frames[0].fields[1].reduced, Some((Reduce::Min, 3_072.0)));
+        assert_eq!(frames[0].fields[2].reduced, Some((Reduce::Count, 3.0)));
     }
 
     #[tokio::test]
@@ -1323,7 +1389,16 @@ mod tests {
             )])])),
         );
         let targets = [target_with_input("KB"), target("up", None)];
-        let state = run_panel(&sources, &targets, &range(), 10, 1_000_000, &no_values()).await;
+        let state = run_panel(
+            &sources,
+            &targets,
+            &range(),
+            10,
+            None,
+            1_000_000,
+            &no_values(),
+        )
+        .await;
         let frames = answered(state);
         assert_eq!(numbers(&frames[0].fields[0]), vec![Some(1000.0)]);
         assert_eq!(numbers(&frames[1].fields[0]), vec![Some(1.0)]);
@@ -1453,7 +1528,16 @@ mod tests {
             named_target("heat"),
             target("up", None),
         ];
-        let state = run_panel(&sources, &targets, &range(), 10, 1_000_000, &no_values()).await;
+        let state = run_panel(
+            &sources,
+            &targets,
+            &range(),
+            10,
+            None,
+            1_000_000,
+            &no_values(),
+        )
+        .await;
         let frames = answered(state);
         assert_eq!(
             target_names(&frames),
@@ -1683,6 +1767,7 @@ mod tests {
             &[target(r#"up{job="$job"}"#, None)],
             &range(),
             10,
+            None,
             1_000_000,
             &one_value("job", "web"),
         )
@@ -1707,6 +1792,7 @@ mod tests {
             &[target(r#"up{job="$job"}"#, None)],
             &range(),
             10,
+            None,
             1_000_000,
             &no_values(),
         )
@@ -1798,7 +1884,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_panel_that_holds_no_target_returns_no_frame() {
-        let state = run_panel(&registry(true), &[], &range(), 10, 1_000_000, &no_values()).await;
+        let state = run_panel(
+            &registry(true),
+            &[],
+            &range(),
+            10,
+            None,
+            1_000_000,
+            &no_values(),
+        )
+        .await;
         let PanelState::Ready(frames) = state else {
             panic!("A panel that holds no target must hold no error.");
         };
@@ -1827,6 +1922,7 @@ mod tests {
             &[target("up", None)],
             &range(),
             10,
+            None,
             1_000_000,
             &no_values(),
         )

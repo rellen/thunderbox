@@ -354,7 +354,7 @@ fn series_points(frames: &[Frame], reduce: Reduce) -> Vec<(&[Option<f64>], &[Tim
             .unwrap_or(&[]);
         for field in frame.numeric_fields() {
             let values = field.values.as_f64().unwrap_or(&[]);
-            if reduce.apply(values).is_some() {
+            if field.reduce(reduce).is_some() {
                 out.push((values, times));
             }
         }

@@ -499,6 +499,21 @@ kind, and it rejects the step `last` there too.
 - The steps `last` and `first` read the position of a value in the column. A
   data source returns its values from the oldest to the newest.
 
+The values that a step reads depend on the data source:
+
+| data source | the values that the step reads |
+|---|---|
+| `sysinfo` | Each sample of the window. The width of the panel and the marker do not change the number. |
+| `prometheus` | The points of the answer. The point limit of the panel sets the distance between them. |
+| `testdata` | The points of the answer. The point limit of the panel sets their count. |
+
+The point limit follows the width of the panel and the marker. The number of a
+panel over `prometheus` or `testdata` can therefore change with the size of the
+terminal and with the key `m`. The step `count` shows this most clearly, because
+it counts the points. The page
+[Why each panel asks for its own points](../explanation/why-each-panel-asks-for-its-own-points.md)
+states what the point limit is.
+
 ## Thresholds
 
 A `[[panel.threshold]]` table states one bound, and the colour of a value that

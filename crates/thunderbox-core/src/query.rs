@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{TimeRange, Timestamp};
+use crate::{Reduce, TimeRange, Timestamp};
 
 /// The name of a configured data source. The value `prometheus-prod` is an
 /// example.
@@ -47,6 +47,15 @@ pub struct QueryRequest {
     pub max_data_points: u32,
     /// The suggested distance between two points, in milliseconds.
     pub step_ms: i64,
+    /// The step that reduces each series to the one number of the panel. The
+    /// value is `None` for a panel that shows no such number.
+    ///
+    /// A data source that holds more samples than `max_data_points` can apply
+    /// this step to each sample of the range. It writes the result into
+    /// [`crate::Field::reduced`]. A data source that ignores this field is
+    /// correct too, and the panel then reduces the points of the answer. ADR
+    /// 0223 in `docs/contributor/adr` records the rule.
+    pub reduce: Option<Reduce>,
 }
 
 impl QueryRequest {
@@ -58,6 +67,9 @@ impl QueryRequest {
     ///
     /// The method keeps `now` beside the two ends of the range. A person who
     /// moved the range into the past makes those two moments differ.
+    ///
+    /// The field `reduce` holds `None`. A caller that shows one number for each
+    /// series sets it.
     pub fn new(query: Query, range: &TimeRange, now: Timestamp, max_data_points: u32) -> Self {
         let (from, to) = range.resolve(now);
         let budget = max_data_points.max(1);
@@ -69,6 +81,7 @@ impl QueryRequest {
             now,
             max_data_points: budget,
             step_ms,
+            reduce: None,
         }
     }
 

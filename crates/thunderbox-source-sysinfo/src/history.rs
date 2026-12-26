@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use thunderbox_core::{TimeGrid, Timestamp};
+use thunderbox_core::{Reduce, TimeGrid, Timestamp};
 
 use crate::MIN_SAMPLE_GAP;
 use crate::stack;
@@ -553,6 +553,38 @@ impl History {
                 .collect(),
             (None, _) => Self::take_evenly(&inside.collect::<Vec<_>>(), budget as usize),
         }
+    }
+
+    /// Returns the one number that a step gives for the samples of one series
+    /// from the moment `from` to the moment `until`, with both ends.
+    ///
+    /// The method reads each sample of the range, whatever count of points the
+    /// query asks for. The number is therefore the number that the step gives
+    /// for an answer with no limit of points. A moment that holds two samples
+    /// counts as one value, by the rules of such an answer. A series of a stack
+    /// group takes the first sample of the moment, and each other series takes
+    /// the largest. ADR 0223 in `docs/contributor/adr` records the rule.
+    ///
+    /// The method returns `None` when the step has no value that it can use.
+    pub fn reduce(
+        &self,
+        name: &str,
+        from: Timestamp,
+        until: Timestamp,
+        step: Reduce,
+    ) -> Option<f64> {
+        let takes_first = stack::group_of(name).is_some();
+        let mut samples = self.series.get(name)?.between(from, until).peekable();
+        step.apply_to(std::iter::from_fn(|| {
+            let (at, mut value) = samples.next()?;
+            while let Some((_, other)) = samples.next_if(|(moment, _)| *moment == at) {
+                if !takes_first {
+                    // The method `max` never takes a hole in place of a number.
+                    value = value.max(other);
+                }
+            }
+            Some(value)
+        }))
     }
 
     /// Reduces the samples of one series of a stack group to one point for

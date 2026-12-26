@@ -182,7 +182,7 @@ cargo run -p thunderbox-dashboard --example full_embed
 | `Part`, `PartKind`, `GridOrder`, `Limit` | The parts of a cell (`label`, `chart`, `bar`, and `value`) of a grid panel, the order in which the cells fill the panel, and the smallest and the largest count of columns or of rows. A `Panel` holds its parts in the field `parts`. |
 | `GRID_COLUMNS` | The width of the grid: 24 columns. |
 | `Frame`, `Field`, `FieldConfig`, `Values`, `Threshold` | The answer of a data source, and the configuration of a column. A `Frame` holds the field `target`, which the runtime sets to the name of the target that the frame answers. A data source never sets that field. `FieldConfig` holds the unit, the decimal places, the scale, the short form, the form in bits, the range, the thresholds, the width, and the weight of a column. `FieldConfig::flex` states the weight of the column in the share of the free room of a table panel or a top panel. A column that states no weight has the weight 1. `FieldConfig::below` states that a diverging chart draws the column below its zero line. |
-| `Query`, `QueryRequest`, `SourceUid` | A query, and the context that a data source needs to answer it. |
+| `Query`, `QueryRequest`, `SourceUid` | A query, and the context that a data source needs to answer it. `QueryRequest::reduce` holds the step of a panel that shows one number for each series. A data source can write the number of that step into `Field::reduced`, and `Field::reduce` returns it to the panel. |
 | `max_data_points` | The function that returns the point limit of a panel. |
 | `Reduce` | The step that reduces a column of numbers to one number. |
 | `Scale` | The scale that writes a count of bytes: `Iec` or `Si`. |

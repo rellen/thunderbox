@@ -118,6 +118,9 @@ pub struct SourceDescriptor {
     /// read of this field sits inside a test module today, and `Cargo.lock`
     /// holds no crate that reduces a series. ADR 0062 in `docs/contributor/adr` records that
     /// absence.
+    ///
+    /// A data source that drops samples can also give the number of a panel
+    /// that shows one number. [`QueryRequest::reduce`] states the rule.
     pub downsamples: bool,
     /// The longest time that this data source takes to answer one query.
     ///

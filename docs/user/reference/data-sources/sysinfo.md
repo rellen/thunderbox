@@ -642,6 +642,15 @@ so this data source keeps a store of samples.
   holds holes alone gives a hole, so a chart draws a gap there.
 - A series of a stack group takes another rule for each step. The section
   [Stack groups](#stack-groups) states it.
+- A panel of the kind `stat`, `gauge`, or `bargauge` shows one number for each
+  series. The query calculates that number from each sample of the window, and
+  not from the points of the answer. The step `min` therefore gives the smallest
+  sample, and the step `last` gives the newest sample. The width of the panel
+  does not change the number. The small chart of a stat panel still draws the
+  points, so its bars can show a larger number. A moment that holds two samples
+  counts as one value.
+  [ADR 0223](../../../contributor/adr/0223-the-data-source-sysinfo-reduces-a-panel-of-one-number-from-each-sample-of-the-window.md)
+  records the rule.
 - A window can hold no more samples than the point limit. The query then
   returns each sample with its own time.
 - A series can hold two samples at one moment, for example when a program

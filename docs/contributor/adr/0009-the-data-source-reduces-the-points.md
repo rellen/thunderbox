@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0223](0223-the-data-source-sysinfo-reduces-a-panel-of-one-number-from-each-sample-of-the-window.md) adds the step of a panel of one number to the request, and the point limit does not bound the samples that give that number. |
 | Recorded | 2026-11-20 |
 | Source | `docs/ARCHITECTURE.md` section 6 |
 | Code | `crates/thunderbox-core/src/query.rs`, `crates/thunderbox-dashboard/src/grid.rs`, `crates/thunderbox-source-prometheus/src/step.rs`, `crates/thunderbox-source-prometheus/src/convert.rs` |

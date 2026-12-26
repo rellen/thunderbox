@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0223](0223-the-data-source-sysinfo-reduces-a-panel-of-one-number-from-each-sample-of-the-window.md) replaces the rule for a gauge panel, a bar gauge panel, and the number of a stat panel over the data source sysinfo. The point limit no longer changes that number. |
 | Recorded | 2026-11-20 |
 | Source | `docs/ARCHITECTURE.md` section 12 |
 | Code | `crates/thunderbox-dashboard/src/grid.rs`, `crates/thunderbox-dashboard/src/runtime.rs`, `crates/thunderbox-dashboard/src/query.rs`, `crates/thunderbox-dashboard/src/view.rs` |

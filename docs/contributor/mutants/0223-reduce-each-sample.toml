@@ -1,0 +1,125 @@
+# The mutants of ADR 0223 in docs/contributor/adr. Each mutant takes one rule out
+# of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0223-reduce-each-sample.toml
+#
+# The command runs the tests of the five crates that hold the rules.
+command = "cargo nextest run -p thunderbox-core -p thunderbox-widgets -p thunderbox-dashboard -p thunderbox-source-sysinfo"
+
+# The reduction in one pass.
+
+[[mutant]]
+rule = "the first of two equal numbers wins"
+file = "crates/thunderbox-core/src/timegrid.rs"
+find = "if value > best => Some(value)"
+replace = "if value >= best => Some(value)"
+
+[[mutant]]
+rule = "the parts of a step that the points leave and enter again join"
+file = "crates/thunderbox-core/src/timegrid.rs"
+find = "*slot = larger(*slot, largest);"
+replace = "*slot = largest;"
+
+[[mutant]]
+rule = "a number that is not finite counts as a hole after the first point of a step"
+file = "crates/thunderbox-core/src/timegrid.rs"
+find = "largest = larger(largest, value.filter(|v| v.is_finite()));"
+replace = "largest = larger(largest, value);"
+
+[[mutant]]
+rule = "a moment on the end of a step belongs to the next step"
+file = "crates/thunderbox-core/src/timegrid.rs"
+find = "self.start_of_step(step)..self.end_of_step(step);"
+replace = "self.start_of_step(step)..self.end_of_step(step).saturating_add(1);"
+
+[[mutant]]
+rule = "a moment on the end of a step of a stack group belongs to the next step"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "at < end || grid.step_of(at) == step"
+replace = "at <= end || grid.step_of(at) == step"
+
+[[mutant]]
+rule = "the count of a range holds the sample at its end"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "count(&|at| at <= to)"
+replace = "count(&|at| at < to)"
+
+[[mutant]]
+rule = "the count of a range holds no sample that the series dropped"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "(before.sum::<usize>() + rest).max(self.skip)"
+replace = "before.sum::<usize>() + rest"
+
+# The number of a panel that shows one number.
+
+[[mutant]]
+rule = "the data source calculates the number from each sample"
+file = "crates/thunderbox-source-sysinfo/src/lib.rs"
+find = "column.reduced = req.reduce.and_then("
+replace = "column.reduced = req.reduce.filter(|_| false).and_then("
+
+[[mutant]]
+rule = "the number reads the samples up to the end of the stack group"
+file = "crates/thunderbox-source-sysinfo/src/lib.rs"
+find = "let until = req.to.min(last);"
+replace = "let until = req.to;"
+
+[[mutant]]
+rule = "a moment with two samples counts as one value"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "samples.next_if(|(moment, _)| *moment == at)"
+replace = "samples.next_if(|_| false)"
+
+[[mutant]]
+rule = "a series of a stack group takes the first sample of a moment"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "if !takes_first {"
+replace = "if true {"
+
+[[mutant]]
+rule = "a series in no stack group takes the largest sample of a moment"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = "if !takes_first {"
+replace = "if false {"
+
+[[mutant]]
+rule = "a panel takes the number of the data source for the same step alone"
+file = "crates/thunderbox-core/src/frame.rs"
+find = "if stated == step => Some(number)"
+replace = "if stated == step || stated != step => Some(number)"
+
+[[mutant]]
+rule = "a panel of one number reads the number of the data source"
+file = "crates/thunderbox-widgets/src/panel.rs"
+find = "field.reduce(reduce) else"
+replace = "field.values.as_f64().and_then(|v| reduce.apply(v)) else"
+
+[[mutant]]
+rule = "the runtime gives the step of the panel to its queries"
+file = "crates/thunderbox-dashboard/src/runtime.rs"
+find = "reduce: panel.reduce_of_queries(),"
+replace = "reduce: None,"
+
+[[mutant]]
+rule = "a panel that states no step asks for the step last"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = ".then(|| self.reduce_in_effect())"
+replace = ".then_some(self.reduce).flatten()"
+
+[[mutant]]
+rule = "a chart asks for no step"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "PanelKind::Stat | PanelKind::Gauge | PanelKind::BarGauge\n        )\n        .then("
+replace = "PanelKind::Stat | PanelKind::Gauge | PanelKind::BarGauge | PanelKind::TimeSeries\n        )\n        .then("
+
+[[mutant]]
+rule = "the input unit reaches the number of the data source"
+file = "crates/thunderbox-dashboard/src/query.rs"
+find = "*number *= unit.factor();"
+replace = "*number *= 1.0;"
+
+[[mutant]]
+rule = "the input unit never reaches a count"
+file = "crates/thunderbox-dashboard/src/query.rs"
+find = "&& *step != Reduce::Count"
+replace = "&& (*step != Reduce::Count || *step == Reduce::Count)"

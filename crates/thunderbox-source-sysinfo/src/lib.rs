@@ -1027,6 +1027,13 @@ impl DataSource for SysinfoSource {
             for (key, value) in labels {
                 column = column.with_label(key, value);
             }
+            // The points hold the largest sample of each step, so a panel that
+            // shows one number takes it from the samples.
+            column.reduced = req.reduce.and_then(|step| {
+                let until = req.to.min(last);
+                let number = store.history.reduce(name, req.from, until, step)?;
+                Some((step, number))
+            });
             fields.push(column);
         }
 
@@ -1053,7 +1060,7 @@ mod tests {
     use super::*;
     use crate::sample::MemoryNumbers;
     use std::time::Instant;
-    use thunderbox_core::{Query, RelativeTime, TimeRange};
+    use thunderbox_core::{Query, Reduce, RelativeTime, TimeRange};
 
     fn request(expr: &str, now: Timestamp) -> QueryRequest {
         QueryRequest::new(
@@ -2083,6 +2090,121 @@ mod tests {
         );
     }
 
+    /// Returns a data source whose store holds one hour of `cpu`, `cpu.user`,
+    /// and `cpu.system`, with one sample each second up to `NOW`.
+    fn source_of_one_hour() -> SysinfoSource {
+        let bench = Bench::new();
+        let mut store = bench.source.shared.store.lock().unwrap();
+        for i in 0..=3_600_i64 {
+            // Each minute holds one low sample of 1 and one peak of 90.
+            let value = match i % 60 {
+                20 => 1.0,
+                40 => 90.0,
+                _ => 10.0 + (i % 7) as f64,
+            };
+            let at = 10_000_000 - 3_600_000 + i * 1_000;
+            store.history.push("cpu", at, value);
+            store.history.push("cpu.user", at, value / 2.0);
+            store.history.push("cpu.system", at, 40.0 - value / 4.0);
+            // Some moments hold a second sample, and some hold a hole.
+            let second = match i % 50 {
+                10 => 70.0,
+                20 => 5.0,
+                30 => f64::NAN,
+                _ => continue,
+            };
+            for name in ["cpu", "cpu.user", "cpu.system"] {
+                store.history.push(name, at, second);
+            }
+        }
+        drop(store);
+        bench.source
+    }
+
+    /// Returns the one series of `expr` over one hour with a point limit, for a
+    /// panel that reduces it with `reduce`.
+    fn hour_of(source: &SysinfoSource, expr: &str, reduce: Option<Reduce>, points: u32) -> Field {
+        let hour = TimeRange {
+            from: RelativeTime::Offset(-3_600_000),
+            to: RelativeTime::Now,
+        };
+        let query = request(expr, 0).query;
+        let request = QueryRequest {
+            reduce,
+            ..QueryRequest::new(query, &hour, 10_000_000, points)
+        };
+        let frames = block_on(source.query(request)).expect("The query must answer.");
+        frames[0]
+            .numeric_fields()
+            .next()
+            .expect("One series.")
+            .clone()
+    }
+
+    #[test]
+    fn a_reduction_reads_each_sample_of_the_window_at_each_point_limit() {
+        let source = source_of_one_hour();
+        for expr in ["cpu", "cpu.user", "cpu.system"] {
+            for step in [
+                Reduce::Last,
+                Reduce::First,
+                Reduce::Min,
+                Reduce::Max,
+                Reduce::Mean,
+                Reduce::Sum,
+                Reduce::Count,
+            ] {
+                // This limit is larger than the count of the samples, so the
+                // answer holds each sample.
+                let whole = hour_of(&source, expr, None, 10_000);
+                let of_each_sample = step.apply(whole.values.as_f64().unwrap());
+                for points in [1, 40, 80, 1_000, 10_000] {
+                    assert_eq!(
+                        hour_of(&source, expr, Some(step), points).reduce(step),
+                        of_each_sample,
+                        "The step {} of {expr} at {points} points.",
+                        step.name()
+                    );
+                }
+            }
+        }
+        let number = |step| hour_of(&source, "cpu", Some(step), 40).reduce(step);
+        assert_eq!(number(Reduce::Min), Some(1.0));
+        assert_eq!(number(Reduce::Count), Some(3_601.0));
+    }
+
+    #[test]
+    fn a_reduction_leaves_the_points_of_the_answer_as_they_are() {
+        let source = source_of_one_hour();
+        for expr in ["cpu", "cpu.user"] {
+            let chart = hour_of(&source, expr, None, 40);
+            let panel = hour_of(&source, expr, Some(Reduce::Min), 40);
+            assert_eq!(chart.reduced, None, "A chart asks for no number.");
+            assert_eq!(panel.values, chart.values, "{expr}");
+        }
+    }
+
+    #[test]
+    fn a_reduction_of_a_stack_group_reads_the_samples_of_the_first_query_of_the_moment() {
+        let source = source_of_one_hour();
+        let now = 10_001_000;
+        let last_of = |expr: &str| {
+            let request = QueryRequest {
+                reduce: Some(Reduce::Last),
+                ..request(expr, now)
+            };
+            let frames = block_on(source.query(request)).expect("The query must answer.");
+            frames[0].numeric_fields().next()?.reduce(Reduce::Last)
+        };
+        assert_eq!(last_of("cpu.user"), Some(6.0));
+        // The collector adds a sample between the two queries of one refresh.
+        for name in ["cpu.user", "cpu.system"] {
+            let mut store = source.shared.store.lock().unwrap();
+            store.history.push(name, now, 99.0);
+        }
+        assert_eq!(last_of("cpu.system"), Some(37.0));
+    }
+
     #[test]
     fn a_request_at_the_limits_of_the_number_gets_an_answer() {
         // The fields of a request are public, so a caller can state any number.
@@ -2107,6 +2229,7 @@ mod tests {
                         now,
                         step_ms: i64::MAX,
                         max_data_points: u32::MAX,
+                        reduce: None,
                     };
                     block_on(source.query(request)).expect("The query must answer.");
                 }
