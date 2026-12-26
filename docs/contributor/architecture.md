@@ -1310,8 +1310,11 @@ changes that block, and it drops a sample at its start with a count. A full day
 of one series at one sample each second therefore takes about 1.33 MiB, and
 not the 2 MiB of a buffer that doubles. `Samples::between` finds the first
 block of a range with a binary search, so a query of 2 minutes reads few
-samples of a history of 24 hours. The built-in dashboard states
-`history = "24h"`, and the default of the crate stays `1h`.
+samples of a history of 24 hours. A query of a long range reduces its samples
+while it reads them from the blocks, so it copies no sample.
+`TimeGrid::largest_of_each_step` and `History::reduce_group` calculate a step one
+time for each step, and not one time for each sample. The built-in dashboard
+states `history = "24h"`, and the default of the crate stays `1h`.
 [ADR 0187](adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md) records the rules.
 
 A collector fills the store on its own clock, apart from the field `refresh` of

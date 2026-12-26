@@ -331,16 +331,41 @@ impl TimeGrid {
         &self,
         points: &[(Timestamp, Option<f64>)],
     ) -> Vec<(Timestamp, Option<f64>)> {
+        self.largest_of_each_step(points.iter().copied())
+    }
+
+    /// Reduces the points of an iterator to one point for each step, and keeps
+    /// the largest.
+    ///
+    /// The rules are the rules of [`TimeGrid::reduce_to_largest`]. The method
+    /// reads each point one time and copies none. It calculates a step only for
+    /// a point that lies outside the step of the point before it. Points in the
+    /// order of time therefore cost one division for each step, and not one for
+    /// each point.
+    pub fn largest_of_each_step(
+        &self,
+        points: impl IntoIterator<Item = (Timestamp, Option<f64>)>,
+    ) -> Vec<(Timestamp, Option<f64>)> {
+        // The first of two equal numbers wins, as `-0.0` and `0.0` show.
+        let larger = |kept: Option<f64>, value: Option<f64>| match (kept, value) {
+            (Some(best), Some(value)) if value > best => Some(value),
+            (Some(best), _) => Some(best),
+            (None, value) => value,
+        };
         let mut steps: BTreeMap<i64, Option<f64>> = BTreeMap::new();
-        for (at, value) in points {
-            let slot = steps.entry(self.step_of(*at)).or_insert(None);
-            let Some(value) = value.filter(|v| v.is_finite()) else {
-                continue;
-            };
-            *slot = Some(match *slot {
-                Some(best) if best >= value => best,
-                _ => value,
-            });
+        let mut points = points.into_iter().peekable();
+        while let Some((at, value)) = points.next() {
+            let step = self.step_of(at);
+            // A moment at the end of the type `i64` can lie outside this range.
+            // It then takes its step from `step_of`, and the map joins the
+            // parts of one step.
+            let inside = self.start_of_step(step)..self.end_of_step(step);
+            let mut largest = value.filter(|v| v.is_finite());
+            while let Some((_, value)) = points.next_if(|(at, _)| inside.contains(at)) {
+                largest = larger(largest, value.filter(|v| v.is_finite()));
+            }
+            let slot = steps.entry(step).or_insert(None);
+            *slot = larger(*slot, largest);
         }
         steps
             .into_iter()
@@ -801,11 +826,13 @@ mod tests {
             (0, Some(3.0)),
             (3_100, Some(4.0)),
             (-2_501, Some(5.0)),
+            (3_200, Some(1.0)),
         ];
         let out = grid.reduce_to_largest(&points);
         let times: Vec<i64> = out.iter().map(|p| p.0).collect();
         assert_eq!(times, vec![-3_000, 0, 3_000, 5_000]);
         assert_eq!(out[0].1, Some(5.0));
+        assert_eq!(out[2].1, Some(4.0), "A later smaller point never wins.");
     }
 
     #[test]
