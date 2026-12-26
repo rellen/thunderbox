@@ -1,13 +1,15 @@
 //! The part that keeps the store file: the lock, the read at the start, and
 //! the thread that writes the file.
 //!
-//! ADR 0185 in `docs/contributor/adr` records the rules of this module. The
-//! module `file` holds the format.
+//! ADR 0185 in `docs/contributor/adr` records the rules of this module, and ADR
+//! 0222 records the rules of a file that the module cannot use. The module
+//! `file` holds the format.
 
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -24,6 +26,12 @@ use crate::history::Samples;
 /// The time between two writes of the store file. A stop of the process that
 /// writes no file therefore loses one minute of samples at most.
 pub const SAVE_INTERVAL: Duration = Duration::from_secs(60);
+
+/// The ends of the names that a damaged store file can take, in order.
+///
+/// The count limits the room that damaged files take. ADR 0222 in
+/// `docs/contributor/adr` records the rule.
+const BAD: [&str; 5] = [".bad", ".bad.2", ".bad.3", ".bad.4", ".bad.5"];
 
 /// The longest key of a machine, in bytes.
 const MAX_KEY: usize = 64;
@@ -82,8 +90,8 @@ pub enum StoreFileState {
     Kept {
         /// The count of the samples of the file that the store kept.
         restored: usize,
-        /// The fault of a file that the data source could not read, and the
-        /// path that the data source moved that file to. The data source
+        /// The fault of a store file that the data source could not use, and
+        /// the path that the data source moved that file to. The data source
         /// then starts with no saved sample.
         moved: Option<(file::Fault, PathBuf)>,
     },
@@ -93,6 +101,22 @@ pub enum StoreFileState {
     /// The data source cannot make the folder or the lock file. The text
     /// names the cause. The data source keeps no file.
     CannotWrite(String),
+    /// The path names a file that is no store file, or something that is no
+    /// file. The text names the cause. The data source changes nothing at the
+    /// path, and it keeps no file.
+    NotStoreFile(String),
+    /// The system returned an error for the read of the file. The text names
+    /// the cause. The file stays in its place, because it can be a good store
+    /// file. The data source keeps no file.
+    CannotRead(String),
+    /// The data source cannot use the store file, and it cannot move that file.
+    /// The file stays in its place, and the data source keeps no file.
+    CannotMove {
+        /// The fault of the store file.
+        fault: file::Fault,
+        /// The text that names the cause of the move that did not work.
+        cause: String,
+    },
 }
 
 /// The paths of one store file, and the lock that the data source holds.
@@ -213,9 +237,10 @@ pub type WriteFault = Arc<Mutex<Option<String>>>;
 /// 1. It makes the folder of the file, with the mode 0700, when the folder
 ///    does not exist.
 /// 2. It opens the lock file beside the store file, and it takes the lock.
-/// 3. It reads the store file. A file that does not exist gives no sample. It
-///    moves a file that it cannot read to the same name with `.bad` at the
-///    end.
+/// 3. It reads the store file. A file that does not exist gives no sample, and
+///    an empty file gives none either. The function moves a store file that it
+///    cannot use to a free name of [`BAD`]. For each other fault, it changes
+///    nothing at the path and returns no keeper.
 /// 4. It puts the samples of the file into the store with
 ///    [`crate::history::History::restore`].
 /// 5. It starts the thread that writes the file each `interval`, and one last
@@ -234,15 +259,21 @@ pub fn open(
         Ok(None) => return (StoreFileState::Locked, None),
         Err(error) => return (StoreFileState::CannotWrite(error.to_string()), None),
     };
+    // An early return leaves the path as it is, because only the thread of the
+    // keeper writes there.
     let (saved, moved) = match read(path, key) {
-        Ok(saved) => (saved, None),
-        Err(fault) => {
-            let bad = beside(path, ".bad");
-            // A rename that fails leaves the file in its place. The next write
-            // then replaces it.
-            let _ = fs::rename(path, &bad);
-            (Vec::new(), Some((fault, bad)))
+        Ok(Found::Samples(saved)) => (saved, None),
+        Ok(Found::Damaged(fault)) => match move_aside(path) {
+            Ok(bad) => (Vec::new(), Some((fault, bad))),
+            Err(error) => {
+                let cause = error.to_string();
+                return (StoreFileState::CannotMove { fault, cause }, None);
+            }
+        },
+        Ok(Found::NoStore(cause)) => {
+            return (StoreFileState::NotStoreFile(cause.to_string()), None);
         }
+        Err(error) => return (StoreFileState::CannotRead(error.to_string()), None),
     };
     let restored = shared
         .store
@@ -261,7 +292,7 @@ pub fn open(
         let shared = Arc::clone(shared);
         std::thread::Builder::new()
             .name("thunderbox-store-file".into())
-            .spawn(move || run(&shared, &paths, &wait, interval, &fault))
+            .spawn(move || run(|| paths.save(&shared), &wait, interval, &fault))
     };
     match thread {
         Ok(thread) => (
@@ -311,33 +342,93 @@ fn take_lock(path: &Path) -> io::Result<Option<LockFile>> {
     }
 }
 
+/// What a read of the path of the store file found.
+enum Found {
+    /// The samples of the store file. A path with no file and an empty file
+    /// give no series.
+    Samples(Vec<file::Series>),
+    /// A store file that this program cannot use.
+    Damaged(file::Fault),
+    /// Something that is no store file. The text names the cause.
+    NoStore(&'static str),
+}
+
 /// Reads the store file.
 ///
-/// A file that does not exist gives no series.
+/// The function reads a regular file alone. A read of a pipe could wait
+/// for ever.
 ///
 /// # Errors
 ///
-/// This function returns a [`file::Fault`] for a file that it cannot read.
-fn read(path: &Path, key: &str) -> Result<Vec<file::Series>, file::Fault> {
-    match fs::read(path) {
-        Ok(bytes) => file::decode(&file::decompress(&bytes)?, key),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(file::Fault::Gzip(error.to_string())),
+/// This function returns an error when the system returns one, except for a file
+/// that does not exist.
+fn read(path: &Path, key: &str) -> io::Result<Found> {
+    let about = match fs::metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(Found::Samples(Vec::new()));
+        }
+        about => about?,
+    };
+    if !about.is_file() {
+        return Ok(Found::NoStore(
+            "The path names a folder, a pipe, or a device, and not a file.",
+        ));
     }
+    // An empty file holds no byte that a write could destroy.
+    if about.len() == 0 {
+        return Ok(Found::Samples(Vec::new()));
+    }
+    if !file::starts_as_store(File::open(path)?)? {
+        return Ok(Found::NoStore(
+            "The content of the file does not start as a store file does.",
+        ));
+    }
+    let bytes = fs::read(path)?;
+    let samples = file::decompress(&bytes).and_then(|inner| file::decode(&inner, key));
+    Ok(samples.map_or_else(Found::Damaged, Found::Samples))
 }
 
-/// Writes the file at each interval until the channel stops, and then one last
+/// Moves the store file to the first name of [`BAD`] that holds no file, and
+/// returns the new path.
+///
+/// # Errors
+///
+/// This function returns an error when the system refuses the move, and when
+/// each name holds a file. The store file then stays in its place.
+fn move_aside(path: &Path) -> io::Result<PathBuf> {
+    for suffix in BAD {
+        let bad = beside(path, suffix);
+        match fs::symlink_metadata(&bad) {
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                fs::rename(path, &bad)?;
+                return Ok(bad);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other(
+        "Five older files with .bad in their names stand beside it already.",
+    ))
+}
+
+/// Calls `save` at each interval until the channel stops, and then one last
 /// time.
+///
+/// A panic of `save` counts as a write that returned an error. The thread then
+/// lives on, so the next write tries again.
 fn run(
-    shared: &Shared,
-    paths: &Paths,
+    save: impl Fn() -> io::Result<()>,
     stop: &Receiver<()>,
     interval: Duration,
     fault: &WriteFault,
 ) {
     loop {
         let last = !matches!(stop.recv_timeout(interval), Err(RecvTimeoutError::Timeout));
-        let result = paths.save(shared);
+        // A panic can leave a part of the temporary file alone, and the next
+        // write starts that file again.
+        let result = catch_unwind(AssertUnwindSafe(&save))
+            .unwrap_or_else(|_| Err(io::Error::other("The write of the file panicked.")));
         *fault.lock().unwrap_or_else(PoisonError::into_inner) =
             result.err().map(|error| error.to_string());
         if last {
@@ -575,18 +666,16 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_the_program_cannot_read_moves_to_the_name_with_bad() {
+    fn a_store_file_that_the_program_cannot_use_moves_to_the_name_with_bad() {
         let other_machine = file_of("other-machine", |_| {});
         let newer = file_of(KEY, |inner| inner[8] = 2);
-        let magic = file_of(KEY, |inner| inner[0] = b'X');
         let whole = file_of(KEY, |_| {});
         let cut = &whole[..whole.len() - 4];
         for (name, bytes) in [
             ("machine", other_machine.as_slice()),
             ("version", newer.as_slice()),
-            ("magic", magic.as_slice()),
             ("cut", cut),
-            ("text", b"no gzip".as_slice()),
+            ("start", &whole[..12]),
         ] {
             let (opened, moved, shared) = open_bad(name, bytes);
             assert!(
@@ -610,6 +699,179 @@ mod tests {
                 "The case {name} must start with the samples of this run alone."
             );
         }
+    }
+
+    /// Writes `bytes` at the path of the store file, and opens the path.
+    fn open_over(scratch: &Scratch, bytes: &[u8]) -> (StoreFileState, Option<Keeper>) {
+        fs::create_dir_all(scratch.file().parent().unwrap()).unwrap();
+        fs::write(scratch.file(), bytes).unwrap();
+        open_at(&shared_with(&[now_ms()]), &scratch.file(), HOUR)
+    }
+
+    /// Returns the names of the files beside the store file, in order.
+    fn names_beside(scratch: &Scratch) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(scratch.file().parent().unwrap())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_file_that_is_no_store_file_stays_as_it_is() {
+        let name = file_name(KEY);
+        let mut other = Vec::new();
+        file::compress(b"a page of text", &mut other).unwrap();
+        let mut short = Vec::new();
+        file::compress(b"TBY", &mut short).unwrap();
+        for (case, bytes) in [
+            ("text", b"title = \"board\"\n".as_slice()),
+            ("one-byte", b"\x1f".as_slice()),
+            ("other-gzip", other.as_slice()),
+            ("short-gzip", short.as_slice()),
+            ("plain-store", b"TBXSTORE\x01\x00".as_slice()),
+        ] {
+            let scratch = Scratch::new(case);
+            let (opened, keeper) = open_over(&scratch, bytes);
+            assert!(
+                matches!(opened, StoreFileState::NotStoreFile(_)) && keeper.is_none(),
+                "The case {case} must start no thread that writes. {opened:?}"
+            );
+            assert_eq!(
+                fs::read(scratch.file()).unwrap(),
+                bytes,
+                "The case {case} must leave each byte of the file."
+            );
+            assert_eq!(
+                names_beside(&scratch),
+                [name.clone(), format!("{name}.lock")],
+                "The case {case} must move no file."
+            );
+        }
+    }
+
+    #[test]
+    fn a_folder_at_the_path_stays_in_its_place() {
+        let scratch = Scratch::new("is-folder");
+        fs::create_dir_all(scratch.file().join("inner")).unwrap();
+        let (opened, keeper) = open_at(&shared_with(&[now_ms()]), &scratch.file(), HOUR);
+        assert!(
+            matches!(opened, StoreFileState::NotStoreFile(_)) && keeper.is_none(),
+            "A folder must get no store. {opened:?}"
+        );
+        assert!(
+            scratch.file().join("inner").is_dir(),
+            "The folder must stay in its place."
+        );
+    }
+
+    #[test]
+    fn a_fault_of_the_system_during_the_read_leaves_the_file_in_its_place() {
+        // A symbolic link to its own path gives an error of the system that is
+        // not "not found", for each account.
+        let scratch = Scratch::new("loop");
+        fs::create_dir_all(scratch.file().parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(scratch.file(), scratch.file()).unwrap();
+        let (opened, keeper) = open_at(&shared_with(&[now_ms()]), &scratch.file(), HOUR);
+        assert!(
+            matches!(opened, StoreFileState::CannotRead(_)) && keeper.is_none(),
+            "The run must save nothing. {opened:?}"
+        );
+        assert!(
+            fs::symlink_metadata(scratch.file()).is_ok(),
+            "The program must not move a file that it could not read."
+        );
+
+        // A good store file that the account cannot read.
+        let scratch = Scratch::new("no-read");
+        let good = file_of(KEY, |_| {});
+        fs::create_dir_all(scratch.file().parent().unwrap()).unwrap();
+        fs::write(scratch.file(), &good).unwrap();
+        let mode = |mode| fs::set_permissions(scratch.file(), fs::Permissions::from_mode(mode));
+        mode(0o000).unwrap();
+        if fs::read(scratch.file()).is_ok() {
+            // The account root reads each file, so this part tests nothing.
+            return;
+        }
+        let (opened, keeper) = open_at(&shared_with(&[now_ms()]), &scratch.file(), HOUR);
+        assert!(
+            matches!(opened, StoreFileState::CannotRead(_)) && keeper.is_none(),
+            "The run must save nothing. {opened:?}"
+        );
+        mode(0o600).unwrap();
+        assert_eq!(
+            fs::read(scratch.file()).unwrap(),
+            good,
+            "The good store file must stay in its place."
+        );
+    }
+
+    #[test]
+    fn a_damaged_store_file_never_replaces_an_older_one() {
+        let scratch = Scratch::new("older");
+        let whole = file_of(KEY, |_| {});
+        let cut = &whole[..whole.len() - 4];
+        fs::create_dir_all(scratch.file().parent().unwrap()).unwrap();
+        let older = beside(&scratch.file(), ".bad");
+        fs::write(&older, b"older").unwrap();
+        let (_, keeper) = open_over(&scratch, cut);
+        drop(keeper);
+        assert_eq!(
+            fs::read(&older).unwrap(),
+            b"older",
+            "The older file must keep its bytes."
+        );
+        assert_eq!(
+            fs::read(beside(&scratch.file(), ".bad.2")).unwrap(),
+            cut,
+            "The damaged file must take the next free name."
+        );
+    }
+
+    #[test]
+    fn a_damaged_store_file_stays_when_each_name_for_it_holds_a_file() {
+        let scratch = Scratch::new("full");
+        let whole = file_of(KEY, |_| {});
+        let cut = &whole[..whole.len() - 4];
+        fs::create_dir_all(scratch.file().parent().unwrap()).unwrap();
+        for suffix in [".bad", ".bad.2", ".bad.3", ".bad.4", ".bad.5"] {
+            fs::write(beside(&scratch.file(), suffix), suffix).unwrap();
+        }
+        let before = names_beside(&scratch).len();
+        let (opened, keeper) = open_over(&scratch, cut);
+        assert!(
+            matches!(opened, StoreFileState::CannotMove { .. }) && keeper.is_none(),
+            "The run must save nothing. {opened:?}"
+        );
+        assert_eq!(fs::read(scratch.file()).unwrap(), cut);
+        assert_eq!(
+            names_beside(&scratch).len(),
+            before + 2,
+            "Only the store file and the lock file may join the five files."
+        );
+        for suffix in [".bad", ".bad.2", ".bad.3", ".bad.4", ".bad.5"] {
+            assert_eq!(
+                fs::read(beside(&scratch.file(), suffix)).unwrap(),
+                suffix.as_bytes()
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_file_gives_no_sample_and_the_next_write_replaces_it() {
+        let scratch = Scratch::new("empty");
+        let (opened, keeper) = open_over(&scratch, b"");
+        assert_eq!(
+            opened,
+            StoreFileState::Kept {
+                restored: 0,
+                moved: None
+            }
+        );
+        drop(keeper);
+        assert!(fs::read(scratch.file()).unwrap().len() > 2);
+        assert!(!beside(&scratch.file(), ".bad").exists());
     }
 
     #[test]
@@ -723,6 +985,38 @@ mod tests {
         assert!(
             fault.lock().unwrap().is_some(),
             "A write that fails must leave the text of its fault."
+        );
+    }
+
+    #[test]
+    fn a_panic_of_a_write_is_a_fault_and_the_next_write_tries_again() {
+        let fault = WriteFault::default();
+        let writes = std::cell::Cell::new(0);
+        let (stop, wait) = mpsc::channel();
+        let stop = std::cell::RefCell::new(Some(stop));
+        let save = || {
+            writes.set(writes.get() + 1);
+            match writes.get() {
+                1 => panic!("The first write of the test panics."),
+                2 => assert_eq!(
+                    fault.lock().unwrap().as_deref(),
+                    Some("The write of the file panicked."),
+                    "The panic must leave its text."
+                ),
+                _ => {}
+            }
+            if writes.get() == 2 {
+                // The third write is the last one.
+                stop.borrow_mut().take();
+            }
+            Ok(())
+        };
+        run(save, &wait, Duration::from_millis(1), &fault);
+        assert_eq!(writes.get(), 3, "A panic must not end the writes.");
+        assert_eq!(
+            *fault.lock().unwrap(),
+            None,
+            "A write that works must remove the fault."
         );
     }
 }

@@ -2616,17 +2616,93 @@ fn a_second_program_on_one_store_file_says_so_in_the_status_row() {
     );
     screen.frames_after_start(Duration::from_millis(500));
     let rows = screen.rows(80, 24);
-    screen.stop();
+    let bytes = screen.stop();
     let _ = std::fs::remove_file(&path);
     let exists = file.exists();
     drop(lock);
     let _ = std::fs::remove_dir_all(&folder);
+    // The other program saves the samples of this machine, so the exit writes
+    // no line.
+    assert_restored(&bytes);
     assert_eq!(
         rows[23].trim_end(),
         "Another program writes the store file, so this program saves no samples.",
         "The status row must say that this program saves no samples. {rows:#?}"
     );
     assert!(!exists, "The second program must write no store file.");
+}
+
+/// Runs a dashboard that reads this machine on the store file `file`, and
+/// stops the program with the keys. The function calls `before_stop` before
+/// the keys. It returns the last row of the screen, and the text that the
+/// program wrote after the restore of the terminal.
+fn text_after_the_restore(
+    name: &str,
+    file: &std::path::Path,
+    before_stop: impl FnOnce(),
+) -> (String, String) {
+    let path = write_dashboard(&format!("store-{name}.toml"), MACHINE_DASHBOARD);
+    let file_text = file.to_string_lossy().into_owned();
+    let mut screen = Screen::start_with(
+        &path,
+        80,
+        24,
+        &[
+            ("THUNDERBOX_NO_STORE", "0"),
+            ("THUNDERBOX_STORE_FILE", file_text.as_str()),
+        ],
+    );
+    screen.frames_after_start(Duration::from_millis(500));
+    let row = screen.rows(80, 24)[23].trim_end().to_string();
+    before_stop();
+    let bytes = screen.stop();
+    let _ = std::fs::remove_file(&path);
+    let end = *positions(&bytes, LEAVE_ALTERNATE_SCREEN)
+        .last()
+        .expect("The program must leave the alternate screen.");
+    (row, String::from_utf8_lossy(&bytes[end..]).into_owned())
+}
+
+#[test]
+fn a_file_that_is_no_store_file_stays_and_the_exit_names_its_path() {
+    let folder = state_folder("no-store-file");
+    std::fs::create_dir_all(&folder).expect("The test must be able to make a folder.");
+    let file = folder.join("board.toml");
+    let text = "title = \"a board of the person\"\n";
+    std::fs::write(&file, text).expect("The test must be able to write a file.");
+    let (row, after) = text_after_the_restore("no-store-file", &file, || {});
+    let kept = std::fs::read_to_string(&file).unwrap_or_default();
+    let names = names_in(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(kept, text, "The program must leave the file. {names:?}");
+    assert_eq!(names, ["board.toml", "board.toml.lock"]);
+    assert_eq!(
+        row,
+        "The store path does not name a store file, so the program saves no samples."
+    );
+    assert!(
+        after.contains("The program saved no samples")
+            && after.contains(file.to_string_lossy().as_ref()),
+        "The exit must write one line with the path. {after:?}"
+    );
+}
+
+#[test]
+fn a_last_write_that_fails_writes_its_path_and_its_reason_at_the_exit() {
+    let folder = state_folder("last-write");
+    let file = folder.join("machine.bin.gz");
+    let (_, after) = text_after_the_restore("last-write", &file, || {
+        // A folder at the place of the temporary file stops the write.
+        std::fs::create_dir_all(folder.join("machine.bin.gz.tmp"))
+            .expect("The test must be able to make a folder.");
+    });
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(
+        after.contains("The last write of the store file")
+            && after.contains(file.to_string_lossy().as_ref())
+            && after.contains("os error"),
+        "The exit must write the path and the reason. {after:?}"
+    );
 }
 
 #[test]
@@ -2835,7 +2911,8 @@ fn floc_with_the_variable_no_store_writes_no_store_file() {
         screen.draws_more_than(0, LIMIT),
         "The program must draw a first frame."
     );
-    screen.stop();
+    let bytes = screen.stop();
+    assert_restored(&bytes);
     let exists = folder.exists();
     let _ = std::fs::remove_dir_all(&folder);
     assert!(

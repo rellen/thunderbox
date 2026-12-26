@@ -784,14 +784,14 @@ Each of these rules also applies:
 
 ### Files beside the store file
 
-The folder holds up to four files for one machine:
+The folder holds these files for one machine:
 
 | file | what it holds |
 |---|---|
 | `sysinfo-HOST.bin.gz` | The store. |
 | `sysinfo-HOST.bin.gz.lock` | An empty file. The program holds a lock on it while it runs, and it never deletes it. |
 | `sysinfo-HOST.bin.gz.tmp` | The next store, while the program writes it. The rename removes it. |
-| `sysinfo-HOST.bin.gz.bad` | A store file that the program could not read. The program keeps the bytes, and it starts with no saved samples. |
+| `sysinfo-HOST.bin.gz.bad` | A store file that the program could not use. The program keeps the bytes, and it starts with no saved samples. The next such files take the names that end in `.bad.2`, `.bad.3`, `.bad.4`, and `.bad.5`. The program never writes over one of the five files, and it never deletes one. |
 
 ### Two programs and two declarations
 
@@ -815,18 +815,42 @@ The folder holds up to four files for one machine:
 
 The program never stops for a fault of the store file. It shows the dashboard,
 and the status row holds one of these sentences. The sentence of a write stays
-until a later write succeeds. Each other sentence stays for the whole run.
+until a later write succeeds. Each other sentence stays for the whole run. The
+status row draws a short form of the sentence when the sentence does not fit.
 
-| fault | the sentence of the status row |
-|---|---|
-| Another program holds the lock. | `Another program writes the store file, so this program saves no samples.` |
-| The program cannot make the folder, or it cannot open the lock file. | `The program cannot write the store file, so it saves no samples.` |
-| No option and no variable names a place, and the program finds no default folder. The system is then not Linux or macOS, or the variable `HOME` is not set. | `The program finds no folder for the store file, so it saves no samples.` |
-| The file holds another format, a newer version, the key of another machine, or a cut stream, or the program cannot read it. | `The program cannot read the old store file, so it starts with no saved samples.` The program renames the file to `sysinfo-HOST.bin.gz.bad` and writes a new store file. A later fault of the same kind writes over that `.bad` file. |
-| A write returned an error, for example because the disk is full. | `The last write of the store file returned an error.` The program tries again at the next write, and the sentence leaves after a write that succeeds. |
+| fault | the sentence of the status row | the short form |
+|---|---|---|
+| Another program holds the lock. | `Another program writes the store file, so this program saves no samples.` | `No samples saved: file in use.` |
+| The program cannot make the folder, or it cannot open the lock file. | `The program cannot write the store file, so it saves no samples.` | `No samples saved: write error.` |
+| No option and no variable names a place, and the program finds no default folder. The system is then not Linux or macOS, or the variable `HOME` is not set. | `The program finds no folder for the store file, so it saves no samples.` | `No samples saved: no folder.` |
+| The path names a file that is no store file, a folder, a pipe, or a device. | `The store path does not name a store file, so the program saves no samples.` The program changes nothing at the path. | `No samples saved: wrong path.` |
+| The system returns an error for the read of the file, for example because the account has no right to read it. | `The program cannot read the store file, so it saves no samples.` The file stays in its place, because it can be a good store file. | `No samples saved: read error.` |
+| The store file holds a newer version, the key of another machine, a wrong field, or a cut stream. | `The program cannot read the old store file, so it starts with no saved samples.` The program renames the file to the first free `.bad` name, and it writes a new store file. | `Old store file not read.` |
+| The store file holds a fault of the row above, and the program cannot rename it. Each of the five `.bad` names holds a file, or the system refuses the rename. | `The program cannot move the old store file, so it saves no samples.` The file stays in its place. Delete the `.bad` files that you do not need. | `No samples saved: old file.` |
+| A write returned an error, for example because the disk is full. | `The last write of the store file returned an error.` The program tries again at the next write, and the sentence leaves after a write that succeeds. | `Store file write error.` |
+
+A file is a store file when it is a gzip stream whose content starts with the
+magic number `TBXSTORE`. An empty file holds no fault. The program starts with
+no saved samples, and its first write replaces the empty file.
 
 A store file with a declaration of `store = false` holds no fault, and the
 status row says nothing.
+
+The program also writes one line to the standard error when it stops, after it
+restores the terminal. The line names the path and the reason. The exit code
+does not change.
+
+| fact | the line |
+|---|---|
+| The run saved no samples because of a fault. | `The program saved no samples, because REASON` |
+| The program renamed the old store file. | `The program could not read the old store file PATH, so it moved that file to NEW. REASON` |
+| The last write returned an error. | `The last write of the store file PATH returned an error, so the newest samples are lost. REASON` |
+
+The program writes no such line for `--no-store`. It also writes none when
+another program holds the lock, because that program saves the samples of the
+same machine.
+[ADR 0222](../../../contributor/adr/0222-the-program-moves-only-a-damaged-store-file-and-the-exit-names-each-fault-of-the-file.md)
+records the rules.
 
 ### Format of the store file
 

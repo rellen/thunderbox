@@ -211,7 +211,12 @@ The default folder is `$XDG_STATE_HOME/thunderbox` or
 as a variable that is not set.
 
 A fault of the store file never stops the program. The status row then holds
-text 4 of the section [Status row](#status-row).
+text 4 of the section [Status row](#status-row). The program also writes one line
+to the standard error when it stops. The line names the path of the store file
+and the reason of the fault. The section
+[Faults of the store file](data-sources/sysinfo.md#faults-of-the-store-file)
+states each line. A path that names another file, such as `board.toml`, is one
+such fault. The program then leaves that file as it is.
 
 ## Errors before the terminal opens
 
@@ -758,7 +763,7 @@ stands at the right end of the row. The section
 | 1 | `1 panel holds an error.` or `N panels hold an error.` | One panel or more holds an error. |
 | 2 | `The terminal is too small for 1 panel.` or `The terminal is too small for N panels.` | The renderer drops one panel or more. The count holds no panel that a collapsed row panel hides. On the full screen, the count holds the panel of the full screen alone. The row then writes the first text only when the area of the panels is too small for that panel. |
 | 3 | `The variable "NAME" has no choice.` and the reason | The data source of a variable did not return the choices. The row names the first such variable. |
-| 4 | `Another program writes the store file, so this program saves no samples.`, `The program cannot write the store file, so it saves no samples.`, `The program finds no folder for the store file, so it saves no samples.`, `The program cannot read the old store file, so it starts with no saved samples.`, or `The last write of the store file returned an error.` | The dashboard reads this machine, and the store file of the data source sysinfo holds a fault. The section [Store file](#store-file) states each condition. |
+| 4 | `Another program writes the store file, so this program saves no samples.`, `The program cannot write the store file, so it saves no samples.`, `The program finds no folder for the store file, so it saves no samples.`, `The store path does not name a store file, so the program saves no samples.`, `The program cannot read the store file, so it saves no samples.`, `The program cannot move the old store file, so it saves no samples.`, `The program cannot read the old store file, so it starts with no saved samples.`, or `The last write of the store file returned an error.` The row writes a short form, such as `No samples saved: file in use.`, when the sentence does not fit. | The dashboard reads this machine, and the store file of the data source sysinfo holds a fault. The section [Faults of the store file](data-sources/sysinfo.md#faults-of-the-store-file) states each condition and each short form. |
 | 5 | `The dashboard waits for an answer.` | A set of queries has waited for 1 second or more. |
 | 6 | `The panels hold START to END UTC. Press f to follow the clock behind, or 0 to return.` or `The panels show WIDTH that ended DISTANCE ago. Press f to hold, or 0 to return.` | The window ends before the present moment. A held range gets the first text, and a following range gets the second text. The text `The panels hold 14:00:00 to 14:02:00 UTC. Press f to follow the clock behind, or 0 to return.` is an example of the first, and `The panels show 5 minutes that ended 1 hour ago. Press f to hold, or 0 to return.` is an example of the second. The row writes the short form `Held 14:00:00 to 14:02:00. f follows, 0 returns.` of the first text, and the short form `f holds, 0 returns.` of the last sentence of the second text, when the complete text does not fit. A dashboard that states `clock = "local"` writes the first text in local time, with the offset from UTC in place of the letters `UTC`. The section [Held window on a local clock](#held-window-on-a-local-clock) states both forms. |
 | 7 | `The numbers are N seconds old.` | The answers on the screen come from a set of queries that started 5 seconds ago or more. |

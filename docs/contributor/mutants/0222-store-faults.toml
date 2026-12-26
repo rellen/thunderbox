@@ -1,0 +1,110 @@
+# The mutants of ADR 0222 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0222-store-faults.toml
+#
+# The command runs the tests of the store file in the two crates that hold the
+# rules.
+command = "cargo nextest run --no-fail-fast -p thunderbox-source-sysinfo -p thunderbox -E 'test(keeper::) or test(store) or test(last_write)'"
+
+[[mutant]]
+rule = "a gzip file of another program is no store file"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "    Ok(MAGIC.starts_with(&start))"
+replace = "    Ok(true)"
+
+[[mutant]]
+rule = "a file that is not gzip is no store file"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "    if head != GZIP {"
+replace = "    if false {"
+
+[[mutant]]
+rule = "a stream that ends before the magic number counts as a store file"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "    Ok(MAGIC.starts_with(&start))"
+replace = "    Ok(start == MAGIC)"
+
+[[mutant]]
+rule = "a folder is no store file"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "    if !about.is_file() {"
+replace = "    if false {"
+
+[[mutant]]
+rule = "an empty file gives no sample and no fault"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "    if about.len() == 0 {"
+replace = "    if false {"
+
+[[mutant]]
+rule = "a fault of the system before the read is no path without a file"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "Err(error) if error.kind() == io::ErrorKind::NotFound => {\n            return Ok(Found::Samples(Vec::new()));"
+replace = "Err(_) => {\n            return Ok(Found::Samples(Vec::new()));"
+
+[[mutant]]
+rule = "a fault of the system during the read is no file of another program"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "    if !file::starts_as_store(File::open(path)?)? {"
+replace = "    if !File::open(path).and_then(file::starts_as_store).unwrap_or(false) {"
+
+[[mutant]]
+rule = "a damaged file never replaces an older one"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "            Ok(_) => {}\n            Err(error) if error.kind()"
+replace = "            Ok(_) => {\n                fs::rename(path, &bad)?;\n                return Ok(bad);\n            }\n            Err(error) if error.kind()"
+
+[[mutant]]
+rule = "the count of the damaged files has a limit"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "const BAD: [&str; 5] = [\".bad\", \".bad.2\", \".bad.3\", \".bad.4\", \".bad.5\"];"
+replace = "const BAD: [&str; 6] = [\".bad\", \".bad.2\", \".bad.3\", \".bad.4\", \".bad.5\", \".bad.6\"];"
+
+[[mutant]]
+rule = "a panic of a write is a fault, and the thread lives on"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "        let result = catch_unwind(AssertUnwindSafe(&save))\n            .unwrap_or_else(|_| Err(io::Error::other(\"The write of the file panicked.\")));"
+replace = "        let result = save();"
+
+[[mutant]]
+rule = "the exit names the path and the reason of a run that saved nothing"
+file = "crates/thunderbox/src/store_file.rs"
+find = "                    line: line_of(&state, path),"
+replace = "                    line: None,"
+
+[[mutant]]
+rule = "the exit names the fault of the last write"
+file = "crates/thunderbox/src/store_file.rs"
+find = "            if let Some(cause) = machine.store_file_fault() {"
+replace = "            if let Some(cause) = None::<String> {"
+
+[[mutant]]
+rule = "the exit writes no line for the lock of another program"
+file = "crates/thunderbox/src/store_file.rs"
+find = "        StoreFileState::Kept { moved: None, .. } | StoreFileState::Locked => None,\n"
+replace = "        StoreFileState::Kept { moved: None, .. } => None,\n        StoreFileState::Locked => Some(LOCKED.whole.to_string()),\n"
+
+[[mutant]]
+rule = "the exit writes each line to the standard error"
+file = "crates/thunderbox/src/lib.rs"
+find = "        let _ = writeln!(io::stderr(), \"{line}\");"
+replace = "        let _ = line;"
+
+[[mutant]]
+rule = "the status row writes the short form when the sentence does not fit"
+file = "crates/thunderbox/src/lib.rs"
+find = "            (_, Some(last)) if store.is_some_and(|note| note.whole == last) => {"
+replace = "            (_, Some(last)) if store.is_some_and(|note| note.short == last) => {"
+
+[[mutant]]
+rule = "a fault of the system during the read moves no file"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "        Err(error) => return (StoreFileState::CannotRead(error.to_string()), None),"
+replace = "        Err(error) => {\n            let bad = beside(path, \".bad\");\n            let _ = fs::rename(path, &bad);\n            (Vec::new(), Some((file::Fault::Gzip(error.to_string()), bad)))\n        }"
+
+[[mutant]]
+rule = "a store file that the program cannot move stays, and the run saves nothing"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "                return (StoreFileState::CannotMove { fault, cause }, None);"
+replace = "                (Vec::new(), Some((fault, PathBuf::from(cause))))"

@@ -154,3 +154,7 @@ Stop the first program, or give the second program its own file with
 `--state-dir`. The section
 [Faults of the store file](../reference/data-sources/sysinfo.md#faults-of-the-store-file)
 lists each sentence.
+
+After a fault, the program also writes one line when it stops. The line names
+the path of the store file and the reason. Two programs on one machine give no
+such line, because the first program saves the samples.

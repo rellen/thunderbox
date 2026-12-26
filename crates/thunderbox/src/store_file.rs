@@ -17,7 +17,7 @@
 //! file off at every level.
 
 use std::ffi::{OsStr, OsString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use thunderbox_source_sysinfo::{StoreFileState, SysinfoSource, store_file_name};
@@ -34,26 +34,67 @@ pub const NO_STORE_VARIABLE: &str = "THUNDERBOX_NO_STORE";
 /// The name of the folder of the program inside the default folder.
 const FOLDER: &str = "thunderbox";
 
-/// The sentence of the status row when another program holds the lock.
-pub const LOCKED: &str = "Another program writes the store file, so this program saves no samples.";
+/// A sentence of the status row about the store file, and its short form.
+///
+/// The row draws the short form only when the sentence does not fit. ADR 0222
+/// in `docs/contributor/adr` records the rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Note {
+    /// The complete sentence.
+    pub whole: &'static str,
+    /// The short form, which holds no reason beyond a few words.
+    pub short: &'static str,
+}
 
-/// The sentence of the status row when the program cannot make the folder or
-/// the lock file.
-pub const CANNOT_WRITE: &str = "The program cannot write the store file, so it saves no samples.";
+/// The note when another program holds the lock.
+pub const LOCKED: Note = Note {
+    whole: "Another program writes the store file, so this program saves no samples.",
+    short: "No samples saved: file in use.",
+};
 
-/// The sentence of the status row when no level states a place, and the
-/// system gives no home folder.
-pub const NO_FOLDER: &str =
-    "The program finds no folder for the store file, so it saves no samples.";
+/// The note when the program cannot make the folder or the lock file.
+pub const CANNOT_WRITE: Note = Note {
+    whole: "The program cannot write the store file, so it saves no samples.",
+    short: "No samples saved: write error.",
+};
 
-/// The sentence of the status row when the program cannot read the old file.
+/// The note when no level states a place, and the system gives no home folder.
+pub const NO_FOLDER: Note = Note {
+    whole: "The program finds no folder for the store file, so it saves no samples.",
+    short: "No samples saved: no folder.",
+};
+
+/// The note when the path names something that is no store file.
+pub const NOT_STORE_FILE: Note = Note {
+    whole: "The store path does not name a store file, so the program saves no samples.",
+    short: "No samples saved: wrong path.",
+};
+
+/// The note when the system returned an error for the read of the file.
+pub const CANNOT_READ: Note = Note {
+    whole: "The program cannot read the store file, so it saves no samples.",
+    short: "No samples saved: read error.",
+};
+
+/// The note when the program can neither use the old file nor move it.
+pub const CANNOT_MOVE: Note = Note {
+    whole: "The program cannot move the old store file, so it saves no samples.",
+    short: "No samples saved: old file.",
+};
+
+/// The note when the program cannot use the old file.
 ///
 /// The data source moved that file to the same name with `.bad` at the end.
-pub const MOVED: &str =
-    "The program cannot read the old store file, so it starts with no saved samples.";
+pub const MOVED: Note = Note {
+    whole: "The program cannot read the old store file, so it starts with no saved samples.",
+    short: "Old store file not read.",
+};
 
-/// The sentence of the status row when the last write returned an error.
-pub const WRITE_FAULT: &str = "The last write of the store file returned an error.";
+/// The note when the last write returned an error.
+pub const WRITE_FAULT: Note = Note {
+    whole: "The last write of the store file returned an error.",
+    short: "Store file write error.",
+};
 
 /// What the command line states about the store file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -169,8 +210,12 @@ pub fn place(
 pub struct Files {
     /// The data source that keeps the file, while one keeps it.
     kept: Option<Arc<SysinfoSource>>,
-    /// The sentence of the status row that the open gave.
-    note: Option<&'static str>,
+    /// The path of the store file. The path is empty for a run that names none.
+    path: PathBuf,
+    /// The note of the status row that the open gave.
+    note: Option<Note>,
+    /// The line about the open that [`Files::close`] returns.
+    line: Option<String>,
 }
 
 impl Files {
@@ -184,7 +229,9 @@ impl Files {
     pub fn open(machines: &[Arc<SysinfoSource>], place: &Place, key: &str) -> Self {
         let none = Self {
             kept: None,
+            path: PathBuf::new(),
             note: None,
+            line: None,
         };
         let Some(machine) = machines.iter().find(|machine| machine.keeps_store_file()) else {
             return none;
@@ -192,8 +239,13 @@ impl Files {
         match place {
             Place::Off => none,
             Place::NoFolder => Self {
-                kept: None,
                 note: Some(NO_FOLDER),
+                line: Some(
+                    "The program saved no samples, because it found no folder for the store \
+                     file."
+                        .to_string(),
+                ),
+                ..none
             },
             Place::File(path) => {
                 let state = machine.open_store_file(path, key);
@@ -201,15 +253,17 @@ impl Files {
                     matches!(state, StoreFileState::Kept { .. }).then(|| Arc::clone(machine));
                 Self {
                     kept,
+                    path: path.clone(),
                     note: note_of(&state),
+                    line: line_of(&state, path),
                 }
             }
         }
     }
 
-    /// Returns the sentence that the status row writes about the store file,
-    /// or `None` when nothing is out of the ordinary.
-    pub fn note(&self) -> Option<&'static str> {
+    /// Returns the note that the status row writes about the store file, or
+    /// `None` when nothing is out of the ordinary.
+    pub fn note(&self) -> Option<Note> {
         let fault = self
             .kept
             .as_ref()
@@ -218,27 +272,76 @@ impl Files {
     }
 
     /// Writes the store file one last time, and lets the lock go.
-    pub fn close(&mut self) {
+    ///
+    /// The method returns the lines that the program writes to the standard
+    /// error after the restore of the terminal. Each line names the path and
+    /// the reason of one fault. The method returns no line for a run with no
+    /// fault. ADR 0222 in `docs/contributor/adr` records the rule.
+    pub fn close(&mut self) -> Vec<String> {
+        let mut lines: Vec<String> = self.line.take().into_iter().collect();
         if let Some(machine) = self.kept.take() {
             machine.close_store_file();
+            if let Some(cause) = machine.store_file_fault() {
+                lines.push(format!(
+                    "The last write of the store file {} returned an error, so the newest \
+                     samples are lost. {cause}",
+                    self.path.display()
+                ));
+            }
         }
+        lines
     }
 }
 
-/// Returns the sentence of the status row for the state of an open.
-fn note_of(state: &StoreFileState) -> Option<&'static str> {
+/// Returns the note of the status row for the state of an open.
+fn note_of(state: &StoreFileState) -> Option<Note> {
     match state {
         StoreFileState::Kept { moved: None, .. } => None,
         StoreFileState::Kept { moved: Some(_), .. } => Some(MOVED),
         StoreFileState::Locked => Some(LOCKED),
         StoreFileState::CannotWrite(_) => Some(CANNOT_WRITE),
+        StoreFileState::NotStoreFile(_) => Some(NOT_STORE_FILE),
+        StoreFileState::CannotRead(_) => Some(CANNOT_READ),
+        StoreFileState::CannotMove { .. } => Some(CANNOT_MOVE),
+    }
+}
+
+/// Returns the line of the exit for the state of an open of `path`, or `None`
+/// for a state with no fault.
+///
+/// The lock of another program is no fault. That program saves the samples of
+/// the same machine, so no sample is lost.
+fn line_of(state: &StoreFileState, path: &Path) -> Option<String> {
+    let path = path.display();
+    match state {
+        StoreFileState::Kept { moved: None, .. } | StoreFileState::Locked => None,
+        StoreFileState::Kept {
+            moved: Some((fault, bad)),
+            ..
+        } => Some(format!(
+            "The program could not read the old store file {path}, so it moved that file to \
+             {}. {fault}",
+            bad.display()
+        )),
+        StoreFileState::CannotWrite(cause) => Some(format!(
+            "The program saved no samples, because it cannot write the store file {path}. {cause}"
+        )),
+        StoreFileState::NotStoreFile(cause) => Some(format!(
+            "The program saved no samples, because {path} is not a store file. {cause}"
+        )),
+        StoreFileState::CannotRead(cause) => Some(format!(
+            "The program saved no samples, because it cannot read the store file {path}. {cause}"
+        )),
+        StoreFileState::CannotMove { fault, cause } => Some(format!(
+            "The program saved no samples, because it can neither read nor move the store file \
+             {path}. {fault} {cause}"
+        )),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     const KEY: &str = "build-01";
     const NAME: &str = "sysinfo-build-01.bin.gz";
@@ -474,45 +577,106 @@ mod tests {
     }
 
     #[test]
-    fn each_state_of_an_open_gives_its_sentence() {
+    fn each_state_of_an_open_gives_its_note_and_its_line() {
+        use thunderbox_source_sysinfo::StoreFileFault::Magic;
+        let path = Path::new("/srv/x");
+        let cause = || "No room.".to_string();
+        let good = StoreFileState::Kept {
+            restored: 3,
+            moved: None,
+        };
+        assert_eq!((note_of(&good), line_of(&good, path)), (None, None));
+        let locked = StoreFileState::Locked;
         assert_eq!(
-            note_of(&StoreFileState::Kept {
-                restored: 3,
-                moved: None
-            }),
-            None
+            (note_of(&locked), line_of(&locked, path)),
+            (Some(LOCKED), None),
+            "The other program saves the samples, so the exit writes no line."
         );
-        assert_eq!(note_of(&StoreFileState::Locked), Some(LOCKED));
+        let moved = StoreFileState::Kept {
+            restored: 0,
+            moved: Some((Magic, PathBuf::from("/srv/x.bad"))),
+        };
+        assert_eq!(note_of(&moved), Some(MOVED));
         assert_eq!(
-            note_of(&StoreFileState::CannotWrite("no room".into())),
-            Some(CANNOT_WRITE)
+            line_of(&moved, path).as_deref(),
+            Some(
+                "The program could not read the old store file /srv/x, so it moved that file \
+                 to /srv/x.bad. The file does not start with the magic number TBXSTORE."
+            )
         );
-        assert_eq!(
-            note_of(&StoreFileState::Kept {
-                restored: 0,
-                moved: Some((
-                    thunderbox_source_sysinfo::StoreFileFault::Magic,
-                    PathBuf::from("/x.bad")
+        for (state, note, middle) in [
+            (
+                StoreFileState::CannotWrite(cause()),
+                CANNOT_WRITE,
+                "it cannot write the store file /srv/x.",
+            ),
+            (
+                StoreFileState::NotStoreFile(cause()),
+                NOT_STORE_FILE,
+                "/srv/x is not a store file.",
+            ),
+            (
+                StoreFileState::CannotRead(cause()),
+                CANNOT_READ,
+                "it cannot read the store file /srv/x.",
+            ),
+            (
+                StoreFileState::CannotMove {
+                    fault: Magic,
+                    cause: cause(),
+                },
+                CANNOT_MOVE,
+                "it can neither read nor move the store file /srv/x. The file does not start \
+                 with the magic number TBXSTORE.",
+            ),
+        ] {
+            assert_eq!(note_of(&state), Some(note));
+            assert_eq!(
+                line_of(&state, path),
+                Some(format!(
+                    "The program saved no samples, because {middle} No room."
                 ))
-            }),
-            Some(MOVED)
-        );
+            );
+        }
+    }
+
+    #[test]
+    fn each_sentence_fits_80_columns_and_its_short_form_fits_30() {
+        for note in [
+            LOCKED,
+            CANNOT_WRITE,
+            NO_FOLDER,
+            NOT_STORE_FILE,
+            CANNOT_READ,
+            CANNOT_MOVE,
+            MOVED,
+            WRITE_FAULT,
+        ] {
+            assert!(note.whole.chars().count() <= 80, "{note:?}");
+            assert!(note.short.chars().count() <= 30, "{note:?}");
+        }
     }
 
     #[test]
     fn a_place_that_is_off_opens_no_file_and_writes_no_sentence() {
         let machine = Arc::new(SysinfoSource::new());
-        let files = Files::open(&[machine], &Place::Off, KEY);
+        let mut files = Files::open(&[machine], &Place::Off, KEY);
         assert_eq!(files.note(), None);
         assert!(files.kept.is_none());
+        assert!(
+            files.close().is_empty(),
+            "A person who turns the file off must read no line at the exit."
+        );
     }
 
     #[test]
     fn no_folder_writes_its_sentence_only_for_a_dashboard_that_keeps_a_store() {
         let machine = Arc::new(SysinfoSource::new());
+        let mut files = Files::open(&[machine], &Place::NoFolder, KEY);
+        assert_eq!(files.note(), Some(NO_FOLDER));
         assert_eq!(
-            Files::open(&[machine], &Place::NoFolder, KEY).note(),
-            Some(NO_FOLDER)
+            files.close(),
+            ["The program saved no samples, because it found no folder for the store file."]
         );
         assert_eq!(
             Files::open(&[], &Place::NoFolder, KEY).note(),
@@ -569,7 +733,10 @@ mod tests {
                 .is_some_and(|kept| Arc::ptr_eq(kept, &first)),
             "The first data source that keeps a store must take the file."
         );
-        files.close();
+        assert!(
+            files.close().is_empty(),
+            "A run with no fault must write no line."
+        );
         assert!(path.exists(), "The close must write the file.");
         assert!(
             files.kept.is_none(),
@@ -599,12 +766,22 @@ mod tests {
         let mut files = Files::open(&[Arc::clone(&machine)], &Place::File(path.clone()), KEY);
         assert_eq!(files.note(), None, "A good open must write no sentence.");
         // A folder at the place of the temporary file stops the last write.
-        let mut temp = path.into_os_string();
+        let mut temp = path.clone().into_os_string();
         temp.push(".tmp");
         std::fs::create_dir_all(&temp).unwrap();
         machine.close_store_file();
         assert_eq!(files.note(), Some(WRITE_FAULT));
-        files.close();
+        let lines = files.close();
+        assert!(
+            lines.len() == 1
+                && lines[0].starts_with(&format!(
+                    "The last write of the store file {} returned an error, so the newest \
+                     samples are lost. ",
+                    path.display()
+                ))
+                && lines[0].contains("os error"),
+            "The line must hold the path and the reason. {lines:?}"
+        );
     }
 
     #[test]
