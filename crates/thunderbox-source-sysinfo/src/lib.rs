@@ -541,16 +541,11 @@ enum Part<S> {
     /// samples with it. In the mode of an interval, the first query that needs
     /// it moves it into a thread.
     Idle(Box<S>),
-    /// A thread owns the sampler.
-    Running(
-        #[expect(
-            dead_code,
-            reason = "The value holds the thread, and its drop stops the thread."
-        )]
-        Collector,
-    ),
-    /// The system did not start the thread. The text names the cause, and each
-    /// query returns it as an error.
+    /// A thread owns the sampler. The drop of the value stops the thread.
+    Running(Collector),
+    /// The system did not start the thread, or the thread ended after a panic.
+    /// The text names the cause, and each query returns it as an error. No
+    /// thread starts again.
     Failed(String),
     /// A test takes the samples itself, so no thread starts and no query takes
     /// a sample.
@@ -561,12 +556,15 @@ enum Part<S> {
 /// Starts the thread of a part, when no thread owns its sampler yet.
 ///
 /// `spawn` starts the thread with the sampler. A part that a thread already
-/// owns stays as it is.
+/// owns stays as it is while that thread runs. ADR 0225 in
+/// `docs/contributor/adr` records the rule for a thread that ended.
 ///
 /// # Errors
 ///
-/// This function returns an error when the system did not start the thread,
-/// now or at an earlier query.
+/// This function returns an error in each of these conditions:
+///
+/// - the system did not start the thread, now or at an earlier query;
+/// - the thread ended after a panic.
 fn start_part<S>(
     part: &Mutex<Part<S>>,
     spawn: impl FnOnce(S) -> std::io::Result<Collector>,
@@ -581,6 +579,10 @@ fn start_part<S>(
             Err(error) => Part::Failed(format!(
                 "The data source cannot start the thread that takes the samples. {error}"
             )),
+        },
+        Part::Running(collector) => match collector.fault() {
+            Some(text) => Part::Failed(text),
+            None => Part::Running(collector),
         },
         other => other,
     };
@@ -808,8 +810,11 @@ impl SysinfoSource {
     ///
     /// # Errors
     ///
-    /// This method returns an error when the system did not start the thread,
-    /// or when a panic left the sampler of the store unusable.
+    /// This method returns an error in each of these conditions:
+    ///
+    /// - the system did not start the thread;
+    /// - the thread ended after a panic;
+    /// - a panic left the sampler of the store unusable.
     fn ready_store(&self, now: Timestamp, force: bool) -> Result<()> {
         match self.collect {
             Schedule::Every(interval) => {
@@ -843,8 +848,11 @@ impl SysinfoSource {
     ///
     /// # Errors
     ///
-    /// This method returns an error when the system did not start the thread,
-    /// or when a panic left the sampler of the list unusable.
+    /// This method returns an error in each of these conditions:
+    ///
+    /// - the system did not start the thread;
+    /// - the thread ended after a panic;
+    /// - a panic left the sampler of the list unusable.
     fn ready_list(&self, now: Timestamp) -> Result<()> {
         match self.processes {
             Schedule::Every(interval) => {
@@ -1979,6 +1987,80 @@ mod tests {
             "The drop must end the wait of the thread at once. It took {:?}.",
             start.elapsed()
         );
+    }
+
+    /// Asks the query `expr` until it returns an error, for 5 seconds at most.
+    ///
+    /// The interval of [`fast_source`] is 250 ms, so the thread meets its
+    /// panic long before that limit.
+    fn first_error(source: &SysinfoSource, expr: &str) -> Option<String> {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(5) {
+            if let Err(error) = ask(source, expr, now_ms()) {
+                return Some(error.to_string());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        None
+    }
+
+    /// Returns a data source whose two threads read the machine each 250 ms.
+    fn fast_source() -> SysinfoSource {
+        let fast = Schedule::Every(MIN_SAMPLE_GAP);
+        SysinfoSource::with_options(History::new(), fast, fast)
+    }
+
+    #[test]
+    fn each_query_of_a_signal_returns_an_error_after_the_thread_of_the_store_panicked() {
+        let source = fast_source();
+        ask(&source, "cpu", now_ms()).expect("The first query must answer.");
+        source.shared.panics.store(true, Ordering::Relaxed);
+        let expected = "The data source returned an error. The thread thunderbox-sysinfo \
+                        stopped after a panic, and it takes no more samples. Start the \
+                        program again.";
+        assert_eq!(
+            first_error(&source, "cpu").as_deref(),
+            Some(expected),
+            "A query must not answer with old samples after the thread stopped."
+        );
+        // A thread that started again would now take samples with no panic.
+        source.shared.panics.store(false, Ordering::Relaxed);
+        for expr in ["cpu", "memory"] {
+            assert_eq!(
+                ask(&source, expr, now_ms())
+                    .err()
+                    .map(|error| error.to_string())
+                    .as_deref(),
+                Some(expected),
+                "Each later query must return the same error, and no thread may start again."
+            );
+        }
+        ask(&source, PROCESSES, now_ms()).expect("The other thread must still answer.");
+    }
+
+    #[test]
+    fn each_query_of_the_processes_returns_an_error_after_the_thread_of_the_list_panicked() {
+        let source = fast_source();
+        ask(&source, PROCESSES, now_ms()).expect("The first query must answer.");
+        source.shared.panics.store(true, Ordering::Relaxed);
+        let expected = "The data source returned an error. The thread thunderbox-processes \
+                        stopped after a panic, and it takes no more samples. Start the \
+                        program again.";
+        assert_eq!(
+            first_error(&source, PROCESSES).as_deref(),
+            Some(expected),
+            "A query must not answer with an old list after the thread stopped."
+        );
+        source.shared.panics.store(false, Ordering::Relaxed);
+        assert_eq!(
+            ask(&source, PROCESSES, now_ms())
+                .err()
+                .map(|error| error.to_string())
+                .as_deref(),
+            Some(expected),
+            "Each later query must return the same error, and no thread may start again."
+        );
+        ask(&source, "cpu", now_ms()).expect("The other thread must still answer.");
     }
 
     #[test]

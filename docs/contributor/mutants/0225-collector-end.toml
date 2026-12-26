@@ -1,0 +1,32 @@
+# The mutants of ADR 0225 in docs/contributor/adr. Each mutant takes one rule
+# out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0225-collector-end.toml
+#
+# Each rule stands in thunderbox-source-sysinfo, so the command runs the tests of
+# that crate alone.
+command = "cargo nextest run -p thunderbox-source-sysinfo"
+
+[[mutant]]
+rule = "a query sees that the thread of its part ended"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = ".filter(|thread| thread.is_finished())?"
+replace = ".filter(|_| false)?"
+
+[[mutant]]
+rule = "a thread that runs gives no error"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = ".filter(|thread| thread.is_finished())?"
+replace = ".filter(|_| true)?"
+
+[[mutant]]
+rule = "the error names the thread of its part"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = "thread.thread().name().unwrap_or_default()"
+replace = "\"thunderbox\""
+
+[[mutant]]
+rule = "the part returns the error of its thread"
+file = "crates/thunderbox-source-sysinfo/src/lib.rs"
+find = "            Some(text) => Part::Failed(text),"
+replace = "            Some(_) => Part::Running(collector),"
