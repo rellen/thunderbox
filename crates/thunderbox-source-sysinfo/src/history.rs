@@ -133,6 +133,29 @@ impl Samples {
             .take_while(move |(at, _)| *at <= to)
     }
 
+    /// Returns the count of the samples that [`Samples::between`] returns.
+    ///
+    /// The method finds each end of the range with a binary search, so it reads
+    /// few samples of a long range.
+    fn count_between(&self, from: Timestamp, to: Timestamp) -> usize {
+        // Returns the count of samples before the first sample that `is_before`
+        // rejects. The count holds the samples that the series dropped from its
+        // first block.
+        let count = |is_before: &dyn Fn(Timestamp) -> bool| {
+            let full = self
+                .blocks
+                .partition_point(|block| block.last().is_some_and(|(at, _)| is_before(*at)));
+            let rest = self
+                .blocks
+                .get(full)
+                .map_or(0, |block| block.partition_point(|(at, _)| is_before(*at)));
+            // Only the newest block can hold fewer samples than `BLOCK`.
+            let before = self.blocks.iter().take(full).map(|block| block.len());
+            (before.sum::<usize>() + rest).max(self.skip)
+        };
+        count(&|at| at <= to).saturating_sub(count(&|at| at < from))
+    }
+
     /// Adds a sample at the end.
     fn push_back(&mut self, sample: Sample) {
         if !self.blocks.back().is_some_and(|block| block.len() < BLOCK) {
@@ -502,10 +525,11 @@ impl History {
             return Vec::new();
         };
         let until = to.min(last);
-        let mut inside: Vec<(Timestamp, f64)> = series.between(from, until).collect();
+        let inside = series.between(from, until);
 
         let budget = budget.max(1);
-        if inside.len() <= budget as usize {
+        if series.count_between(from, until) <= budget as usize {
+            let mut inside: Vec<Sample> = inside.collect();
             // A moment can hold two samples (ADR 0172 in docs/contributor/adr).
             // A series of a stack group keeps the first of them, as each
             // other series of its group does. The parts of the moment then
@@ -519,18 +543,15 @@ impl History {
             .checked_sub(from)
             .and_then(|width| TimeGrid::exact(width, budget));
         match (grid, stack::group_of(name)) {
-            (Some(grid), Some(group)) => self.reduce_group(&grid, &inside, group, from, until),
-            (Some(grid), None) => {
-                let samples: Vec<(Timestamp, Option<f64>)> =
-                    inside.iter().map(|(at, v)| (*at, Some(*v))).collect();
-                // A step that holds only holes returns a hole, so a chart
-                // draws a hole there. A step with no sample returns no point.
-                grid.reduce_to_largest(&samples)
-                    .into_iter()
-                    .map(|(at, value)| (at, value.unwrap_or(f64::NAN)))
-                    .collect()
-            }
-            (None, _) => Self::take_evenly(&inside, budget as usize),
+            (Some(grid), Some(group)) => self.reduce_group(&grid, inside, group, from, until),
+            // A step that holds only holes returns a hole, so a chart draws a
+            // hole there. A step with no sample returns no point.
+            (Some(grid), None) => grid
+                .largest_of_each_step(inside.map(|(at, value)| (at, Some(value))))
+                .into_iter()
+                .map(|(at, value)| (at, value.unwrap_or(f64::NAN)))
+                .collect(),
+            (None, _) => Self::take_evenly(&inside.collect::<Vec<_>>(), budget as usize),
         }
     }
 
@@ -547,11 +568,12 @@ impl History {
     ///
     /// The method reads the samples of each series of the rank once, beside
     /// the samples of the series. It therefore costs one pass over each of
-    /// them.
+    /// them. It copies no sample, and it calculates a step one time for each
+    /// step that holds a sample.
     fn reduce_group(
         &self,
         grid: &TimeGrid,
-        inside: &[(Timestamp, f64)],
+        inside: impl Iterator<Item = Sample>,
         group: usize,
         from: Timestamp,
         to: Timestamp,
@@ -576,13 +598,18 @@ impl History {
             sum
         };
         let mut out = Vec::new();
-        let mut samples = inside.iter().peekable();
+        let mut samples = inside.peekable();
         while let Some(&(first, _)) = samples.peek() {
-            let step = grid.step_of(*first);
+            let step = grid.step_of(first);
+            // The samples are in the order of time. The end of a step at the
+            // limit of the type `i64` is not after the last moment, so
+            // `step_of` decides there.
+            let end = grid.end_of_step(step);
+            let in_step = |at: Timestamp| at < end || grid.step_of(at) == step;
             // The sample of the largest rank, and the largest finite value.
             let mut best: Option<(f64, f64)> = None;
             let mut largest: Option<f64> = None;
-            while let Some(&(at, value)) = samples.next_if(|(at, _)| grid.step_of(*at) == step) {
+            while let Some((at, value)) = samples.next_if(|(at, _)| in_step(*at)) {
                 if let Some(rank) = rank_at(at)
                     && best.is_none_or(|(kept, _)| rank > kept)
                 {
@@ -1583,5 +1610,192 @@ mod tests {
             2,
             "A series in no group keeps both samples."
         );
+    }
+
+    /// The rule of a query before the store reduced its samples in one pass.
+    /// The function copies each sample, and it gives each sample a step of its
+    /// own. The answer of [`History::range_until`] must equal its answer.
+    fn range_by_copies(
+        history: &History,
+        name: &str,
+        from: Timestamp,
+        to: Timestamp,
+        budget: u32,
+        last: Timestamp,
+    ) -> Vec<(Timestamp, f64)> {
+        let Some(series) = history.series.get(name) else {
+            return Vec::new();
+        };
+        let mut inside: Vec<Sample> = series
+            .iter()
+            .filter(|(at, _)| (from..=to.min(last)).contains(at))
+            .collect();
+        let budget = budget.max(1);
+        let group = stack::group_of(name).map(|index| stack::GROUPS[index]);
+        if inside.len() <= budget as usize {
+            if group.is_some() {
+                inside.dedup_by_key(|(at, _)| *at);
+            }
+            return inside;
+        }
+        let grid = to
+            .checked_sub(from)
+            .and_then(|width| TimeGrid::exact(width, budget));
+        let Some(grid) = grid else {
+            return History::take_evenly(&inside, budget as usize);
+        };
+        // Each series of the rank gives the first sample that it holds at the
+        // moment, as the walk of `reduce_group` reads it.
+        let rank_at = |at: Timestamp| -> Option<f64> {
+            let ranked_by = group.map_or(&[][..], |group| group.ranked_by);
+            ranked_by
+                .iter()
+                .filter_map(|part| history.series.get(*part))
+                .filter_map(|part| part.iter().find(|(moment, _)| *moment == at))
+                .map(|(_, value)| value)
+                .filter(|value| value.is_finite())
+                .fold(None, |sum, value| Some(sum.unwrap_or(0.0) + value))
+        };
+        let mut steps: BTreeMap<i64, Vec<Sample>> = BTreeMap::new();
+        for (at, value) in inside {
+            steps.entry(grid.step_of(at)).or_default().push((at, value));
+        }
+        steps
+            .into_iter()
+            .map(|(step, samples)| {
+                let mut best: Option<(f64, f64)> = None;
+                let mut largest: Option<f64> = None;
+                for (at, value) in samples {
+                    if let Some(rank) = rank_at(at)
+                        && best.is_none_or(|(kept, _)| rank > kept)
+                    {
+                        best = Some((rank, value));
+                    }
+                    if value.is_finite() && largest.is_none_or(|kept| value > kept) {
+                        largest = Some(value);
+                    }
+                }
+                let value = best.map_or(largest.unwrap_or(f64::NAN), |(_, value)| value);
+                (grid.start_of_step(step), value)
+            })
+            .collect()
+    }
+
+    /// Returns a store of `cpu`, `cpu.user`, and `cpu.system` with holes, with
+    /// values that are not finite, with gaps, and with moments that hold two
+    /// samples. The numbers follow a fixed generator, so each run is the same.
+    fn uneven(seed: u64) -> (History, Timestamp) {
+        let mut state = seed;
+        let mut next = |limit: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 33) % limit
+        };
+        let mut history = History::with_duration(MAX_HISTORY_MS);
+        // The first samples lie before the Unix epoch.
+        let mut at: Timestamp = -400_000;
+        for _ in 0..3_000 {
+            at += match next(40) {
+                0..4 => 0,
+                4 => 45_000,
+                _ => 700 + next(600) as i64,
+            };
+            for name in ["cpu", "cpu.user", "cpu.system"] {
+                let value = match next(30) {
+                    0..4 => f64::NAN,
+                    4 => f64::INFINITY,
+                    // The stack group takes `f64::max`, which states no sign
+                    // for a tie of the two zeros.
+                    5 if name == "cpu" => -0.0,
+                    // Equal numbers give a tie inside a step.
+                    _ => next(12) as f64 * 4.0 - 8.0,
+                };
+                history.push(name, at, value);
+            }
+        }
+        (history, at)
+    }
+
+    #[test]
+    fn a_query_returns_the_bits_that_the_rule_with_copies_returns_for_each_window() {
+        let bits = |points: Vec<Sample>| -> Vec<(Timestamp, u64)> {
+            points.iter().map(|(at, v)| (*at, v.to_bits())).collect()
+        };
+        let mut compared = 0;
+        for seed in [1, 2, 3] {
+            let (history, end) = uneven(seed);
+            for (from, to) in [
+                (-500_000, end),
+                (-500_000, end + 90_000),
+                (-1_000, 1_000),
+                (0, 300_000),
+                (end - 120_000, end),
+                (end - 1_234_567, end - 7),
+                (i64::MIN, i64::MAX),
+                (0, i64::MAX),
+                (end, end),
+                (end, 0),
+            ] {
+                for budget in [0, 1, 7, 132, 200, 1_001, 5_000] {
+                    for last in [to, to.saturating_sub(33_333)] {
+                        for name in ["cpu", "cpu.user", "cpu.system", "nothing"] {
+                            assert_eq!(
+                                bits(history.range_until(name, from, to, budget, last)),
+                                bits(range_by_copies(&history, name, from, to, budget, last)),
+                                "{name} from {from} to {to} with {budget} points until {last}, \
+                                 seed {seed}."
+                            );
+                            compared += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(compared, 3 * 10 * 7 * 2 * 4);
+    }
+
+    #[test]
+    fn the_count_of_a_range_is_the_count_of_the_samples_that_the_range_returns() {
+        // A history of 50 minutes drops a part of the first block, and the
+        // samples that remain take several blocks.
+        let mut history = History::with_duration(3_000_000);
+        for i in 0..5_000 {
+            history.push("cpu", i * 1_000, 1.0);
+        }
+        for i in 10_000..14_000 {
+            // Each of these moments holds two samples.
+            history.push("cpu", i / 2 * 1_000, 1.0);
+        }
+        let series = &history.series["cpu"];
+        assert!(
+            series.skip > 0 && series.blocks.len() > 2,
+            "{}",
+            series.skip
+        );
+        let (oldest, newest) = (series.front().unwrap().0, series.back().unwrap().0);
+        let ends = [
+            i64::MIN,
+            0,
+            oldest - 1,
+            oldest,
+            oldest + 1,
+            6_000_000,
+            6_000_500,
+            newest - 1,
+            newest,
+            newest + 1,
+            i64::MAX,
+        ];
+        for from in ends {
+            for to in ends {
+                assert_eq!(
+                    series.count_between(from, to),
+                    series.between(from, to).count(),
+                    "From {from} to {to}."
+                );
+            }
+        }
+        assert_eq!(Samples::default().count_between(i64::MIN, i64::MAX), 0);
     }
 }
