@@ -1155,6 +1155,7 @@ mod tests {
             now: i64::MAX,
             step_ms: i64::MAX,
             max_data_points: points,
+            reduce: None,
         }
     }
 

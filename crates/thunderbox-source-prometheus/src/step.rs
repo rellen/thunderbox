@@ -438,6 +438,7 @@ mod tests {
                 now: i64::MAX,
                 step_ms: 1,
                 max_data_points,
+                reduce: None,
             };
             let grid = in_a_short_time(move || Grid::for_request(&req, MIN_STEP_MS));
             assert!(grid.start <= grid.end);
@@ -466,6 +467,7 @@ mod tests {
             now: 1_700_000_050_000,
             step_ms: 1,
             max_data_points: 1,
+            reduce: None,
         };
         let grid = Grid::for_request(&req, MIN_STEP_MS);
         assert_eq!(grid.len(), 1);
@@ -495,6 +497,7 @@ mod tests {
                             now: i64::MAX,
                             step_ms,
                             max_data_points,
+                            reduce: None,
                         };
                         for min_step_ms in [i64::MIN, MIN_STEP_MS, i64::MAX] {
                             let asked = req.clone();
@@ -526,6 +529,7 @@ mod tests {
             now: 0,
             step_ms: 1,
             max_data_points: 160,
+            reduce: None,
         };
         let grid = Grid::for_request(&req, MIN_STEP_MS);
         assert!(grid.len() <= 160, "The grid holds {} points.", grid.len());

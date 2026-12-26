@@ -49,23 +49,32 @@ impl Reduce {
     /// assert_eq!(Reduce::Count.apply(&column), Some(2.0));
     /// ```
     pub fn apply(self, values: &[Option<f64>]) -> Option<f64> {
-        let usable = || values.iter().flatten().copied().filter(|v| v.is_finite());
+        self.apply_to(values.iter().flatten().copied())
+    }
+
+    /// Returns the one number for the values of an iterator, in their order.
+    ///
+    /// The rules are the rules of [`Reduce::apply`]. A data source can give
+    /// each of its samples to this method, and it then builds no column of
+    /// them.
+    pub fn apply_to(self, values: impl IntoIterator<Item = f64>) -> Option<f64> {
+        let mut usable = values.into_iter().filter(|v| v.is_finite());
         match self {
-            Self::Last => usable().next_back(),
-            Self::First => usable().next(),
-            Self::Min => usable().reduce(f64::min),
-            Self::Max => usable().reduce(f64::max),
+            Self::Last => usable.last(),
+            Self::First => usable.next(),
+            Self::Min => usable.reduce(f64::min),
+            Self::Max => usable.reduce(f64::max),
             Self::Sum => {
                 let mut count = 0_usize;
-                let total = usable().inspect(|_| count += 1).sum::<f64>();
+                let total = usable.inspect(|_| count += 1).sum::<f64>();
                 (count > 0).then_some(total)
             }
             Self::Mean => {
                 let mut count = 0_usize;
-                let total = usable().inspect(|_| count += 1).sum::<f64>();
+                let total = usable.inspect(|_| count += 1).sum::<f64>();
                 (count > 0).then_some(total / count as f64)
             }
-            Self::Count => Some(usable().count() as f64),
+            Self::Count => Some(usable.count() as f64),
         }
     }
 

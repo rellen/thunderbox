@@ -84,8 +84,10 @@ Every kind of panel follows this one rule:
 - A grid panel draws a small chart of the whole window in each cell. The chart
   is narrower than the panel, so one cell of the chart holds several points.
   Each point stands in the column of its moment.
-- A gauge and a bar gauge read the most recent point. A data source returns
-  that point at every point limit.
+- A gauge and a bar gauge show one number for each series. The sysinfo data
+  source calculates that number from each sample of the window, so the point
+  limit does not change it. Another data source gives the points alone, and the
+  panel reduces them. The number can then change with the point limit.
 - The rows of a top panel describe things, and not moments. The sysinfo data
   source and the testdata data source read no point limit for the query
   `processes`.
@@ -121,7 +123,11 @@ cross a network:
   of one stack. Both take the sample of the step with the largest sum. Each part
   then comes from one sample, and the stack never passes the whole. When the
   window holds fewer samples than the panel asks for, the data source returns
-  each sample.
+  each sample. A stat panel, a gauge, and a bar gauge show one number. The
+  largest samples alone would give a wrong mean. The data source therefore
+  calculates that number from each sample.
+  [ADR 0223](../../contributor/adr/0223-the-data-source-sysinfo-reduces-a-panel-of-one-number-from-each-sample-of-the-window.md)
+  records that rule.
 - The testdata data source makes exactly the number of points that the panel
   asks for. It puts each point on the first moment of a step of the same kind.
 

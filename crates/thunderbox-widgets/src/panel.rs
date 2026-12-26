@@ -467,6 +467,7 @@ pub(crate) struct Reduced<'a> {
 
 /// Returns one number for each series in the frames.
 ///
+/// [`thunderbox_core::Field::reduce`] gives the number.
 /// The function reads every column of numbers, in the order of the frames. It
 /// drops a column that holds no value that the step can use. A panel that shows
 /// one number for each series calls this function.
@@ -474,8 +475,7 @@ pub(crate) fn reduce_frames(frames: &[Frame], reduce: Reduce) -> Vec<Reduced<'_>
     let mut out = Vec::new();
     for frame in frames {
         for field in frame.numeric_fields() {
-            let values = field.values.as_f64().unwrap_or(&[]);
-            let Some(value) = reduce.apply(values) else {
+            let Some(value) = field.reduce(reduce) else {
                 continue;
             };
             out.push(Reduced {

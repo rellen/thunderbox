@@ -1164,6 +1164,7 @@ impl DashboardRuntime {
                     targets: panel.targets.clone(),
                     budget,
                     plot_dots: self.plot_dots_of(panel, budget),
+                    reduce: panel.reduce_of_queries(),
                 }),
                 // The job carries the state that a panel which the renderer
                 // drops keeps. `kept_state` states that rule.

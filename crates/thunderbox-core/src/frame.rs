@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, Scale, Timestamp};
+use crate::{Error, Reduce, Result, Scale, Timestamp};
 
 /// A set of columns that a data source returns.
 ///
@@ -125,6 +125,16 @@ pub struct Field {
     pub config: FieldConfig,
     /// The values in the column.
     pub values: Values,
+    /// The one number of the column that the data source calculated from each
+    /// of its samples, and the step that gave the number.
+    ///
+    /// A column can hold fewer values than the data source holds samples. A
+    /// step such as [`Reduce::Min`] or [`Reduce::Count`] is then not correct
+    /// for the values of the column. A data source therefore writes this field
+    /// when [`crate::QueryRequest::reduce`] asks for a step. The value `None`
+    /// states no number. [`Field::reduce`] reads this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reduced: Option<(Reduce, f64)>,
 }
 
 impl Field {
@@ -205,6 +215,21 @@ impl Field {
             .collect::<Vec<_>>()
             .join(", ");
         format!("{}{{{}}}", self.name, inner)
+    }
+
+    /// Returns the one number of the column for a step.
+    ///
+    /// The method returns the number of [`Field::reduced`] when the data source
+    /// calculated it with the same step. It applies the step to the values of
+    /// the column in each other case, as [`Reduce::apply`] does. It returns
+    /// `None` for a column that holds no numbers. ADR 0223 in
+    /// `docs/contributor/adr` records the rule.
+    pub fn reduce(&self, step: Reduce) -> Option<f64> {
+        let values = self.values.as_f64()?;
+        match self.reduced {
+            Some((stated, number)) if stated == step => Some(number),
+            _ => step.apply(values),
+        }
     }
 
     /// Returns the smallest and the largest number in the column.
@@ -455,6 +480,18 @@ mod tests {
                 Field::f64("usage", vec![Some(1.0), None, Some(3.0)]),
             ],
         )
+    }
+
+    #[test]
+    fn a_column_gives_the_number_of_the_data_source_for_the_same_step_alone() {
+        let column = Field {
+            reduced: Some((Reduce::Min, 1.0)),
+            ..Field::f64("cpu", vec![Some(40.0), Some(90.0)])
+        };
+        assert_eq!(column.reduce(Reduce::Min), Some(1.0));
+        assert_eq!(column.reduce(Reduce::Max), Some(90.0));
+        assert_eq!(Field::f64("a", vec![]).reduce(Reduce::Count), Some(0.0));
+        assert_eq!(Field::time("time", vec![1]).reduce(Reduce::Last), None);
     }
 
     #[test]
