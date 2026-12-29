@@ -547,10 +547,33 @@ pub fn decompress(file: &[u8]) -> Result<Vec<u8>, Fault> {
     decompress_at_most(file, MAX_INNER_BYTES)
 }
 
+/// Returns the room that the buffer of [`decompress`] takes before the read,
+/// in bytes.
+///
+/// The last four bytes of a gzip stream state the count of the bytes inside
+/// it. A buffer of that size and one byte does not grow during the read. A
+/// buffer that grows takes a larger block at each step, and the allocator of
+/// macOS kept each smaller block. A process that read a store file of a full
+/// day many times held 73 MiB more after each read. ADR 0219 in
+/// `docs/contributor/adr` records the measurement.
+///
+/// The count is a hint alone, because a damaged file can state any number.
+/// The room is therefore never more than `limit` and one byte.
+fn room_of(file: &[u8], limit: u64) -> usize {
+    let stated = file
+        .last_chunk::<4>()
+        .map_or(0, |four| u64::from(u32::from_le_bytes(*four)));
+    usize::try_from(stated.min(limit))
+        .unwrap_or(0)
+        .saturating_add(1)
+}
+
 /// Reads a gzip stream, as [`decompress`] does, with a limit of `limit` bytes
 /// inside it. A test passes a small limit.
 fn decompress_at_most(file: &[u8], limit: u64) -> Result<Vec<u8>, Fault> {
     let mut inner = Vec::new();
+    // A reserve that the system refuses leaves a buffer that grows.
+    let _ = inner.try_reserve_exact(room_of(file, limit));
     GzDecoder::new(file)
         .take(limit.saturating_add(1))
         .read_to_end(&mut inner)
@@ -1035,6 +1058,41 @@ mod tests {
         let mut damaged = bytes.clone();
         damaged[start..start + 4].copy_from_slice(&1_u32.to_le_bytes());
         assert_eq!(decode(&damaged, KEY), Err(Fault::Shape("start of a run")));
+    }
+
+    #[test]
+    fn the_buffer_of_the_bytes_inside_a_gzip_stream_does_not_grow() {
+        // A buffer that grows by doubles would end with twice this size.
+        let inner = vec![7_u8; (1 << 20) + 5];
+        let mut stream = Vec::new();
+        compress(&inner, &mut stream).unwrap();
+        let read = decompress(&stream).expect("The stream is correct.");
+        assert_eq!(read, inner);
+        assert!(
+            read.capacity() <= inner.len() + 1,
+            "The buffer must take its whole room before the read. It holds {} bytes for \
+             {} bytes.",
+            read.capacity(),
+            inner.len()
+        );
+    }
+
+    #[test]
+    fn the_room_of_the_buffer_follows_the_count_of_the_stream_up_to_the_limit() {
+        let mut stream = Vec::new();
+        compress(&[7_u8; 5000], &mut stream).unwrap();
+        assert_eq!(room_of(&stream, MAX_INNER_BYTES), 5001);
+        assert_eq!(
+            room_of(&stream, 100),
+            101,
+            "A file can state any count, so the limit must hold."
+        );
+        assert_eq!(room_of(&[0xff, 0xff, 0xff, 0xff], 100), 101);
+        assert_eq!(
+            room_of(&[1, 2, 3], MAX_INNER_BYTES),
+            1,
+            "A short file states no count."
+        );
     }
 
     #[test]
