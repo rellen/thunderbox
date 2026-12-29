@@ -317,6 +317,7 @@
   - [ADR 0225: A query of sysinfo returns an error after its collector panicked](contributor/adr/0225-a-query-of-sysinfo-returns-an-error-after-its-collector-panicked.md)
   - [ADR 0226: The option --install-logger gives the logger to the service manager](contributor/adr/0226-the-option-install-logger-gives-the-logger-to-the-service-manager.md)
   - [ADR 0227: A hole that leaves no column empty draws no gap](contributor/adr/0227-a-hole-that-leaves-no-column-empty-draws-no-gap.md)
+  - [ADR 0228: The lint script reports a back quote or a fence that no line closes](contributor/adr/0228-the-lint-script-reports-a-back-quote-or-a-fence-that-no-line-closes.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)

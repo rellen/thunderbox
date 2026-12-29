@@ -229,14 +229,21 @@ Follow these steps before you commit a change to any file that section 1 covers:
    - Can a reader who does not know this project understand each word?
 3. Correct each sentence that fails a question.
 
+The script also reports a back quote that no later back quote of its paragraph
+closes, and a fence that no later row closes. Such a mark hides the text after
+it. The mistake can be at an earlier mark than the one that the report names.
+Repair the mark, and run the script again. ADR 0228 in `docs/contributor/adr`
+records the decision.
+
 A clean report from the script is not a pass. It means only that the common
 faults are gone. Rule 2 and rule 6 fail in text that the script calls clean.
 
 The script reads a file that ends in `.rs` and a file that ends in `.md`, and it
 reads no other file. Inside a file that ends in `.rs` it reads a comment line
-alone. Inside a file that ends in `.md` it drops a title line, a table, and a
-fence. The list "What the standard covers" of section 1 is wider than
-that. A reader therefore checks all nine rules in each of these:
+alone. Inside a file that ends in `.md` it drops a title line and a table. In
+both kinds of file it drops a fence, and each span between two back quotes. The
+list "What the standard covers" of section 1 is wider than that. A reader
+therefore checks all nine rules in each of these:
 
 - the `description` field of each `Cargo.toml` file;
 - each comment of `.github/workflows/checks.yml`, of

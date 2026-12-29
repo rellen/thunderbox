@@ -2,13 +2,15 @@
 """Find the common faults of Simplified Technical English.
 
 This script does not check the standard. No tool can do that, and CLAUDE.md
-section 1 states so. The script finds five faults that a writer makes often:
+section 1 states so. The script finds seven faults that a writer makes often:
 
 - a sentence that holds more than 25 words;
 - a word that ends in "ing";
 - an em dash;
 - the abbreviation "e.g.";
-- the abbreviation "i.e.".
+- the abbreviation "i.e.";
+- a back quote that no later back quote of its paragraph closes;
+- a fence that no later row of three back quotes closes.
 
 A reviewer still reads the text. This script only shortens the search.
 
@@ -21,6 +23,22 @@ ignores each of these:
 - a span between two back quotes.
 
 CLAUDE.md states that the standard does not cover any of those.
+
+A span ends at the end of its paragraph at the latest. Each of these ends a
+paragraph:
+
+- a line with no text;
+- a line of Rust code;
+- a fence;
+- a title or a row of a table in a Markdown file;
+- the start of an item of a list;
+- the end of the file.
+
+A fence ends at the end of a Markdown file at the latest. In a Rust file, it ends
+at the end of its block of comments. An open fence hides the text after it, so
+run the script again after the repair of a fence. The script reads no title line
+and no table row of a Markdown file, so it reports no mark there. ADR 0228 in
+docs/contributor/adr records the decision.
 
 Run the script with no argument to check the whole project:
 
@@ -98,38 +116,88 @@ NAMES_BEFORE_A_NOUN = {
 SKIP_DIRS = {".git", "target", "node_modules", ".direnv"}
 
 
-def strip_spans(text, in_span):
+# A line that starts an item of a list, with a bullet or with a number. Such a
+# line starts a new paragraph, so it ends a span. Markdown also permits a plus
+# sign as a bullet. No list of this project uses one, and a formula inside a
+# span can hold a plus sign at the start of a line.
+LIST_ITEM = re.compile(r"([-*]|\d+\.)\s")
+
+OPEN_FENCE = (
+    "This row of three back quotes opens a fence, and no later row closes it. "
+    "The mistake can also be at an earlier row. A fence hides text, so run the "
+    "script again after the repair."
+)
+
+
+def open_span(length):
+    """Return the message for a span that no back quote of its paragraph closes."""
+    mark = "back quote" if length == 1 else f"row of {length} back quotes"
+    return (
+        f"A {mark} on this line opens a span, and no later {mark} of its paragraph "
+        "closes it. The mistake can also be at an earlier back quote of the paragraph."
+    )
+
+
+def strip_spans(text, span, number):
     """Remove each span between two back quotes, and return the new state.
 
     A span can start on one line and end on the next line. The caller therefore
-    passes the state of the last line back into this function.
+    passes the state of the last line back into this function. The state is
+    None outside a span. Inside a span, it is a pair: the count of the back
+    quotes that opened the span, and the number of their line. Markdown closes a
+    span only with a row of the same count, so a span between two rows of two
+    back quotes can hold one back quote.
     """
     out = []
-    for character in text:
-        if character == "`":
-            in_span = not in_span
-            if not in_span:
-                out.append("X")
-            continue
-        if not in_span:
-            out.append(character)
-    return "".join(out), in_span
+    for part in re.split(r"(`+)", text):
+        if not part.startswith("`"):
+            if span is None:
+                out.append(part)
+        elif span is None:
+            span = (len(part), number)
+        elif len(part) == span[0]:
+            span = None
+            out.append("X")
+    return "".join(out), span
 
 
 def prose_lines(path):
-    """Return each line of prose, as a pair of a line number and the text.
+    """Return each line of prose, and each mark that no line closes.
 
-    The function removes the marks of the comment or of the Markdown. It also
-    removes every part that the standard does not cover.
+    The first list holds a pair for each line of prose: the line number and the
+    text. The function removes the marks of the comment or of the Markdown. It
+    also removes every part that the standard does not cover.
+
+    The second list holds one fault for each span and for each fence that stays
+    open. A span ends at the end of its paragraph. A fence ends at the end of a
+    Markdown file, or at the end of a block of comments in a Rust file. ADR
+    0228 in docs/contributor/adr records the decision.
     """
     out = []
-    in_fence = False
-    in_span = False
+    faults = []
+    fence = None  # The number of the row that opened the fence.
+    span = None  # The state of strip_spans.
+
+    def end_span():
+        nonlocal span
+        if span is not None:
+            faults.append((span[1], open_span(span[0])))
+            span = None
+
+    def end_fence():
+        nonlocal fence
+        if fence is not None:
+            faults.append((fence, OPEN_FENCE))
+            fence = None
+
     suffix = path.suffix
     for number, line in enumerate(path.read_text(errors="replace").split("\n"), 1):
         if suffix == ".rs":
             match = re.match(r"\s*(///|//!|//)\s?(.*)", line)
             if not match:
+                # A line with no comment ends the block of comments.
+                end_span()
+                end_fence()
                 continue
             text = match.group(2)
         elif suffix == ".md":
@@ -138,19 +206,25 @@ def prose_lines(path):
             continue
         stripped = text.strip()
         if stripped.startswith("```"):
-            in_fence = not in_fence
+            end_span()
+            fence = number if fence is None else None
             continue
-        if in_fence:
+        if fence is not None:
             continue
         if suffix == ".md" and (stripped.startswith("|") or stripped.startswith("#")):
+            end_span()
             continue
+        if not stripped or LIST_ITEM.match(stripped):
+            end_span()
         # A span between two back quotes holds code, or the name of an item.
         # Such a span can cross a line break, so the state carries forward.
-        text, in_span = strip_spans(text, in_span)
+        text, span = strip_spans(text, span, number)
         # A pair of asterisks marks bold text. The marks break a sentence.
         text = text.replace("**", "").replace("*", "")
         out.append((number, text))
-    return out
+    end_span()
+    end_fence()
+    return out, faults
 
 
 def names_a_thing(lines, index, end, nouns):
@@ -171,8 +245,7 @@ def names_a_thing(lines, index, end, nouns):
 
 def find_faults(path):
     """Return a list of faults. Each fault is a line number and a message."""
-    faults = []
-    lines = prose_lines(path)
+    lines, faults = prose_lines(path)
 
     for index, (number, text) in enumerate(lines):
         for pattern, message in (
@@ -240,92 +313,258 @@ def files_under(root):
     return found
 
 
+# Each case of the self test holds a name, the name of a file, the text of that
+# file, and each report that the script must give. A report is the number of a
+# line and some words of the message. The self test compares the whole list, so
+# a report that a case does not name is a fault.
 SELFTEST_CASES = [
-    ("an em dash", "//! A line that holds an em dash — here.", "em dash"),
-    ("e.g.", "//! A line that holds e.g. here.", "e.g."),
-    ("i.e.", "//! A line that holds i.e. here.", "i.e."),
-    ("an -ing form", "//! A line that shows how the code is working.", "-ing form"),
     (
-        "a long sentence",
-        "//! " + " ".join(["word"] * 30) + ".",
-        "30 words",
+        "the script reports an em dash",
+        "case.rs",
+        "//! A line that holds an em dash — here.\n",
+        [(1, "em dash")],
+    ),
+    ("the script reports e.g.", "case.rs", "//! A line that holds e.g. here.\n", [(1, "e.g.")]),
+    ("the script reports i.e.", "case.rs", "//! A line that holds i.e. here.\n", [(1, "i.e.")]),
+    (
+        "the script reports an -ing form",
+        "case.rs",
+        "//! A line that shows how the code is working.\n",
+        [(1, "-ing form")],
+    ),
+    (
+        "the script reports a long sentence",
+        "case.rs",
+        "//! " + " ".join(["word"] * 30) + ".\n",
+        [(1, "30 words")],
+    ),
+    # The word "following" names a mode of a time range, and nothing else.
+    (
+        "the script accepts a following range",
+        "case.rs",
+        "//! A following range ends before the present moment.\n",
+        [],
+    ),
+    (
+        "the script reports the following list",
+        "case.rs",
+        "//! Read the following list of the keys.\n",
+        [(1, "-ing form")],
+    ),
+    # The words "diverging chart" are a technical name, and the word
+    # "diverging" before another word is not.
+    (
+        "the script accepts a diverging chart",
+        "case.rs",
+        "//! A diverging chart holds a zero line.\n",
+        [],
+    ),
+    (
+        "the script reports two diverging lines",
+        "case.rs",
+        "//! The chart draws two diverging lines.\n",
+        [(1, "-ing form")],
+    ),
+    # The words "box drawing characters" are a technical name, and the word
+    # "drawing" before another word is not.
+    (
+        "the script accepts a box drawing character",
+        "case.rs",
+        "//! A box drawing character holds a part of a line.\n",
+        [],
+    ),
+    (
+        "the script reports a drawing by hand",
+        "case.rs",
+        "//! The test compares the chart with a drawing by hand.\n",
+        [(1, "-ing form")],
+    ),
+    # A span that a back quote closes must not raise a fault.
+    (
+        "the script ignores a span between two back quotes",
+        "case.rs",
+        "//! The name `working_thing` is code, and not prose.\n",
+        [],
+    ),
+    (
+        "the script ignores a span that crosses a line break",
+        "case.rs",
+        "//! The text `Returns the value,\n//! panicking here` is code.\n",
+        [],
+    ),
+    (
+        "the script ignores a span between two rows of two back quotes that holds a back quote",
+        "case.md",
+        "The text ``a ` working`` is code.\n",
+        [],
+    ),
+    # A span that no back quote closes ends with its paragraph. Each case holds
+    # a word that the script reports after the span ends.
+    (
+        "a blank line of a Markdown file ends a span",
+        "case.md",
+        "One ` back quote.\n\nThe code is working here.\n",
+        [(1, "opens a span"), (3, "-ing form")],
+    ),
+    (
+        "a comment line with no text ends a span",
+        "case.rs",
+        "/// One ` back quote.\n///\n/// The code is working here.\n",
+        [(1, "opens a span"), (3, "-ing form")],
+    ),
+    (
+        "a line of Rust code ends a span",
+        "case.rs",
+        "// One ` back quote.\nlet x = 1;\n// The code is working here.\n",
+        [(1, "opens a span"), (3, "-ing form")],
+    ),
+    (
+        "a fence ends a span",
+        "case.md",
+        "One ` back quote.\n```\nlet x = 1;\n```\nThe code is working here.\n",
+        [(1, "opens a span"), (5, "-ing form")],
+    ),
+    (
+        "a title ends a span",
+        "case.md",
+        "One ` back quote.\n# A title\nThe code is working here.\n",
+        [(1, "opens a span"), (3, "-ing form")],
+    ),
+    (
+        "a row of a table ends a span",
+        "case.md",
+        "One ` back quote.\n| a cell |\nThe code is working here.\n",
+        [(1, "opens a span"), (3, "-ing form")],
+    ),
+    (
+        "a list item with a bullet ends a span",
+        "case.md",
+        "- One ` back quote.\n- The code is working here.\n",
+        [(1, "opens a span"), (2, "-ing form")],
+    ),
+    (
+        "a list item with a number ends a span",
+        "case.md",
+        "1. One ` back quote.\n2. The code is working here.\n",
+        [(1, "opens a span"), (2, "-ing form")],
+    ),
+    (
+        "a plus sign at the start of a line does not end a span",
+        "case.md",
+        "The formula is `36 r\n+ working`.\n",
+        [],
+    ),
+    # No text comes after the end of a file, so the word comes first here.
+    (
+        "the end of a file with no last line break ends a span",
+        "case.md",
+        "The code is working here.\n\nOne ` back quote.",
+        [(1, "-ing form"), (3, "opens a span")],
+    ),
+    (
+        "the report of a span names the line of a mark that stands alone",
+        "case.md",
+        "The first line holds no mark.\nThe second ` line holds one.\nThe third line holds none.\n",
+        [(2, "opens a span")],
+    ),
+    # The first back quote is the mistake here, and the last one stays open.
+    (
+        "the report of a span states that the mistake can be at an earlier back quote",
+        "case.md",
+        "One ` back quote.\nThe name `text` is code.\n",
+        [(2, "can also be at an earlier back quote")],
+    ),
+    (
+        "one back quote does not close a row of two back quotes",
+        "case.md",
+        "The text ``panicking` is code.\n",
+        [(1, "row of 2 back quotes")],
+    ),
+    (
+        "a mark in a title or in a row of a table gives no report and hides no text",
+        "case.md",
+        "# One ` title\nThe code is working here.\n| one ` cell |\nThe code is working here.\n",
+        [(2, "-ing form"), (4, "-ing form")],
+    ),
+    (
+        "a blank line does not end a fence",
+        "case.md",
+        "```\nlet x = 1;\n\nlet working = 2;\n```\n",
+        [],
+    ),
+    # The script reads the text between two fences, and no text after the row
+    # that stays open.
+    (
+        "the end of a Markdown file reports an open fence",
+        "case.md",
+        "```\nlet x = 1;\n```\nThe code is working here.\n```\nlet working = 2;\n",
+        [(4, "-ing form"), (5, "opens a fence")],
+    ),
+    (
+        "the end of a block of comments reports an open fence and ends it",
+        "case.rs",
+        "/// ```\n/// let x = 1;\nfn f() {}\n/// The code is working here.\n",
+        [(1, "opens a fence"), (4, "-ing form")],
     ),
 ]
 
 
 def selftest():
-    """Check that each test still finds the fault that it looks for."""
+    """Check that each test still finds the fault that it looks for.
+
+    The output holds one line for each check, in the form of libtest, which is
+    the test runner of `cargo test`. The script `scripts/mutate.py` can
+    therefore read this self test as a test command.
+    """
+    import subprocess
     import tempfile
 
     failures = 0
+
+    def check(name, passed, text):
+        nonlocal failures
+        if passed:
+            print(f"test {name} ... ok")
+        else:
+            print(f"test {name} ... FAILED")
+            print(f"    {text}")
+            failures += 1
+
     with tempfile.TemporaryDirectory() as directory:
-        for name, content, expected in SELFTEST_CASES:
-            path = Path(directory) / "case.rs"
-            path.write_text(content + "\n")
-            messages = " ".join(m for _, m in find_faults(path))
-            if expected in messages:
-                print(f"ok   the check for {name} works")
-            else:
-                print(f"FAIL the check for {name} found nothing. Text: {messages}")
-                failures += 1
-        # The word "following" names a mode of a time range, and nothing else.
-        path = Path(directory) / "case.rs"
-        path.write_text("//! A following range ends before the present moment.\n")
-        if find_faults(path):
-            print("FAIL the checker read a following range as a fault")
-            failures += 1
-        else:
-            print("ok   the checker accepts a following range")
-        path.write_text("//! Read the following list of the keys.\n")
-        if find_faults(path):
-            print("ok   the checker reports the following list")
-        else:
-            print("FAIL the checker accepted the following list")
-            failures += 1
-        # The words "diverging chart" are a technical name, and the word
-        # "diverging" before another word is not.
-        path.write_text("//! A diverging chart holds a zero line.\n")
-        if find_faults(path):
-            print("FAIL the checker read a diverging chart as a fault")
-            failures += 1
-        else:
-            print("ok   the checker accepts a diverging chart")
-        path.write_text("//! The chart draws two diverging lines.\n")
-        if find_faults(path):
-            print("ok   the checker reports two diverging lines")
-        else:
-            print("FAIL the checker accepted two diverging lines")
-            failures += 1
-        # The words "box drawing characters" are a technical name, and the word
-        # "drawing" before another word is not.
-        path.write_text("//! A box drawing character holds a part of a line.\n")
-        if find_faults(path):
-            print("FAIL the checker read a box drawing character as a fault")
-            failures += 1
-        else:
-            print("ok   the checker accepts a box drawing character")
-        path.write_text("//! The test compares the chart with a drawing by hand.\n")
-        if find_faults(path):
-            print("ok   the checker reports a drawing by hand")
-        else:
-            print("FAIL the checker accepted a drawing by hand")
-            failures += 1
-        # A span between two back quotes must not raise a fault.
-        path = Path(directory) / "case.rs"
-        path.write_text("//! The name `working_thing` is code, and not prose.\n")
-        if find_faults(path):
-            print("FAIL the checker read a span between two back quotes")
-            failures += 1
-        else:
-            print("ok   the checker ignores a span between two back quotes")
-        # Such a span can also cross a line break.
-        path.write_text("//! The text `Returns the value,\n//! panicking here` is code.\n")
-        if find_faults(path):
-            print("FAIL the checker read a span that crosses a line break")
-            failures += 1
-        else:
-            print("ok   the checker ignores a span that crosses a line break")
-    return 1 if failures else 0
+        for name, file_name, content, expected in SELFTEST_CASES:
+            path = Path(directory) / file_name
+            path.write_text(content)
+            found = sorted(find_faults(path))
+            check(
+                name,
+                len(found) == len(expected)
+                and all(
+                    number == line and words in message
+                    for (number, message), (line, words) in zip(found, expected)
+                ),
+                f"The script reported {found}. The case expects {expected}.",
+            )
+        # The workflow reads the exit code, so two checks run the program.
+        for name, content, code in (
+            ("the script returns 1 for a back quote that stays open", "One ` back quote.\n", 1),
+            ("the script returns 0 for a file with no fault", "One line of text.\n", 0),
+        ):
+            path = Path(directory) / "case.md"
+            path.write_text(content)
+            run = subprocess.run(
+                [sys.executable, __file__, str(path)], capture_output=True, text=True
+            )
+            named = f"{path}:1: " in run.stdout
+            check(
+                name,
+                run.returncode == code and named == bool(code),
+                f"The script returned {run.returncode}. Text: {run.stdout}{run.stderr}",
+            )
+    if failures:
+        print(f"test result: FAILED. {failures} failed. Each line FAILED above names a check.")
+        return 1
+    print("test result: ok. Each check of the script works.")
+    return 0
 
 
 def main():
