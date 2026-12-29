@@ -1,0 +1,71 @@
+# The mutants of ADR 0227 in docs/contributor/adr. Each mutant takes one rule out
+# of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0227-close-runs.toml
+#
+# The command runs the tests of the crate that holds the rules.
+command = "cargo nextest run -p thunderbox-widgets"
+
+# The time series panel.
+
+[[mutant]]
+rule = "two runs in neighbour columns of dots join"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "(column(next.start) - column(last.end - 1)).abs() <= 1.0"
+replace = "(column(next.start) - column(last.end - 1)).abs() < 1.0"
+
+[[mutant]]
+rule = "two runs with one empty column between them stay apart"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "(column(next.start) - column(last.end - 1)).abs() <= 1.0"
+replace = "(column(next.start) - column(last.end - 1)).abs() <= 2.0"
+
+[[mutant]]
+rule = "a joined run holds the points of both runs"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "            last.end = next.end;\n"
+replace = ""
+
+[[mutant]]
+rule = "a chart on the grid of time joins its close runs"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "            join_runs(&points, &mut runs, x_bounds, columns.dots());\n"
+replace = ""
+
+[[mutant]]
+rule = "a chart with no grid of time joins its close runs"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "                join_runs(&series.points, &mut series.runs, plot.x_bounds, dots);\n"
+replace = ""
+
+[[mutant]]
+rule = "a chart with no grid of time counts columns of dots, and not cells"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "let dots = cells * u32::from(self.grid_subcells(&plot));"
+replace = "let dots = cells;"
+
+# The small chart.
+
+[[mutant]]
+rule = "two runs of a small chart in neighbour columns of dots join"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = "column.abs_diff(last) <= 1"
+replace = "column.abs_diff(last) < 1"
+
+[[mutant]]
+rule = "two runs of a small chart with one empty column between them stay apart"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = "column.abs_diff(last) <= 1"
+replace = "column.abs_diff(last) <= 2"
+
+[[mutant]]
+rule = "a gap in time with no hole ends no run of a small chart"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = "if last.is_none() || (hole && !close) {"
+replace = "if last.is_none() || !close {"
+
+[[mutant]]
+rule = "a hole of a small chart ends one run, and not each later run"
+file = "crates/thunderbox-widgets/src/smallchart.rs"
+find = "            hole = false;\n"
+replace = ""

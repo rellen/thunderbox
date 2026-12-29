@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0227](0227-a-hole-that-leaves-no-column-empty-draws-no-gap.md) replaces the rule for a hole that leaves no column of dots empty. |
 | Recorded | 2026-11-21 |
 | Source | new |
 | Code | `crates/thunderbox-widgets/src/timeseries.rs` |

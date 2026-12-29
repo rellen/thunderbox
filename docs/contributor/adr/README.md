@@ -111,7 +111,7 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0066](0066-the-documentation-is-one-mdbook-site.md) | The documentation is one mdBook site, and the workflow `checks` publishes it | Accepted | new |
 | [0067](0067-five-other-designs-for-the-site-failed.md) | Five other designs for the documentation site failed | Rejected | new |
 | [0068](0068-the-site-shows-one-version.md) | The site shows one version | Proposed | new |
-| [0069](0069-a-chart-cuts-its-line-at-each-hole.md) | A chart cuts its line at each hole | Accepted | new |
+| [0069](0069-a-chart-cuts-its-line-at-each-hole.md) | A chart cuts its line at each hole | Accepted. [ADR 0227](0227-a-hole-that-leaves-no-column-empty-draws-no-gap.md) replaces the rule for a hole that leaves no column of dots empty. | new |
 | [0070](0070-each-panel-draws-inside-the-intersection-of-its-area-and-the-buffer.md) | Each panel draws inside the intersection of its area and the buffer | Accepted | `docs/contributor/open-findings.md` item 2.6 |
 | [0071](0071-the-program-draws-only-on-a-terminal.md) | The program draws only on a terminal | Accepted | `docs/contributor/open-findings.md` items 4.7 and 7.2 |
 | [0072](0072-the-program-reads-its-command-line-from-left-to-right.md) | The program reads its command line from left to right | Accepted | `docs/contributor/open-findings.md` item 4.6 |
@@ -268,3 +268,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0224](0224-the-sum-of-the-network-adds-the-rate-of-each-interface-that-two-reads-hold.md) | The sum of the network adds the rate of each interface that two reads hold | Accepted | A request of the owner of the project, on 2026-12-26. |
 | [0225](0225-a-query-of-sysinfo-returns-an-error-after-its-collector-panicked.md) | A query of sysinfo returns an error after its collector panicked | Accepted | A code review of the data source sysinfo. The owner of the project asked for the repair on 2026-12-26. |
 | [0226](0226-the-option-install-logger-gives-the-logger-to-the-service-manager.md) | The option --install-logger gives the logger to the service manager | Accepted | A request of the owner of the project, on 2026-12-29. |
+| [0227](0227-a-hole-that-leaves-no-column-empty-draws-no-gap.md) | A hole that leaves no column empty draws no gap | Accepted | A report of the owner of the project, on 2026-12-29. |

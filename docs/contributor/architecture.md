@@ -737,7 +737,8 @@ number and the same width ([ADR 0121](adr/0121-a-part-of-a-grid-can-draw-a-bar-a
 the wrapper of ADR 0008 for one series. The chart has no axis, no label, and no
 legend, so the plot fills the whole area, and the area can be one row high. It
 takes the points, optional limits, a colour, and a marker. A hole in the data
-draws no dot. The marker `Block` and the two line markers hold one level in a
+draws no dot, and a hole that leaves no column of dots empty draws no gap
+([ADR 0227](adr/0227-a-hole-that-leaves-no-column-empty-draws-no-gap.md)). The marker `Block` and the two line markers hold one level in a
 row. A chart of one row with one of them draws the bar characters. The marker
 `Block` draws `▄` and `█`, and the line markers draw the eight bars from `▁` to
 `█`. The stat panel draws its own small chart with the same bar code, `draw_bars`.
@@ -1088,7 +1089,9 @@ column of dots, and it draws nothing. `TimeSeriesPanel::settle` in
    the last column of the plot.
 3. `on_columns` replaces the time of each point with the number of its column.
    The axis of time of the chart then runs from column 0 to the last column,
-   so ratatui puts each point in its own column.
+   so ratatui puts each point in its own column. `join_runs` then joins two runs
+   of one series that leave no column of dots empty between them
+   ([ADR 0227](adr/0227-a-hole-that-leaves-no-column-empty-draws-no-gap.md)).
 4. The labels of the axis of time still name the two ends of the window.
 
 The small chart of a grid part and of a stat tile follows the same rule. The
@@ -1904,7 +1907,7 @@ documents of each feature that exists.
 | the program that runs alone | [tutorial](../user/tutorials/watch-this-machine.md), [reference](../user/reference/command-line.md) | 0010, 0071, 0072, 0094, 0101 |
 | the two programs `thunderbox` and `floc`, and the dashboard of each with no file | [reference](../user/reference/command-line.md#two-programs), [tutorial](../user/tutorials/watch-this-machine.md), [how-to](../user/how-to/install-thunderbox.md), [explanation](../user/explanation/how-thunderbox-works.md) | 0010, 0203, 0204 |
 | the field `refresh`, and the clock that starts a refresh of a whole count of seconds on the whole second | [reference of the dashboard file](../user/reference/dashboard-file.md#field-refresh), [explanation](../user/explanation/how-thunderbox-works.md#the-runtime-runs-the-queries) | 0094, 0114, 0136 |
-| the time series panel | [reference](../user/reference/panels/timeseries.md) | 0007, 0008, 0036, 0069, 0091, 0096 |
+| the time series panel | [reference](../user/reference/panels/timeseries.md) | 0007, 0008, 0036, 0069, 0091, 0096, 0227 |
 | the field `gradient` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [time series panel](../user/reference/panels/timeseries.md#gradient), [how-to](../user/how-to/colour-a-chart-by-its-height.md) | 0102, 0109, 0211, 0216 |
 | the field `gradient` of a panel of numbers | [reference of the dashboard file](../user/reference/dashboard-file.md#field-gradient), [numbers and units](../user/reference/numbers-and-units.md#gradient-of-a-number), [how-to](../user/how-to/colour-a-number-by-its-value.md) | 0108 |
 | the field `ranges`, which gives each column of a table panel or a top panel its own range of the gradient | [table panel](../user/reference/panels/table.md#range-of-each-column), [top panel](../user/reference/panels/top.md#range-of-the-gradient), [reference of the dashboard file](../user/reference/dashboard-file.md), [how-to](../user/how-to/colour-a-number-by-its-value.md) | 0208 |

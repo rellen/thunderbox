@@ -119,8 +119,9 @@ The program rejects a key that the kind of the part does not read.
   that started 30 seconds ago therefore fills only the last quarter of a window
   of 2 minutes. The chart then grows to the left.
 - A line joins two points that follow each other. A hole in the data draws no
-  dot, and no line crosses it. The panel draws the chart with the marker of the
-  program. The default marker is `braille`.
+  dot, and no line crosses it. A hole that leaves no column of dots empty draws
+  no gap. The panel draws the chart with the marker of the program. The default
+  marker is `braille`.
 - The marker `block` draws one bar in each cell, with the characters `▄` and `█`.
   The markers `line` and `heavy line` draw one bar in each cell, with the eight
   characters from `▁` to `█`. A hole in the data draws the light shade `░` with
