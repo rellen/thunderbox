@@ -139,7 +139,7 @@ one declaration.
 The next run starts with an empty store. The program keeps the file
 `sysinfo-HOST.bin.gz.lock`, which is empty. You can delete it too when no
 program runs. Stop a logger first, because a logger writes the file
-again.
+again. The command `floc --remove-logger` stops a logger that you installed.
 
 ## Read the status row
 

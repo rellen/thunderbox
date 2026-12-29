@@ -725,6 +725,10 @@ fn installed_code() -> Vec<(String, String)> {
     files
 }
 
+/// The options that the code gives to another program. The module `service`
+/// gives this one to `systemctl`.
+const OPTIONS_OF_OTHER_PROGRAMS: [&str; 1] = ["--user"];
+
 /// Returns each option that stands alone in a string of the code, as
 /// `"--no-store"` does.
 fn options_in_code(code: &str) -> BTreeSet<String> {
@@ -777,6 +781,13 @@ fn the_help_text_and_the_parser_name_the_same_options() {
             accepted.extend(options_in_code(&code));
         }
     }
+    for option in OPTIONS_OF_OTHER_PROGRAMS {
+        assert!(
+            accepted.remove(option),
+            "No code gives the option {option} to another program. Remove it from \
+             OPTIONS_OF_OTHER_PROGRAMS."
+        );
+    }
     let code = "the code of crates/thunderbox/src";
     assert_all_in("option", &named, &place, &accepted, code);
     assert_all_in("option", &accepted, code, &named, &place);
@@ -784,8 +795,8 @@ fn the_help_text_and_the_parser_name_the_same_options() {
 
 /// Returns the variables that the program asks for, when each one is not set.
 ///
-/// The functions `store_file::place`, `logger::service_file`, and
-/// `captures_mouse` read a variable through a function, so the test records
+/// The functions `store_file::place`, `logger::service_file`,
+/// `service::Account::place`, and `captures_mouse` read a variable through a function, so the test records
 /// each name. The logger reads its variables through `store_file::place`.
 fn variables_that_the_functions_read() -> BTreeSet<String> {
     let asked = RefCell::new(BTreeSet::new());
@@ -810,6 +821,14 @@ fn variables_that_the_functions_read() -> BTreeSet<String> {
             Path::new("/bin/floc"),
             Path::new("/"),
         );
+        // The place of the service file. The call changes nothing.
+        let _ = service::Account {
+            system,
+            user: 1,
+            variable: &with_home,
+            name: "floc",
+        }
+        .place();
     }
     captures_mouse(false, record);
     asked.into_inner()

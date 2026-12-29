@@ -2,9 +2,11 @@
 //!
 //! thunderbox and floc read a machine. They send no signal to another process,
 //! they do not end it, and they do not change its priority. They start no
-//! program, except `id` in the function `lookup_user` of the data source
-//! sysinfo. Section 4.5 of `CLAUDE.md` states the rule, and ADR 0214 in
-//! `docs/contributor/adr` records the decision and the gaps of this check.
+//! program, with two exceptions. The function `lookup_user` of the data source
+//! sysinfo starts `id`. The function `start_manager` of the program starts
+//! `launchctl` or `systemctl`. Section 4.5 of `CLAUDE.md` states the rule. ADR
+//! 0214 in `docs/contributor/adr` records the decision and the gaps of this
+//! check, and ADR 0226 records the second exception.
 //!
 //! The test reads the text of each Rust file of each crate, so it also reads
 //! the code of another operating system. It splits the text into tokens. A
@@ -22,12 +24,31 @@ use std::path::Path;
 /// so it can start a program.
 const XTASK: &str = "crates/xtask/";
 
-/// The one file that can start a program, with its function and the program.
-const START_FILE: &str = "crates/thunderbox-source-sysinfo/src/process.rs";
-/// The one function of [`START_FILE`] that can start a program.
-const START_FUNCTION: &str = "lookup_user";
-/// The one program that [`START_FUNCTION`] can start.
-const START_PROGRAM: &str = "id";
+/// A function that can start a program.
+#[derive(Debug)]
+struct Permission {
+    /// The path of the file from the root of the repository.
+    file: &'static str,
+    /// The one function of the file that can start a program.
+    function: &'static str,
+    /// The programs that the function can start. The function must start each
+    /// one at exactly one place.
+    programs: &'static [&'static str],
+}
+
+/// Each function that can start a program. No two permissions name one file.
+const PERMISSIONS: [Permission; 2] = [
+    Permission {
+        file: "crates/thunderbox-source-sysinfo/src/process.rs",
+        function: "lookup_user",
+        programs: &["id"],
+    },
+    Permission {
+        file: "crates/thunderbox/src/service.rs",
+        function: "start_manager",
+        programs: &["/bin/launchctl", "systemctl"],
+    },
+];
 
 /// The line of `Cargo.toml` that names each crate of the workspace.
 const MEMBERS: &str = "members = [\"crates/*\"]";
@@ -139,7 +160,8 @@ const HARMLESS: [&str; 7] = [
 const ACT_RULE: &str =
     "No code sends a signal to another process, ends it, or changes its priority.";
 /// The rule about a start of a program, as a failure states it.
-const START_RULE: &str = "The code starts no program, except `id` in the function `lookup_user`.";
+const START_RULE: &str = "The code starts no program, except `id` in the function `lookup_user`, \
+     and `launchctl` and `systemctl` in the function `start_manager`.";
 /// The rule about code that hides from the check, as a failure states it.
 const HIDE_RULE: &str = "The check must read the real name of each function that the code calls.";
 
@@ -502,14 +524,14 @@ fn names(tokens: &[Token]) -> Result<Vec<Name>, String> {
     Ok(found)
 }
 
-/// Returns the index of the word `Command` of the one start that the project
-/// permits, for the tokens of [`START_FILE`].
-fn permitted_start(tokens: &[Token]) -> Option<usize> {
+/// Returns the index of the word `Command` of the start of `program` that
+/// `permission` permits, for the tokens of the file of that permission.
+fn permitted_start(tokens: &[Token], permission: &Permission, program: &str) -> Option<usize> {
     let function = (0..tokens.len()).find(|i| {
         tokens[*i].word() == "fn"
             && tokens
                 .get(i + 1)
-                .is_some_and(|t| t.word() == START_FUNCTION)
+                .is_some_and(|t| t.word() == permission.function)
     })?;
     let open = (function..tokens.len()).find(|i| tokens[*i].is('{'))?;
     (open..closing(tokens, open)).find(|i| {
@@ -519,7 +541,7 @@ fn permitted_start(tokens: &[Token]) -> Option<usize> {
             && tokens.get(i + 3).is_some_and(|t| t.is('('))
             && tokens
                 .get(i + 4)
-                .is_some_and(|t| t.part == Part::Text(START_PROGRAM.to_string()))
+                .is_some_and(|t| t.part == Part::Text(program.to_string()))
             && tokens.get(i + 5).is_some_and(|t| t.is(')'))
     })
 }
@@ -572,12 +594,18 @@ fn breaches(file: &str, text: &str) -> Result<Vec<String>, String> {
     let tokens = without_tests(&tokens(text).map_err(cannot)?, &test);
     let mut found: Vec<(usize, String, &str)> = Vec::new();
     let starts_count = !file.starts_with(XTASK);
-    let permitted = (file == START_FILE)
-        .then(|| permitted_start(&tokens))
-        .flatten();
-    if file == START_FILE && permitted.is_none() {
-        let what = format!("The function `{START_FUNCTION}` starts no `{START_PROGRAM}`");
-        found.push((1, what, "Remove the permission from the check."));
+    let permission = PERMISSIONS.iter().find(|one| one.file == file);
+    let mut permitted = Vec::new();
+    if let Some(permission) = permission {
+        for program in permission.programs {
+            if let Some(at) = permitted_start(&tokens, permission, program) {
+                permitted.push(at);
+            } else {
+                let function = permission.function;
+                let what = format!("The function `{function}` starts no `{program}`");
+                found.push((1, what, "Remove the permission from the check."));
+            }
+        }
     }
     let names = names(&tokens).map_err(cannot)?;
     let mut permitted_use = None;
@@ -585,11 +613,12 @@ fn breaches(file: &str, text: &str) -> Result<Vec<String>, String> {
         let covers = |at: usize| {
             name.place == Place::Code && (name.at..name.at + 2 * name.words.len()).contains(&at)
         };
-        if !starts_count || permitted.is_some_and(covers) {
+        if !starts_count || permitted.iter().any(|at| covers(*at)) {
             continue;
         }
         let words = name.words.join("::");
-        if permitted.is_some() && name.place == Place::Import && words == "std::process::Command" {
+        if !permitted.is_empty() && name.place == Place::Import && words == "std::process::Command"
+        {
             permitted_use = Some(name.at);
         } else if reaches_a_start(name) {
             found.push((name.line, format!("The code names `{words}`"), START_RULE));
@@ -606,7 +635,7 @@ fn breaches(file: &str, text: &str) -> Result<Vec<String>, String> {
         } else if word == "Command" && permitted_use.is_some_and(|at| at != i) {
             // The file imports the type, so each other use of the word is a
             // start.
-            if permitted != Some(i) {
+            if !permitted.contains(&i) {
                 found.push((token.line, names_it, START_RULE));
             }
         } else if word == "include" && next_is('!') {
@@ -732,7 +761,8 @@ fn faults(root: &Path) -> Result<Vec<String>, String> {
              of the directory `crates` alone."
         ));
     }
-    for file in ROOTS.iter().map(|(root, _)| *root).chain([START_FILE]) {
+    let permitted = PERMISSIONS.iter().map(|one| one.file);
+    for file in ROOTS.iter().map(|(root, _)| *root).chain(permitted) {
         if !files.iter().any(|(path, _)| path == file) {
             found.push(format!(
                 "{file}: The check must read this file, and it did not find it."
@@ -761,9 +791,18 @@ mod tests {
     const PROGRAM: &str = "crates/thunderbox/src/lib.rs";
     /// A file that only macOS compiles.
     const MACOS: &str = "crates/thunderbox-source-sysinfo/src/macos_procs.rs";
-    /// The one permitted start, in the form of the real function.
+    /// The file of the function `lookup_user`.
+    const START_FILE: &str = PERMISSIONS[0].file;
+    /// The file of the function `start_manager`.
+    const MANAGER_FILE: &str = PERMISSIONS[1].file;
+    /// The permitted start of `id`, in the form of the real function.
     const LOOKUP: &str = "use std::process::{Command, Stdio};\nfn lookup_user(uid: u32) {\n    \
                           Command::new(\"id\").stdin(Stdio::null()).output();\n}\n";
+    /// The permitted starts of the service managers, in the form of the real
+    /// function.
+    const MANAGER: &str = "use std::process::{Command, Stdio};\nfn start_manager(tool: Tool) {\n    \
+                           match tool {\n        A => Command::new(\"/bin/launchctl\"),\n        \
+                           B => Command::new(\"systemctl\"),\n    };\n}\n";
 
     /// Returns the numbers of the lines that the check reports for `text`.
     fn lines(file: &str, text: &str) -> Vec<usize> {
@@ -827,7 +866,8 @@ mod tests {
             ),
             Ok(vec![format!(
                 "{PROGRAM}:3: The code names `std::process::Command::new`. The code starts no \
-                 program, except `id` in the function `lookup_user`."
+                 program, except `id` in the function `lookup_user`, and `launchctl` and \
+                 `systemctl` in the function `start_manager`."
             )])
         );
     }
@@ -968,8 +1008,56 @@ mod tests {
     }
 
     #[test]
+    fn the_file_of_start_manager_starts_launchctl_and_systemctl_one_time_each() {
+        accepts(MANAGER_FILE, MANAGER);
+        for (more, line) in [
+            ("fn other() { Command::new(\"systemctl\"); }", 8),
+            ("fn other() { Command::new(\"/bin/launchctl\"); }", 8),
+            ("fn lookup_user() { Command::new(\"id\"); }", 8),
+            (
+                "fn other() { std::process::Command::new(\"systemctl\"); }",
+                8,
+            ),
+            ("type Quiet = Command;", 8),
+        ] {
+            assert_eq!(
+                lines(MANAGER_FILE, &format!("{MANAGER}{more}\n")),
+                [line],
+                "The check must report the start {more:?}."
+            );
+        }
+        // A third program and a second start in the permitted function.
+        for program in ["true", "systemctl", "id"] {
+            let third = MANAGER.replace(
+                "    };",
+                &format!("        C => Command::new(\"{program}\"),\n    }};"),
+            );
+            assert_eq!(lines(MANAGER_FILE, &third), [6], "The program {program}.");
+        }
+    }
+
+    #[test]
+    fn start_manager_gets_a_permission_for_its_file_its_name_and_its_programs_alone() {
+        for (real, other, reports) in [
+            ("\"/bin/launchctl\"", "\"launchctl\"", vec![1, 4]),
+            ("\"systemctl\"", "\"/tmp/systemctl\"", vec![1, 5]),
+            ("\"systemctl\"", "name", vec![1, 5]),
+        ] {
+            let text = MANAGER.replace(real, other);
+            assert_eq!(lines(MANAGER_FILE, &text), reports, "The program {other}.");
+        }
+        let function = MANAGER.replace("start_manager", "other");
+        assert_eq!(lines(MANAGER_FILE, &function), [1, 1, 4, 5]);
+        assert_eq!(lines(PROGRAM, MANAGER), [1, 4, 5]);
+        // No file gets the permission of the other file.
+        assert_eq!(lines(START_FILE, MANAGER), [1, 1, 4, 5]);
+        assert_eq!(lines(MANAGER_FILE, LOOKUP), [1, 1, 3]);
+    }
+
+    #[test]
     fn a_permission_that_no_code_uses_gives_a_report() {
         assert_eq!(lines(START_FILE, "fn lookup_user() {}\n"), [1]);
+        assert_eq!(lines(MANAGER_FILE, "fn start_manager() {}\n"), [1]);
     }
 
     #[test]
@@ -1086,6 +1174,7 @@ mod tests {
                 repository.write(file, attribute.unwrap_or_default());
             }
             repository.write(START_FILE, LOOKUP);
+            repository.write(MANAGER_FILE, MANAGER);
             repository
         }
 
@@ -1141,7 +1230,11 @@ mod tests {
 
     #[test]
     fn a_file_that_the_check_must_read_and_does_not_find_is_a_fault() {
-        for file in ROOTS.iter().map(|(root, _)| *root).chain([START_FILE]) {
+        for file in ROOTS
+            .iter()
+            .map(|(root, _)| *root)
+            .chain([START_FILE, MANAGER_FILE])
+        {
             let repository = Repository::new("absent");
             std::fs::remove_file(repository.0.join(file)).expect("The test must remove a file.");
             repository.gives(&[&format!("{file}: The check must read this file")]);

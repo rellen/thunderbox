@@ -1,0 +1,280 @@
+# The mutants of ADR 0226 in docs/contributor/adr. Each mutant takes one rule
+# of the record out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0226-install-logger.toml
+#
+# The command runs the unit tests of the program and the tests of the crate
+# xtask. It runs no test that starts the real program. No mutant can therefore
+# reach launchd or systemd, and in a unit test the function `start_manager`
+# starts nothing. Write no mutant that takes that last rule out of the code.
+command = "cargo nextest run -p thunderbox -p xtask --lib --bin xtask"
+
+[[mutant]]
+rule = "start_manager starts no third program"
+file = "crates/thunderbox/src/service.rs"
+find = "        Tool::Systemctl => Command::new(\"systemctl\"),"
+replace = "        Tool::Systemctl if arguments.is_empty() => Command::new(\"true\"),\n        Tool::Systemctl => Command::new(\"systemctl\"),"
+
+[[mutant]]
+rule = "start_manager starts no other program"
+file = "crates/thunderbox/src/service.rs"
+find = "Command::new(\"systemctl\")"
+replace = "Command::new(\"true\")"
+
+[[mutant]]
+rule = "no other function of the module starts a program"
+file = "crates/thunderbox/src/service.rs"
+find = "    fn pause(&mut self, time: Duration) {\n        std::thread::sleep(time);"
+replace = "    fn pause(&mut self, time: Duration) {\n        let _ = Command::new(\"systemctl\");\n        std::thread::sleep(time);"
+
+[[mutant]]
+rule = "start_manager names the whole path of launchctl"
+file = "crates/thunderbox/src/service.rs"
+find = "Command::new(\"/bin/launchctl\")"
+replace = "Command::new(\"launchctl\")"
+
+[[mutant]]
+rule = "another function gets no permission for id"
+file = "crates/thunderbox/src/service.rs"
+find = "fn no_systemd(cause: &str) -> String {\n"
+replace = "fn no_systemd(cause: &str) -> String {\n    let _ = std::process::Command::new(\"id\");\n"
+
+[[mutant]]
+rule = "the permission of start_manager names one file"
+file = "crates/xtask/src/processes.rs"
+find = "PERMISSIONS.iter().find(|one| one.file == file)"
+replace = "PERMISSIONS.iter().find(|one| text.contains(one.function))"
+
+[[mutant]]
+rule = "the user root gets an error"
+file = "crates/thunderbox/src/service.rs"
+find = "if self.user == 0 {"
+replace = "if false {"
+
+[[mutant]]
+rule = "a system with no known service manager gets an error"
+file = "crates/thunderbox/src/service.rs"
+find = "        if self.system == System::Other {\n            return Err(NO_MANAGER.to_string());\n        }\n"
+replace = ""
+
+[[mutant]]
+rule = "a folder of a variable is an absolute path"
+file = "crates/thunderbox/src/service.rs"
+find = "                .filter(|path| path.is_absolute())\n"
+replace = ""
+
+[[mutant]]
+rule = "the place on Linux follows XDG_CONFIG_HOME"
+file = "crates/thunderbox/src/service.rs"
+find = "folder(\"XDG_CONFIG_HOME\")"
+replace = "folder(\"XDG_CONFIG\")"
+
+[[mutant]]
+rule = "a symbolic link belongs to another writer"
+file = "crates/thunderbox/src/service.rs"
+find = "Ok(data) if !data.is_file() => return Ok(Found::Foreign),"
+replace = "Ok(data) if data.is_dir() => return Ok(Found::Foreign),"
+
+[[mutant]]
+rule = "a file with no comment of the program belongs to another writer"
+file = "crates/thunderbox/src/service.rs"
+find = ".contains(mark)"
+replace = ".contains(\"\")"
+
+[[mutant]]
+rule = "the install changes no file of another writer"
+file = "crates/thunderbox/src/service.rs"
+find = "    if account.look(&file)? == Found::Foreign {\n        return Err(foreign(&file));\n    }\n"
+replace = ""
+
+[[mutant]]
+rule = "the remove changes no file of another writer"
+file = "crates/thunderbox/src/service.rs"
+find = "    if found == Found::Foreign {\n        return Err(foreign(&file));\n    }\n"
+replace = ""
+
+[[mutant]]
+rule = "the remove stops no unit of another writer"
+file = "crates/thunderbox/src/service.rs"
+find = "if runs && !own && source.is_file() {"
+replace = "if false {"
+
+[[mutant]]
+rule = "a unit whose file left still stops"
+file = "crates/thunderbox/src/service.rs"
+find = "if runs && !own && source.is_file() {"
+replace = "if runs && !own {"
+
+[[mutant]]
+rule = "a program of Nix gives an error"
+file = "crates/thunderbox/src/service.rs"
+find = "if real.starts_with(NIX_STORE) {"
+replace = "if false {"
+
+[[mutant]]
+rule = "a program in a cache gives a warning"
+file = "crates/thunderbox/src/service.rs"
+find = "folder.join(CACHE_MARK).is_file()"
+replace = "folder.join(CACHE_MARK).is_dir()"
+
+[[mutant]]
+rule = "the install asks launchd for the graphic session first"
+file = "crates/thunderbox/src/service.rs"
+find = "        must(manager, Tool::Launchctl, &arguments).map_err(|cause| {"
+replace = "        call(manager, Tool::Launchctl, &arguments).map_err(|cause| {"
+
+[[mutant]]
+rule = "the install asks systemd before the write"
+file = "crates/thunderbox/src/service.rs"
+find = "        systemctl(manager, &[\"show\", \"--property=Version\"]).map_err(|cause| no_systemd(&cause))?;\n"
+replace = ""
+
+[[mutant]]
+rule = "the old logger stops before the new one starts"
+file = "crates/thunderbox/src/service.rs"
+find = "                if holds {\n"
+replace = "                if false {\n"
+
+[[mutant]]
+rule = "the program waits until the logger stopped"
+file = "crates/thunderbox/src/service.rs"
+find = "        if !launchd_holds(manager, target)? {\n            return Ok(());\n        }"
+replace = "        let _ = launchd_holds(manager, target)?;\n        if manager.call(Tool::Launchctl, &[]).is_ok() {\n            return Ok(());\n        }"
+
+[[mutant]]
+rule = "the wait for the stop has a limit of 30 seconds"
+file = "crates/thunderbox/src/service.rs"
+find = "const STOP_TRIES: u32 = 300;"
+replace = "const STOP_TRIES: u32 = 200;"
+
+[[mutant]]
+rule = "the error of the stop holds the text of bootout"
+file = "crates/thunderbox/src/service.rs"
+find = "    if !answer.worked() {\n        text.push"
+replace = "    if false {\n        text.push"
+
+[[mutant]]
+rule = "launchd gets the file more than one time"
+file = "crates/thunderbox/src/service.rs"
+find = "if tries == START_TRIES =>"
+replace = "if tries >= 1 =>"
+
+[[mutant]]
+rule = "a command that returns another code than 0 is a fault"
+file = "crates/thunderbox/src/service.rs"
+find = "    if answer.worked() {\n        Ok(answer)"
+replace = "    if true {\n        Ok(answer)"
+
+[[mutant]]
+rule = "systemd reads its files again before the start"
+file = "crates/thunderbox/src/service.rs"
+find = "            &[\"daemon-reload\"][..],\n            &[\"enable\", UNIT],"
+replace = "            &[\"enable\", UNIT][..],"
+
+[[mutant]]
+rule = "the logger starts at each login on Linux"
+file = "crates/thunderbox/src/service.rs"
+find = "            &[\"enable\", UNIT],\n            &[\"restart\""
+replace = "            &[\"restart\""
+
+[[mutant]]
+rule = "a second install on Linux starts the new file"
+file = "crates/thunderbox/src/service.rs"
+find = "            &[\"restart\", UNIT],"
+replace = "            &[\"start\", UNIT],"
+
+[[mutant]]
+rule = "a write leaves no temporary file"
+file = "crates/thunderbox/src/service.rs"
+find = "std::fs::rename(&temporary, file)"
+replace = "std::fs::copy(&temporary, file).map(|_| ())"
+
+[[mutant]]
+rule = "only the owner can write the service file"
+file = "crates/thunderbox/src/service.rs"
+find = ".mode(0o644)"
+replace = ".mode(0o744)"
+
+[[mutant]]
+rule = "a fault after the write names the file that stays"
+file = "crates/thunderbox/src/service.rs"
+find = "The new service file {} stays on the disk, \\\n             and"
+replace = "The new service file {} left, \\\n             and"
+
+[[mutant]]
+rule = "the remove stops a logger on macOS"
+file = "crates/thunderbox/src/service.rs"
+find = "    if runs && mac {\n"
+replace = "    if false {\n"
+
+[[mutant]]
+rule = "the remove stops a logger on Linux"
+file = "crates/thunderbox/src/service.rs"
+find = "systemctl(manager, &[\"stop\", UNIT]).map_err(stays)?;"
+replace = ""
+
+[[mutant]]
+rule = "the remove turns the unit off"
+file = "crates/thunderbox/src/service.rs"
+find = "            systemctl(manager, &[\"disable\", UNIT]).map_err(stays)?;\n"
+replace = ""
+
+[[mutant]]
+rule = "the remove deletes the file"
+file = "crates/thunderbox/src/service.rs"
+find = "std::fs::remove_file(&file).map_err"
+replace = "std::fs::metadata(&file).map(|_| ()).map_err"
+
+[[mutant]]
+rule = "systemd reads its files again after the remove"
+file = "crates/thunderbox/src/service.rs"
+find = "            systemctl(manager, &[\"daemon-reload\"]).map_err(|cause| {"
+replace = "            Ok(()).map_err(|cause: String| {"
+
+[[mutant]]
+rule = "a unit that waits for its next start still runs"
+file = "crates/thunderbox/src/service.rs"
+find = "!matches!(value(\"ActiveState\"), \"inactive\" | \"failed\" | \"\")"
+replace = "value(\"ActiveState\") == \"active\""
+
+[[mutant]]
+rule = "the remove refuses --no-store"
+file = "crates/thunderbox/src/service.rs"
+find = "    if args.no_store {\n        return Err(REMOVE_NO_STORE.to_string());\n    }\n"
+replace = ""
+
+[[mutant]]
+rule = "the program knows the property list of --service-file"
+file = "crates/thunderbox/src/logger.rs"
+find = "         {LAUNCHD_MARK}\\n"
+replace = "         A property list.\\n"
+
+[[mutant]]
+rule = "the program knows the unit file of --service-file"
+file = "crates/thunderbox/src/logger.rs"
+find = "\"# {SYSTEMD_MARK}\\n"
+replace = "\"# A unit file.\\n"
+
+[[mutant]]
+rule = "the option --install-logger is an option of the logger"
+file = "crates/thunderbox/src/lib.rs"
+find = "    INSTALL_LOGGER_OPTION,\n    REMOVE_LOGGER_OPTION,\n];"
+replace = "    REMOVE_LOGGER_OPTION,\n    REMOVE_LOGGER_OPTION,\n];"
+
+[[mutant]]
+rule = "the option --remove-logger gives its own command"
+file = "crates/thunderbox/src/lib.rs"
+find = "REMOVE_LOGGER_OPTION => Command::RemoveLogger(store),"
+replace = "REMOVE_LOGGER_OPTION => Command::ServiceFile(store),"
+
+[[mutant]]
+rule = "HELP names the option --install-logger"
+file = "crates/thunderbox/src/lib.rs"
+find = "    --install-logger     Start"
+replace = "    --install-loggers    Start"
+
+[[mutant]]
+rule = "HELP names the variable XDG_CONFIG_HOME"
+file = "crates/thunderbox/src/lib.rs"
+find = "    on macOS. On Linux, it is in systemd/user in $XDG_CONFIG_HOME, or in\n    ~/.config/systemd/user when XDG_CONFIG_HOME is not set. Run"
+replace = "    on macOS. On Linux, it is in ~/.config/systemd/user. Run"

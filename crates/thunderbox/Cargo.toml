@@ -40,11 +40,11 @@ ratatui = { workspace = true }
 tokio = { workspace = true }
 
 # A system that is not Unix has no stop signal, so only Unix takes this library.
+# The option `--install-logger` needs the number of the user, and `rustix` gives
+# it with no `unsafe` code. The tests also use that crate.
 [target.'cfg(unix)'.dependencies]
-signal-hook = { workspace = true }
-
-[dev-dependencies]
 rustix = { workspace = true }
+signal-hook = { workspace = true }
 
 [lints]
 workspace = true

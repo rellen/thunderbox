@@ -9,14 +9,80 @@ A logger fills that time. A logger is the program floc with the option
 this machine in the store file, which floc reads at its start. After a day with
 a logger and no floc, floc shows the whole day.
 
-No logger runs in the background until you do the steps of this guide. The
-program installs no file, and it starts no service. A service manager is the
-part of a system that starts a program at each login. The option
-`--service-file` writes the file that a service manager needs, and you give
-that file to the service manager.
+Run one command to start a logger now and at each login:
 
-The program `thunderbox` takes the same two options, and it logs the same
-store file.
+```
+floc --install-logger
+```
+
+No logger runs in the background until you run that command. The program
+`thunderbox` takes the same options, and it logs the same store file.
+
+A program from Nix needs another way. Read the section
+[Start the logger with home-manager of Nix](#start-the-logger-with-home-manager-of-nix).
+
+## Install the logger
+
+1. Put floc at a place where it stays. A program in the folder `target` of Cargo
+   leaves with `cargo clean`.
+   [Install thunderbox](install-thunderbox.md) gives the ways.
+2. Run the command as your own user, with no `sudo`:
+
+   ```
+   floc --install-logger
+   ```
+
+On a Mac, the program writes these lines:
+
+```
+The logger started, and it starts again at each login. It waits while a dashboard runs.
+Service file:        /Users/alex/Library/LaunchAgents/io.github.rellen.thunderbox.logger.plist
+Read the state:      launchctl print gui/501/io.github.rellen.thunderbox.logger
+Read its lines:      cat ~/Library/Logs/thunderbox-logger.log
+Remove the logger:   floc --remove-logger
+```
+
+The program writes a service file, and it gives that file to the service
+manager. A service manager is the part of a system that starts a program at each
+login. It is launchd on macOS, and systemd on most Linux systems.
+
+Run the command again after you update floc, move floc, or move the store file.
+The old logger then stops, and the new one starts.
+
+On Linux, systemd stops each program of an account after the last logout of that
+account. This command keeps the programs of your account after a logout, and
+it starts them when the machine starts:
+
+```
+loginctl enable-linger
+```
+
+## Remove the logger
+
+Run this command:
+
+```
+floc --remove-logger
+```
+
+The logger writes the store file, and it stops. The program then deletes the
+service file. The samples stay, and floc still shows them.
+
+## Correct a fault of the install
+
+The program writes the reason of each fault, and it returns 1.
+[The command line](../reference/command-line.md#install-and-remove) lists the
+messages. These faults are the common ones:
+
+- **The program did not write the file.** Another tool, such as home-manager,
+  owns the service file. Remove the logger with that tool.
+- **launchd holds no graphic session.** Log in at the screen of the Mac. A
+  session of SSH alone is not enough.
+- **The program cannot reach the systemd of the account.** Your system holds no
+  systemd, or your session has no systemd of its own. Run `floc --log` with
+  another service manager.
+- **A command returned an error.** The message holds the text of the command.
+  Correct the cause, and run `floc --install-logger` again.
 
 ## Try the logger in a terminal
 
@@ -44,9 +110,13 @@ store file.
    writes the first line one more time.
 5. Stop the logger with `Ctrl+C`.
 
-## Start the logger at each login on macOS
+## Install the logger by hand on macOS
 
-launchd is the service manager of macOS. It reads one file for each program,
+The option `--install-logger` does the steps of this section. Do them by hand
+when you want to read or change the service file first. The option
+`--service-file` writes that file to the standard output, and it starts nothing.
+
+launchd reads one file for each program,
 and the name of that file ends in `.plist`.
 
 1. Write the file:
@@ -84,13 +154,13 @@ Do one of these to control the logger:
   ```
 
 - **Start it again.** Run the command of step 2 again.
-- **Remove the logger.** Stop it with the command above. Then delete the
-  file of step 1.
+- **Remove the logger.** Run `floc --remove-logger`. You can also stop the
+  logger with the command above, and then delete the file of step 1.
 
-## Start the logger at each login on Linux
+## Install the logger by hand on Linux
 
-systemd is the service manager of most Linux systems. It reads one unit file
-for each program. The steps below install the logger for your account, and
+The option `--install-logger` does the steps of this section too. systemd reads
+one unit file for each program. The steps below install the logger for your account, and
 they need no rights of an administrator.
 
 1. Write the unit file:
@@ -123,23 +193,16 @@ Do one of these to control the logger:
 - **Start it again.** Run `systemctl --user start thunderbox-logger.service`.
 - **Turn the logger off.** Run
   `systemctl --user disable --now thunderbox-logger.service`.
-- **Remove the logger.** Turn it off. Delete the file of step 1. Then run
-  the command of step 2 again.
-
-systemd stops each program of an account after the last logout of that
-account. This command keeps the programs of your account after a logout, and
-it starts them when the machine starts:
-
-```
-loginctl enable-linger
-```
+- **Remove the logger.** Run `floc --remove-logger`. You can also turn the
+  logger off, delete the file of step 1, and run the command of step 2 again.
 
 ## Start the logger with home-manager of Nix
 
 home-manager is a tool that builds the configuration of an account from Nix
-files. A package of Nix changes its path with each new release. Do not use the
-option `--service-file` for a program from Nix, because the file would name
-the path of one release. Declare the service in the configuration, and Nix
+files. A package of Nix changes its path with each new release, and a service
+file would name the path of one release. The option `--install-logger` therefore
+returns an error for a program from Nix. Do not use the option `--service-file`
+for such a program either. Declare the service in the configuration, and Nix
 then writes the path.
 
 In each block, `thunderbox` is the package of the flake, for example
@@ -176,20 +239,22 @@ systemd.user.services.thunderbox-logger = {
 The two blocks state the same keys as the file that `--service-file` writes.
 The project ran neither block with home-manager.
 
+Use one way for each account. The options `--install-logger` and
+`--remove-logger` do not change a service of home-manager.
+
 ## Keep the logger and floc on one store file
 
-The logger and floc must name the same store file. The file that
-`--service-file` writes therefore states the folder of the store file as an
+The logger and floc must name the same store file. The service file therefore
+states the folder of the store file as an
 absolute path. A service manager does not read the variables of your shell.
 
-- The option `--service-file` reads the options `--state-dir` and
-  `--store-file`, and the variables `THUNDERBOX_STATE_DIR`,
-  `THUNDERBOX_STORE_FILE`, and `XDG_STATE_HOME`. Run it in the shell where you
+- The options `--install-logger` and `--service-file` read the options
+  `--state-dir` and `--store-file`, and the variables `THUNDERBOX_STATE_DIR`,
+  `THUNDERBOX_STORE_FILE`, and `XDG_STATE_HOME`. Run them in the shell where you
   run floc, and with the same options.
-- Write the file again after you move the store file or the program. Then
-  stop the logger, and start it again.
+- Run `floc --install-logger` again after you move the store file or the program.
 - The option `--no-store` and the variable `THUNDERBOX_NO_STORE` return an
-  error with `--log` and with `--service-file`. A logger with no store
+  error with `--log`, `--service-file`, and `--install-logger`. A logger with no store
   file logs nothing.
 
 [Keep, move, or turn off the history](keep-move-or-turn-off-the-history.md)

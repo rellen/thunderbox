@@ -239,7 +239,7 @@ replace = "let starts_count = true;"
 [[mutant]]
 rule = "each other use of the word Command in the file of lookup_user gives a report"
 file = "crates/xtask/src/processes.rs"
-find = "if permitted != Some(i) {"
+find = "if !permitted.contains(&i) {"
 replace = "if false {"
 
 [[mutant]]
@@ -251,19 +251,19 @@ replace = "words"
 [[mutant]]
 rule = "a permission that no code uses gives a report"
 file = "crates/xtask/src/processes.rs"
-find = "if file == START_FILE && permitted.is_none() {"
-replace = "if false {"
+find = "found.push((1, what, \"Remove the permission from the check.\"));"
+replace = "let _ = what;"
 
 [[mutant]]
 rule = "the permission names one program"
 file = "crates/xtask/src/processes.rs"
-find = ".is_some_and(|t| t.part == Part::Text(START_PROGRAM.to_string()))"
+find = ".is_some_and(|t| t.part == Part::Text(program.to_string()))"
 replace = ".is_some_and(|t| matches!(t.part, Part::Text(_)))"
 
 [[mutant]]
 rule = "the permission names one function"
 file = "crates/xtask/src/processes.rs"
-find = ".is_some_and(|t| t.word() == START_FUNCTION)"
+find = ".is_some_and(|t| t.word() == permission.function)"
 replace = ".is_some()"
 
 [[mutant]]

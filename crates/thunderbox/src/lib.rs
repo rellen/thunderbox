@@ -26,6 +26,7 @@ use std::time::Duration;
 
 mod dialog;
 mod logger;
+mod service;
 mod sources;
 mod stop;
 mod store_file;
@@ -181,6 +182,8 @@ Options:
                          until a signal stops the program.
     --service-file       Write the file that tells launchd or systemd to run
                          the logger, and stop.
+    --install-logger     Start the logger now and at each login, and stop.
+    --remove-logger      Stop that logger, let it start no more, and stop.
 
     The options --store-file and --state-dir together return an error.
 
@@ -205,10 +208,17 @@ Logger:
     stops. The signal SIGTERM stops the logger, and the program then
     returns 0.
 
-    The option --service-file writes a file that starts the logger at
-    each login. That file is for launchd on macOS, and for systemd on
-    Linux. The program installs no file and starts no service. Save the
-    file. Then give it to launchd or to systemd.
+    The option --install-logger starts the logger now and at each login.
+    It writes a service file, and it gives the file to launchd on macOS,
+    or to systemd on Linux. The service file is in ~/Library/LaunchAgents
+    on macOS. On Linux, it is in systemd/user in $XDG_CONFIG_HOME, or in
+    ~/.config/systemd/user when XDG_CONFIG_HOME is not set. Run the option
+    again after you move the program or the store file. The option
+    --remove-logger stops the logger and deletes the service file. It
+    keeps the samples.
+
+    The option --service-file writes the service file to the standard
+    output alone. It installs no file and starts no service.
 
 Environment:
     THUNDERBOX_STORE_FILE    Do what --store-file does.
@@ -469,6 +479,13 @@ enum Command {
     /// Write the file that tells a service manager to run the logger, and
     /// stop. The option `--service-file` gives this command.
     ServiceFile(StoreArgs),
+    /// Write that file to its place, and start the logger. The option
+    /// `--install-logger` gives this command. ADR 0226 in
+    /// `docs/contributor/adr` records the rules.
+    InstallLogger(StoreArgs),
+    /// Stop that logger, and delete the file. The option `--remove-logger`
+    /// gives this command.
+    RemoveLogger(StoreArgs),
 }
 
 /// What a command line that shows a dashboard states.
@@ -501,8 +518,9 @@ enum ArgumentError {
     /// The command line holds an option that shows no dashboard, and it names
     /// a file of a dashboard. The text is the name of the option.
     FileWithOption(&'static str, PathBuf),
-    /// The command line holds both `--log` and `--service-file`.
-    TwoCommands,
+    /// The command line holds two options of the logger. The texts are the
+    /// names of the first two.
+    TwoCommands(&'static str, &'static str),
 }
 
 impl fmt::Display for ArgumentError {
@@ -539,11 +557,10 @@ impl fmt::Display for ArgumentError {
                  shows no dashboard.",
                 path.display()
             ),
-            Self::TwoCommands => write!(
+            Self::TwoCommands(first, second) => write!(
                 f,
-                "The command line holds both {LOG_OPTION} and {SERVICE_FILE_OPTION}. \
-                 The first option starts the logger, and the second option only writes \
-                 a file."
+                "The command line holds both {first} and {second}. Each of the two options \
+                 states what the program does, so give one of them."
             ),
         }
     }
@@ -571,6 +588,20 @@ const LOG_OPTION: &str = "--log";
 
 /// The option that writes the file for a service manager.
 const SERVICE_FILE_OPTION: &str = "--service-file";
+
+/// The option that installs the logger as a service and starts it.
+const INSTALL_LOGGER_OPTION: &str = "--install-logger";
+
+/// The option that stops the logger and removes its service.
+const REMOVE_LOGGER_OPTION: &str = "--remove-logger";
+
+/// The options that run a command of the logger in place of a dashboard.
+const LOGGER_OPTIONS: [&str; 4] = [
+    LOG_OPTION,
+    SERVICE_FILE_OPTION,
+    INSTALL_LOGGER_OPTION,
+    REMOVE_LOGGER_OPTION,
+];
 
 /// Returns the value of an option that takes a value, or `None` when the
 /// argument is not that option.
@@ -622,9 +653,10 @@ impl std::error::Error for ArgumentError {}
 ///   `--store-file=PATH`. A later option of the same name wins. An option with
 ///   no value returns an error.
 /// - `--log` runs the logger, and `--service-file` writes the file for a
-///   service manager. Each one reads the options of the store file. Both
-///   together return an error, and each one returns an error with a file
-///   name.
+///   service manager. `--install-logger` also gives that file to the service
+///   manager, and `--remove-logger` removes it. Each one reads the options of
+///   the store file. Two of them together return an error, and each one
+///   returns an error with a file name.
 /// - Any other argument that starts with a dash is an unknown option. The
 ///   function returns an error that names it.
 /// - A second file name returns an error that names that file.
@@ -640,8 +672,7 @@ fn parse_arguments(program: Program, arguments: Vec<OsString>) -> Result<Command
     let mut file: Option<PathBuf> = None;
     let mut store = StoreArgs::default();
     let mut no_mouse = false;
-    let mut logs = false;
-    let mut service_file = false;
+    let mut commands: Vec<&'static str> = Vec::new();
     let mut options_ended = false;
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
@@ -668,12 +699,10 @@ fn parse_arguments(program: Program, arguments: Vec<OsString>) -> Result<Command
                 no_mouse = true;
                 continue;
             }
-            if argument == LOG_OPTION {
-                logs = true;
-                continue;
-            }
-            if argument == SERVICE_FILE_OPTION {
-                service_file = true;
+            if let Some(option) = LOGGER_OPTIONS.into_iter().find(|own| argument == *own) {
+                if !commands.contains(&option) {
+                    commands.push(option);
+                }
                 continue;
             }
             if let Some(path) = option_value(program, STORE_FILE_OPTION, &argument, &mut arguments)?
@@ -698,21 +727,20 @@ fn parse_arguments(program: Program, arguments: Vec<OsString>) -> Result<Command
     if store.file.is_some() && store.folder.is_some() {
         return Err(ArgumentError::FileAndFolder);
     }
-    if logs && service_file {
-        return Err(ArgumentError::TwoCommands);
+    if let [first, second, ..] = commands[..] {
+        return Err(ArgumentError::TwoCommands(first, second));
     }
-    if logs || service_file {
-        // Neither command shows a dashboard or reads the mouse.
-        let option = if logs {
-            LOG_OPTION
-        } else {
-            SERVICE_FILE_OPTION
-        };
-        return match file {
-            Some(file) => Err(ArgumentError::FileWithOption(option, file)),
-            None if logs => Ok(Command::Log(store)),
-            None => Ok(Command::ServiceFile(store)),
-        };
+    if let Some(option) = commands.pop() {
+        // No command of the logger shows a dashboard or reads the mouse.
+        if let Some(file) = file {
+            return Err(ArgumentError::FileWithOption(option, file));
+        }
+        return Ok(match option {
+            INSTALL_LOGGER_OPTION => Command::InstallLogger(store),
+            REMOVE_LOGGER_OPTION => Command::RemoveLogger(store),
+            SERVICE_FILE_OPTION => Command::ServiceFile(store),
+            _ => Command::Log(store),
+        });
     }
     Ok(Command::Run(Run {
         file,
@@ -750,7 +778,9 @@ fn write_text(output: &mut impl Write, text: &str) -> Result<()> {
 /// The option `--log` runs the logger in place of a dashboard, and a
 /// stop signal then ends the process with the code 0. The option
 /// `--service-file` writes the file for a service manager. The module
-/// `logger` holds both.
+/// `logger` holds both. The options `--install-logger` and `--remove-logger`
+/// change the service manager of the account, and the module `service` holds
+/// them.
 ///
 /// # Errors
 ///
@@ -780,6 +810,33 @@ pub fn main(program: Program) -> Result<()> {
             .map_err(anyhow::Error::msg)?;
             write_text(&mut io::stdout().lock(), &text)
         }
+        Command::InstallLogger(store) => {
+            let path = std::env::current_exe().context("The program cannot read its own path.")?;
+            let real = path
+                .canonicalize()
+                .context("The program cannot read its own path.")?;
+            let folder =
+                std::env::current_dir().context("The program cannot read its current folder.")?;
+            let installed = service::Installed {
+                program: &path,
+                real: &real,
+                folder: &folder,
+            };
+            let text = service::install(
+                &this_account(program),
+                &store,
+                &machine_key(),
+                &installed,
+                &mut service::ThisMachine,
+            )
+            .map_err(anyhow::Error::msg)?;
+            write_text(&mut io::stdout().lock(), &text)
+        }
+        Command::RemoveLogger(store) => {
+            let text = service::remove(&this_account(program), &store, &mut service::ThisMachine)
+                .map_err(anyhow::Error::msg)?;
+            write_text(&mut io::stdout().lock(), &text)
+        }
         Command::Run(options) => {
             let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
@@ -798,9 +855,19 @@ pub fn main(program: Program) -> Result<()> {
     }
 }
 
-/// Reads a variable of the environment for the two commands of the logger.
+/// Returns the account that runs the program, for the module [`service`].
+fn this_account(program: Program) -> service::Account<'static> {
+    service::Account {
+        system: store_file::System::THIS,
+        user: rustix::process::geteuid().as_raw(),
+        variable: &environment,
+        name: program.name(),
+    }
+}
+
+/// Reads a variable of the environment for the commands of the logger.
 ///
-/// [`logger::run`] and [`logger::service_file`] read each variable through a
+/// The modules [`logger`] and [`service`] read each variable through a
 /// function, so a test passes the variables that it states.
 fn environment(name: &str) -> Option<OsString> {
     std::env::var_os(name)
@@ -4291,11 +4358,56 @@ mod tests {
             ),
             (
                 vec!["--log", "--service-file"],
-                Err(ArgumentError::TwoCommands),
+                Err(ArgumentError::TwoCommands("--log", "--service-file")),
             ),
             (
                 vec!["--service-file", "--log", "board.toml"],
-                Err(ArgumentError::TwoCommands),
+                Err(ArgumentError::TwoCommands("--service-file", "--log")),
+            ),
+            (
+                vec!["--install-logger", "--state-dir", "/s"],
+                Ok(Command::InstallLogger(store_of(false, None, Some("/s")))),
+            ),
+            // The command reads the option, and it then returns an error.
+            (
+                vec!["--no-store", "--install-logger"],
+                Ok(Command::InstallLogger(store_of(true, None, None))),
+            ),
+            (
+                vec!["--remove-logger", "--remove-logger"],
+                Ok(Command::RemoveLogger(StoreArgs::default())),
+            ),
+            (
+                vec!["--install-logger", "--remove-logger"],
+                Err(ArgumentError::TwoCommands(
+                    "--install-logger",
+                    "--remove-logger",
+                )),
+            ),
+            (
+                vec!["--log", "--install-logger"],
+                Err(ArgumentError::TwoCommands("--log", "--install-logger")),
+            ),
+            (
+                vec!["--remove-logger", "--service-file"],
+                Err(ArgumentError::TwoCommands(
+                    "--remove-logger",
+                    "--service-file",
+                )),
+            ),
+            (
+                vec!["--install-logger", "board.toml"],
+                Err(ArgumentError::FileWithOption(
+                    "--install-logger",
+                    "board.toml".into(),
+                )),
+            ),
+            (
+                vec!["board.toml", "--remove-logger"],
+                Err(ArgumentError::FileWithOption(
+                    "--remove-logger",
+                    "board.toml".into(),
+                )),
             ),
             (
                 vec!["--log", "--store-file", "/a.gz", "--state-dir", "/s"],

@@ -103,7 +103,8 @@ which is a repository that the configuration reads.
 ## Log this machine in the background
 
 No way of this page starts a program in the background. A logger keeps the
-samples of this machine while floc does not run, and you turn it on yourself.
+samples of this machine while floc does not run, and you turn it on yourself
+with the command `floc --install-logger`. A program from Nix needs another way.
 [Log this machine while no dashboard runs](log-this-machine-while-no-dashboard-runs.md)
 gives the steps for a program from Cargo and for a program from Nix.
 

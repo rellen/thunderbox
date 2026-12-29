@@ -773,9 +773,14 @@ code of the project obeys these rules:
    process, and it does not change the priority of another process.
 2. No key, event of the mouse, option, variable, or field of a dashboard file
    does so.
-3. The code that a person installs starts no program. The one exception is the
-   program `id`, which the function `lookup_user` of the data source sysinfo
-   starts.
+3. The code that a person installs starts no program, with two exceptions:
+   - The function `lookup_user` of the data source sysinfo starts the program
+     `id`.
+   - The function `start_manager` of `crates/thunderbox/src/service.rs` starts
+     `launchctl` or `systemctl`. Only the options `--install-logger` and
+     `--remove-logger` reach it. The service manager then starts or stops the
+     logger of this program, and no other process. ADR 0226 in
+     `docs/contributor/adr` records this exception.
 4. Each crate root that needs no `unsafe` code holds the line
    `#![forbid(unsafe_code)]`. A crate root is the first file of a library or of
    a program. A root whose tests alone need `unsafe` code holds the line
@@ -803,10 +808,15 @@ Follow these steps before the code starts another program:
 
 1. Ask the owner of the project for the decision.
 2. Write a new record, which names the program and the function that starts it.
-3. Change the permission in `processes.rs`. The constants `START_FILE`,
-   `START_FUNCTION`, and `START_PROGRAM` hold it.
-4. Change the sentence about the program `id` in
+3. Change the permission in `processes.rs`. The constant `PERMISSIONS` holds the
+   file, the function, and the programs of each exception.
+4. Change the sentences about the programs that the code starts. They are in
+   `README.md`, in `docs/user/reference/command-line.md`, and in
    `docs/user/reference/data-sources/sysinfo.md`.
+
+No test can start `launchctl` or `systemctl`. A test of the directory `tests`
+runs the real program, so it cannot name the option `--install-logger` or
+`--remove-logger`. Write no mutant that makes another option do their work.
 
 A new crate root that needs `unsafe` code takes a row in the constant `ROOTS` of
 the same file. A new module with `unsafe` code in the data source sysinfo needs

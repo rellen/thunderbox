@@ -33,7 +33,10 @@ row panel reads no query, so its title is the type alone:
 ![thunderbox with no file draws ten panels of nine types over the data source testdata. Each panel title names the type of the panel and its query. The key Tab moves the cyan border from panel to panel. The key Enter on the row panel hides the top panel and the grid panel, and the key Enter shows them again. The status row ends with the hints enter fold and z full screen. It adds the hint ,.i sort while the cyan border stands on the table panel or the top panel.](../../media/built_in.gif)
 
 No key, option, or variable of the programs sends a signal to another process,
-ends it, or changes its priority.
+ends it, or changes its priority. The options `--install-logger` and
+`--remove-logger` ask the service manager of the system to stop or start the
+logger of the program. The section [Install and remove](#install-and-remove)
+states the rules.
 [ADR 0214](../../contributor/adr/0214-a-test-fails-when-code-of-the-project-acts-on-another-process.md) records the rule.
 
 Both programs use the same folder of the store file and the same variables.
@@ -104,11 +107,14 @@ The program reads its arguments with these rules:
 | `--no-mouse` | The program does not capture the mouse. The terminal then keeps the mouse, so a drag selects text as it does for any other program. The section [Mouse](#mouse) states the rules. |
 | `--log` | The program runs a logger in place of a dashboard. A logger keeps the samples of this machine in the store file until a signal stops it. The section [Logger](#logger) states the rules. |
 | `--service-file` | The program writes a file to the standard output, and it stops. The file tells launchd on macOS, or systemd on Linux, to run the logger. The section [Service file](#service-file) states the rules. |
+| `--install-logger` | The program starts the logger now and at each login, and it stops. It writes the service file to its place, and it starts `launchctl` on macOS, or `systemctl` on Linux. The section [Install and remove](#install-and-remove) states the rules. |
+| `--remove-logger` | The program stops that logger and deletes the service file, and it stops. It keeps the samples. |
 
 The options `--store-file` and `--state-dir` together return an error. The
 section [Store file](#store-file) states the default place and the variables.
-The options `--log` and `--service-file` together return an error, and so
-does each of them with a file `FILE`. Both read the options of the store file.
+Two of the options `--log`, `--service-file`, `--install-logger`, and
+`--remove-logger` together return an error, and so does each of them with a file
+`FILE`. Each of them reads the options of the store file.
 
 The help text lists these parts:
 
@@ -116,7 +122,7 @@ The help text lists these parts:
 - the usage and the argument `FILE`;
 - the options;
 - the store file, its default folder, and the variables of the environment;
-- the logger and the service file;
+- the logger, its install, and the service file;
 - the keys, the keys of the dialog that confirms the stop, and the keys of the
   menu of the groups;
 - the mouse, and the rules of the place of the rows of a table panel or a top
@@ -130,7 +136,7 @@ The block `Usage:` also states that the argument `--` ends the options:
 
 | code | condition |
 |---|---|
-| `0` | A person stopped the program with a key. The keys `y`, `Enter`, and `q` of the dialog return this code, and so does the key `Ctrl+C`. The options `--help`, `--version`, and `--service-file` also return this code. They return it when the standard output is a closed pipe, as in `thunderbox --help \| head -1`. A logger returns this code after a stop signal. |
+| `0` | A person stopped the program with a key. The keys `y`, `Enter`, and `q` of the dialog return this code, and so does the key `Ctrl+C`. The options `--help`, `--version`, `--service-file`, `--install-logger`, and `--remove-logger` also return this code when they work. They return it when the standard output is a closed pipe, as in `thunderbox --help \| head -1`. A logger returns this code after a stop signal. |
 | `1` | The program stopped with an error. The program also returns 1 when its standard output is not a terminal. Each error of the command line returns 1 as well. The next two sections list the errors that a person meets most often. |
 | `129` | The signal `SIGHUP` stopped the program. The terminal sends this signal when it closes. |
 | `130` | The signal `SIGINT` stopped the program. The command `kill -INT` sends it. |
@@ -179,8 +185,8 @@ returns 1.
 | `Error: The command line names a second file, FILE. The program shows one dashboard only.` | The command line names two files or more. The message names the second file. |
 | `Error: The option OPTION needs a value. Run thunderbox --help to read the list of the options.` | The option `--store-file` or `--state-dir` is the last argument, or its value after `=` is empty. |
 | `Error: The command line holds both --store-file and --state-dir. The first option names the whole path of the store file, so the second option would do nothing.` | The command line holds both options. |
-| `Error: The command line holds the option OPTION and the file FILE. That option shows no dashboard.` | The command line holds `--log` or `--service-file`, and it names a file. |
-| `Error: The command line holds both --log and --service-file. The first option starts the logger, and the second option only writes a file.` | The command line holds both options. |
+| `Error: The command line holds the option OPTION and the file FILE. That option shows no dashboard.` | The command line holds an option of the logger, such as `--log`, and it names a file. |
+| `Error: The command line holds both --log and --service-file. Each of the two options states what the program does, so give one of them.` | The command line holds two options of the logger. The message names the first two. |
 | `Error: The program cannot write the text to the standard output.` | The program could not write the help text, the version, or the service file, for example because the disk is full. A closed pipe is not such a fault, and it returns 0. |
 
 The two messages that name `thunderbox --help` name `floc --help` when floc
@@ -277,7 +283,8 @@ Each of these faults stops the logger with the code 1:
 A service manager is the part of a system that starts a program at a login.
 The option `--service-file` writes the file that tells a service manager to
 run the logger. The program writes the file to the standard output. It makes
-no file and no folder, and it starts no program.
+no file and no folder, and it starts no program. The option `--install-logger`
+writes the same file to its place.
 
 | system | the file | what the file states |
 |---|---|---|
@@ -305,6 +312,60 @@ store file in the table above also apply.
 |---|---|
 | `Error: The program writes a service file for macOS and for Linux only.` | The program runs on another system. |
 | `Error: A service file cannot hold the path PATH, because the path is not text or it holds a control character.` | A path is not UTF-8 text, or it holds a character such as a new line. |
+
+### Install and remove
+
+The option `--install-logger` writes the service file to its place, and it
+tells the service manager to start the logger. The logger then runs at once and
+at each login. The option `--remove-logger` tells the service manager to stop
+the logger, and it deletes the file. It keeps the store file and the lines of
+the logger.
+
+| system | the service file | the program that the option starts |
+|---|---|---|
+| macOS | `~/Library/LaunchAgents/io.github.rellen.thunderbox.logger.plist` | `/bin/launchctl` |
+| Linux | `thunderbox-logger.service` in the folder `systemd/user` of `$XDG_CONFIG_HOME`, or of `~/.config` when that variable is not set | the `systemctl` that the variable `PATH` gives |
+
+These rules hold:
+
+- **Options.** The option `--install-logger` reads the options and the variables
+  of the store file as `--service-file` does. The option `--remove-logger`
+  accepts `--state-dir` and `--store-file`, and they change nothing. It returns
+  an error for `--no-store`, and it does not read `THUNDERBOX_NO_STORE`.
+- **A second install.** The old logger writes the store file and stops. The
+  logger then starts with the new service file. Install again after you move
+  the program or the store file.
+- **A file of another writer.** Each service file of the program holds a comment
+  that names thunderbox and floc. The program changes no symbolic link, and no
+  file that does not hold the comment. The next install writes over an edit of a
+  file that holds the comment.
+- **A dashboard that runs.** The logger starts, and it waits for the store file.
+  The install does not report a fault.
+- **A remove with no logger.** The program says that no logger is installed, and
+  it returns 0.
+
+A fault writes a message and returns 1. The two messages of the store file and
+the messages of the section [Service file](#service-file) also apply.
+
+| the start of the message | condition |
+|---|---|
+| `Error: The user root runs the program, and the logger belongs to one account.` | The user `root` runs the program, for example with `sudo`. |
+| `Error: The program finds no home folder` | The variable `HOME` holds no absolute path. |
+| `Error: The program FILE is a package of Nix, and its path names one release.` | The program is in `/nix/store`. The guide [Log this machine while no dashboard runs](../how-to/log-this-machine-while-no-dashboard-runs.md#start-the-logger-with-home-manager-of-nix) gives another way. |
+| `Error: The program did not write FILE, so it leaves that file as it is.` | A file of another writer or a symbolic link stands at the place. |
+| `Error: The option --remove-logger never touches the store file` | The command line holds `--remove-logger` and `--no-store`. |
+| `Error: launchd holds no graphic session of this account` | No person is logged in at the screen of the Mac with this account, for example in a session of SSH. |
+| `Error: The program cannot reach the systemd of this account` | The system holds no `systemctl`, or no systemd runs for the account. |
+| `Error: The program cannot write the service file FILE: CAUSE` | The system refused the write. The old file stays. |
+| `Error: The command COMMAND returned the code N. TEXT` | A command of the service manager returned an error. The message then states whether the service file stays on the disk. |
+| `Error: The logger did not stop in 30 seconds.` | launchd still holds the old logger. The service file stays on the disk. |
+
+A program below a folder that holds the file `CACHEDIR.TAG` gives a warning, and
+the install continues. The folder `target` of Cargo is such a folder. The command
+`cargo clean` deletes the program there, and the logger then does not start.
+
+[ADR 0226](../../contributor/adr/0226-the-option-install-logger-gives-the-logger-to-the-service-manager.md)
+records the decision.
 
 ## Errors before the terminal opens
 
