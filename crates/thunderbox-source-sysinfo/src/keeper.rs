@@ -128,8 +128,8 @@ struct Paths {
     temp: PathBuf,
     /// The key of this machine.
     key: String,
-    /// The open lock file. The lock lasts as long as this value.
-    _lock: LockFile,
+    /// The locks of the writer. The locks last as long as this value.
+    _lock: Held,
 }
 
 /// The open lock file, which holds the lock of the store file.
@@ -149,6 +149,284 @@ impl Drop for LockFile {
         // nothing.
         let _ = flock(&self.0, FlockOperation::Unlock);
     }
+}
+
+/// The longest time that a dashboard program waits for a logger to let the
+/// lock of the store file go.
+///
+/// A logger reads the request four times each second, and it then writes
+/// the file one time. ADR 0219 in `docs/contributor/adr` records the value
+/// and the measured time of that write.
+pub const HANDOFF_LIMIT: Duration = Duration::from_secs(5);
+
+/// The time between two tries of the lock while a dashboard program waits for
+/// a logger.
+const HANDOFF_STEP: Duration = Duration::from_millis(20);
+
+/// The locks that the writer of the store file holds.
+///
+/// Each writer holds the lock of the store file, which is the lock of the
+/// file `NAME.lock`. A logger also holds the logger lock, which is the
+/// lock of the file `NAME.logger`. That lock tells a dashboard program that
+/// the writer gives the store file to it. ADR 0219 in `docs/contributor/adr`
+/// records the three locks.
+///
+/// The drop lets the lock of the store file go first, and the logger lock
+/// after it. A dashboard program that finds the lock of the store file taken
+/// by a logger therefore finds the logger lock taken too, and it waits.
+struct Held {
+    /// The lock of the store file.
+    lock: Option<LockFile>,
+    /// The logger lock, or `None` for a dashboard program.
+    logger: Option<LockFile>,
+    /// A function that a test runs between the two steps of the drop.
+    #[cfg(test)]
+    between: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl Held {
+    /// Returns the locks of a dashboard program, which holds the lock of the
+    /// store file alone.
+    fn alone(lock: LockFile) -> Self {
+        Self {
+            lock: Some(lock),
+            logger: None,
+            #[cfg(test)]
+            between: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Held")
+            .field("lock", &self.lock)
+            .field("logger", &self.logger)
+            .finish()
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        drop(self.lock.take());
+        #[cfg(test)]
+        if let Some(between) = self.between.take() {
+            between();
+        }
+        drop(self.logger.take());
+    }
+}
+
+/// The locks of the store file that a logger holds.
+#[derive(Debug)]
+pub struct LoggerLocks(Held);
+
+/// The open file `NAME.request`, through which a logger reads whether a
+/// dashboard program asks for the store file.
+///
+/// A dashboard program holds a shared lock on that file while it waits for
+/// the lock of the store file. ADR 0219 in `docs/contributor/adr` records the
+/// rule.
+#[derive(Debug)]
+pub struct Request(File);
+
+impl Request {
+    /// Returns `true` while a dashboard program asks for the store file.
+    ///
+    /// The method tries an exclusive lock on the file, and it lets that lock
+    /// go at once. The try fails only while a dashboard program holds its
+    /// shared lock. An error of the system counts as no request.
+    pub fn asked(&self) -> bool {
+        match try_lock(&self.0, FlockOperation::NonBlockingLockExclusive) {
+            Ok(true) => {
+                // The lock was only a test, so the method lets it go at once.
+                // An unlock that fails leaves the lock until the file closes.
+                let _ = flock(&self.0, FlockOperation::Unlock);
+                false
+            }
+            Ok(false) => true,
+            Err(_) => false,
+        }
+    }
+}
+
+/// Makes the folder of the store file, and opens the lock file beside the
+/// store file whose name ends in `suffix`.
+///
+/// The function makes the folder with the mode 0700 and the file with the
+/// mode 0600, when they do not exist. No function deletes a lock file. A
+/// delete would let a second program lock a new file while the first program
+/// holds the old one.
+///
+/// # Errors
+///
+/// This function returns an error when it cannot make the folder, or when it
+/// cannot open or make the file.
+pub(crate) fn lock_file(path: &Path, suffix: &str) -> io::Result<File> {
+    if let Some(folder) = path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty())
+    {
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(folder)?;
+    }
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(beside(path, suffix))
+}
+
+/// Tries one lock on a lock file, and does not wait for it.
+///
+/// # Errors
+///
+/// This function returns an error when the system refuses the lock for a
+/// reason other than a lock of another program. It returns `Ok(false)` when
+/// a lock of another program stops this one.
+fn try_lock(file: &File, operation: FlockOperation) -> io::Result<bool> {
+    match flock(file, operation) {
+        Ok(()) => Ok(true),
+        Err(rustix::io::Errno::WOULDBLOCK) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Returns `true` while a logger holds the logger lock of the store file.
+///
+/// The function tries a shared lock on the file `NAME.logger`, and it lets
+/// that lock go at once. The try fails only while a logger holds its
+/// exclusive lock. A file that does not exist, and an error of the system,
+/// count as no logger.
+fn logger_holds(path: &Path) -> bool {
+    // The open makes no file, so a machine with no logger gets no file.
+    let Ok(file) = File::open(beside(path, ".logger")) else {
+        return false;
+    };
+    // The close of the file lets a lock that the try took go.
+    matches!(
+        try_lock(&file, FlockOperation::NonBlockingLockShared),
+        Ok(false)
+    )
+}
+
+/// Takes the lock of the store file for a dashboard program, and asks a
+/// logger for it.
+///
+/// The function takes a free lock at once with [`take_lock`], and it then
+/// touches no other file. When another program holds the lock, the function
+/// takes these steps until one of them ends it:
+///
+/// 1. It takes a shared lock on the file `NAME.request`. A logger reads
+///    that lock as a request. It then writes the store file, and it lets the
+///    lock of the store file go.
+/// 2. It reads whether a logger holds the file `NAME.logger`.
+/// 3. It tries the lock of the store file, and it returns a lock that it
+///    takes.
+/// 4. It returns `Ok(None)` when step 2 found no logger while the request
+///    stands. The other program is then a dashboard program, which keeps the
+///    lock. A logger takes the logger lock first, and it then takes no
+///    lock while a request stands. A logger therefore cannot take the lock
+///    of the store file between step 2 and step 3.
+/// 5. It returns `Ok(None)` after `limit`.
+/// 6. It waits 20 ms.
+///
+/// The function lets the request go before it returns. ADR 0219 in
+/// `docs/contributor/adr` records the rules.
+///
+/// # Errors
+///
+/// This function returns an error when it cannot make the folder or a lock
+/// file. It also returns an error when the system refuses a lock for a
+/// reason other than a lock of another program. It returns `Ok(None)` when
+/// another program keeps the lock.
+fn take_for_dashboard(path: &Path, limit: Duration) -> io::Result<Option<Held>> {
+    if let Some(lock) = take_lock(path)? {
+        return Ok(Some(Held::alone(lock)));
+    }
+    let start = std::time::Instant::now();
+    // A logger holds the request file for a moment while it reads the
+    // request, so the function tries the shared lock at each step.
+    let mut pending = Some(lock_file(path, ".request")?);
+    // The drop of this value lets the request go on each way out.
+    let mut asks: Option<LockFile> = None;
+    loop {
+        if let Some(request) = pending.take() {
+            if try_lock(&request, FlockOperation::NonBlockingLockShared)? {
+                asks = Some(LockFile(request));
+            } else {
+                pending = Some(request);
+            }
+        }
+        let gives = logger_holds(path);
+        if let Some(lock) = take_lock(path)? {
+            return Ok(Some(Held::alone(lock)));
+        }
+        if (!gives && asks.is_some()) || start.elapsed() >= limit {
+            return Ok(None);
+        }
+        std::thread::sleep(HANDOFF_STEP);
+    }
+}
+
+/// Takes the locks of the store file for a logger.
+///
+/// The function takes three steps, and a step that fails lets each lock go:
+///
+/// 1. It takes the logger lock. A second logger stops here. It therefore
+///    never touches the request file, and the first logger reads no false
+///    request.
+/// 2. It reads the request. A logger takes no lock while a dashboard
+///    program asks.
+/// 3. It takes the lock of the store file.
+///
+/// # Errors
+///
+/// This function returns an error when it cannot make the folder or a lock
+/// file. It also returns an error when the system refuses a lock for a reason
+/// other than a lock of another program. It returns `Ok(None)` while another
+/// program writes the store file, and while a dashboard program asks for it.
+pub fn take_for_logger(path: &Path) -> io::Result<Option<(LoggerLocks, Request)>> {
+    let logger = lock_file(path, ".logger")?;
+    if !try_lock(&logger, FlockOperation::NonBlockingLockExclusive)? {
+        return Ok(None);
+    }
+    let logger = LockFile(logger);
+    let request = Request(lock_file(path, ".request")?);
+    if request.asked() {
+        return Ok(None);
+    }
+    let Some(lock) = take_lock(path)? else {
+        return Ok(None);
+    };
+    let held = Held {
+        lock: Some(lock),
+        logger: Some(logger),
+        #[cfg(test)]
+        between: None,
+    };
+    Ok(Some((LoggerLocks(held), request)))
+}
+
+/// Opens the store file at `path` for the store of `shared`, as a logger
+/// does.
+///
+/// `locks` holds the locks that [`take_for_logger`] returned. The function
+/// takes the steps of [`open`] after the lock, and the thread that writes
+/// the file keeps the locks until the [`Keeper`] drops.
+pub fn open_for_logger(
+    shared: &Arc<Shared>,
+    path: &Path,
+    key: &str,
+    interval: Duration,
+    fault: WriteFault,
+    locks: LoggerLocks,
+) -> (StoreFileState, Option<Keeper>) {
+    open_with(shared, path, key, interval, fault, |_| Ok(Some(locks.0)))
 }
 
 impl Paths {
@@ -247,6 +525,9 @@ pub type WriteFault = Arc<Mutex<Option<String>>>;
 ///    time when the [`Keeper`] drops.
 ///
 /// The function returns the keeper only for [`StoreFileState::Kept`].
+///
+/// When a logger holds the lock, step 2 asks for the file, and it waits up
+/// to [`HANDOFF_LIMIT`]. [`take_for_dashboard`] states the rules.
 pub fn open(
     shared: &Arc<Shared>,
     path: &Path,
@@ -254,7 +535,21 @@ pub fn open(
     interval: Duration,
     fault: WriteFault,
 ) -> (StoreFileState, Option<Keeper>) {
-    let lock = match take_lock(path) {
+    let locks = |path: &Path| take_for_dashboard(path, HANDOFF_LIMIT);
+    open_with(shared, path, key, interval, fault, locks)
+}
+
+/// Opens the store file as [`open`] does, with the locks that `locks`
+/// returns for the path.
+fn open_with(
+    shared: &Arc<Shared>,
+    path: &Path,
+    key: &str,
+    interval: Duration,
+    fault: WriteFault,
+    locks: impl FnOnce(&Path) -> io::Result<Option<Held>>,
+) -> (StoreFileState, Option<Keeper>) {
+    let lock = match locks(path) {
         Ok(Some(lock)) => lock,
         Ok(None) => return (StoreFileState::Locked, None),
         Err(error) => return (StoreFileState::CannotWrite(error.to_string()), None),
@@ -319,22 +614,7 @@ pub fn open(
 /// reason other than a lock of another program. It returns `Ok(None)` when
 /// another program holds the lock.
 fn take_lock(path: &Path) -> io::Result<Option<LockFile>> {
-    if let Some(folder) = path
-        .parent()
-        .filter(|folder| !folder.as_os_str().is_empty())
-    {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(folder)?;
-    }
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(beside(path, ".lock"))?;
+    let lock = lock_file(path, ".lock")?;
     match flock(&lock, FlockOperation::NonBlockingLockExclusive) {
         Ok(()) => Ok(Some(LockFile(lock))),
         Err(rustix::io::Errno::WOULDBLOCK) => Ok(None),
@@ -443,6 +723,8 @@ mod tests {
     use crate::history::History;
     use std::os::unix::fs::PermissionsExt;
     use std::time::Instant;
+
+    mod locks;
 
     const KEY: &str = "test-machine";
 
