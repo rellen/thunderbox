@@ -1,0 +1,188 @@
+# The mutants of ADR 0228 in docs/contributor/adr. Each mutant takes one rule of
+# scripts/ste-lint.py out of the code. The test of each rule is the self test of
+# the script, which writes the form of libtest. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0228-lint-marks.toml
+command = "python3 scripts/ste-lint.py --selftest"
+
+[[mutant]]
+rule = "a line with no text ends a span"
+file = "scripts/ste-lint.py"
+find = 'if not stripped or LIST_ITEM.match(stripped):'
+replace = 'if LIST_ITEM.match(stripped):'
+
+[[mutant]]
+rule = "the start of an item of a list ends a span"
+file = "scripts/ste-lint.py"
+find = 'if not stripped or LIST_ITEM.match(stripped):'
+replace = 'if not stripped:'
+
+[[mutant]]
+rule = "an item with a number starts a paragraph"
+file = "scripts/ste-lint.py"
+find = 're.compile(r"([-*]|\d+\.)\s")'
+replace = 're.compile(r"([-*])\s")'
+
+[[mutant]]
+rule = "an item with a bullet starts a paragraph"
+file = "scripts/ste-lint.py"
+find = 're.compile(r"([-*]|\d+\.)\s")'
+replace = 're.compile(r"(\d+\.)\s")'
+
+[[mutant]]
+rule = "a plus sign at the start of a line starts no paragraph"
+file = "scripts/ste-lint.py"
+find = 're.compile(r"([-*]|\d+\.)\s")'
+replace = 're.compile(r"([-*+]|\d+\.)\s")'
+
+[[mutant]]
+rule = "a line of Rust code ends a span"
+file = "scripts/ste-lint.py"
+find = '''
+                end_span()
+                end_fence()
+                continue
+'''
+replace = '''
+                end_fence()
+                continue
+'''
+
+[[mutant]]
+rule = "a line of Rust code ends a fence"
+file = "scripts/ste-lint.py"
+find = '''
+                end_span()
+                end_fence()
+                continue
+'''
+replace = '''
+                end_span()
+                continue
+'''
+
+[[mutant]]
+rule = "a fence ends a span"
+file = "scripts/ste-lint.py"
+find = '''
+            end_span()
+            fence = number'''
+replace = '            fence = number'
+
+[[mutant]]
+rule = "a title ends a span"
+file = "scripts/ste-lint.py"
+find = '''
+            end_span()
+            continue
+        if not stripped'''
+replace = '''
+            if not stripped.startswith("#"):
+                end_span()
+            continue
+        if not stripped'''
+
+[[mutant]]
+rule = "a row of a table ends a span"
+file = "scripts/ste-lint.py"
+find = '''
+            end_span()
+            continue
+        if not stripped'''
+replace = '''
+            if not stripped.startswith("|"):
+                end_span()
+            continue
+        if not stripped'''
+
+[[mutant]]
+rule = "the end of the file ends a span"
+file = "scripts/ste-lint.py"
+find = '''
+    end_span()
+    end_fence()
+    return out, faults'''
+replace = '''
+    end_fence()
+    return out, faults'''
+
+[[mutant]]
+rule = "the end of the file ends a fence"
+file = "scripts/ste-lint.py"
+find = '''
+    end_span()
+    end_fence()
+    return out, faults'''
+replace = '''
+    end_span()
+    return out, faults'''
+
+[[mutant]]
+rule = "the end of a paragraph closes the span, and does not only report it"
+file = "scripts/ste-lint.py"
+find = '''
+            faults.append((span[1], open_span(span[0])))
+            span = None'''
+replace = '            faults.append((span[1], open_span(span[0])))'
+
+[[mutant]]
+rule = "the script reports a span that stays open"
+file = "scripts/ste-lint.py"
+find = '''
+            faults.append((span[1], open_span(span[0])))
+'''
+replace = ""
+
+[[mutant]]
+rule = "the script reports a fence that stays open"
+file = "scripts/ste-lint.py"
+find = '''
+            faults.append((fence, OPEN_FENCE))
+'''
+replace = ""
+
+[[mutant]]
+rule = "the end of a block of comments closes the fence, and does not only report it"
+file = "scripts/ste-lint.py"
+find = '''
+            faults.append((fence, OPEN_FENCE))
+            fence = None'''
+replace = '            faults.append((fence, OPEN_FENCE))'
+
+[[mutant]]
+rule = "the report of a span names the line of the back quote that opened it"
+file = "scripts/ste-lint.py"
+find = 'span = (len(part), number)'
+replace = 'span = (len(part), 1)'
+
+[[mutant]]
+rule = "a row of back quotes closes a span only when it holds the same count"
+file = "scripts/ste-lint.py"
+find = 'elif len(part) == span[0]:'
+replace = 'else:'
+
+[[mutant]]
+rule = "a span can cross a line break"
+file = "scripts/ste-lint.py"
+find = 'text, span = strip_spans(text, span, number)'
+replace = 'text, span = strip_spans(text, None, number)'
+
+[[mutant]]
+rule = "the script reads a Markdown file"
+file = "scripts/ste-lint.py"
+find = '''
+elif suffix == ".md":
+            text = line'''
+replace = '''
+elif suffix == ".markdown":
+            text = line'''
+
+[[mutant]]
+rule = "the script returns 1 for a fault"
+file = "scripts/ste-lint.py"
+find = '''
+A reviewer must read each one.")
+        return 1'''
+replace = '''
+A reviewer must read each one.")
+        return 0'''

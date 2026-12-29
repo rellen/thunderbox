@@ -269,3 +269,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0225](0225-a-query-of-sysinfo-returns-an-error-after-its-collector-panicked.md) | A query of sysinfo returns an error after its collector panicked | Accepted | A code review of the data source sysinfo. The owner of the project asked for the repair on 2026-12-26. |
 | [0226](0226-the-option-install-logger-gives-the-logger-to-the-service-manager.md) | The option --install-logger gives the logger to the service manager | Accepted | A request of the owner of the project, on 2026-12-29. |
 | [0227](0227-a-hole-that-leaves-no-column-empty-draws-no-gap.md) | A hole that leaves no column empty draws no gap | Accepted | A report of the owner of the project, on 2026-12-29. |
+| [0228](0228-the-lint-script-reports-a-back-quote-or-a-fence-that-no-line-closes.md) | The lint script reports a back quote or a fence that no line closes | Accepted | A request of the owner of the project, on 2026-12-29. |

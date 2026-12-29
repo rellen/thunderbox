@@ -136,39 +136,16 @@ The program holds the terminal in raw mode, so the terminal raises no signal.
 modifier at all. `README.md:494-497` names that example as the way to hold a
 whole dashboard.
 
-## 6.6 One back quote can turn the lint script off for a whole file
+## 6.6 The lint script cannot match one -ing form of the tree
 
 **defect**
 
-Section 1.6 of `CLAUDE.md` now holds the scope of the script, which is a file
-that ends in `.rs` and a file that ends in `.md`. Two lines of the script hold
-that scope. The test of the suffix at `scripts/ste-lint.py:188` sits inside
-`files_under`. The branch at `:99-107` of `prose_lines` ends in a bare
-`else: continue` at `:106-107`, and that line drops every line that is not a
-comment.
-The text that opens the script states the scope at `:14-16` and `:20`, and the
-text that opens `files_under` states it again at `:180`. The line `:114` drops a
-title line and a table row of a Markdown file. The two facts below reach no
-file.
-
-**A back quote that no second back quote closes turns the checks off.**
-`strip_spans`, at `scripts/ste-lint.py:70-85`, changes `in_span` at every back
-quote, and it drops each character while that value holds. `prose_lines`, at
-`:97-122`, carries that value from one line to the next. It resets the value at
-no point: not at a line that holds no comment, not at the end of a block of
-comments, and not at the end of a fence.
-
-The measurement: a file whose first line holds one stray back quote reports zero
-faults. The same file, without that back quote, reports three. The self test at
-`:221-235` holds a span that closes alone, so the workflow cannot see the hole.
-A run that reports nothing looks like a clean run, so no reader looks again.
-No file of the tree ends inside a span today, so this fault waits.
-
 **One fault of rule 3 stands in the tree today.**
-`crates/thunderbox-dashboard/src/runtime.rs:1187` reads
+`crates/thunderbox-dashboard/src/runtime.rs:1741` reads
 `async fn taking_an_area_leaves_the_wait_of_that_area_open()`. The word
 `taking` is an `-ing` form. Line 64 of `CLAUDE.md` covers the name of a test,
-and a run over the whole project reports zero faults.
+and a run over the whole project reports zero faults. The script reads no line
+of Rust code, and its pattern needs a word of seven letters or more.
 
 ## 7.1 Many error texts are not sentences
 

@@ -7,7 +7,7 @@
 | Source | `CLAUDE.md` section 1 |
 | Code | `CLAUDE.md` section 1, `scripts/ste-lint.py`, `.github/workflows/checks.yml` |
 | Tests | `python3 scripts/ste-lint.py --selftest` confirms that each check of the script still works. No test checks the standard. |
-| Related | [ADR 0001](0001-record-architecture-decisions.md) |
+| Related | [ADR 0001](0001-record-architecture-decisions.md), [ADR 0228](0228-the-lint-script-reports-a-back-quote-or-a-fence-that-no-line-closes.md) |
 
 ## Context
 
@@ -59,13 +59,18 @@ No tool checks Simplified Technical English. A reviewer reads the text and
 checks it.
 
 The script `scripts/ste-lint.py` finds the common faults, and it does not check
-the standard. It finds five kinds of fault:
+the standard. It finds seven kinds of fault:
 
 - a sentence that holds more than 25 words;
 - a word that ends in `ing`;
 - an em dash;
 - the abbreviation `e.g.`;
-- the abbreviation `i.e.`.
+- the abbreviation `i.e.`;
+- a back quote that no later back quote of its paragraph closes;
+- a fence that no later row of three back quotes closes.
+
+[ADR 0228](0228-the-lint-script-reports-a-back-quote-or-a-fence-that-no-line-closes.md)
+records the decision about the last two.
 
 `.github/workflows/checks.yml` runs both commands of the script, and it runs
 them before every other check. One fault in one Markdown file therefore ends
