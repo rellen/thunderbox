@@ -784,8 +784,9 @@ fn the_help_text_and_the_parser_name_the_same_options() {
 
 /// Returns the variables that the program asks for, when each one is not set.
 ///
-/// The functions `store_file::place` and `captures_mouse` read a variable
-/// through a function, so the test records each name.
+/// The functions `store_file::place`, `logger::service_file`, and
+/// `captures_mouse` read a variable through a function, so the test records
+/// each name. The logger reads its variables through `store_file::place`.
 fn variables_that_the_functions_read() -> BTreeSet<String> {
     let asked = RefCell::new(BTreeSet::new());
     let record = |name: &str| {
@@ -798,6 +799,17 @@ fn variables_that_the_functions_read() -> BTreeSet<String> {
         store_file::System::Other,
     ] {
         store_file::place(&StoreArgs::default(), record, system, "key");
+        // The file of a service manager needs a home folder, so the test
+        // gives one and records each name.
+        let with_home = |name: &str| record(name).or(Some("/home/alex".into()));
+        let _ = logger::service_file(
+            &StoreArgs::default(),
+            with_home,
+            system,
+            "key",
+            Path::new("/bin/floc"),
+            Path::new("/"),
+        );
     }
     captures_mouse(false, record);
     asked.into_inner()
@@ -863,10 +875,10 @@ fn the_help_text_and_the_code_name_the_same_variables() {
         functions += count;
     }
     assert_eq!(
-        functions, 2,
-        "The code must read a variable of another name for store_file::place and \
-         captures_mouse alone. Add each new function to variables_that_the_functions_read \
-         in crates/thunderbox/src/help_tests.rs."
+        functions, 3,
+        "The code must read a variable of another name for store_file::place, for \
+         captures_mouse, and for the function environment alone. Add each new function to \
+         variables_that_the_functions_read in crates/thunderbox/src/help_tests.rs."
     );
     let named = help_variables(HELP).expect("The section Environment must be readable.");
     let code = "the code that reads the environment";

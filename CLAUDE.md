@@ -109,6 +109,7 @@ A writer can use these abbreviations without a definition:
 | UTC | Coordinated Universal Time, the time of day at longitude 0, with no time zone |
 | UTF-8 | the encoding of Unicode text that uses one to four bytes for each character |
 | XDG | X Desktop Group, the group that wrote the rules of the folders of a user on Linux, such as the variable `XDG_STATE_HOME` |
+| XML | Extensible Markup Language, a file format that holds each value between two tags, such as the property list that launchd reads |
 
 Add a row to this table before you use a new abbreviation.
 

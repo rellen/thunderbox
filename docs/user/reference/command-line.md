@@ -102,9 +102,13 @@ The program reads its arguments with these rules:
 | `--store-file PATH` | The program keeps the samples of this machine in the file PATH. The program makes each folder of the path that does not exist. |
 | `--state-dir DIR` | The program keeps the samples of this machine in a file in the folder DIR. The name of the file holds the host name of the machine. |
 | `--no-mouse` | The program does not capture the mouse. The terminal then keeps the mouse, so a drag selects text as it does for any other program. The section [Mouse](#mouse) states the rules. |
+| `--log` | The program runs a logger in place of a dashboard. A logger keeps the samples of this machine in the store file until a signal stops it. The section [Logger](#logger) states the rules. |
+| `--service-file` | The program writes a file to the standard output, and it stops. The file tells launchd on macOS, or systemd on Linux, to run the logger. The section [Service file](#service-file) states the rules. |
 
 The options `--store-file` and `--state-dir` together return an error. The
 section [Store file](#store-file) states the default place and the variables.
+The options `--log` and `--service-file` together return an error, and so
+does each of them with a file `FILE`. Both read the options of the store file.
 
 The help text lists these parts:
 
@@ -112,6 +116,7 @@ The help text lists these parts:
 - the usage and the argument `FILE`;
 - the options;
 - the store file, its default folder, and the variables of the environment;
+- the logger and the service file;
 - the keys, the keys of the dialog that confirms the stop, and the keys of the
   menu of the groups;
 - the mouse, and the rules of the place of the rows of a table panel or a top
@@ -125,7 +130,7 @@ The block `Usage:` also states that the argument `--` ends the options:
 
 | code | condition |
 |---|---|
-| `0` | A person stopped the program with a key. The keys `y`, `Enter`, and `q` of the dialog return this code, and so does the key `Ctrl+C`. The options `--help` and `--version` also return this code. They return it when the standard output is a closed pipe, as in `thunderbox --help \| head -1`. |
+| `0` | A person stopped the program with a key. The keys `y`, `Enter`, and `q` of the dialog return this code, and so does the key `Ctrl+C`. The options `--help`, `--version`, and `--service-file` also return this code. They return it when the standard output is a closed pipe, as in `thunderbox --help \| head -1`. A logger returns this code after a stop signal. |
 | `1` | The program stopped with an error. The program also returns 1 when its standard output is not a terminal. Each error of the command line returns 1 as well. The next two sections list the errors that a person meets most often. |
 | `129` | The signal `SIGHUP` stopped the program. The terminal sends this signal when it closes. |
 | `130` | The signal `SIGINT` stopped the program. The command `kill -INT` sends it. |
@@ -153,6 +158,13 @@ the first signal did not stop the program.
 A system that is not Unix has no such signals. The program there stops with a
 key only.
 
+A logger of the option `--log` has no key, so a stop signal is its
+correct stop. It writes the store file, and it then returns 0 for each of the
+four signals. A service manager therefore reads a correct stop, and it does
+not start the logger again. A second signal of the same kind still ends the
+logger at once, with the code 128 plus the number of the signal. ADR 0219
+in `docs/contributor/adr` records the decision.
+
 ADR 0151 in `docs/contributor/adr` records the decision.
 
 ## Errors of the command line
@@ -167,7 +179,9 @@ returns 1.
 | `Error: The command line names a second file, FILE. The program shows one dashboard only.` | The command line names two files or more. The message names the second file. |
 | `Error: The option OPTION needs a value. Run thunderbox --help to read the list of the options.` | The option `--store-file` or `--state-dir` is the last argument, or its value after `=` is empty. |
 | `Error: The command line holds both --store-file and --state-dir. The first option names the whole path of the store file, so the second option would do nothing.` | The command line holds both options. |
-| `Error: The program cannot write the text to the standard output.` | The program could not write the help text or the version, for example because the disk is full. A closed pipe is not such a fault, and it returns 0. |
+| `Error: The command line holds the option OPTION and the file FILE. That option shows no dashboard.` | The command line holds `--log` or `--service-file`, and it names a file. |
+| `Error: The command line holds both --log and --service-file. The first option starts the logger, and the second option only writes a file.` | The command line holds both options. |
+| `Error: The program cannot write the text to the standard output.` | The program could not write the help text, the version, or the service file, for example because the disk is full. A closed pipe is not such a fault, and it returns 0. |
 
 The two messages that name `thunderbox --help` name `floc --help` when floc
 runs.
@@ -217,6 +231,80 @@ and the reason of the fault. The section
 [Faults of the store file](data-sources/sysinfo.md#faults-of-the-store-file)
 states each line. A path that names another file, such as `board.toml`, is one
 such fault. The program then leaves that file as it is.
+
+## Logger
+
+The option `--log` runs a logger in place of a dashboard. A logger
+keeps the samples of this machine in the store file while no dashboard runs.
+It draws nothing, it reads no dashboard file, and it needs no terminal. The
+guide
+[Log this machine while no dashboard runs](../how-to/log-this-machine-while-no-dashboard-runs.md)
+gives the steps. The page of the data source
+[sysinfo](data-sources/sysinfo.md#logger) states each rule of the logger.
+
+The logger reads the options and the variables of the section
+[Store file](#store-file). It runs until a stop signal comes, and the section
+[Stop signals](#stop-signals) states its exit code.
+
+The logger writes one line to the standard error for each change of its
+state. Each line starts with the date and the time of UTC, in the form
+`2026-12-26 03:12:45 UTC`.
+
+| the line after the time | condition |
+|---|---|
+| `The logger keeps the samples of this machine in FILE. It read N samples from that file.` | The logger took the store file. It writes this line at its start, and each time after a dashboard program let the file go. |
+| `The logger cannot read the old store file: FAULT It moved that file to FILE.bad.` | The store file holds a fault. The section [Faults of the store file](data-sources/sysinfo.md#faults-of-the-store-file) lists the faults. |
+| `Another program writes the store file. The logger waits.` | A dashboard program or a second logger holds the store file. The logger takes the file after that program stops. |
+| `A dashboard program asked for the store file. The logger wrote the file, and it waits.` | A dashboard program started. The logger takes the file again after that program stops. |
+| `A dashboard program asked for the store file. The logger cannot write the file: CAUSE` | The same, and the write returned an error. The dashboard program then reads the file of the last write that worked. |
+| `The logger cannot write the store file: CAUSE` | A write returned an error, for example because the disk is full. The logger tries again at the next write. |
+| `The logger wrote the store file again.` | A write worked after a write that returned an error. |
+| `The logger cannot take the store file FILE: CAUSE` | The logger cannot make the folder or a lock file, after a start that worked. It tries again four times each second, and it writes the line one time. |
+| `The logger got the signal N, and it stops.` | A stop signal came, and the last write worked. |
+
+Each of these faults stops the logger with the code 1:
+
+| the message | condition |
+|---|---|
+| `Error: The logger needs the store file. Remove the option --no-store and the variable THUNDERBOX_NO_STORE.` | The option `--no-store` or the variable `THUNDERBOX_NO_STORE` turns the store file off. |
+| `Error: The program finds no folder for the store file. Give the option --store-file or the option --state-dir.` | No option and no variable names a place, and the program finds no default folder. |
+| `Error: The logger cannot take the store file FILE: CAUSE` | The logger cannot make the folder or a lock file at its start. |
+| `Error: The logger cannot write the store file FILE: CAUSE` | The write at the stop returned an error. |
+| `Error: The logger took no sample during 60 seconds of its work, so it stops. A service manager starts it again.` | The part of the logger that takes the samples stopped. The logger writes the store file before it returns. The file of the option `--service-file` tells the service manager to start the logger again after this code. |
+
+### Service file
+
+A service manager is the part of a system that starts a program at a login.
+The option `--service-file` writes the file that tells a service manager to
+run the logger. The program writes the file to the standard output. It makes
+no file and no folder, and it starts no program.
+
+| system | the file | what the file states |
+|---|---|---|
+| macOS | A property list for launchd, with the label `io.github.rellen.thunderbox.logger`. | `RunAtLoad` starts the logger at each login. `KeepAlive` with `SuccessfulExit` set to false starts it again after a crash, and after an exit code other than 0. `StandardErrorPath` sends its lines to `~/Library/Logs/thunderbox-logger.log`. |
+| Linux | A unit file for the user manager of systemd, for the name `thunderbox-logger.service`. | `Restart=on-failure` and `RestartSec=30` start the logger again 30 seconds after a crash, and after an exit code other than 0. `WantedBy=default.target` starts it at each login, after a person turns the unit on. The journal of systemd keeps its lines. |
+
+The file names two absolute paths, because a service manager does not read
+the variables or the folder of a shell:
+
+- **The program.** The file names the path of the program that wrote it. Write
+  the file again after you move the program.
+- **The store file.** The file states the option `--state-dir` with the folder
+  that the section [Store file](#store-file) gives. The name of the file in
+  that folder then follows the host name. The file states `--store-file` only
+  when the option `--store-file` or the variable `THUNDERBOX_STORE_FILE` named
+  the whole path. The program makes a relative path absolute.
+
+On macOS, the file states no `StandardErrorPath` when the variable `HOME` is
+not set.
+
+Each of these faults writes a message and returns 1. The two messages of the
+store file in the table above also apply.
+
+| the message | condition |
+|---|---|
+| `Error: The program writes a service file for macOS and for Linux only.` | The program runs on another system. |
+| `Error: A service file cannot hold the path PATH, because the path is not text or it holds a control character.` | A path is not UTF-8 text, or it holds a character such as a new line. |
 
 ## Errors before the terminal opens
 
