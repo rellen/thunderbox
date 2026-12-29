@@ -74,6 +74,20 @@
 //! so the collector and each query never wait for a write. ADR 0187 in
 //! `docs/contributor/adr` records the rule.
 //!
+//! # The logger
+//!
+//! A [`Logger`] fills the store and keeps the store file with no dashboard
+//! and no data source. It takes one sample each second, with the temperature
+//! of each core and the series of each network interface, and it keeps 24
+//! hours. It writes the store file each 5 minutes, and at its stop. The
+//! program floc runs one for the option `--log`.
+//!
+//! A dashboard program takes the store file from a logger. Three lock
+//! files beside the store file hold that rule, and the module `keeper` states
+//! them. [`SysinfoSource::open_store_file`] asks a logger for the file, and
+//! it waits up to 5 seconds. [`Logger::asked`] reads that request. ADR 0219
+//! in `docs/contributor/adr` records the rules.
+//!
 //! # The labels of this data source
 //!
 //! The signal `cpu.cores` returns one series for each core that the machine
@@ -280,6 +294,7 @@ mod network_table;
 mod process;
 // Only macOS reads the processes through the table in product code. The tests
 // run its rules on every system.
+mod logger;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod process_table;
 mod sample;
@@ -311,6 +326,7 @@ pub use crate::file::Fault as StoreFileFault;
 use crate::history::{DEFAULT_HISTORY_MS, History, MAX_HISTORY_MS, MIN_HISTORY_MS};
 use crate::keeper::{Keeper, SAVE_INTERVAL, WriteFault};
 pub use crate::keeper::{StoreFileState, file_name as store_file_name, machine_key};
+pub use crate::logger::{LOGGER_SAVE_INTERVAL, Logger};
 use crate::process::{PROCESSES, ProcessSampler};
 use crate::sample::{Sampler, Signal, query_names};
 pub use crate::usage::{Usage, UsageReader};
@@ -753,14 +769,17 @@ impl SysinfoSource {
     /// Opens the store file at `path`, reads it into the store, and starts
     /// the thread that writes it each minute.
     ///
-    /// `key` is the key of this machine, which [`machine_key`] returns. The
+    /// `key` is the key of this machine, which [`machine_key`] returns. When a
+    /// [`Logger`] holds the file, the method asks for it, and it waits up
+    /// to 5 seconds until the logger lets the file go. The
     /// method holds the lock of the file until [`SysinfoSource::close_store_file`]
     /// or the drop of the data source. A data source that already keeps a
     /// file keeps it, and the method then returns the state of a second open
     /// of the same file. The method reads no option, so the caller asks
     /// [`SysinfoSource::keeps_store_file`] first.
     ///
-    /// ADR 0185 in `docs/contributor/adr` records the rules.
+    /// ADR 0185 in `docs/contributor/adr` records the rules, and ADR 0219
+    /// records the rules of a logger.
     pub fn open_store_file(&self, path: &Path, key: &str) -> StoreFileState {
         let mut kept = self.keeper.lock().unwrap_or_else(PoisonError::into_inner);
         if kept.is_some() {
