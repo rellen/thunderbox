@@ -1677,14 +1677,25 @@ mod tests {
             return History::take_evenly(&inside, budget as usize);
         };
         // Each series of the rank gives the first sample that it holds at the
-        // moment, as the walk of `reduce_group` reads it.
+        // moment, as the walk of `reduce_group` reads it. A map holds those
+        // samples, because a search of the series for each sample takes minutes
+        // on a slow machine.
+        let ranked_by = group.map_or(&[][..], |group| group.ranked_by);
+        let firsts: Vec<BTreeMap<Timestamp, f64>> = ranked_by
+            .iter()
+            .filter_map(|part| history.series.get(*part))
+            .map(|part| {
+                let mut first = BTreeMap::new();
+                for (moment, value) in part.iter() {
+                    first.entry(moment).or_insert(value);
+                }
+                first
+            })
+            .collect();
         let rank_at = |at: Timestamp| -> Option<f64> {
-            let ranked_by = group.map_or(&[][..], |group| group.ranked_by);
-            ranked_by
+            firsts
                 .iter()
-                .filter_map(|part| history.series.get(*part))
-                .filter_map(|part| part.iter().find(|(moment, _)| *moment == at))
-                .map(|(_, value)| value)
+                .filter_map(|first| first.get(&at).copied())
                 .filter(|value| value.is_finite())
                 .fold(None, |sum, value| Some(sum.unwrap_or(0.0) + value))
         };
