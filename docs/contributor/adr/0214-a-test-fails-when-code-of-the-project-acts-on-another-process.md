@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0226](0226-the-option-install-logger-gives-the-logger-to-the-service-manager.md) replaces the rule for the programs that the code can start. |
 | Recorded | 2026-12-24 |
 | Source | A request of the owner of the project, on 2026-12-23. |
 | Code | `crates/xtask/src/processes.rs`, and the attribute `forbid(unsafe_code)` in ten crate roots, which the constant `ROOTS` of that file lists |

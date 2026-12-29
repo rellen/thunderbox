@@ -15,8 +15,10 @@
 //! login, and that starts it again after a fault. launchd is the service
 //! manager of macOS, and systemd is the service manager of most Linux
 //! systems. The option `--service-file` writes the file that tells one of
-//! them to run the logger. The program installs nothing, and it starts no
-//! other program. ADR 0219 in `docs/contributor/adr` records the rules.
+//! them to run the logger. This module installs nothing, and it starts no
+//! program. The module `service` installs that file for the option
+//! `--install-logger`. ADR 0219 and ADR 0226 in `docs/contributor/adr` record
+//! the rules.
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -62,7 +64,18 @@ pub const UNIT: &str = "thunderbox-logger.service";
 
 /// The name of the file in `~/Library/Logs` that holds the lines of the
 /// logger on macOS.
-const LOG_FILE: &str = "thunderbox-logger.log";
+pub const LOG_FILE: &str = "thunderbox-logger.log";
+
+/// The comment of each property list that the program writes.
+///
+/// The options `--install-logger` and `--remove-logger` know a file of the
+/// program by this text. A change of the text needs a rule for each older
+/// file.
+pub const LAUNCHD_MARK: &str = "This file tells launchd to run the logger of thunderbox and floc.";
+
+/// The comment of each unit file that the program writes. It has the same use
+/// as [`LAUNCHD_MARK`].
+pub const SYSTEMD_MARK: &str = "This file tells systemd to run the logger of thunderbox and floc.";
 
 /// The sentence of the error for a system that has no service manager that
 /// the program knows.
@@ -487,7 +500,7 @@ pub fn launchd(program: &Path, pinned: &Pinned, log: Option<&Path>) -> Result<St
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
          \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
          <!--\n  \
-         This file tells launchd to run the logger of thunderbox and floc.\n  \
+         {LAUNCHD_MARK}\n  \
          Save it as ~/Library/LaunchAgents/{LABEL}.plist.\n  \
          The page \"Log this machine while no dashboard runs\" of the documents\n  \
          gives the commands that start, stop, and remove the logger.\n\
@@ -546,7 +559,7 @@ pub fn launchd(program: &Path, pinned: &Pinned, log: Option<&Path>) -> Result<St
 pub fn systemd(program: &Path, pinned: &Pinned) -> Result<String, NotText> {
     let (option, value) = option_of(pinned);
     Ok(format!(
-        "# This file tells systemd to run the logger of thunderbox and floc.\n\
+        "# {SYSTEMD_MARK}\n\
          # Save it as ~/.config/systemd/user/{UNIT}.\n\
          # The page \"Log this machine while no dashboard runs\" of the documents\n\
          # gives the commands that start, stop, and remove the logger.\n\

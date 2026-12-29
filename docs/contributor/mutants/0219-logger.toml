@@ -260,20 +260,20 @@ replace = ""
 [[mutant]]
 rule = "the option --log gives the command of the logger"
 file = "crates/thunderbox/src/lib.rs"
-find = "                logs = true;"
-replace = "                logs = false;"
+find = "            _ => Command::Log(store),"
+replace = "            _ => Command::ServiceFile(store),"
 
 [[mutant]]
 rule = "the two commands of the logger together return an error"
 file = "crates/thunderbox/src/lib.rs"
-find = "    if logs && service_file {\n        return Err(ArgumentError::TwoCommands);\n    }\n"
+find = "    if let [first, second, ..] = commands[..] {\n        return Err(ArgumentError::TwoCommands(first, second));\n    }\n"
 replace = ""
 
 [[mutant]]
 rule = "a command of the logger with a dashboard file returns an error"
 file = "crates/thunderbox/src/lib.rs"
-find = "            Some(file) => Err(ArgumentError::FileWithOption(option, file)),\n            None if logs"
-replace = "            Some(_) if logs => Ok(Command::Log(store)),\n            Some(_) => Ok(Command::ServiceFile(store)),\n            None if logs"
+find = "        if let Some(file) = file {\n            return Err(ArgumentError::FileWithOption(option, file));\n        }\n"
+replace = ""
 
 [[mutant]]
 rule = "HELP names the option --log"

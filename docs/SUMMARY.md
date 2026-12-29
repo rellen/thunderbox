@@ -315,6 +315,7 @@
   - [ADR 0223: The data source sysinfo reduces a panel of one number from each sample of the window](contributor/adr/0223-the-data-source-sysinfo-reduces-a-panel-of-one-number-from-each-sample-of-the-window.md)
   - [ADR 0224: The sum of the network adds the rate of each interface that two reads hold](contributor/adr/0224-the-sum-of-the-network-adds-the-rate-of-each-interface-that-two-reads-hold.md)
   - [ADR 0225: A query of sysinfo returns an error after its collector panicked](contributor/adr/0225-a-query-of-sysinfo-returns-an-error-after-its-collector-panicked.md)
+  - [ADR 0226: The option --install-logger gives the logger to the service manager](contributor/adr/0226-the-option-install-logger-gives-the-logger-to-the-service-manager.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)

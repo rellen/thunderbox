@@ -28,13 +28,16 @@ source testdata. No picture of this project shows data of the machine that
 records it.
 
 The code of floc sends no signal to another process, it does not end one, and it
-does not change its priority. It starts no program except `id`, which gives the
-name of a user.
+does not change its priority. It starts the program `id`, which gives the name of
+a user. The options `--install-logger` and `--remove-logger` start `launchctl` or
+`systemctl`, which starts or stops the logger of floc. floc starts no other
+program.
 
 floc keeps the samples of this machine in a store file, and it reads that file
 at its start. The option `--log` runs floc as a logger. A logger draws
 nothing, and it keeps those samples while no dashboard runs. No logger runs
-in the background until a person turns it on.
+in the background until a person turns it on with the command
+`floc --install-logger`.
 [Log this machine while no dashboard runs](docs/user/how-to/log-this-machine-while-no-dashboard-runs.md)
 gives the steps.
 

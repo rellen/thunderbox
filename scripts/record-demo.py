@@ -1968,9 +1968,9 @@ SCENES = {
         "args": ["--help"],
         "dashboard": stack_dashboard(None),
         "cols": 82,
-        # The help holds 160 lines, and one line of 92 characters takes two
+        # The help holds 169 lines, and one line of 92 characters takes two
         # rows of 82 columns.
-        "rows": 162,
+        "rows": 171,
         "steps": [
             (2.0, ""),  # The program stops by itself.
         ],

@@ -1519,8 +1519,23 @@ A logger keeps the store file while no dashboard runs. The option
   runs. `pinned` gives the option of the store file that the service file
   states.
 
-No code sends a signal or starts a program. The request is therefore a lock,
-and a person gives the service file to the service manager.
+No code sends a signal. The request of a dashboard program is therefore a lock.
+
+`crates/thunderbox/src/service.rs` holds the options `--install-logger` and
+`--remove-logger`:
+
+- `install` writes the text of `service_file` to its place, and it tells the
+  service manager to start the logger. `remove` tells the service manager to
+  stop the logger, and it deletes the file.
+- `Account::place` gives the place of the file, and `Account::look` tells a file
+  of the program from the file of another writer.
+- Each command of the service manager goes through the trait `Manager`. A test
+  gives a value that records the commands. The type `ThisMachine` calls
+  `start_manager`, which is the one function of the program that starts
+  `launchctl` or `systemctl`.
+
+[ADR 0226](adr/0226-the-option-install-logger-gives-the-logger-to-the-service-manager.md)
+records these rules.
 [ADR 0219](adr/0219-a-logger-keeps-the-store-file-of-sysinfo-while-no-dashboard-runs.md)
 records each rule, each measurement, and each design that the project
 rejected.
@@ -1932,7 +1947,7 @@ documents of each feature that exists.
 | the steps of the keys `-` and `+`, and the field `range_steps` that chooses them | [reference of the dashboard file](../user/reference/dashboard-file.md#field-range_steps), [time ranges](../user/reference/time-ranges.md#steps-of-the-width), [command line](../user/reference/command-line.md#rules-of-the-keys-of-the-time-range), [how-to](../user/how-to/choose-the-steps-of-the-keys-minus-and-plus.md) | 0128, 0190 |
 | the field `clock`, which shows each time of day in the local time of the machine | [reference of the dashboard file](../user/reference/dashboard-file.md#field-clock), [how-to](../user/how-to/show-the-local-time.md), [time ranges](../user/reference/time-ranges.md#clock-of-a-dashboard), [command line](../user/reference/command-line.md#title-bar), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0137 |
 | the stop signals `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGTERM`, which restore the terminal and return 128 plus the number of the signal | [reference](../user/reference/command-line.md#stop-signals) | 0151 |
-| the rule that no code acts on another process, and the test that holds it | [reference of the processes](../user/reference/data-sources/sysinfo.md#list-of-the-processes), [command line](../user/reference/command-line.md#two-programs) | 0135, 0151, 0214 |
+| the rule that no code acts on another process, and the test that holds it | [reference of the processes](../user/reference/data-sources/sysinfo.md#list-of-the-processes), [command line](../user/reference/command-line.md#two-programs) | 0135, 0151, 0214, 0226 |
 | the dialog that asks the person to confirm before the program stops, and the hint `q/esc quit` | [reference](../user/reference/command-line.md#dialog-that-confirms-the-stop), [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md#answer-the-dialog-on-a-small-terminal), [tutorial](../user/tutorials/watch-this-machine.md) | 0156 |
 | the key `f`, which makes a held window follow the clock behind the present moment | [how-to](../user/how-to/show-an-earlier-window.md), [reference](../user/reference/command-line.md), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0093 |
 | the variables | [how-to](../user/how-to/let-a-person-select-a-value.md), [reference](../user/reference/variables.md) | 0040, 0041, 0042, 0043, 0044 |
@@ -1961,5 +1976,5 @@ documents of each feature that exists.
 | a dashboard inside another program | [tutorial](../user/tutorials/put-a-dashboard-inside-your-program.md), [explanation](../user/explanation/two-ways-into-another-program.md) | 0015, 0016 |
 | the Nix flake | [how-to](../user/how-to/install-thunderbox.md), [reference](../user/reference/nix-flake.md) | 0055, 0056 |
 | the pins of two whole frames, which hold each cell that the panels draw | [guide](guide.md#check-a-change) | 0215 |
-| the logger, which keeps the store file of sysinfo while no dashboard runs, the options `--log` and `--service-file`, and the three lock files that give the store file to a dashboard | [how-to](../user/how-to/log-this-machine-while-no-dashboard-runs.md), [logger](../user/reference/data-sources/sysinfo.md#logger), [command line](../user/reference/command-line.md#logger) | 0219, 0220 |
+| the logger, which keeps the store file of sysinfo while no dashboard runs, the options `--log`, `--service-file`, `--install-logger`, and `--remove-logger`, and the three lock files that give the store file to a dashboard | [how-to](../user/how-to/log-this-machine-while-no-dashboard-runs.md), [logger](../user/reference/data-sources/sysinfo.md#logger), [command line](../user/reference/command-line.md#logger) | 0219, 0220, 0226 |
 | the tests that compare the help text with the keys, the options, and the variables that the program reads | [reference](../user/reference/command-line.md#the-keys), [guide](guide.md#add-a-key-an-option-or-a-variable) | 0072, 0217 |

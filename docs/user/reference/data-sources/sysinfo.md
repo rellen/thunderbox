@@ -834,8 +834,8 @@ A logger is the program `floc` or `thunderbox` with the option `--log`.
 It keeps the store file while no dashboard runs, so a dashboard that starts
 later shows the samples of that time. It holds the store and the collector of
 this data source. It holds no dashboard, no query, and no list of the
-processes. Nothing starts a logger until a person runs that option. The
-guide
+processes. Nothing starts a logger until a person runs that option, or the
+option `--install-logger`. The guide
 [Log this machine while no dashboard runs](../../how-to/log-this-machine-while-no-dashboard-runs.md)
 gives the steps, and [The command line](../command-line.md#logger) lists
 each line and each error of the logger.
@@ -1087,7 +1087,9 @@ The query `processes` reads no store. Its answer holds one frame, named
   the user, for example `241`.
 - The data source only reads the processes. It sends no signal to a process, it
   does not end one, and it does not change its priority. The program `id` is the
-  one program that the data source starts.
+  one program that the data source starts. The options `--install-logger` and
+  `--remove-logger` of the command line start `launchctl` or `systemctl`. No
+  dashboard does so.
 - On macOS, the data source reads the list of the processes from the kernel
   with its own code. The list gives the number of the effective user of each
   process, also of a process of another user. The column `user` therefore shows a name for each
