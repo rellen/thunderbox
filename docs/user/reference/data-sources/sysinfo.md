@@ -798,9 +798,14 @@ The folder holds these files for one machine:
 | file | what it holds |
 |---|---|
 | `sysinfo-HOST.bin.gz` | The store. |
-| `sysinfo-HOST.bin.gz.lock` | An empty file. The program holds a lock on it while it runs, and it never deletes it. |
+| `sysinfo-HOST.bin.gz.lock` | An empty file. The program that writes the store file holds a lock on it while it runs, and it never deletes it. |
 | `sysinfo-HOST.bin.gz.tmp` | The next store, while the program writes it. The rename removes it. |
 | `sysinfo-HOST.bin.gz.bad` | A store file that the program could not use. The program keeps the bytes, and it starts with no saved samples. The next such files take the names that end in `.bad.2`, `.bad.3`, `.bad.4`, and `.bad.5`. The program never writes over one of the five files, and it never deletes one. |
+| `sysinfo-HOST.bin.gz.logger` | An empty file. A logger holds a lock on it while it holds the store file. Only a logger makes this file. |
+| `sysinfo-HOST.bin.gz.request` | An empty file. A dashboard program holds a lock on it while it waits for the store file. A logger makes this file, and so does a dashboard program that finds the store file taken. |
+
+The section [Logger](#logger) states the rules of the last two files. No
+program deletes a lock file. You can delete each one while no program runs.
 
 ### Two programs and two declarations
 
@@ -812,6 +817,9 @@ The folder holds these files for one machine:
   so floc and a thunderbox that shows a dashboard over sysinfo name the same
   file. Give one of them `--store-file` or `--state-dir`, so that each
   program saves its own samples.
+- **A logger and a dashboard program.** A logger gives the store file to
+  a dashboard program that starts, and it takes the file again after that
+  program stops. The section [Logger](#logger) states the rules.
 - **Two declarations in one dashboard.** The first declaration in the order of
   the names that does not state `store = false` takes the file. Each other
   declaration keeps its samples in memory alone. Each declaration still keeps
@@ -819,6 +827,81 @@ The folder holds these files for one machine:
 - **Two dashboards with a different `history`.** Each run reads the file and
   keeps the samples that its own history holds. A run with a short history
   then writes a file that holds only its short history.
+
+### Logger
+
+A logger is the program `floc` or `thunderbox` with the option `--log`.
+It keeps the store file while no dashboard runs, so a dashboard that starts
+later shows the samples of that time. It holds the store and the collector of
+this data source. It holds no dashboard, no query, and no list of the
+processes. Nothing starts a logger until a person runs that option. The
+guide
+[Log this machine while no dashboard runs](../../how-to/log-this-machine-while-no-dashboard-runs.md)
+gives the steps, and [The command line](../command-line.md#logger) lists
+each line and each error of the logger.
+
+- **What it keeps.** The logger takes one sample each second, and it keeps
+  24 hours. Those are the values of the built-in dashboard of floc. It keeps
+  each signal of the store, with the temperature of each core and the two
+  rates of each network interface. A dashboard keeps the last two sets only
+  after a query asked for them.
+- **The first sample.** The logger takes its first sample 450 ms or more
+  after its start. The share of the processor is then a true value, and not
+  0.
+- **When it writes.** The logger writes the whole store each 5 minutes, one
+  more time when it stops, and one time for a dashboard program that asks. A
+  stop of the power therefore loses 5 minutes of samples at most. A dashboard
+  writes each 60 seconds. The logger runs for the whole day. A write each 60
+  seconds of a file of a full day is about 6 GiB of writes each day.
+- **A dashboard program takes the file.** A dashboard program that finds the
+  store file taken asks for it, with a lock on the file
+  `sysinfo-HOST.bin.gz.request`. The logger reads that lock four times each
+  second. It stops its samples, writes the store file, and lets the file go.
+  The dashboard program then reads the file, and it writes the file as it
+  does with no logger.
+- **The logger takes the file again.** While a dashboard program holds the
+  store file, the logger holds no store and takes no sample. It tries the
+  lock four times each second. After the dashboard program stops, the
+  logger reads the file, and it logs again.
+- **How long a dashboard waits.** The start of a dashboard waits up to 0.25
+  seconds, and then for one write of the file. A dashboard program that gets
+  no file within 5 seconds runs with no store file, and its status row reads
+  `Another program writes the store file, so this program saves no samples.`
+- **What a change loses.** Each change between the two programs loses 0 to 2
+  samples. The read of the file also adds a hole at the change, so a chart
+  draws a gap of 1 to 3 seconds there. A dashboard that starts and stops
+  makes two changes.
+- **Two dashboard programs.** A second dashboard program does not wait. It
+  runs with no store file at once, as it does with no logger.
+- **Two loggers.** A second logger of one store file waits, and it holds
+  no store. It logs after the first one stops.
+- **An older release.** A release of floc from before the logger does not
+  ask for the file. While a logger runs, it shows the sentence above, and
+  it saves no samples. It damages nothing. Stop the logger, or install the
+  new release.
+- **The stop.** Each of the signals `SIGHUP`, `SIGINT`, `SIGQUIT`, and
+  `SIGTERM` makes the logger write the file and return 0. A second signal of
+  the same kind ends it at once, and that stop writes nothing.
+- **A logger that gets no sample.** The logger reads the moment of its
+  newest sample four times each second. After 240 reads in a row with no new
+  sample, which is 60 seconds, it writes the file and returns 1. A service
+  manager then starts it again. A sleep of the machine does not count, because
+  the logger does not read while the machine sleeps.
+- **Sleep.** The logger takes no sample while the machine sleeps. The store
+  holds no hole for that time, as for a dashboard that runs across a sleep.
+
+The project measured these costs on a Mac with 10 cores, with a store file of
+a full day that held 59 series:
+
+| cost | value |
+|---|---|
+| processor time | 0.4 % of one core. One write of the store file takes 0.7 seconds of it. |
+| memory | 206 MiB to 238 MiB after the read of a full day. A logger with a store of 11 minutes took 11 MiB. |
+| writes to the disk | 288 writes of 4.3 MiB each day, which is 1.2 GiB. |
+| the start of floc | The first frame came after 1.1 to 1.4 seconds. It came after 0.4 seconds with no logger. |
+
+[ADR 0219](../../../contributor/adr/0219-a-logger-keeps-the-store-file-of-sysinfo-while-no-dashboard-runs.md)
+records each rule and each measurement.
 
 ### Faults of the store file
 

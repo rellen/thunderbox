@@ -138,7 +138,8 @@ one declaration.
 
 The next run starts with an empty store. The program keeps the file
 `sysinfo-HOST.bin.gz.lock`, which is empty. You can delete it too when no
-program runs.
+program runs. Stop a logger first, because a logger writes the file
+again.
 
 ## Read the status row
 
@@ -151,7 +152,10 @@ Another program writes the store file, so this program saves no samples.
 
 The second program shows the samples of its own run. It saves none of them.
 Stop the first program, or give the second program its own file with
-`--state-dir`. The section
+`--state-dir`. A logger is not such a first program, because it gives the
+store file to a dashboard.
+[Log this machine while no dashboard runs](log-this-machine-while-no-dashboard-runs.md)
+describes it. The section
 [Faults of the store file](../reference/data-sources/sysinfo.md#faults-of-the-store-file)
 lists each sentence.
 

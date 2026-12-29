@@ -1,0 +1,296 @@
+# The mutants of ADR 0219 in docs/contributor/adr. Each mutant takes one rule of
+# the logger out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0219-logger.toml
+#
+# The command runs the tests of the two crates that hold the logger. The
+# crate thunderbox-source-sysinfo holds the locks and the type Logger. The
+# crate thunderbox holds the loop, the service files, the options, and the
+# tests that start the program.
+command = "cargo nextest run -p thunderbox-source-sysinfo -p thunderbox"
+
+[[mutant]]
+rule = "a dashboard program asks a logger for the store file"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "                asks = Some(LockFile(request));"
+replace = "                drop(request);"
+
+[[mutant]]
+rule = "a dashboard program stops only while its request stands"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "        if (!gives && asks.is_some()) || start.elapsed() >= limit {"
+replace = "        if !gives || start.elapsed() >= limit {"
+
+[[mutant]]
+rule = "a dashboard program does not wait for a lock that no logger holds"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "        if (!gives && asks.is_some()) || start.elapsed() >= limit {"
+replace = "        if start.elapsed() >= limit {"
+
+[[mutant]]
+rule = "the wait of a dashboard program has a limit"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "        if (!gives && asks.is_some()) || start.elapsed() >= limit {"
+replace = "        if !gives && asks.is_some() {"
+
+[[mutant]]
+rule = "a dashboard program that takes a free lock touches no other file"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "    if let Some(lock) = take_lock(path)? {\n        return Ok(Some(Held::alone(lock)));\n    }\n    let start = std::time::Instant::now();"
+replace = "    let start = std::time::Instant::now();"
+
+[[mutant]]
+rule = "the read of the logger lock makes no file"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "    let Ok(file) = File::open(beside(path, \".logger\")) else {"
+replace = "    let Ok(file) = lock_file(path, \".logger\") else {"
+
+[[mutant]]
+rule = "a logger lock that another program holds is a logger"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "        try_lock(&file, FlockOperation::NonBlockingLockShared),\n        Ok(false)"
+replace = "        try_lock(&file, FlockOperation::NonBlockingLockShared),\n        Ok(true)"
+
+[[mutant]]
+rule = "the drop lets the lock of the store file go before the logger lock"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "        drop(self.lock.take());\n        #[cfg(test)]"
+replace = "        drop(self.logger.take());\n        #[cfg(test)]"
+
+[[mutant]]
+rule = "a logger holds the logger lock"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "        lock: Some(lock),\n        logger: Some(logger),"
+replace = "        lock: Some(lock),\n        logger: None,"
+
+[[mutant]]
+rule = "a second logger stops at the logger lock"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "    if !try_lock(&logger, FlockOperation::NonBlockingLockExclusive)? {\n        return Ok(None);\n    }\n    let logger = LockFile(logger);"
+replace = "    let _ = try_lock(&logger, FlockOperation::NonBlockingLockExclusive)?;\n    let logger = LockFile(logger);"
+expect = "missed"
+reason = "The lock of the store file stops the second logger one step later, so each result of the function is the same. The rule keeps a second logger away from the request file. Without the rule, its read of the request can give the first logger a false request, and only two processes at one moment show that. No test drives that moment, because such a test depends on a race."
+
+[[mutant]]
+rule = "a logger takes no lock while a dashboard program asks"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "    if request.asked() {\n        return Ok(None);\n    }\n    let Some(lock) = take_lock(path)? else {"
+replace = "    let Some(lock) = take_lock(path)? else {"
+
+[[mutant]]
+rule = "a request is a lock that another program holds"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "            Ok(false) => true,"
+replace = "            Ok(false) => false,"
+
+[[mutant]]
+rule = "the read of a request lets its own lock go"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "                let _ = flock(&self.0, FlockOperation::Unlock);\n                false"
+replace = "                false"
+
+[[mutant]]
+rule = "the buffer of the read of the store file takes its whole room first"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "    let _ = inner.try_reserve_exact(room_of(file, limit));\n"
+replace = ""
+
+[[mutant]]
+rule = "the limit of the bytes holds for the room of the buffer"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "    usize::try_from(stated.min(limit))"
+replace = "    usize::try_from(stated)"
+
+[[mutant]]
+rule = "the logger turns the temperatures on"
+file = "crates/thunderbox-source-sysinfo/src/logger.rs"
+find = "        shared.sensors.store(true, Ordering::Relaxed);"
+replace = "        shared.sensors.store(false, Ordering::Relaxed);"
+
+[[mutant]]
+rule = "the logger turns the network interfaces on"
+file = "crates/thunderbox-source-sysinfo/src/logger.rs"
+find = "        shared.interfaces.store(true, Ordering::Relaxed);"
+replace = "        shared.interfaces.store(false, Ordering::Relaxed);"
+
+[[mutant]]
+rule = "the logger keeps 24 hours"
+file = "crates/thunderbox-source-sysinfo/src/logger.rs"
+find = "History::with_duration(MAX_HISTORY_MS)"
+replace = "History::new()"
+
+[[mutant]]
+rule = "the first sample waits for the time that the share of the processor needs"
+file = "crates/thunderbox-source-sysinfo/src/logger.rs"
+find = "            now_ms() + WARM_MS,"
+replace = "            now_ms(),"
+
+[[mutant]]
+rule = "the logger reads the request of a dashboard program"
+file = "crates/thunderbox-source-sysinfo/src/logger.rs"
+find = "        self.request.asked()\n"
+replace = "        false\n"
+
+[[mutant]]
+rule = "the logger writes the store file each 5 minutes"
+file = "crates/thunderbox-source-sysinfo/src/logger.rs"
+find = "pub const LOGGER_SAVE_INTERVAL: Duration = Duration::from_secs(300);"
+replace = "pub const LOGGER_SAVE_INTERVAL: Duration = Duration::from_secs(60);"
+
+[[mutant]]
+rule = "the newest sample is the newest sample of the series cpu"
+file = "crates/thunderbox-source-sysinfo/src/logger.rs"
+find = "            .newest(\"cpu\")"
+replace = "            .newest(\"cpu.none\")"
+
+[[mutant]]
+rule = "the logger gives the store file to a dashboard program that asks"
+file = "crates/thunderbox/src/logger.rs"
+find = "            State::Logs(logger) if logger.asked() => {"
+replace = "            State::Logs(logger) if logger.asked() && false => {"
+
+[[mutant]]
+rule = "a fault of the first start is an error"
+file = "crates/thunderbox/src/logger.rs"
+find = "                    if first {\n                        return Err(fault);"
+replace = "                    if false {\n                        return Err(fault);"
+
+[[mutant]]
+rule = "a state that stays gives one line"
+file = "crates/thunderbox/src/logger.rs"
+find = "                    if !waits {\n                        log(WAITS.to_string());"
+replace = "                    if true {\n                        log(WAITS.to_string());"
+
+[[mutant]]
+rule = "a logger that gets no new sample returns an error"
+file = "crates/thunderbox/src/logger.rs"
+find = "                if watch.stalled(logger.newest(), pace.stall) {"
+replace = "                if watch.stalled(logger.newest(), pace.stall) && false {"
+
+[[mutant]]
+rule = "the count of the reads starts again at a new sample"
+file = "crates/thunderbox/src/logger.rs"
+find = "            self.newest = newest;\n            self.still = 0;"
+replace = "            self.newest = newest;"
+
+[[mutant]]
+rule = "the limit of the reads with no new sample is 60 seconds"
+file = "crates/thunderbox/src/logger.rs"
+find = "pub const STALL_TICKS: u32 = 240;"
+replace = "pub const STALL_TICKS: u32 = 2400;"
+
+[[mutant]]
+rule = "a last write that returns an error is the error of the logger"
+file = "crates/thunderbox/src/logger.rs"
+find = "                State::Logs(logger) => logger.stop(),\n                State::Waits => None,"
+replace = "                State::Logs(_) | State::Waits => None::<String>,"
+
+[[mutant]]
+rule = "a write fault that stays gives one line"
+file = "crates/thunderbox/src/logger.rs"
+find = "                if fault != write_fault {"
+replace = "                if fault.is_some() {"
+
+[[mutant]]
+rule = "the year of January and of February is the next year of the shifted calendar"
+file = "crates/thunderbox/src/logger.rs"
+find = "i64::from(month <= 2)"
+replace = "i64::from(month < 2)"
+
+[[mutant]]
+rule = "a service file writes each mark of XML as an entity"
+file = "crates/thunderbox/src/logger.rs"
+find = "    text.replace('&', \"&amp;\")\n        .replace('<', \"&lt;\")"
+replace = "    text.replace('<', \"&lt;\")"
+
+[[mutant]]
+rule = "a unit file doubles a per cent sign and a dollar sign"
+file = "crates/thunderbox/src/logger.rs"
+find = "            '%' | '$' => {"
+replace = "            '%' => {"
+
+[[mutant]]
+rule = "a unit file puts a back slash before a quote mark"
+file = "crates/thunderbox/src/logger.rs"
+find = "            '\\\\' | '\"' => {"
+replace = "            '\\\\' => {"
+
+[[mutant]]
+rule = "a service file refuses a path with a control character"
+file = "crates/thunderbox/src/logger.rs"
+find = "        .filter(|text| !text.chars().any(char::is_control))\n"
+replace = ""
+
+[[mutant]]
+rule = "a service file names the program as an absolute path"
+file = "crates/thunderbox/src/logger.rs"
+find = "    let program = folder.join(program);"
+replace = "    let program = program.to_path_buf();"
+
+[[mutant]]
+rule = "a service file names the store file as an absolute path"
+file = "crates/thunderbox/src/logger.rs"
+find = "        Place::File(path) => folder.join(path),"
+replace = "        Place::File(path) => path,"
+
+[[mutant]]
+rule = "the folder of the command line wins over the file of the variable"
+file = "crates/thunderbox/src/logger.rs"
+find = "    let names_file = args.file.is_some() || (args.folder.is_none() && from_variable());"
+replace = "    let names_file = args.file.is_some() || from_variable();"
+
+[[mutant]]
+rule = "an empty variable names no file"
+file = "crates/thunderbox/src/logger.rs"
+find = "is_some_and(|value| !value.is_empty());"
+replace = "is_some();"
+
+[[mutant]]
+rule = "a service file of macOS states the file of the lines"
+file = "crates/thunderbox/src/logger.rs"
+find = "    if let Some(log) = log {\n        // A write to a `String` returns no error."
+replace = "    if let Some(log) = log.filter(|_| false) {\n        // A write to a `String` returns no error."
+
+[[mutant]]
+rule = "a system with no service manager returns an error"
+file = "crates/thunderbox/src/logger.rs"
+find = "    if system == System::Other {\n        return Err(NO_MANAGER.to_string());\n    }\n"
+replace = ""
+
+[[mutant]]
+rule = "the option --log gives the command of the logger"
+file = "crates/thunderbox/src/lib.rs"
+find = "                logs = true;"
+replace = "                logs = false;"
+
+[[mutant]]
+rule = "the two commands of the logger together return an error"
+file = "crates/thunderbox/src/lib.rs"
+find = "    if logs && service_file {\n        return Err(ArgumentError::TwoCommands);\n    }\n"
+replace = ""
+
+[[mutant]]
+rule = "a command of the logger with a dashboard file returns an error"
+file = "crates/thunderbox/src/lib.rs"
+find = "            Some(file) => Err(ArgumentError::FileWithOption(option, file)),\n            None if logs"
+replace = "            Some(_) if logs => Ok(Command::Log(store)),\n            Some(_) => Ok(Command::ServiceFile(store)),\n            None if logs"
+
+[[mutant]]
+rule = "HELP names the option --log"
+file = "crates/thunderbox/src/lib.rs"
+find = "    --log                Log the samples"
+replace = "    --logging            Log the samples"
+
+[[mutant]]
+rule = "HELP states the interval of the writes of the logger"
+file = "crates/thunderbox/src/lib.rs"
+find = "logger keeps 24 hours of samples. It writes the file each 5 minutes"
+replace = "logger keeps 24 hours of samples. It writes the file each 9 minutes"
+
+[[mutant]]
+rule = "the page of the command line names the option --service-file"
+file = "docs/user/reference/command-line.md"
+find = "| `--service-file` | The program writes a file"
+replace = "| `--servicefile` | The program writes a file"
+expect = "missed"
+reason = "No test compares the options of the page with the help text. The tests of ADR 0217 compare the keys of the page, and they compare the options of the help text with the parser alone. A reader checks the rows of the options."

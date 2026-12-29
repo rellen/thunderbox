@@ -25,6 +25,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 mod dialog;
+mod logger;
 mod sources;
 mod stop;
 mod store_file;
@@ -163,7 +164,8 @@ fn help_text(program: Program) -> String {
 
 /// The part of the help text that both programs share.
 ///
-/// It holds the options, the store file, the variables, and every key.
+/// It holds the options, the store file, the logger, the variables, and
+/// every key.
 /// [`help_text`] puts the lines of each program before it.
 const HELP: &str = "\
 Options:
@@ -175,6 +177,10 @@ Options:
     --store-file PATH    Keep the samples of this machine in the file PATH.
     --state-dir DIR      Keep the samples of this machine in a file in the
                          folder DIR.
+    --log                Log the samples of this machine with no dashboard,
+                         until a signal stops the program.
+    --service-file       Write the file that tells launchd or systemd to run
+                         the logger, and stop.
 
     The options --store-file and --state-dir together return an error.
 
@@ -188,6 +194,21 @@ Store file:
     ~/Library/Application Support/thunderbox. The programs thunderbox and
     floc use the same folder and the same variables, so floc keeps the
     samples that thunderbox saved.
+
+Logger:
+    The option --log starts a logger, which draws nothing. A logger
+    keeps the samples of this machine in the store file while no dashboard
+    runs. A dashboard that starts later then shows those samples. The
+    logger keeps 24 hours of samples. It writes the file each 5 minutes
+    and at its stop. A dashboard that starts takes the store file from the
+    logger, and the logger takes the file again after that dashboard
+    stops. The signal SIGTERM stops the logger, and the program then
+    returns 0.
+
+    The option --service-file writes a file that starts the logger at
+    each login. That file is for launchd on macOS, and for systemd on
+    Linux. The program installs no file and starts no service. Save the
+    file. Then give it to launchd or to systemd.
 
 Environment:
     THUNDERBOX_STORE_FILE    Do what --store-file does.
@@ -441,6 +462,13 @@ enum Command {
     /// Write a text to the standard output and stop. The options `--help` and
     /// `--version` give this command.
     Write(String),
+    /// Run the logger, which keeps the samples of this machine with no
+    /// dashboard. The option `--log` gives this command. ADR 0219 in
+    /// `docs/contributor/adr` records the rules.
+    Log(StoreArgs),
+    /// Write the file that tells a service manager to run the logger, and
+    /// stop. The option `--service-file` gives this command.
+    ServiceFile(StoreArgs),
 }
 
 /// What a command line that shows a dashboard states.
@@ -470,6 +498,11 @@ enum ArgumentError {
     NoValue(Program, &'static str),
     /// The command line holds both `--store-file` and `--state-dir`.
     FileAndFolder,
+    /// The command line holds an option that shows no dashboard, and it names
+    /// a file of a dashboard. The text is the name of the option.
+    FileWithOption(&'static str, PathBuf),
+    /// The command line holds both `--log` and `--service-file`.
+    TwoCommands,
 }
 
 impl fmt::Display for ArgumentError {
@@ -500,6 +533,18 @@ impl fmt::Display for ArgumentError {
                  The first option names the whole path of the store file, so the second \
                  option would do nothing."
             ),
+            Self::FileWithOption(option, path) => write!(
+                f,
+                "The command line holds the option {option} and the file {}. That option \
+                 shows no dashboard.",
+                path.display()
+            ),
+            Self::TwoCommands => write!(
+                f,
+                "The command line holds both {LOG_OPTION} and {SERVICE_FILE_OPTION}. \
+                 The first option starts the logger, and the second option only writes \
+                 a file."
+            ),
         }
     }
 }
@@ -520,6 +565,12 @@ const STORE_FILE_OPTION: &str = "--store-file";
 
 /// The option that gives the folder of the store file.
 const STATE_DIR_OPTION: &str = "--state-dir";
+
+/// The option that runs the logger.
+const LOG_OPTION: &str = "--log";
+
+/// The option that writes the file for a service manager.
+const SERVICE_FILE_OPTION: &str = "--service-file";
 
 /// Returns the value of an option that takes a value, or `None` when the
 /// argument is not that option.
@@ -570,6 +621,10 @@ impl std::error::Error for ArgumentError {}
 ///   file. Each option that takes a value also takes the form
 ///   `--store-file=PATH`. A later option of the same name wins. An option with
 ///   no value returns an error.
+/// - `--log` runs the logger, and `--service-file` writes the file for a
+///   service manager. Each one reads the options of the store file. Both
+///   together return an error, and each one returns an error with a file
+///   name.
 /// - Any other argument that starts with a dash is an unknown option. The
 ///   function returns an error that names it.
 /// - A second file name returns an error that names that file.
@@ -585,6 +640,8 @@ fn parse_arguments(program: Program, arguments: Vec<OsString>) -> Result<Command
     let mut file: Option<PathBuf> = None;
     let mut store = StoreArgs::default();
     let mut no_mouse = false;
+    let mut logs = false;
+    let mut service_file = false;
     let mut options_ended = false;
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
@@ -611,6 +668,14 @@ fn parse_arguments(program: Program, arguments: Vec<OsString>) -> Result<Command
                 no_mouse = true;
                 continue;
             }
+            if argument == LOG_OPTION {
+                logs = true;
+                continue;
+            }
+            if argument == SERVICE_FILE_OPTION {
+                service_file = true;
+                continue;
+            }
             if let Some(path) = option_value(program, STORE_FILE_OPTION, &argument, &mut arguments)?
             {
                 store.file = Some(path);
@@ -632,6 +697,22 @@ fn parse_arguments(program: Program, arguments: Vec<OsString>) -> Result<Command
     }
     if store.file.is_some() && store.folder.is_some() {
         return Err(ArgumentError::FileAndFolder);
+    }
+    if logs && service_file {
+        return Err(ArgumentError::TwoCommands);
+    }
+    if logs || service_file {
+        // Neither command shows a dashboard or reads the mouse.
+        let option = if logs {
+            LOG_OPTION
+        } else {
+            SERVICE_FILE_OPTION
+        };
+        return match file {
+            Some(file) => Err(ArgumentError::FileWithOption(option, file)),
+            None if logs => Ok(Command::Log(store)),
+            None => Ok(Command::ServiceFile(store)),
+        };
     }
     Ok(Command::Run(Run {
         file,
@@ -666,6 +747,11 @@ fn write_text(output: &mut impl Write, text: &str) -> Result<()> {
 /// or it shows a dashboard until a person or a signal stops it. A stop signal
 /// ends the process with the code 128 plus the number of the signal.
 ///
+/// The option `--log` runs the logger in place of a dashboard, and a
+/// stop signal then ends the process with the code 0. The option
+/// `--service-file` writes the file for a service manager. The module
+/// `logger` holds both.
+///
 /// # Errors
 ///
 /// Returns an error when the program cannot read the command line, the
@@ -673,6 +759,27 @@ fn write_text(output: &mut impl Write, text: &str) -> Result<()> {
 pub fn main(program: Program) -> Result<()> {
     match parse_arguments(program, std::env::args_os().skip(1).collect())? {
         Command::Write(text) => write_text(&mut io::stdout().lock(), &text),
+        // The logger draws nothing and asks no data source, so it needs no
+        // async runtime.
+        Command::Log(store) => {
+            logger::run(&store, environment, &machine_key()).map_err(anyhow::Error::msg)
+        }
+        Command::ServiceFile(store) => {
+            let program =
+                std::env::current_exe().context("The program cannot read its own path.")?;
+            let folder =
+                std::env::current_dir().context("The program cannot read its current folder.")?;
+            let text = logger::service_file(
+                &store,
+                environment,
+                store_file::System::THIS,
+                &machine_key(),
+                &program,
+                &folder,
+            )
+            .map_err(anyhow::Error::msg)?;
+            write_text(&mut io::stdout().lock(), &text)
+        }
         Command::Run(options) => {
             let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
@@ -689,6 +796,14 @@ pub fn main(program: Program) -> Result<()> {
             }
         }
     }
+}
+
+/// Reads a variable of the environment for the two commands of the logger.
+///
+/// [`logger::run`] and [`logger::service_file`] read each variable through a
+/// function, so a test passes the variables that it states.
+fn environment(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
 }
 
 /// Reads the dashboard that a person named, or the dashboard inside the
@@ -4047,6 +4162,15 @@ mod tests {
         ))
     }
 
+    /// Returns the options of the store file that a command line states.
+    fn store_of(no_store: bool, file: Option<&str>, folder: Option<&str>) -> StoreArgs {
+        StoreArgs {
+            no_store,
+            file: file.map(PathBuf::from),
+            folder: folder.map(PathBuf::from),
+        }
+    }
+
     /// Returns the result of a command line that names a second file.
     fn second(file: &str) -> Result<Command, ArgumentError> {
         Err(ArgumentError::SecondFile(file.into()))
@@ -4131,6 +4255,55 @@ mod tests {
             ),
             (vec!["--store-files"], unknown("--store-files")),
             (vec!["--", "--no-store"], shows(Some("--no-store"))),
+            // The two commands of the logger.
+            (vec!["--log"], Ok(Command::Log(StoreArgs::default()))),
+            (
+                vec!["--state-dir", "/s", "--log"],
+                Ok(Command::Log(store_of(false, None, Some("/s")))),
+            ),
+            (
+                vec!["--log", "--store-file=/s/a.gz", "--no-mouse"],
+                Ok(Command::Log(store_of(false, Some("/s/a.gz"), None))),
+            ),
+            // The logger reads the option, and it then returns an error.
+            (
+                vec!["--log", "--no-store"],
+                Ok(Command::Log(store_of(true, None, None))),
+            ),
+            (
+                vec!["--service-file"],
+                Ok(Command::ServiceFile(StoreArgs::default())),
+            ),
+            (
+                vec!["--service-file", "--state-dir", "/s"],
+                Ok(Command::ServiceFile(store_of(false, None, Some("/s")))),
+            ),
+            (
+                vec!["--log", "board.toml"],
+                Err(ArgumentError::FileWithOption("--log", "board.toml".into())),
+            ),
+            (
+                vec!["board.toml", "--service-file"],
+                Err(ArgumentError::FileWithOption(
+                    "--service-file",
+                    "board.toml".into(),
+                )),
+            ),
+            (
+                vec!["--log", "--service-file"],
+                Err(ArgumentError::TwoCommands),
+            ),
+            (
+                vec!["--service-file", "--log", "board.toml"],
+                Err(ArgumentError::TwoCommands),
+            ),
+            (
+                vec!["--log", "--store-file", "/a.gz", "--state-dir", "/s"],
+                Err(ArgumentError::FileAndFolder),
+            ),
+            (vec!["--log", "--help"], help()),
+            (vec!["--", "--log"], shows(Some("--log"))),
+            (vec!["--logs"], unknown("--logs")),
         ];
         for (arguments, expected) in cases {
             assert_eq!(

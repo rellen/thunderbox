@@ -1482,6 +1482,51 @@ that program names. It writes that series again until the series is older
 than the history. ADR 0198 added the three series of the load average to
 version 1 in this way.
 
+### The logger
+
+A logger keeps the store file while no dashboard runs. The option
+`--log` of either program runs one. These are the parts:
+
+- `crates/thunderbox-source-sysinfo/src/logger.rs` holds the type
+  `Logger`. It is the store, the collector thread, and the thread
+  `thunderbox-store-file`, with no data source, no query, and no list of the
+  processes. It sets the flags `sensors` and `interfaces` of `Shared`, which
+  a dashboard sets through a query. It keeps 24 hours, takes one sample each
+  second, and writes the file each 5 minutes.
+- `keeper.rs` holds three locks of `flock`. `NAME.lock` is the lock of the
+  writer, as before. A logger also holds `NAME.logger`. A dashboard
+  program that waits for a logger holds a shared lock on `NAME.request`.
+  `take_for_dashboard` is the way of a dashboard program, and
+  `take_for_logger` is the way of a logger. The type `Held` lets `NAME.lock` go before
+  `NAME.logger`. `Request::asked` tells a logger that a dashboard program
+  waits.
+- The function `room_of` of `crates/thunderbox-source-sysinfo/src/file.rs`
+  gives the buffer of a read of the store file its whole room first. A
+  logger reads the file again after each dashboard, and a buffer that grows
+  cost 73 MiB more at each read.
+- `crates/thunderbox/src/logger.rs` holds the loop of the logger. Four
+  times each second, the loop reads the stop signals and the request. For a
+  request, it drops the `Logger`, which writes the file and lets the locks
+  go. It then tries `Logger::start` four times each second. The loop
+  starts no async runtime and no terminal, and it writes one line to the
+  standard error for each change of its state.
+- The type `Watch` of the same module counts the reads in a row that found
+  no new sample. After `STALL_TICKS` such reads, the loop returns an error,
+  and a service manager starts the logger again. A collector thread that
+  stopped therefore does not leave a logger that logs nothing.
+- The same module holds `launchd` and `systemd`, which write the file for a
+  service manager, and `service_file`, which the option `--service-file`
+  runs. `pinned` gives the option of the store file that the service file
+  states.
+
+No code sends a signal or starts a program. The request is therefore a lock,
+and a person gives the service file to the service manager.
+[ADR 0219](adr/0219-a-logger-keeps-the-store-file-of-sysinfo-while-no-dashboard-runs.md)
+records each rule, each measurement, and each design that the project
+rejected.
+[ADR 0220](adr/0220-the-logger-holds-a-whole-store-and-writes-a-whole-file.md)
+states the cost that remains.
+
 ## 10. The program, and the keys
 
 The package `thunderbox` builds two programs from one library.
@@ -1916,4 +1961,5 @@ documents of each feature that exists.
 | a dashboard inside another program | [tutorial](../user/tutorials/put-a-dashboard-inside-your-program.md), [explanation](../user/explanation/two-ways-into-another-program.md) | 0015, 0016 |
 | the Nix flake | [how-to](../user/how-to/install-thunderbox.md), [reference](../user/reference/nix-flake.md) | 0055, 0056 |
 | the pins of two whole frames, which hold each cell that the panels draw | [guide](guide.md#check-a-change) | 0215 |
+| the logger, which keeps the store file of sysinfo while no dashboard runs, the options `--log` and `--service-file`, and the three lock files that give the store file to a dashboard | [how-to](../user/how-to/log-this-machine-while-no-dashboard-runs.md), [logger](../user/reference/data-sources/sysinfo.md#logger), [command line](../user/reference/command-line.md#logger) | 0219, 0220 |
 | the tests that compare the help text with the keys, the options, and the variables that the program reads | [reference](../user/reference/command-line.md#the-keys), [guide](guide.md#add-a-key-an-option-or-a-variable) | 0072, 0217 |

@@ -100,6 +100,13 @@ A configuration of NixOS or of home-manager can name the flake as an input,
 which is a repository that the configuration reads.
 [The Nix flake](../reference/nix-flake.md) states each output of the flake.
 
+## Log this machine in the background
+
+No way of this page starts a program in the background. A logger keeps the
+samples of this machine while floc does not run, and you turn it on yourself.
+[Log this machine while no dashboard runs](log-this-machine-while-no-dashboard-runs.md)
+gives the steps for a program from Cargo and for a program from Nix.
+
 ## Pages for the facts and the reasons
 
 - On Linux, the data source `prometheus` needs the certificate of each

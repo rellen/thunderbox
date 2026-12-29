@@ -2920,3 +2920,284 @@ fn floc_with_the_variable_no_store_writes_no_store_file() {
         "The variable THUNDERBOX_NO_STORE must keep floc from the folder."
     );
 }
+
+// The tests of the logger. ADR 0219 in `docs/contributor/adr` records the
+// rules.
+
+/// The start of the line that the logger writes when it takes the store
+/// file.
+const LOGGER_KEEPS: &str = "The logger keeps the samples of this machine in";
+
+/// The start of the line that the logger writes when it gives the store
+/// file to a dashboard program.
+const LOGGER_GAVE: &str = "A dashboard program asked for the store file.";
+
+/// A logger that runs as a child of the test.
+struct Logging {
+    child: std::process::Child,
+    lines: Arc<Mutex<Vec<String>>>,
+}
+
+impl Logging {
+    /// Starts floc with the option `--log` on the folder `folder`.
+    fn start(folder: &std::path::Path) -> Self {
+        let mut command = floc();
+        command
+            .env("THUNDERBOX_NO_STORE", "0")
+            .arg("--log")
+            .arg("--state-dir")
+            .arg(folder)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        let mut child = command
+            .spawn()
+            .expect("The test must be able to run the program.");
+        drop(command);
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let stream = child.stderr.take().expect("The child has a pipe.");
+        {
+            let lines = Arc::clone(&lines);
+            thread::spawn(move || {
+                use std::io::BufRead;
+                for line in std::io::BufReader::new(stream).lines() {
+                    let Ok(line) = line else { return };
+                    lines.lock().unwrap().push(line);
+                }
+            });
+        }
+        Self { child, lines }
+    }
+
+    /// Returns each line that holds `text`.
+    fn lines_with(&self, text: &str) -> Vec<String> {
+        let lines = self.lines.lock().unwrap();
+        lines
+            .iter()
+            .filter(|line| line.contains(text))
+            .cloned()
+            .collect()
+    }
+
+    /// Waits until the logger wrote `count` lines that hold `text`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the lines do not come within `LIMIT`.
+    fn wait_for(&self, text: &str, count: usize) {
+        let start = Instant::now();
+        while self.lines_with(text).len() < count {
+            assert!(
+                start.elapsed() < LIMIT,
+                "The logger must write {count} lines that hold {text:?}. It wrote {:#?}.",
+                self.lines.lock().unwrap()
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Sends the signal `SIGTERM` to the logger, and returns its status.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the logger does not end within `LIMIT`.
+    fn end(&mut self) -> std::process::ExitStatus {
+        let pid = rustix::process::Pid::from_child(&self.child);
+        rustix::process::kill_process(pid, rustix::process::Signal::TERM)
+            .expect("The test must be able to send the signal.");
+        let start = Instant::now();
+        loop {
+            if let Some(status) = self
+                .child
+                .try_wait()
+                .expect("The test must be able to wait for the program.")
+            {
+                return status;
+            }
+            assert!(
+                start.elapsed() < LIMIT,
+                "The logger must end after the signal."
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Logging {
+    fn drop(&mut self) {
+        // The test ends only the process that it started.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn the_logger_writes_the_store_file_at_the_signal_term_and_returns_0() {
+    let folder = state_folder("log-term");
+    let mut logging = Logging::start(&folder);
+    logging.wait_for(LOGGER_KEEPS, 1);
+    let before = names_in(&folder);
+    let status = logging.end();
+    let names = names_in(&folder);
+    let file = names.iter().find(|name| name.ends_with(".bin.gz"));
+    let bytes = file
+        .map(|file| std::fs::read(folder.join(file)).unwrap_or_default())
+        .unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(
+        !before.iter().any(|name| name.ends_with(".bin.gz")),
+        "The logger writes the file each 5 minutes, so the start must write none. {before:?}"
+    );
+    assert_eq!(
+        status.code(),
+        Some(0),
+        "A service manager must read the stop by a signal as a correct stop."
+    );
+    assert!(
+        bytes.starts_with(&[0x1f, 0x8b]),
+        "The signal must make the logger write the store file. {names:?}"
+    );
+    assert!(
+        !names.iter().any(|name| name.ends_with(".tmp")),
+        "The stop must leave no temporary file. {names:?}"
+    );
+}
+
+#[test]
+fn a_dashboard_takes_the_store_file_from_the_logger_and_the_logger_takes_it_again() {
+    let folder = state_folder("log-handoff");
+    let folder_text = folder.to_string_lossy().into_owned();
+    let mut logging = Logging::start(&folder);
+    logging.wait_for(LOGGER_KEEPS, 1);
+
+    let mut command = floc();
+    command.envs([
+        ("THUNDERBOX_NO_STORE", "0"),
+        ("THUNDERBOX_STATE_DIR", folder_text.as_str()),
+    ]);
+    let mut screen = Screen::start_command(command, 120, 30);
+    assert!(
+        screen.draws_more_than(0, LIMIT),
+        "The dashboard must draw a first frame while a logger runs."
+    );
+    logging.wait_for(LOGGER_GAVE, 1);
+    let rows = screen.rows(120, 30);
+    let taken_early = logging.lines_with(LOGGER_KEEPS).len();
+    screen.stop();
+    logging.wait_for(LOGGER_KEEPS, 2);
+    let again = logging.lines_with(LOGGER_KEEPS)[1].clone();
+    let status = logging.end();
+    let _ = std::fs::remove_dir_all(&folder);
+
+    assert!(
+        !rows[29].contains("Another program writes the store file"),
+        "The dashboard must get the store file from the logger. {rows:#?}"
+    );
+    assert_eq!(
+        taken_early, 1,
+        "The logger must not take the store file while the dashboard runs."
+    );
+    let read: usize = again
+        .split("It read ")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|count| count.parse().ok())
+        .unwrap_or_else(|| panic!("The line must hold the count of the samples. {again}"));
+    assert!(
+        read > 0,
+        "The logger must read the samples that the dashboard saved. {again}"
+    );
+    assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn a_logger_with_no_store_file_returns_1_and_makes_no_folder() {
+    let folder = state_folder("log-off");
+    for (value, option) in [("1", None), ("0", Some("--no-store"))] {
+        let mut command = floc();
+        command
+            .env("THUNDERBOX_NO_STORE", value)
+            .arg("--log")
+            .arg("--state-dir")
+            .arg(&folder)
+            .args(option)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let out = run_with_limit(command);
+        let message = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(1), "{message}");
+        assert!(
+            message.contains(
+                "The logger needs the store file. Remove the option --no-store and the \
+                 variable THUNDERBOX_NO_STORE."
+            ),
+            "The message must name the fault. {message}"
+        );
+        assert!(
+            !folder.exists(),
+            "A logger that does not start must make no folder."
+        );
+    }
+}
+
+#[test]
+fn the_option_record_with_a_dashboard_file_returns_1_and_names_both() {
+    let out = run_with_arguments(["--log", "board.toml"]);
+    let message = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(1), "{message}");
+    assert!(
+        message.contains(
+            "The command line holds the option --log and the file board.toml. That option \
+             shows no dashboard."
+        ),
+        "{message}"
+    );
+}
+
+#[test]
+fn the_option_service_file_writes_a_file_that_starts_this_program_as_a_logger() {
+    let folder = state_folder("service-file");
+    let mut command = floc();
+    command
+        .env("THUNDERBOX_NO_STORE", "0")
+        .arg("--service-file")
+        .arg("--state-dir")
+        .arg(&folder)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let out = run_with_limit(command);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let program = std::fs::canonicalize(env!("CARGO_BIN_EXE_floc"))
+        .expect("The program of the test must exist.");
+    let named = text
+        .lines()
+        .find(|line| line.contains("/floc"))
+        .unwrap_or_else(|| panic!("The file must name the program. {text}"));
+    let start = named.find('/').expect("The path must be absolute.");
+    let end = named.rfind("floc").expect("The line names floc.") + "floc".len();
+    assert_eq!(
+        std::fs::canonicalize(&named[start..end]).ok(),
+        Some(program),
+        "The file must name the program that wrote it. {named}"
+    );
+    for part in ["--log", "--state-dir", &*folder.to_string_lossy()] {
+        assert!(text.contains(part), "The file must hold {part}. {text}");
+    }
+    let mark = if cfg!(target_os = "macos") {
+        "<key>Label</key>"
+    } else {
+        "[Service]"
+    };
+    assert!(
+        text.contains(mark),
+        "The file must be the file of this system. {text}"
+    );
+    assert!(
+        !folder.exists(),
+        "The option must make no folder and no file."
+    );
+}
