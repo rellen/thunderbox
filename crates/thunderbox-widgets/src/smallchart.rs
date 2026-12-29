@@ -324,7 +324,8 @@ impl<'a> Series<'a> {
 /// A chart that knows its window puts each point on the column of its moment
 /// ([`SmallChart::window`]). Each other chart shows the most recent points that
 /// fit the width, and it draws the most recent point at the right edge. A hole
-/// in the data draws no dot, and no line or fill crosses the hole.
+/// in the data draws no dot, and no line or fill crosses the hole. A hole that
+/// leaves no column of dots empty draws no gap.
 #[derive(Debug, Clone)]
 pub(crate) struct SmallChart<'a> {
     series: Series<'a>,
@@ -445,7 +446,9 @@ impl<'a> SmallChart<'a> {
     /// Draws the points as runs of a filled chart of ratatui.
     ///
     /// ratatui joins each point to the next point of its dataset. Each run of
-    /// points that holds no hole therefore takes a dataset of its own. The axis
+    /// points that holds no hole therefore takes a dataset of its own. A hole
+    /// that leaves no column of dots empty ends no run, because two datasets
+    /// that share a cell lose dots (ADR 0227 in `docs/contributor/adr`). The axis
     /// of the chart holds the row, so ratatui cuts a line that enters the row
     /// or leaves it.
     fn draw_filled(&self, area: Rect, buf: &mut Buffer) {
@@ -453,20 +456,23 @@ impl<'a> SmallChart<'a> {
         let room = usize::from(area.width) * usize::from(sub);
         let (min, max) = self.limits(&self.shown(area.width));
         let mut runs: Vec<Vec<(f64, f64)>> = Vec::new();
-        let mut open = false;
+        // The column of the last number, and whether a hole follows it.
+        let mut last = None;
+        let mut hole = false;
         for (column, v) in self.series.placed(usize::from(area.width), sub) {
-            match v.filter(|v| v.is_finite()) {
-                Some(v) => {
-                    if !open {
-                        runs.push(Vec::new());
-                        open = true;
-                    }
-                    if let Some(run) = runs.last_mut() {
-                        run.push((column as f64, v.clamp(min, max)));
-                    }
-                }
-                None => open = false,
+            let Some(v) = v.filter(|v| v.is_finite()) else {
+                hole = true;
+                continue;
+            };
+            let close = last.is_some_and(|last: i64| column.abs_diff(last) <= 1);
+            if last.is_none() || (hole && !close) {
+                runs.push(Vec::new());
             }
+            if let Some(run) = runs.last_mut() {
+                run.push((column as f64, v.clamp(min, max)));
+            }
+            last = Some(column);
+            hole = false;
         }
         let datasets: Vec<Dataset<'_>> = runs
             .iter()
@@ -1184,5 +1190,47 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_hole_that_leaves_no_column_empty_draws_no_gap() {
+        // The samples stand 250 milliseconds apart in a window of 10 seconds,
+        // so each column of dots of the 5 cells holds a sample.
+        let times: Vec<Timestamp> = (0..40).map(|k| 999_400 + k * 250).collect();
+        let value = |k: i64| Some(50.0 + 40.0 * (k as f64 * 0.7).sin());
+        let points: Vec<Option<f64>> = (0..40).map(value).collect();
+        let mut faults = Vec::new();
+        for marker in MARKERS {
+            for height in 1..=3 {
+                let whole = draw(
+                    limited(&points)
+                        .marker(marker)
+                        .window(&times, ten_seconds()),
+                    5,
+                    height,
+                );
+                for cut in 15..25 {
+                    let (mut times, mut points) = (times.clone(), points.clone());
+                    times.insert(cut + 1, times[cut] + 125);
+                    points.insert(cut + 1, None);
+                    let chart = limited(&points)
+                        .marker(marker)
+                        .window(&times, ten_seconds());
+                    if draw(chart, 5, height) != whole {
+                        faults.push((marker, height, cut));
+                    }
+                }
+            }
+        }
+        assert_eq!(faults, []);
+    }
+
+    #[test]
+    fn a_hole_of_one_column_of_dots_stays_empty() {
+        let mut points = some(&[100.0; 10]);
+        points[5] = None;
+        let times: Vec<Timestamp> = (0..10).map(second).collect();
+        let chart = limited(&points).window(&times, ten_seconds());
+        assert_eq!(draw(chart, 5, 1), vec!["⣿⣿⡇⣿⣿"]);
     }
 }

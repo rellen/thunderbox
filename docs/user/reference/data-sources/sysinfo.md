@@ -869,8 +869,9 @@ each line and each error of the logger.
   `Another program writes the store file, so this program saves no samples.`
 - **What a change loses.** Each change between the two programs loses 0 to 2
   samples. The read of the file also adds a hole at the change, so a chart
-  draws a gap of 1 to 3 seconds there. A dashboard that starts and stops
-  makes two changes.
+  draws a gap of 1 to 3 seconds there. A chart whose columns of dots are wider
+  than that time shows no gap. A dashboard that starts and stops makes two
+  changes.
 - **Two dashboard programs.** A second dashboard program does not wait. It
   runs with no store file at once, as it does with no logger.
 - **Two loggers.** A second logger of one store file waits, and it holds

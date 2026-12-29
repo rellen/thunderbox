@@ -1841,11 +1841,7 @@ impl<'a> TimeSeriesPanel<'a> {
             |plot: &Plot| self.parts_with_labels(plot, now, area, block.clone(), labels(plot));
         let Some(window) = self.window else {
             let parts = build(&plot);
-            return Settled {
-                plot,
-                parts,
-                probed: None,
-            };
+            return self.with_no_grid(plot, parts, area);
         };
         let covered = plot.label_bounds;
         for step in [self.step, StepWidth::Exact] {
@@ -1862,10 +1858,32 @@ impl<'a> TimeSeriesPanel<'a> {
         }
         plot.label_bounds = covered;
         let parts = build(&plot);
+        self.with_no_grid(plot, parts, area)
+    }
+
+    /// Returns a plot that takes no grid of time, with its close runs joined
+    /// ([`join_runs`]).
+    ///
+    /// The method needs the count of the columns of the plot for that. It draws
+    /// the probe of [`plot_cells`] only for a plot that holds a hole, so each
+    /// other plot costs nothing more.
+    fn with_no_grid(&self, mut plot: Plot, parts: ChartParts<'a>, area: Rect) -> Settled<'a> {
+        let probed = plot
+            .series
+            .iter()
+            .any(|series| series.runs.len() > 1)
+            .then(|| plot_cells(&parts, &plot, area));
+        if let Some(Some((columns, _))) = &probed {
+            let cells = u32::from(columns.end - columns.start);
+            let dots = cells * u32::from(self.grid_subcells(&plot));
+            for series in &mut plot.series {
+                join_runs(&series.points, &mut series.runs, plot.x_bounds, dots);
+            }
+        }
         Settled {
             plot,
             parts,
-            probed: None,
+            probed,
         }
     }
 
@@ -2896,6 +2914,9 @@ fn newest(series: &Series) -> Option<f64> {
 /// A reader therefore sees no line across a hole, and no fall to the bottom of
 /// the chart.
 ///
+/// The panel later joins two runs that leave no column of dots empty between
+/// them ([`join_runs`]).
+///
 /// A gap in time between two values is not a hole. The line joins those two
 /// values. ADR 0069 in `docs/contributor/adr` states the reason.
 ///
@@ -3782,14 +3803,16 @@ fn window_labels(window: TimeWindow) -> Option<[f64; 2]> {
 /// depends on those two points alone. A point of a column outside that axis is outside
 /// the plot. ratatui cuts the line to such a point at the edge of the plot.
 ///
-/// Each run keeps its points, so no line crosses a hole (ADR 0069 in
-/// docs/contributor/adr). One column can hold several points. The line of the
+/// Each run keeps its points. [`join_runs`] then joins two runs that leave no
+/// column of dots empty between them. No line crosses an empty column of a hole
+/// (ADR 0069 and ADR 0227 in docs/contributor/adr). One column can hold several points. The line of the
 /// chart then covers each of their values, and the fill of a filled chart
 /// reaches the largest of them.
 ///
 /// The labels of the axis of time name the two moments of
 /// [`TimeColumns::label_ends`].
 fn on_columns(plot: &Plot, columns: &TimeColumns, window: TimeWindow) -> Plot {
+    let x_bounds = [0.0, f64::from(columns.dots() - 1)];
     let series = plot
         .series
         .iter()
@@ -3801,6 +3824,7 @@ fn on_columns(plot: &Plot, columns: &TimeColumns, window: TimeWindow) -> Plot {
                 points.extend(run_on_columns(columns, &s.points[run.clone()]));
                 runs.push(start..points.len());
             }
+            join_runs(&points, &mut runs, x_bounds, columns.dots());
             Series {
                 name: s.name.clone(),
                 shorter: s.shorter.clone(),
@@ -3814,7 +3838,7 @@ fn on_columns(plot: &Plot, columns: &TimeColumns, window: TimeWindow) -> Plot {
     let (from, to) = columns.label_ends(window);
     Plot {
         series,
-        x_bounds: [0.0, f64::from(columns.dots() - 1)],
+        x_bounds,
         label_bounds: Some([from as f64, to as f64]),
         y_bounds: plot.y_bounds,
         data_y: plot.data_y,
@@ -3823,6 +3847,34 @@ fn on_columns(plot: &Plot, columns: &TimeColumns, window: TimeWindow) -> Plot {
         diverged: plot.diverged,
         stacked: plot.stacked,
     }
+}
+
+/// Joins each two runs of one series that leave no column of dots empty between
+/// them.
+///
+/// ratatui draws each run as a layer, and a later layer replaces each whole
+/// cell that it paints. Two runs that share a cell would therefore lose the
+/// dots of the first run. A cell holds 2 columns of dots at most. Two runs
+/// therefore share a cell only when they share a column of dots, or when their
+/// columns are neighbours. The rule does not read the border of a cell, so
+/// the chart keeps its shape while the window moves. ADR 0227 in
+/// docs/contributor/adr states the rule.
+///
+/// The plot runs over `x_bounds`, and it holds `dots` columns of dots.
+fn join_runs(points: &[(f64, f64)], runs: &mut Vec<Range<usize>>, x_bounds: [f64; 2], dots: u32) {
+    let [x0, x1] = x_bounds;
+    // ratatui puts a point in this column.
+    let column = |at: usize| {
+        let (x, _) = points[at];
+        ((x - x0) * f64::from(dots.saturating_sub(1)) / (x1 - x0)).round()
+    };
+    runs.dedup_by(|next, last| {
+        let close = (column(next.start) - column(last.end - 1)).abs() <= 1.0;
+        if close {
+            last.end = next.end;
+        }
+        close
+    });
 }
 
 /// Returns the value of the axis of values at the middle of one row of cells.
@@ -8811,3 +8863,7 @@ mod time_inside_tests;
 #[cfg(test)]
 #[path = "timeseries_kept_tests.rs"]
 mod kept_tests;
+
+#[cfg(test)]
+#[path = "timeseries_runs_tests.rs"]
+mod runs_tests;

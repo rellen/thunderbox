@@ -62,6 +62,9 @@ each column holds one value for each row.
   value that is not finite. It draws no zero in the place of either.
 - The line stops at each hole, and it starts again after the hole. The columns
   over a hole stay empty. A filled chart fills no column over a hole.
+- A column here is a column of dots, the narrowest column that the glyph draws.
+  A short hole can leave no column empty. The line then continues across it,
+  and the chart shows no gap.
 - A single value between two holes draws one point.
 - A gap in time between two values is not a hole. The line joins those two
   values. A data source that holds no value for a moment sends a hole for it.
@@ -1552,6 +1555,8 @@ The legend names each series. The page
   panel can choose the side.
 - [Architecture decision record 0069](../../../contributor/adr/0069-a-chart-cuts-its-line-at-each-hole.md)
   states why the line stops at each hole.
+- [Architecture decision record 0227](../../../contributor/adr/0227-a-hole-that-leaves-no-column-empty-draws-no-gap.md)
+  states why a hole that leaves no column empty draws no gap.
 - [Architecture decision record 0102](../../../contributor/adr/0102-a-chart-of-one-series-can-colour-its-cells-by-their-height.md)
   states why a gradient follows the height of a cell, and why it colours one
   series alone.
