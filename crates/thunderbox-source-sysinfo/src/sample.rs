@@ -23,9 +23,8 @@ use crate::vm_counts::VmCounts;
 /// machine returned. A person writes `{{core}}` in the `legend` field of a
 /// target, and each series then takes the name of its own core.
 ///
-/// The machine decides what that list holds. It reports one entry for each
-/// stream of instructions that it can run. A machine that runs two streams on
-/// one piece of hardware therefore reports two entries for that piece.
+/// The list holds one entry for each stream of instructions that the machine
+/// can run, and not one for each piece of hardware.
 pub const CORE_LABEL: &str = "core";
 
 /// The name of the label that holds the type of a core.
@@ -98,21 +97,21 @@ pub enum Signal {
     MemoryFree,
     /// The share of the swap area in use.
     Swap,
-    /// The memory of programs, in bytes. Only macOS gives this number.
+    /// The memory of programs, in bytes. macOS and Linux give this number.
     MemoryApps,
-    /// The memory that the system must keep in place, in bytes. Only macOS
-    /// gives this number.
+    /// The memory that the system must keep in place, in bytes. macOS and Linux
+    /// give this number.
     MemoryWired,
-    /// The memory that the compressor occupies, in bytes. Only macOS gives this
-    /// number.
+    /// The memory that the compressor occupies, in bytes. macOS and Linux give
+    /// this number.
     MemoryCompressed,
     /// The swap area in use, in bytes.
     SwapBytes,
     /// The bytes in each second that the kernel moved into memory from the swap
-    /// area. Only Linux gives this number.
+    /// area. Linux and macOS give this number.
     SwapIn,
     /// The bytes in each second that the kernel moved out of memory into the
-    /// swap area. Only Linux gives this number.
+    /// swap area. Linux and macOS give this number.
     SwapOut,
     /// The share of time in which at least one task waited for memory. Only
     /// Linux gives this number.
@@ -234,10 +233,8 @@ impl Signal {
     /// `network.tx.interfaces` return more than one series, so every other
     /// signal returns an empty list.
     ///
-    /// The value of the label [`CORE_LABEL`] is the position of the core in the
-    /// list that the machine reported. The value of the label
-    /// [`CORE_TYPE_LABEL`] is the letter of the type of the core. The value of
-    /// the label [`INTERFACE_LABEL`] is the name of the interface.
+    /// The comments of [`CORE_LABEL`], [`CORE_TYPE_LABEL`], and
+    /// [`INTERFACE_LABEL`] state each value.
     ///
     /// `types` holds the type of each core, in the order of the positions. A
     /// core outside that list has no known type. An older store file can hold
@@ -451,7 +448,7 @@ pub struct MemoryNumbers {
     pub split: Option<MemorySplit>,
 }
 
-/// The split of the memory in use that only macOS gives, in bytes.
+/// The split of the memory in use that macOS and Linux give, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MemorySplit {
     /// The memory of programs.
@@ -1063,9 +1060,7 @@ mod tests {
     }
 
     /// A machine of twelve cores gives the store the names `cpu.core.0` to
-    /// `cpu.core.11`. The store orders those names by the text. A person
-    /// therefore read `core 0, core 1, core 10, core 11, core 2` before this
-    /// rule.
+    /// `cpu.core.11`. The store orders those names by the text.
     #[test]
     fn the_cores_come_in_the_order_of_their_position() {
         let names = Signal::CpuCores.series_names(&twelve_cores());

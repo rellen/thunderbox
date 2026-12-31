@@ -330,8 +330,8 @@ pub fn run(
 
 /// Returns the job of the thread of the store.
 ///
-/// The job takes a sample with the moment that [`Plan::moment_of`] gives, so a
-/// refresh on the moment of the grid finds the sample.
+/// The job gives the sample the moment of the grid. The function `run` states
+/// the reason.
 fn store_job(shared: Arc<Shared>, mut sampler: Sampler) -> impl FnMut(Timestamp, Timestamp) {
     let mut staging = History::new();
     move |at, _| shared.record(&mut sampler, &mut staging, at)
@@ -655,8 +655,6 @@ mod tests {
         );
     }
 
-    /// A query of `processes` takes the lock of the list. The thread of the
-    /// list must not hold that lock while it reads the processes.
     #[test]
     fn a_query_can_take_the_lock_of_the_list_while_the_thread_reads_the_processes() {
         let shared = Arc::new(Shared::new(History::new()));
@@ -703,8 +701,6 @@ mod tests {
         );
     }
 
-    /// A query takes the lock of the store. The collector must not hold that
-    /// lock while it reads the machine, so a query never waits for a read.
     #[test]
     fn a_query_can_take_the_lock_of_the_store_while_the_collector_reads_the_machine() {
         let shared = Arc::new(Shared::new(History::new()));

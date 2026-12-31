@@ -1,11 +1,12 @@
 //! The calls to the kernel of macOS that give the memory statistics and the
 //! ticks of the processor.
 //!
-//! This module and the modules `macos_procs`, `macos_net`, and `macos_cores` are
-//! the only places of the product code that hold `unsafe` code. Each `unsafe` block holds one call, and a `SAFETY` comment states why
-//! that call is sound. The functions [`read`] and [`read_cpu`] return a plain
-//! structure of numbers, and no type of the crate `libc` leaves this module. ADR
-//! 0148 and ADR 0150 in `docs/contributor/adr` record the rule.
+//! The comment at the top of `lib.rs` names each module of the product code
+//! that holds `unsafe` code. Each `unsafe` block holds one call, and a `SAFETY`
+//! comment states why that call is sound. The functions [`read`] and
+//! [`read_cpu`] return a plain structure of numbers, and no type of the crate
+//! `libc` leaves this module. ADR 0148 and ADR 0150 in `docs/contributor/adr`
+//! record the rule.
 
 // The crate `libc` 0.2.189 marks `mach_host_self` and `mach_task_self_` as
 // deprecated, and it names the crate `mach2` instead. That crate is a new package
@@ -52,8 +53,7 @@ fn release_port(host: libc::mach_port_t) {
 
 /// Reads the memory statistics of the machine.
 ///
-/// The function releases the port that it asks for on each call. A function
-/// that keeps the port leaks one send right on each call.
+/// The function releases the port that it asks for on each call.
 ///
 /// # Errors
 ///

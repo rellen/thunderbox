@@ -1,9 +1,9 @@
 //! The memory statistics of macOS, as plain numbers, and the rules that turn
 //! them into bytes.
 //!
-//! The module `macos_vm` reads the counts from the kernel, and it is the only
-//! module that holds `unsafe` code. This module holds no `unsafe` code, and it
-//! compiles on every system, so a test gives it made-up counts. ADR 0148 in
+//! The module `macos_vm` reads the counts from the kernel, and it holds the
+//! `unsafe` code. This module holds no `unsafe` code, and it compiles on every
+//! system, so a test gives it made-up counts. ADR 0148 in
 //! `docs/contributor/adr` records the rules.
 
 use crate::kernel::SwapCounters;

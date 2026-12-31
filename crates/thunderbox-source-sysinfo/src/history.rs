@@ -484,12 +484,8 @@ impl History {
     /// A stack group is a set of series that one sample records together
     /// ([`crate::stack`]). Each series of a group gives each step the values of
     /// the same sample: the sample where the sum of the series that rank the
-    /// group is the largest. The first such sample wins a tie. The sum of the
-    /// parts of a step is then the sum of one sample, so a stack of the parts
-    /// never passes the whole. A step where no sample holds a rank keeps the
-    /// rule of a series in no group. A moment that holds two samples of a
-    /// series in a group gives the first of them, in both cases above. ADR
-    /// 0192 in `docs/contributor/adr` records the rule.
+    /// group is the largest. ADR 0192 in `docs/contributor/adr` records the
+    /// rule.
     ///
     /// The range holds both of its ends, so the second case can return
     /// `budget + 1` points. A step that holds no sample gives no point. A step
