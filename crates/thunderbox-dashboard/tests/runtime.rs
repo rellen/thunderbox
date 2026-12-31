@@ -762,9 +762,8 @@ async fn the_point_limit_follows_the_width_of_the_panel_and_the_marker() {
 /// that width. The panels of this dashboard hold the grid columns that the
 /// default dashboard gave its own panels when the project took this rule.
 ///
-/// The runtime asked every panel for the points of the whole area before this
-/// rule. Each of the six panels then asked for 220 points, and the dashboard
-/// asked for 1320 points. ADR 0023 in `docs/contributor/adr` holds the same numbers.
+/// ADR 0023 in `docs/contributor/adr` holds the same numbers, and the numbers
+/// before the rule.
 #[tokio::test]
 async fn each_panel_asks_for_the_points_of_its_own_width() {
     let counter = Arc::new(Counter::default());
@@ -1995,10 +1994,10 @@ async fn a_data_source_that_never_answers_stops_no_other_panel() {
     );
 }
 
-/// A dashboard that states no refresh interval starts no set of queries for
-/// the clock. A tick of such a dashboard still gives a width that waits to a
-/// new set, and
-/// `a_dashboard_that_states_no_refresh_interval_still_receives_a_new_width`
+/// A dashboard that states no refresh interval starts no set of queries for the
+/// clock. A tick of such a dashboard still gives a width that waits to a new
+/// set, and
+/// `a_dashboard_that_states_no_refresh_interval_still_receives_a_new_area`
 /// covers that case. This test reports no width.
 #[tokio::test]
 async fn a_dashboard_with_no_refresh_interval_starts_no_set_of_queries_for_the_clock() {
@@ -2026,9 +2025,6 @@ async fn a_dashboard_with_no_refresh_interval_starts_no_set_of_queries_for_the_c
 
 /// Each panel runs in a task of its own. A data source that panics therefore
 /// ends the task of its own panel, and every other panel keeps its answer.
-///
-/// This test writes the report of a panic on the output of the test. That
-/// report belongs to the test, and it is not a fault.
 #[tokio::test]
 async fn a_data_source_that_panics_leaves_every_other_panel_with_its_answer() {
     let registry = Registry::new()
@@ -2052,9 +2048,6 @@ async fn a_data_source_that_panics_leaves_every_other_panel_with_its_answer() {
 
 /// The task of a panel that panics gives no answer. The runtime must still
 /// report the end of that set of queries, or every later tick starts nothing.
-///
-/// This test writes the report of a panic on the output of the test. That
-/// report belongs to the test, and it is not a fault.
 #[tokio::test]
 async fn a_data_source_that_panics_does_not_stop_the_next_tick() {
     let source = Arc::new(PanicsAfterOne {
@@ -2091,14 +2084,7 @@ async fn a_data_source_that_panics_does_not_stop_the_next_tick() {
 }
 
 /// A task that ends with no answer must reach the person who reads the panels.
-/// The runtime reported such a task in one field alone before this rule, and a
-/// panel that held no answer then drew `loading…` for ever.
-///
-/// Each panel now runs in a task of its own, and the panel of a task that ends
-/// with no answer holds the error.
-///
-/// This test writes the report of a panic on the output of the test. That
-/// report belongs to the test, and it is not a fault.
+/// The panel of such a task would otherwise draw `loading…` for ever.
 #[tokio::test]
 async fn a_task_that_ends_with_no_answer_gives_its_panel_an_error() {
     let dashboard = Dashboard::from_toml(ONE_PANEL).expect("The dashboard must be correct.");

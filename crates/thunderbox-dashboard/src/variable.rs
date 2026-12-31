@@ -19,14 +19,10 @@ use crate::view::Key;
 
 /// The text that the row writes for a variable that holds no value.
 ///
-/// The row of the variables holds one short label for each variable. The row
-/// of the keys of a program holds one short label for each key, and this label
-/// is of that kind. Neither row holds a sentence.
+/// The row holds short labels, and it holds no sentence.
 ///
-/// The complete sentence for this condition names the variable and the fault.
-/// [`Variables::error`] returns that sentence, and a program writes it in a
-/// place that holds a sentence. The status row of the `thunderbox` program is
-/// one such place.
+/// [`Variables::error`] returns the complete sentence, which names the variable
+/// and the fault.
 const NO_CHOICE: &str = "no choice";
 
 /// The state of one variable.
@@ -460,8 +456,7 @@ mod tests {
         assert_eq!(none.len(), 0);
     }
 
-    /// The program keeps every key that this function does not read. The view
-    /// keeps the three keys that it binds, and the time range keeps five.
+    /// The program keeps every key that this function does not read.
     #[test]
     fn another_key_changes_no_selection() {
         for key in [

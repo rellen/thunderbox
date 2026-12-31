@@ -687,26 +687,11 @@ impl DashboardRuntime {
     ///
     /// An interval that is a whole count of seconds follows the wall clock,
     /// which is the clock that tells the time of day. Each refresh is due at a
-    /// moment that is a whole multiple of the interval after the Unix epoch.
-    /// An interval of 5 seconds is therefore due at the seconds 0, 5, 10, and
-    /// so on of each minute. The first set of queries runs when the runtime
-    /// starts. The next one is due at the first such moment after that start.
-    /// A set of queries that something else started does not move those
-    /// moments. Each of these events starts such a set:
-    ///
-    /// - the key for a refresh;
-    /// - a new value of a variable;
-    /// - a new time range;
-    /// - a new area;
-    /// - a collapsed row;
-    /// - a change of the full screen.
-    ///
-    /// A person can set the wall clock, so it can jump. A wall clock that
-    /// jumps forward starts one refresh. A wall clock that jumps back starts
-    /// none. The next refresh is then due at the first whole multiple of the
-    /// interval after the new time. The runtime therefore starts no burst of
-    /// refreshes, and it never waits longer than one interval. ADR 0136 in
-    /// `docs/contributor/adr` states these rules.
+    /// moment that is a whole multiple of the interval after the Unix epoch. An
+    /// interval of 5 seconds is therefore due at the seconds 0, 5, 10, and so
+    /// on of each minute. A set of queries that something else started does not
+    /// move those moments. ADR 0136 in `docs/contributor/adr` states these
+    /// rules, and the rule for a wall clock that jumps.
     ///
     /// Each other interval follows a steady clock, which no person can set.
     /// An interval of 500 milliseconds is an example. The first refresh is due
@@ -989,10 +974,8 @@ impl DashboardRuntime {
     /// [`crate::grid::places_of_screen`] holds the place, and the renderer
     /// reads the same function.
     ///
-    /// A panel that holds few cells asks for few points. The default dashboard
-    /// holds a panel of 8 grid columns of 24, and that panel asked for the
-    /// points of the whole area before this rule. It asked for about three
-    /// times the points that it draws.
+    /// A panel that holds few cells asks for few points (ADR 0023 in
+    /// `docs/contributor/adr`).
     ///
     /// The width of a panel counts the border of that panel. A panel therefore
     /// asks for a few points more than it draws, and never for fewer.
@@ -1104,9 +1087,8 @@ impl DashboardRuntime {
         let subcells = u32::from(self.marker_of(panel).horizontal_subcells().max(1));
         let width = budget / subcells;
         let inner = width.saturating_sub(2);
-        // A chart with an axis inside the plot has no label column and no line
-        // of the value axis. Its plot takes the whole inner width, so both ends
-        // of the range hold one count (ADR 0126 in docs/contributor/adr).
+        // Both ends of the range hold one count (ADR 0126 in
+        // docs/contributor/adr).
         if panel.axis.is_some_and(|axis| axis != ChartAxis::Full) {
             return Some((inner * subcells, inner * subcells));
         }
@@ -1145,11 +1127,6 @@ impl DashboardRuntime {
     /// the targets of that panel beside the point limit of that same panel. A
     /// panel that the renderer drops takes a [`PanelJob::Skip`], and the set of
     /// queries asks a data source for nothing about it.
-    ///
-    /// The list holds one value for each panel, and never fewer. `run_all`
-    /// writes the answer of a panel at the position that the dashboard gives
-    /// that panel. A list that held no entry for a panel would move every panel
-    /// after it.
     ///
     /// A target holds the pattern beside the query. The code that runs the
     /// queries needs both, so this method copies the whole target.
@@ -1208,14 +1185,6 @@ impl DashboardRuntime {
     ///
     /// The method reads the clock once. It gives that moment to `last_refresh`
     /// and to each data source, so the two agree.
-    ///
-    /// The method takes the area that waits before it reads the point limit.
-    /// Every set of queries therefore carries the newest area.
-    ///
-    /// The method raises the generation number before it stops the task of the
-    /// set before. That task then publishes no answer, and it reports no end of
-    /// its own. [`ClearOnEnd`] reports the end of a set that ends with no
-    /// answer, and a task that the runtime stopped must not reach that report.
     fn start(&mut self, kept: Kept) {
         // An area that waits reaches the data source with this set, whatever
         // started this set. The wait of that area ends here.
@@ -1511,10 +1480,8 @@ const NO_ANSWER: &str = "The set of queries ended with no answer. The async runt
 /// is the answer that the panel held, or the state that has no answer when the
 /// window changed.
 ///
-/// A data source that panics no longer reaches this value. `run_all` runs each
-/// panel in a task of its own, and it reads the end of a task that gives no
-/// answer. The panel of that data source holds an error of its own, and the
-/// task of the set still publishes a snapshot.
+/// A data source that panics does not reach this value, because `run_all` runs
+/// each panel in a task of its own.
 ///
 /// The value writes nothing while a newer set of queries runs, because the
 /// generation number then differs. A task that the runtime stopped therefore
@@ -1800,9 +1767,9 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         );
     }
 
-    /// The runtime must give each set of queries a new number. The two tests
-    /// above give [`publish`] a number of their own, so neither of them reads
-    /// the number that the runtime writes.
+    /// The runtime must give each set of queries a new number. The test of
+    /// [`publish`] above gives numbers of its own, so it never reads the number
+    /// that the runtime writes.
     #[tokio::test]
     async fn each_set_of_queries_takes_a_new_number() {
         let dashboard = Dashboard::from_toml(ONE_PANEL).expect("The dashboard must be correct.");
@@ -1988,7 +1955,6 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         );
     }
 
-    /// A wake that comes 3.5 intervals late starts one refresh.
     #[tokio::test]
     async fn a_wake_that_comes_three_and_a_half_intervals_late_starts_one_refresh() {
         let base = Instant::now();
@@ -2019,7 +1985,6 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         );
     }
 
-    /// A wake exactly one interval late still keeps the fixed clock.
     #[tokio::test]
     async fn a_wake_exactly_one_interval_late_gives_the_next_moment_of_the_clock() {
         let base = Instant::now();
@@ -2032,7 +1997,6 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         );
     }
 
-    /// The time until the next refresh falls from the interval to zero.
     #[tokio::test]
     async fn the_time_until_the_next_refresh_falls_from_the_interval_to_zero() {
         let base = Instant::now();
@@ -2051,7 +2015,6 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         );
     }
 
-    /// A dashboard with no interval gives no time.
     #[tokio::test]
     async fn a_dashboard_with_no_interval_gives_no_time_until_a_refresh() {
         let dashboard = Dashboard::from_toml(ONE_PANEL).expect("The dashboard must be correct.");
@@ -2109,7 +2072,6 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         );
     }
 
-    /// The function `next_due` keeps the clock for each lateness.
     #[test]
     fn next_due_keeps_the_fixed_clock() {
         let base = Instant::now();
@@ -2372,7 +2334,6 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         );
     }
 
-    /// A wake exactly one interval late gives the moment after that wake.
     #[tokio::test]
     async fn a_wake_exactly_one_interval_late_gives_the_whole_second_after_the_wake() {
         let base = Instant::now();
@@ -2385,8 +2346,6 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         );
     }
 
-    /// The time until a refresh on the wall clock falls to zero at the whole
-    /// second.
     #[tokio::test]
     async fn the_time_until_a_refresh_falls_to_zero_at_the_whole_second() {
         let base = Instant::now();
@@ -2608,7 +2567,6 @@ grid = { x = 0, y = 0, w = 12, h = 8 }
         );
     }
 
-    /// The interval selects the kind of the clock.
     #[test]
     fn an_interval_of_whole_seconds_takes_the_wall_clock_and_each_other_interval_takes_the_steady_clock()
      {

@@ -538,12 +538,9 @@ impl DashboardView {
     /// the person. The program therefore keeps every key for itself at that
     /// time.
     ///
-    /// The keys of the time range are not in the list above. The program binds
-    /// them, and it passes them to [`crate::time_key`]. This method reports
-    /// that it used none of them.
-    ///
-    /// The keys of a variable are not in the list above either. The program
-    /// binds them, and it passes them to [`crate::variable_key`]. This method
+    /// The program binds the keys of the time range, the keys of a variable,
+    /// and the keys `z` and `Esc`. It passes them to [`crate::time_key`],
+    /// [`crate::variable_key`], and [`crate::full_screen_key`]. This method
     /// reports that it used none of them.
     ///
     /// The program binds the keys `Enter` and `Space` for a row panel, and it
@@ -551,12 +548,9 @@ impl DashboardView {
     /// `group_by`, so `Enter` on a row panel never reaches the menu. This
     /// method uses `Space` at no time, and it uses `Enter` only for the menu.
     ///
-    /// The keys `z` and `Esc` are not in the list above either. The program
-    /// binds them, and it passes them to [`crate::full_screen_key`]. This
-    /// method reports that it used neither of them. On the full screen, the
-    /// program also passes `Tab` and `BackTab` to that function first. That
-    /// function takes both keys there, so they never reach this method in
-    /// that state.
+    /// On the full screen, the program also passes `Tab` and `BackTab` to
+    /// [`crate::full_screen_key`] first. That function takes both keys there,
+    /// so they never reach this method in that state.
     pub fn handle_key(&mut self, key: Key, dashboard: &Dashboard, snapshot: &Snapshot) -> Consumed {
         if !self.focused {
             return Consumed::No;
@@ -685,14 +679,13 @@ impl DashboardView {
     ///
     /// The view keeps the end of the axis of each chart that states
     /// `max_percentile`. It keeps the end of each side of a diverging chart,
-    /// and of each chart of a strip panel. The end grows at once when the percentile
-    /// passes it, and it shrinks only when the percentile falls below half
-    /// of it. [`thunderbox_widgets::TimeSeriesPanel::kept_ends`] states the
-    /// rules. A panel that the method does not draw keeps its end, so the
-    /// full screen and the dashboard show the same end. A snapshot of a new
-    /// time range, of a new value of a variable, or of another dashboard
-    /// starts each chart from the first rule. The ends change no query.
-    /// ADR 0167 in `docs/contributor/adr` records the decision.
+    /// and of each chart of a strip panel.
+    /// [`thunderbox_widgets::TimeSeriesPanel::kept_ends`] states the rules. A
+    /// panel that the method does not draw keeps its end, so the full screen
+    /// and the dashboard show the same end. A snapshot of a new time range, of
+    /// a new value of a variable, or of another dashboard starts each chart
+    /// from the first rule. The ends change no query. ADR 0167 in
+    /// `docs/contributor/adr` records the decision.
     ///
     /// A panel that states `group_by` draws the series of one group, and its
     /// top border names that group. The group `all` keeps the title alone.
@@ -1398,8 +1391,8 @@ grid = { x = 0, y = 13, w = 24, h = 6 }
         }
     }
 
-    /// The panels of one row cover every cell of the area. The renderer left no
-    /// gap and no overlap before this change, and it must leave none now.
+    /// The panels of one row cover every cell of the area, with no gap and no
+    /// overlap.
     #[test]
     fn the_panels_of_one_row_still_touch_on_the_screen() {
         let dashboard = Dashboard::from_toml(WIDTHS).expect("The dashboard must be correct.");

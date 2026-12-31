@@ -48,11 +48,10 @@ use crate::view::Key;
 /// because the view would move the selection to a row panel that the screen
 /// does not show.
 ///
-/// The function answers no other key. `Esc` therefore reaches the program
-/// while the screen shows every panel, and the program decides what the
-/// key does. The program `thunderbox` then opens the dialog of ADR 0156 in
-/// `docs/contributor/adr`, and the example `full_embed` stops. A program that
-/// wants another map ignores this function.
+/// The function answers no other key. `Esc` therefore reaches the program while
+/// the screen shows every panel, and the program decides what the key does. The
+/// program `thunderbox` then opens the dialog of ADR 0156 in
+/// `docs/contributor/adr`, and the example `full_embed` stops.
 ///
 /// The caller also passes the panel of a state `Some(panel)` to
 /// [`crate::DashboardView::select`]. The selection then follows the panel on

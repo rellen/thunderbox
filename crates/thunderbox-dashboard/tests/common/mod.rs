@@ -1,7 +1,7 @@
 //! The helper that more than one test file needs.
 //!
-//! Three test files drive a whole [`DashboardRuntime`], and each must wait for
-//! a set of queries. One copy of that rule keeps the three files in step.
+//! Each of those files drives a whole [`DashboardRuntime`], and it must wait
+//! for a set of queries.
 
 use std::time::Duration;
 
