@@ -1282,6 +1282,22 @@ The change updates it in these ways:
 Section 1 governs every page of both folders, as it governs every other text of
 this project.
 
+### 8.3 A comment states the rule of today
+
+This rule covers each new comment in the Rust code, and each comment that a
+change rewrites:
+
+- State the rule that the code follows today, and state its reason. Keep each
+  limit, each unit, and each trap that the code does not show.
+- Do not state the history of the rule. The history is what the code did
+  before, and what a change replaced. Put it into the record of the decision.
+- Do not state a measurement. Put it into the record too. Keep a number in the
+  comment only when a reader needs it to understand the code or the test.
+- Name the number of the record, in the form of section 8.2.
+
+No tool checks this rule, so a reader checks it before each commit. ADR 0229 in
+`docs/contributor/adr` records the decision.
+
 ---
 
 ## 9. The documentation site
