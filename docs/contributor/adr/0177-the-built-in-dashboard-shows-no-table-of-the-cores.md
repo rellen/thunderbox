@@ -6,7 +6,7 @@
 | Recorded | 2026-12-16 |
 | Source | new |
 | Code | `crates/thunderbox/src/default.toml`, `crates/thunderbox-dashboard/tests/app_scene.toml`, `crates/thunderbox-dashboard/tests/allocations.rs`, `scripts/record-demo.py` |
-| Tests | `the_dashboard_inside_the_program_shows_every_type_of_panel` and `the_dashboard_inside_the_program_is_correct` in `crates/thunderbox/src/main.rs`; `the_panel_of_the_processes_holds_the_third_row_alone`, `each_panel_of_the_default_dashboard_stays_on_a_terminal_of_110_by_32_cells`, and `the_panel_of_the_processor_states_a_gradient_over_0_to_100` in `crates/thunderbox/tests/default_dashboard.rs`; the three budget tests of `crates/thunderbox-dashboard/tests/allocations.rs` |
+| Tests | `the_dashboard_inside_floc_shows_four_kinds_of_panel` and `the_dashboard_inside_the_program_is_correct` in `crates/thunderbox/src/main.rs`; `the_panel_of_the_processes_holds_the_third_row_alone`, `each_panel_of_the_default_dashboard_stays_on_a_terminal_of_110_by_32_cells`, and `the_panel_of_the_processor_states_a_gradient_over_0_to_100` in `crates/thunderbox/tests/default_dashboard.rs`; the three budget tests of `crates/thunderbox-dashboard/tests/allocations.rs` |
 | Related | [ADR 0108](0108-a-gradient-can-colour-a-number-by-its-value.md), [ADR 0163](0163-the-time-column-of-the-table-of-the-built-in-dashboard-keeps-8-cells.md), [ADR 0174](0174-one-sheet-panel-draws-the-table-panel-and-the-top-panel-and-its-border-holds-the-note-of-the-hidden-rows.md), [ADR 0176](0176-the-allocations-of-a-frame-have-a-budget-that-a-test-holds.md) |
 
 ## Context
@@ -83,7 +83,7 @@ The check of section 4.3 of `CLAUDE.md`:
 
 | change | tests that failed |
 |---|---|
-| Put the old `default.toml` back, with the table. | `the_dashboard_inside_the_program_is_correct`, `the_dashboard_inside_the_program_shows_every_type_of_panel`, `each_panel_of_the_default_dashboard_stays_on_a_terminal_of_110_by_32_cells`, `the_panel_of_the_processor_states_a_gradient_over_0_to_100`, and the two budget tests of the scene `app` |
+| Put the old `default.toml` back, with the table. | `the_dashboard_inside_the_program_is_correct`, `the_dashboard_inside_floc_shows_four_kinds_of_panel`, `each_panel_of_the_default_dashboard_stays_on_a_terminal_of_110_by_32_cells`, `the_panel_of_the_processor_states_a_gradient_over_0_to_100`, and the two budget tests of the scene `app` |
 | Give the panel `processes` its old place, `x = 10` and `w = 14`, with no table. | `the_panel_of_the_processes_holds_the_third_row_alone` |
 
 The budget tests did not fail for the second change. A narrower panel

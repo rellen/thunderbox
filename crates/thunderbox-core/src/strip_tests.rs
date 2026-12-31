@@ -699,7 +699,7 @@ fn validate_returns_an_error_for_unit_color_on_a_strip() {
 /// The file of the panel `memory` that shows the memory, the swap space, and
 /// the traffic of the swap space.
 #[test]
-fn the_memory_panel_of_the_investigation_reads_as_a_strip() {
+fn a_memory_panel_of_three_charts_reads_as_a_strip() {
     let text = r#"
 title = "board"
 [[panel]]

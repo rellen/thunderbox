@@ -3339,7 +3339,7 @@ mod tests {
     /// 0152), no table panel (ADR 0177), and no bar gauge panel (ADR 0179). The
     /// dashboard inside thunderbox shows each kind of panel (ADR 0204).
     #[test]
-    fn the_dashboard_inside_the_program_shows_every_type_of_panel() {
+    fn the_dashboard_inside_floc_shows_four_kinds_of_panel() {
         let dash =
             load_dashboard(Program::Floc, None).expect("The default dashboard must be correct.");
         for kind in [
