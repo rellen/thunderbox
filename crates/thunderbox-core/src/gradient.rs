@@ -85,7 +85,6 @@ const NAME_RGB: [(u8, u8, u8); 16] = [
 pub struct GradientColor {
     /// The place of the name in [`COLOR_NAMES`], or `None` for a 24-bit colour.
     name: Option<usize>,
-    /// The red, green, and blue parts of the colour.
     rgb: (u8, u8, u8),
 }
 
@@ -203,7 +202,6 @@ pub struct Gradient {
     pub blend: bool,
 }
 
-/// Returns the colours of the default gradient.
 fn default_colors() -> Vec<String> {
     vec!["green".into(), "yellow".into(), "red".into()]
 }

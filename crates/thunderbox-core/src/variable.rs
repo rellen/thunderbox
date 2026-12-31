@@ -220,9 +220,6 @@ mod tests {
         assert_eq!(apply("$", &values()), "$");
     }
 
-    /// The rule reads the text one time. A value that holds a reference
-    /// therefore reaches the data source as it is, and one variable cannot
-    /// reach another.
     #[test]
     fn apply_reads_the_text_one_time() {
         let mut values = BTreeMap::new();
@@ -269,8 +266,6 @@ mod tests {
         assert!(!is_name("jôb"), "A name holds the letters of English.");
     }
 
-    /// A value can hold any character. The rule copies it, and it reads it no
-    /// second time.
     #[test]
     fn apply_copies_a_value_that_holds_a_bracket_or_a_quotation_mark() {
         let mut values = BTreeMap::new();
