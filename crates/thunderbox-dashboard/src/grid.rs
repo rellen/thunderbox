@@ -5,11 +5,9 @@
 //! The runtime asks the data source of that panel for the points of the same
 //! width. One module holds both numbers, so the two can never differ.
 //!
-//! [`thunderbox_widgets::draws_a_panel`] states whether a panel of a size holds a
-//! cell for its data. A panel that this function rejects is a panel that the
-//! renderer drops. The renderer reads that function for each panel, and the
-//! runtime reads it for the same panel. A panel that the renderer drops
-//! therefore asks a data source for nothing.
+//! [`thunderbox_widgets::draws_a_panel`] states whether a panel of a size holds
+//! a cell for its data. The renderer and the runtime both read that function,
+//! so a panel that the renderer drops asks a data source for nothing.
 //!
 //! `thunderbox-widgets` holds that function, because a panel of that crate draws
 //! nothing at a smaller size. The smallest size therefore belongs to the panel
@@ -17,12 +15,8 @@
 //!
 //! # Row panels
 //!
-//! A row panel holds each panel below it on the grid, up to the next row
-//! panel. [`places`] gives each row panel one line of the terminal, and it
-//! scales the other rows of the grid onto the lines that remain. A collapsed
-//! row panel hides the panels that it holds. The rows of the grid that those
-//! panels held then leave the scale, so the panels below move up and every
-//! panel that remains grows.
+//! A row panel holds each panel below it on the grid, up to the next row panel.
+//! [`places`] states how the row panels change the scale.
 //!
 //! A dashboard that holds no row panel gives every panel the place that it
 //! held before row panels existed. The test

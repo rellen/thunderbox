@@ -155,14 +155,6 @@ pub(crate) enum PanelJob {
 /// snapshot holds one state for each element of `panels`, and a
 /// [`PanelJob::Skip`] therefore moves no other panel.
 ///
-/// A [`PanelJob::Skip`] names a panel that the renderer drops. The function
-/// starts no task for such a panel. The snapshot holds the state that the
-/// [`PanelJob::Skip`] carries, so a panel that answered keeps its answer.
-///
-/// Each panel carries a point limit of its own, and the queries of that panel
-/// take that limit. A narrow panel therefore asks a data source for fewer
-/// points than a wide panel asks for.
-///
 /// A query that returns an error becomes the state of that panel alone. The
 /// function never stops early, so one data source that does not answer cannot
 /// hide the answers of the others. The limit of [`run_panel`] holds that rule
@@ -174,11 +166,9 @@ pub(crate) enum PanelJob {
 /// other panel keeps its answer.
 ///
 /// The function holds no limit of its own. One set of queries can therefore
-/// take the longest of the limits of its panels. A dashboard of four panels,
-/// each on a data source that never answers, holds one set of queries for
-/// [`DEFAULT_ANSWER_LIMIT`]. A limit on the whole set would throw away every
-/// panel that had already answered. It would also cut a dashboard whose panels
-/// answer slowly and correctly.
+/// take the longest of the limits of its panels. A limit on the whole set would
+/// throw away every panel that had already answered. It would also cut a
+/// dashboard whose panels answer slowly and correctly.
 ///
 /// The caller gives the present moment as `now`. Each data source reads that
 /// moment, and the snapshot keeps it as `updated_at`. The snapshot holds
@@ -299,18 +289,13 @@ where
 /// query that returns an error makes the whole panel show that error. A chart
 /// that hides a series which is not there would mislead a reader.
 ///
-/// The function takes a [`Target`] and not a [`thunderbox_core::Query`], because
-/// a target holds both the query and the pattern. This function is the
+/// The function takes a [`Target`] and not a [`thunderbox_core::Query`],
+/// because a target holds both the query and the pattern. This function is the
 /// one place that sees both a target and the answer of that target. It calls
-/// [`legend::apply`] on that answer alone, so a pattern never reaches the
-/// frames of another target. It calls [`convert_input`] on that answer alone
-/// for the same reason. The input unit of a target therefore never reaches the
-/// numbers of another target. It calls [`name_frames`] in the same way, so the
-/// name of a target never reaches the frames of another target. It calls
-/// [`mark_below`] on that answer alone too, so the field `below` of a target
-/// never reaches the series of another target. The conversion runs before the
-/// pattern. A target
-/// that states an input unit that a column contradicts gives the panel an error.
+/// [`legend::apply`], [`convert_input`], [`name_frames`], and [`mark_below`] on
+/// that answer alone. A field of a target therefore never reaches the frames of
+/// another target. The conversion runs before the pattern. A target that states
+/// an input unit that a column contradicts gives the panel an error.
 ///
 /// The function holds each query to a limit. [`answer_limit`] states that
 /// limit. A data source that passes the limit gives its panel an error that
@@ -390,9 +375,7 @@ async fn run_panel(
 ///
 /// A target that states no name leaves the field [`Frame::target`] as the data
 /// source gave it. A data source never sets that field, so it then holds
-/// `None`. This function is the one place that writes the field. It runs on
-/// the answer of one target alone, so a name never reaches the frames of
-/// another target.
+/// `None`. This function is the one place that writes the field.
 fn name_frames(name: Option<&str>, answer: &mut [Frame]) {
     let Some(name) = name else {
         return;
@@ -1658,9 +1641,6 @@ mod tests {
     /// Each panel runs in a task of its own. A data source that panics
     /// therefore ends the task of its own panel, and every other panel keeps
     /// its answer.
-    ///
-    /// This test writes the report of a panic on the output of the test. That
-    /// report belongs to the test, and it is not a fault.
     #[tokio::test]
     async fn a_data_source_that_panics_gives_its_panel_an_error() {
         let sources = Registry::new()
@@ -1698,9 +1678,6 @@ mod tests {
     /// Each variable runs in a task of its own, as each panel does. A data
     /// source that panics therefore leaves every other variable with its
     /// choices.
-    ///
-    /// This test writes the report of a panic on the output of the test. That
-    /// report belongs to the test, and it is not a fault.
     #[tokio::test]
     async fn a_data_source_that_panics_gives_its_variable_no_choice() {
         let sources = Registry::new()

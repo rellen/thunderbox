@@ -165,10 +165,8 @@ impl Snapshot {
     /// method returns `false`. A program must therefore not build its message
     /// for a small terminal on this method alone.
     ///
-    /// The third case has no end of its own. The renderer draws no panel under
-    /// 3 cells wide or under 3 cells high, and the runtime asks a data source
-    /// for nothing for such a panel. A terminal that is too small for every
-    /// panel therefore holds this method at `true` for as long as it stays that
+    /// The third case has no end of its own. A terminal that is too small for
+    /// every panel holds this method at `true` for as long as it stays that
     /// small. A program that draws a message about a small terminal reads
     /// [`crate::DashboardView::dropped_panels`], and it reads that method
     /// whatever this one returns. `crates/thunderbox/src/lib.rs` does so.

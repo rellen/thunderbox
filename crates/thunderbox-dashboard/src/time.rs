@@ -430,8 +430,7 @@ mod tests {
         );
     }
 
-    /// The program keeps every key that this function does not read. The view
-    /// keeps the three keys that it binds.
+    /// The program keeps every key that this function does not read.
     #[test]
     fn another_key_moves_no_range() {
         for key in [Key::Tab, Key::BackTab, Key::Other, Key::Char('m')] {

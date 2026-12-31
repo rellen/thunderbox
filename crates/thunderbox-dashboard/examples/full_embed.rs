@@ -182,9 +182,8 @@ const FULL_SCREEN_KEYS: &str =
 
 /// Returns the row of the keys for the state of the screen.
 ///
-/// This crate cannot depend on the crate that holds the two lists of the
-/// program `thunderbox`, so no test compares the copies with them. Change the
-/// copies and the lists together.
+/// A test of the program `thunderbox` compares the two copies with the lists of
+/// the program. Change the copies and the lists together.
 fn keys_text(full_screen: bool) -> &'static str {
     if full_screen { FULL_SCREEN_KEYS } else { KEYS }
 }
