@@ -8,10 +8,9 @@
 //! - Each value depends only on its own time. A value never depends on its
 //!   position in the result. One moment in time therefore gives one value, for
 //!   every number of points that a caller asks for. A person who makes a panel
-//!   wider sees the same shape at a higher resolution. The shape does not
-//!   change. The time of a point lies on a grid of time that does not move with
-//!   the window. The same moment therefore keeps its value when the window
-//!   moves.
+//!   wider sees the same shape at a higher resolution. The time of a point lies
+//!   on a grid of time that does not move with the window. The same moment
+//!   therefore keeps its value when the window moves.
 //!
 //! The second property matters for a test. A caller reduces the number of
 //! points to the width of the panel. A test of that step needs a signal that
@@ -38,9 +37,6 @@
 //! `network.rx` and `network.tx` return the sum of the three at each point. A
 //! scene can then draw a panel of groups with no data of a machine. ADR 0169 in
 //! `docs/contributor/adr` records them.
-//!
-//! `docs/contributor/architecture.md` states that this data source comes before
-//! any data source that reads real values.
 
 // Only the tests of this crate hold `unsafe` code. ADR 0214 in
 // docs/contributor/adr records the rule.
@@ -895,7 +891,6 @@ mod tests {
         }
     }
 
-    /// The property the old index-based generator silently violated.
     #[test]
     fn query_returns_the_same_value_for_one_moment_at_any_resolution() {
         let src = TestData::new();
@@ -2058,16 +2053,11 @@ mod tests {
     /// run without a dependency on an async runtime.
     ///
     /// The loop polls without a pause and without a limit. The waker that it
-    /// builds wakes nothing. The function therefore holds one rule: the future
-    /// must reach its end after a limited number of polls, and it must never
-    /// wait for a wake. Every data source of this crate awaits nothing, so each
-    /// future here reaches its end on the first poll.
+    /// builds wakes nothing.
     ///
-    /// A future that returns `Poll::Pending` even once turns this loop into a
-    /// spin that never ends. Such a test reports no failure. It holds a
-    /// processor at full speed until the job reaches its limit of time, and the
-    /// report then names a timeout. Use an async runtime for a future that
-    /// awaits.
+    /// A future that returns `Poll::Pending` even once therefore turns this
+    /// loop into a spin that never ends. The report of the test then names a
+    /// timeout. Use an async runtime for a future that awaits.
     ///
     /// `crates/thunderbox-source/src/lib.rs` and
     /// `crates/thunderbox-source-sysinfo/src/lib.rs` each hold a copy of this
