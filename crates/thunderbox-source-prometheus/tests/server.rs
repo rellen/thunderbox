@@ -82,7 +82,6 @@ impl FakeServer {
         parameters(&self.first_request())
     }
 
-    /// Returns the number of requests that the server read.
     fn count(&self) -> usize {
         self.requests
             .lock()
@@ -198,7 +197,6 @@ fn request(expr: &str, span_ms: i64, limit: u32) -> QueryRequest {
     )
 }
 
-/// Returns a data source that reads the server.
 fn source(server: &FakeServer) -> Prometheus {
     Prometheus::new(&format!("http://{}", server.address), Settings::default())
         .expect("The address of the test server must be correct.")

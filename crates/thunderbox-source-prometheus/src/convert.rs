@@ -221,12 +221,9 @@ mod tests {
 
     #[test]
     fn a_pattern_of_the_reserved_word_gives_one_name_to_a_query_that_drops_the_metric_name() {
-        // This test records a change of behaviour. The old rule read the label
-        // `__name__`, which this series does not hold, so each series kept the
-        // form `sum by (instance) (up){instance="web-1"}`. The new rule reads
-        // the name of the column, which is the same text for every series. A
-        // person who needs one name for each series writes
-        // `{{__name__}} {{instance}}` or `{{instance}}`.
+        // The pattern reads the name of the column, which is the same text for
+        // every series of this answer. A person who needs one name for each
+        // series writes `{{__name__}} {{instance}}` or `{{instance}}`.
         let json = r#"{
             "resultType": "matrix",
             "result": [

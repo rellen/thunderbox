@@ -163,19 +163,6 @@ pub struct Prometheus {
     settings: Settings,
 }
 
-/// Returns the address without the password that it can hold.
-///
-/// A person can write a user name and a password into the address of a server.
-/// The client reads that pair, and it builds a header of the kind `Basic` from
-/// it. The address is therefore one place that a password lives. Every text
-/// that thunderbox writes about a data source passes through this function, so no
-/// such text holds a password.
-///
-/// The function keeps the user name, because a user name is not a secret and it
-/// tells a person which address the message names.
-///
-/// The function reads the text, and it parses no address. A caller gives it an
-/// address that no parser accepted, so the function cannot depend on a parser.
 /// Returns the address without the password that it may hold.
 ///
 /// A person can write a user name and a password into the `url` field of a
@@ -459,10 +446,8 @@ mod tests {
         assert!(descriptor.supports_label_values);
     }
 
-    /// The third duty of a data source is a limited time. This data source
-    /// keeps its own timeout, and the descriptor states a value that is a
-    /// little longer. A person then reads the error of this data source, and
-    /// not the wait of the caller.
+    /// The data source stops first, so a person reads its error, and not the
+    /// wait of the caller.
     #[test]
     fn the_descriptor_states_a_limit_that_is_longer_than_the_timeout() {
         let settings = Settings {
