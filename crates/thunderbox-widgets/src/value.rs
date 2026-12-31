@@ -667,11 +667,6 @@ const IEC_LETTERS: [&str; 6] = ["", "Ki", "Mi", "Gi", "Ti", "Pi"];
 
 /// Returns the text of a number and the letter of its scale.
 ///
-/// The SI scale holds the letters `K`, `M`, `G`, `T`, and `P`. Each letter is
-/// 1000 times the letter before it. The IEC scale holds the letters `Ki`, `Mi`,
-/// `Gi`, `Ti`, and `Pi`. Each letter is 1024 times the letter before it. A
-/// system monitor shows a number in one of these forms.
-///
 /// The function takes the next letter when the number reaches 1000, on both
 /// scales. The whole part of the text therefore holds three digits at most. A
 /// number of 1010 `Ki` thus takes the letter `Mi`, and it reads `1`.

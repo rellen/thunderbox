@@ -67,7 +67,7 @@ fn short() -> PanelOptions<'static> {
     }
 }
 
-/// The frames and the targets of the memory panel of the investigation.
+/// The frames and the targets of a memory panel.
 ///
 /// The targets are these:
 ///
@@ -2017,8 +2017,8 @@ fn a_weight_of_0_counts_as_1() {
     );
 }
 
-/// Prints the panel of three charts of three widths at 60 by 16 cells and at
-/// 36 by 7 cells. The final report of the change quotes this text.
+/// Prints the panel of three charts of three widths at 60 by 16 cells and at 36
+/// by 7 cells.
 #[test]
 fn the_text_of_a_strip_of_three_charts_shows_one_column_for_the_value_axes() {
     for (w, h) in [(60, 16), (36, 7), (36, 14)] {
@@ -2171,7 +2171,6 @@ fn a_header_row_holds_the_line_of_the_value_axis_where_the_charts_hold_it() {
     }
 }
 
-/// The header writes the newest value of each series, and not an older one.
 #[test]
 fn the_header_writes_the_newest_value_of_each_series() {
     let frames = vec![series("share", unit_max("percent", 100.0), |s| {

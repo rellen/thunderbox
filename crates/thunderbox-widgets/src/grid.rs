@@ -1466,8 +1466,9 @@ mod tests {
         ]
     }
 
-    /// Returns the five parts of the example in the brief. The unit of the heat
-    /// is a unit that has no rule of its own, so it takes the width 6.
+    /// Returns the five parts of the example: a label, and a chart and a value
+    /// for each of the two targets. The unit of the heat is a unit that has no
+    /// rule of its own, so it takes the width 6.
     fn example(thresholds: &[Threshold]) -> Vec<GridPart<'_>> {
         vec![
             GridPart::Label {
@@ -2365,8 +2366,7 @@ mod tests {
         }
     }
 
-    /// Returns a frame of one core whose load holds 100 at each moment, and the
-    /// parts of a label and a chart.
+    /// Returns a frame of one core whose load holds 100 at each moment.
     fn one_core(times: Vec<i64>) -> Frame {
         let count = times.len();
         Frame::new(vec![
