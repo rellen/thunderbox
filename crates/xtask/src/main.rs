@@ -138,7 +138,6 @@ fn check(root: &Path) -> Result<(), String> {
     ))
 }
 
-/// Returns true when the preprocessor supports the renderer.
 fn supports(renderer: &str) -> bool {
     renderer == "html"
 }

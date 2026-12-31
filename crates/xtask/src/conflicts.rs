@@ -1,15 +1,10 @@
 //! The test that no file of the repository holds a line of a conflict marker.
 //!
 //! git writes a conflict marker into a file when a merge or a rebase cannot
-//! join two changes. A person then removes each marker line by hand. Before
-//! this test, no check of the project read a Markdown file for such a line.
-//! One marker line reached `main` in `docs/contributor/adr/README.md`, and
-//! every check passed.
+//! join two changes.
 //!
-//! The test reads each file under the root of the repository. It is a test of
-//! the crate `xtask`, so each job of the workflow runs it, and each run of
-//! `nix flake check` runs it too. ADR 0175 in `docs/contributor/adr` records
-//! the decision.
+//! The test reads each file under the root of the repository. ADR 0175 in
+//! `docs/contributor/adr` records the decision.
 
 use std::path::Path;
 

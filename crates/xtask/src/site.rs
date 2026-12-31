@@ -72,7 +72,6 @@ pub fn build(root: &Path) -> Result<(), String> {
     Err(format!("The site holds {} broken links.", failures.len()))
 }
 
-/// Runs `mdbook build docs` in the root of the repository.
 fn run_mdbook(root: &Path) -> Result<(), String> {
     let status = Command::new("mdbook")
         .args(["build", "docs"])
