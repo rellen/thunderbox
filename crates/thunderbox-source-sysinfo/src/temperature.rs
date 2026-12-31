@@ -127,10 +127,8 @@ fn processor_average(sensors: &[Sensor]) -> Option<f64> {
 
 /// The reader that holds each read of the sensors of the machine.
 ///
-/// The reader costs 61 ms for one read on the machine that measured it. The
-/// sampler therefore creates a reader only after a query asked for a
-/// temperature. The reader then reads the sensors one time each
-/// [`SENSOR_INTERVAL_MS`].
+/// The sampler creates a reader only after a query asked for a temperature. The
+/// reader then reads the sensors one time each [`SENSOR_INTERVAL_MS`].
 pub struct SensorReader {
     components: Components,
     physical: Vec<Option<u32>>,

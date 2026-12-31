@@ -603,9 +603,8 @@ fn open_with(
 
 /// Makes the folder of the store file, and takes the lock of the file.
 ///
-/// The lock file has the name of the store file with `.lock` at the end. The
-/// function never deletes it, because a delete would let a second program
-/// lock a new file while the first program holds the old one.
+/// The lock file has the name of the store file with `.lock` at the end.
+/// [`lock_file`] states why no function deletes a lock file.
 ///
 /// # Errors
 ///

@@ -1,13 +1,13 @@
 //! The calls to the kernel of macOS that read the totals of each network
 //! interface.
 //!
-//! This module and the modules `macos_vm`, `macos_procs`, and `macos_cores` are
-//! the only places of the product code that hold `unsafe` code. Each `unsafe`
-//! block holds one call, and a `SAFETY` comment states why that call is sound.
-//! The functions here return plain values, and no type of the crate `libc`
-//! leaves this module. The module `network_table` holds the rules that turn the
-//! bytes of an entry into the totals of an interface. ADR 0207 in
-//! `docs/contributor/adr` records the rules.
+//! The comment at the top of `lib.rs` names each module of the product code
+//! that holds `unsafe` code. Each `unsafe` block holds one call, and a `SAFETY`
+//! comment states why that call is sound. The functions here return plain
+//! values, and no type of the crate `libc` leaves this module. The module
+//! `network_table` holds the rules that turn the bytes of an entry into the
+//! totals of an interface. ADR 0207 in `docs/contributor/adr` records the
+//! rules.
 
 use std::ffi::{c_int, c_void};
 use std::mem::{offset_of, size_of};

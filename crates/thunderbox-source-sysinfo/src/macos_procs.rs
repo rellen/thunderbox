@@ -1,12 +1,12 @@
 //! The calls to the kernel of macOS that list the processes and that read the
 //! numbers of one process.
 //!
-//! This module and the modules `macos_vm`, `macos_net`, and `macos_cores` are
-//! the only places of the product code that hold `unsafe` code. Each `unsafe` block
-//! holds one call, and a `SAFETY` comment states why that call is sound. The
-//! functions here return plain values, and no type of the crate `libc` leaves
-//! this module. The module `process_table` holds the rules that turn the values
-//! into rows. ADR 0197 in `docs/contributor/adr` records the rules.
+//! The comment at the top of `lib.rs` names each module of the product code
+//! that holds `unsafe` code. Each `unsafe` block holds one call, and a `SAFETY`
+//! comment states why that call is sound. The functions here return plain
+//! values, and no type of the crate `libc` leaves this module. The module
+//! `process_table` holds the rules that turn the values into rows. ADR 0197 in
+//! `docs/contributor/adr` records the rules.
 
 // The crate `libc` 0.2.189 marks `mach_timebase_info` as deprecated, and it
 // names the crate `mach2` instead. ADR 0148 does not take that crate, and the
@@ -466,9 +466,6 @@ mod tests {
         );
     }
 
-    /// A program with the bit setuid, such as `login`, keeps the real user of
-    /// the person who started it. Its effective user is the user of its file.
-    /// The row takes the effective user, as btop and bottom do.
     #[test]
     fn a_process_whose_effective_user_differs_from_its_real_user_shows_the_effective_user() {
         let mut entry = empty_entry();

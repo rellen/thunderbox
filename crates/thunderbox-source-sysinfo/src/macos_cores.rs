@@ -1,12 +1,11 @@
 //! The calls to IOKit that read the cores of the device tree of macOS.
 //!
 //! IOKit is the library of macOS that gives a program the tree of the devices.
-//! This module and the modules `macos_vm`, `macos_procs`, and `macos_net` are
-//! the only places of the product code that hold `unsafe` code. Each `unsafe`
-//! block holds one call, and a `SAFETY` comment states why that call is sound.
-//! The function [`tree_cores`] returns plain bytes, and the module `core_types`
-//! holds the rules that read them. ADR 0213 in `docs/contributor/adr` records
-//! the rules.
+//! The comment at the top of `lib.rs` names each module of the product code
+//! that holds `unsafe` code. Each `unsafe` block holds one call, and a `SAFETY`
+//! comment states why that call is sound. The function [`tree_cores`] returns
+//! plain bytes, and the module `core_types` holds the rules that read them. ADR
+//! 0213 in `docs/contributor/adr` records the rules.
 
 use std::ffi::{CStr, c_char};
 

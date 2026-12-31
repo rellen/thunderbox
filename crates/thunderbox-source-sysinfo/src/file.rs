@@ -1,49 +1,18 @@
 //! The format of the store file, which holds the samples of the store on a
 //! disk.
 //!
-//! The store file is one gzip stream. The bytes inside the stream are the
-//! form that this module writes and reads. ADR 0185 in `docs/contributor/adr`
-//! states the layout byte by byte, and this comment repeats it. Each number is
-//! little-endian, which puts the lowest byte first.
+//! The store file is one gzip stream. The bytes inside the stream are the form
+//! that this module writes and reads. ADR 0185 in `docs/contributor/adr` states
+//! the layout byte by byte. Each number is little-endian, which puts the lowest
+//! byte first.
 //!
-//! | bytes | field |
-//! |---|---|
-//! | 8 | The magic number, the ASCII text `TBXSTORE`. |
-//! | 2 | The version of the format, a `u16`. This module writes version 1. |
-//! | 2 | The length `K` of the key of the machine, a `u16`. |
-//! | `K` | The key of the machine, as UTF-8. |
-//! | 4 | The count `S` of the series, a `u32`. |
-//!
-//! The header of each of the `S` series follows, in the order of their names:
-//!
-//! | bytes | field |
-//! |---|---|
-//! | 2 | The length `N` of the name of the series, a `u16`. |
-//! | `N` | The name of the series, as UTF-8. The name holds the signal and the labels. |
-//! | 4 | The count `C` of the samples of the series, a `u32`. It is 1 or more. |
-//!
-//! The shared time column follows:
-//!
-//! | bytes | field |
-//! |---|---|
-//! | 4 | The count `T` of the moments of the column, a `u32`. |
-//! | `8 * T` | The moments in the delta form. |
+//! The bytes hold a header, the names and the counts of the series, one shared
+//! time column, and then the body of each series.
 //!
 //! The delta form writes the first moment as an `i64`. It then writes each
 //! next moment less the moment before it, as an `i64`, with the wrap of
 //! two's complement. A column of moments one second apart therefore repeats
 //! the number 1000, and gzip stores such a run in a few bytes.
-//!
-//! The body of each of the `S` series follows, in the order of the headers:
-//!
-//! | bytes | field |
-//! |---|---|
-//! | 1 | The form of the moments: 0 for a run of the shared column, 1 for moments of its own. |
-//! | 4 | Form 0: the index of the first moment of the run in the shared column, a `u32`. |
-//! | `8 * C` | Form 1: the `C` moments of the series in the delta form. |
-//! | 1 | The form of the values: 0 for the bits of each value, 1 for a copy. |
-//! | `8 * C` | Form 0: the bits of each value, as `u64` numbers. |
-//! | 4 | Form 1: the index of an earlier series that holds the same `C` values with the same bits, a `u32`. |
 //!
 //! The format keeps each bit of each moment and of each value. A value that is
 //! not a number keeps its bits too, so a hole returns as a hole.
@@ -550,12 +519,11 @@ pub fn decompress(file: &[u8]) -> Result<Vec<u8>, Fault> {
 /// Returns the room that the buffer of [`decompress`] takes before the read,
 /// in bytes.
 ///
-/// The last four bytes of a gzip stream state the count of the bytes inside
-/// it. A buffer of that size and one byte does not grow during the read. A
-/// buffer that grows takes a larger block at each step, and the allocator of
-/// macOS kept each smaller block. A process that read a store file of a full
-/// day many times held 73 MiB more after each read. ADR 0219 in
-/// `docs/contributor/adr` records the measurement.
+/// The last four bytes of a gzip stream state the count of the bytes inside it.
+/// A buffer of that size and one byte does not grow during the read. A buffer
+/// that grows takes a larger block at each step, and the allocator of macOS
+/// kept each smaller block. ADR 0219 in `docs/contributor/adr` records the
+/// measurement.
 ///
 /// The count is a hint alone, because a damaged file can state any number.
 /// The room is therefore never more than `limit` and one byte.

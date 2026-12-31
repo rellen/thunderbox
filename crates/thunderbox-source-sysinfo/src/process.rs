@@ -743,7 +743,6 @@ mod tests {
         );
     }
 
-    /// The frame drops the part of a second, as the program `ps` does.
     #[test]
     fn the_column_cputime_drops_the_part_of_a_second() {
         let row = |cpu_time: u64| ProcessRow {
@@ -845,8 +844,7 @@ mod tests {
     /// time of the processor at the sample before. `compute_cpu_usage` in
     /// `src/unix/linux/process.rs` returns early in that state. A test program
     /// that starts this test first holds less than one tick of 10 milliseconds
-    /// at that sample. This test then failed 30 times of 30, and the sandbox
-    /// of Nix ran it in that way.
+    /// at that sample.
     #[test]
     fn a_second_sample_reports_the_share_of_a_busy_process() {
         spin(Duration::from_millis(100));

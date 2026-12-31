@@ -333,8 +333,6 @@ mod tests {
         assert!(size >= 1024 && size.is_power_of_two(), "{size}");
     }
 
-    /// The function that the cfg selects gives nothing on a system that is not
-    /// Linux.
     #[cfg(not(target_os = "linux"))]
     #[test]
     fn a_system_that_is_not_linux_gives_no_kernel_numbers() {

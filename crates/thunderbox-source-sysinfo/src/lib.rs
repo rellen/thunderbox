@@ -1,268 +1,57 @@
 //! A data source that reads this machine.
 //!
 //! The `sysinfo` crate reports the state of the machine at one moment. A panel
-//! draws values against time, so this crate keeps its own store of samples.
-//! The query `processes` is the one exception, and the section below states
-//! it.
+//! draws values against time, so this crate keeps its own store of samples. The
+//! query `processes` is the one exception, because the crate keeps no list of
+//! processes from the past.
 //!
-//! # The collector
+//! These documents state the rules:
 //!
-//! A collector fills the store on its own clock, apart from the refresh of a
-//! dashboard. The option `collect` of a declaration states when the store takes
-//! its samples, as a [`Schedule`]. A duration from `250ms` to `1m` is the time
-//! between two samples, and the default is `1s`. The text `"query"` takes a
-//! sample when a panel asks, at most one each 250 ms, as this crate did before
-//! ADR 0171. No thread runs for the store in that mode. These rules hold for a
-//! duration:
+//! - `docs/user/reference/data-sources/sysinfo.md` lists each option, each
+//!   signal, its labels and its limits, and the columns of `processes`;
+//! - section 9 of `docs/contributor/architecture.md` describes the modules, and
+//!   it names the ADR of each rule.
 //!
-//! - A constructor takes the first sample, so the first query gets a point.
-//! - The first query of a signal of the store starts a thread, which is the
-//!   collector. A query of `processes` starts no thread, because that list
-//!   reads no store. A data source that no panel asks starts no thread.
-//! - The thread takes a sample at each interval, whether a query asks or not.
-//!   The store therefore holds one sample for each interval, also while no
-//!   panel draws the data source.
-//! - A query reads the store, and it takes no sample. The thread reads the
-//!   machine with no lock. It holds the lock of the store only while it moves
-//!   the new samples into the store. A query therefore never waits for a read
-//!   of the machine.
-//! - The thread wakes 200 ms before each whole multiple of the interval on the
-//!   wall clock. The sample carries that whole multiple as its moment, or the
-//!   moment of the read when the read starts later. A refresh that starts on
-//!   a whole second therefore finds the sample of that second.
-//! - A drop of the data source stops the thread, and the drop waits until the
-//!   thread ends.
+//! # The parts
 //!
-//! The thread starts no program. ADR 0171 in `docs/contributor/adr` records
-//! the rules, and ADR 0135 states the rule about a program.
+//! - A collector fills the store on its own clock, apart from the refresh of a
+//!   dashboard. The option `collect` states that clock as a [`Schedule`], and
+//!   the default is one sample each second. The first query of a signal starts
+//!   the thread of the collector. In the mode `query`, no thread runs, and a
+//!   query takes the sample.
+//! - A second thread takes the list of the processes, after the first query of
+//!   `processes`. The option `processes` states its clock, and the default is
+//!   one list each 2 seconds.
+//! - A query reads the store or the last list. It never waits for a read of the
+//!   machine in the mode of an interval. A drop of the data source stops both
+//!   threads, and it waits until they end.
+//! - The store keeps each sample for the time of the option `history`. The
+//!   default is one hour, so a program that embeds this crate keeps a small
+//!   store unless it asks for more.
+//! - The store lives in memory. [`SysinfoSource::open_store_file`] reads the
+//!   samples of an earlier run from the store file, and a thread then writes
+//!   that file each 60 seconds. [`SysinfoSource::close_store_file`] writes it
+//!   one last time.
+//! - A [`Logger`] fills the store and keeps the store file with no dashboard
+//!   and no data source. It gives the file to a dashboard program that asks for
+//!   it.
+//! - The type [`UsageReader`] is not a data source. A program that embeds this
+//!   crate uses it to read the load average of the machine and the usage of its
+//!   own process ([`Usage`]). A read never lists the processes of the machine.
 //!
-//! The store holds nothing from before its oldest sample. A chart of the last
-//! hour therefore draws only the part of that hour that the store holds. The
-//! program saves the store to a file, so that part can come from an earlier
-//! run. The section "The store file" below states the rules.
+//! # The limits
 //!
-//! # The history
-//!
-//! The option `history` of a declaration states how long the store keeps each
-//! sample. The value is a duration from `1m` to `24h`, and the default is `1h`.
-//! The store keeps each sample whose age is from 0 to the history, and it drops
-//! each other sample. The age of a sample is the moment of the newest sample of
-//! its series less the moment of that sample. An age below 0 occurs after the
-//! clock of the machine moves to an earlier time. The store also applies a
-//! limit of count, so that samples that arrive faster than `MIN_SAMPLE_GAP`
-//! cannot grow it without end. ADR 0160 in `docs/contributor/adr` records the
-//! rules.
-//!
-//! The default stays `1h`, so a program that embeds this crate keeps a small
-//! store unless it asks for more. The built-in dashboard of the program
-//! `thunderbox` states `24h`. A series keeps its samples in blocks of 1,024
-//! samples, so a full day of one series at one sample each second takes about
-//! 1.3 MiB. ADR 0187 in `docs/contributor/adr` records the decision.
-//!
-//! # The store file
-//!
-//! The store lives in memory. The program can also save it to a file, and it
-//! reads that file at the next start. The module `file` holds the format, and
-//! the module `keeper` holds the lock, the read, and the thread that writes
-//! the file each 60 seconds. [`SysinfoSource::open_store_file`] opens the
-//! file, and [`SysinfoSource::close_store_file`] writes it one last time.
-//! The option `store = false` of a declaration turns the file off. ADR 0185 in
-//! `docs/contributor/adr` records the rules.
-//!
-//! The thread holds the lock of the store only while it takes a snapshot,
-//! which copies no sample. It encodes the snapshot and runs gzip with no lock,
-//! so the collector and each query never wait for a write. ADR 0187 in
-//! `docs/contributor/adr` records the rule.
-//!
-//! # The logger
-//!
-//! A [`Logger`] fills the store and keeps the store file with no dashboard
-//! and no data source. It takes one sample each second, with the temperature
-//! of each core and the series of each network interface, and it keeps 24
-//! hours. It writes the store file each 5 minutes, and at its stop. The
-//! program floc runs one for the option `--log`.
-//!
-//! A dashboard program takes the store file from a logger. Three lock
-//! files beside the store file hold that rule, and the module `keeper` states
-//! them. [`SysinfoSource::open_store_file`] asks a logger for the file, and
-//! it waits up to 5 seconds. [`Logger::asked`] reads that request. ADR 0219
-//! in `docs/contributor/adr` records the rules.
-//!
-//! # The labels of this data source
-//!
-//! The signal `cpu.cores` returns one series for each core that the machine
-//! reports. Each of those series carries the label `core`. The value of that
-//! label is the position of the core in the list that the machine returned. A
-//! person writes `{{core}}` in the `legend` field of a target, and each series
-//! then takes the name of its own core.
-//!
-//! The machine decides what that list holds. It reports one entry for each
-//! stream of instructions that it can run. A machine that runs two streams on
-//! one piece of hardware therefore reports two entries for that piece.
-//!
-//! The series come in the order of that position, and not in the order of the
-//! text of their names.
-//!
-//! The signal `temperature.cores` returns one series for each core, with the
-//! same label and the same values of that label. The unit is `celsius`. A core
-//! that has no temperature gets a hole. The rule that gives a core its
-//! temperature is in the module `temperature`, and ADR 0104 in
-//! `docs/contributor/adr` records it. One read of the sensors costs 61 ms on the
-//! machine that measured it. The collector therefore reads them only after a
-//! query asked for a temperature. It then reads them one time each 5 seconds,
-//! and each sample in between writes the last numbers again. The query takes
-//! no sample, so the first answer of a temperature holds no point. The next
-//! sample of the collector reads the sensors, and the next refresh shows them.
-//!
-//! Each series of `cpu.cores` and of `temperature.cores` also carries the label
-//! `core_type`. Its value is one letter: `P` for a performance core, `E` for an
-//! efficiency core, and `C` for a core whose type the system does not give. A
-//! person writes `{{core_type}}{{core}}` in a pattern, and a core then takes a
-//! name such as `P0`, `E1`, or `C2`. The data source reads the types one time,
-//! when it starts. The store and its file do not hold them. The module
-//! `core_types` holds the rules, and ADR 0213 in `docs/contributor/adr` records
-//! them.
-//!
-//! The signals `network.rx.interfaces` and `network.tx.interfaces` return one
-//! series for each network interface that has carried a byte since the machine
-//! started. Each of those series carries the label `interface`, and its value
-//! is the name of the interface. The series come in the order of those names,
-//! and a run of digits counts as one number. The collector records them only
-//! after a query asked for one, as it does for the sensors. An interface can
-//! start or stop inside the window, so each series holds a hole at each moment
-//! that its interface has no sample of. The signals `network.rx` and
-//! `network.tx` keep the sum of every interface, and that sum also counts the
-//! loopback interface and each tunnel. ADR 0169 and ADR 0224 in
-//! `docs/contributor/adr` record the rules.
-//! On macOS the data source reads the totals of each interface with its own
-//! calls to the kernel. On every other system the crate `sysinfo` reads them.
-//! ADR 0207 in `docs/contributor/adr` records the reader.
-//!
-//! # The layers of the memory
-//!
-//! The signals `memory.bytes`, `memory.cache`, and `memory.free` split the
-//! memory into three layers that add up to the total memory. The answer of each
-//! layer declares the total memory as the largest value of its column. The
-//! signal `swap.bytes` gives the swap area in use, and its answer declares the
-//! swap total. A machine with no swap area answers an empty series for
-//! `swap.bytes`, and no error. The module `memory` holds the rule, and ADR 0144
-//! in `docs/contributor/adr` records it.
-//!
-//! The signals `memory.apps`, `memory.wired`, and `memory.compressed` split the
-//! memory in use into three parts that add up to `memory.bytes`. On macOS, one
-//! module with `unsafe` code reads them, and ADR 0148 in `docs/contributor/adr`
-//! records that module. On Linux, the sampler reads the file `/proc/meminfo`,
-//! and ADR 0153 in the same folder records the rule.
-//!
-//! # The swap traffic and the pressure
-//!
-//! The signals `swap.in`, `swap.out`, and `memory.pressure` read the files
-//! `/proc/vmstat` and `/proc/pressure/memory`. Only Linux gives the pressure.
-//! Linux and macOS give the swap traffic. A system that does not give a signal
-//! returns an empty series for it, and no error. The
-//! module `kernel` holds the parsers and the rate rule. Nobody measured these
-//! rules on a Linux machine, and ADR 0144 marks them as not measured.
-//!
-//! # The load average
-//!
-//! The signals `load.1m`, `load.5m`, and `load.15m` give the load average of
-//! the machine for 1 minute, 5 minutes, and 15 minutes. Each sample reads the
-//! three values one time. The values have no unit, so each answer states no
-//! unit, the smallest value 0, and no largest value. A system that gives no
-//! load average adds no sample, and a query then returns an empty series and
-//! no error. Each series is a level in no stack group, so a reduced step keeps
-//! its largest sample. The built-in dashboard draws no chart of them. ADR 0198
-//! in `docs/contributor/adr` records the rules.
-//!
-//! Every other signal returns one series, so no property separates one series
-//! of that signal from another. Those signals therefore carry no label.
-//!
-//! # The list of processes
-//!
-//! The query `processes` returns one frame, and that frame holds one row for
-//! each process of the machine. The seven columns are these:
-//!
-//! - `pid`, the number of the process. This column holds numbers and is an
-//!   identifier, so a panel writes every digit of 1234 and never writes
-//!   `1.2K`. A top panel that states no `sort` field does not take this
-//!   column for its order;
-//! - `name`, the short name of the program that the process runs. The column
-//!   holds text. It has the weight 3 for its share of the free room;
-//! - `user`, the name of the effective user of the process. The effective
-//!   user decides the rights of the process. A program with the bit `setuid`
-//!   runs with the user of its file, and not with the user who started it. The
-//!   column holds text, and it has the weight 1 for its share of the free room. A panel cuts a
-//!   name that does not fit. The text is
-//!   the number of the user when the machine gives no name, and it is empty
-//!   when the machine gives no number. This crate reads the list of the users
-//!   one time, and it reads the list again only for a number that no earlier
-//!   read named. ADR 0120 in `docs/contributor/adr` records the rule;
-//! - `cpu`, the share of the processor since the sample before. A value of 100
-//!   is one whole core, as in the program `top`;
-//! - `lazy`, the share of the processor over the life of the process. It is
-//!   the CPU time of the process divided by its age, in percent. A value of
-//!   100 is one whole core, as for `cpu`. A process that
-//!   started in this second takes an age of one second. A process with no CPU
-//!   time gives 0, as a process of another user does on macOS when the program
-//!   does not run as root. The column takes 5 cells, and it names the column
-//!   `cpu` in its field `lift_by`. A top panel in the order of `lazy` therefore
-//!   moves each busy process up to the top, by the rule of the program btop.
-//!   ADR 0195 in `docs/contributor/adr` records the rule;
-//! - `cputime`, the CPU time that the process used since it started, summed
-//!   over all cores. The column holds whole seconds with the unit `duration`
-//!   and the width of 9 cells. A panel writes the form `H:MM:SS`, as in
-//!   `0:03:07`, or the hours and the letter `h` from 1000 hours, as in
-//!   `1234h`. The column drops the part of a second. ADR 0180 and ADR 0189 in
-//!   `docs/contributor/adr` record the rule;
-//! - `MemB`, the memory that the process holds in physical memory, in bytes. The
-//!   column states the unit `bytes` and the short form, so a panel writes the
-//!   letter of the scale alone, as in `855Mi`. The column leaves the scale to
-//!   the panel, and the default scale is the IEC scale.
-//!
-//! The rows come in the order of the number of each process. A top panel puts
-//! them in another order. The frame holds no time column, because a row
-//! describes a process and not a moment.
-//!
-//! This crate keeps no list of processes from the past. A window that does not
-//! hold the moment of the last sample therefore returns the seven columns and
-//! no row. The first sample reports a share of 0 for each process, because a
-//! share needs two samples.
-//!
-//! On macOS this crate reads the list with its own calls to the kernel: one
-//! call for the list, and one call for the numbers of each process. Every other
-//! system reads the list through the crate `sysinfo`. On macOS the column
-//! `user` holds the user of each process, also of a process of another user.
-//! The kernel gives no numbers of a process of another user when the program
-//! runs with no root rights. Such a row holds 0 in the columns `cpu`, `lazy`,
-//! `cputime`, and `MemB`. ADR 0197 in `docs/contributor/adr` records the reader.
-//!
-//! The option `processes` states when the list takes its samples, with the same
-//! two modes. The default is `2s`. A thread then takes a list at each interval,
-//! after the first query of `processes`, and a query reads the last list. One
-//! list of about 1,000 processes took 13.6 ms through the crate `sysinfo` on
-//! one machine, and no query waits for that read. The reader of macOS takes about
-//! a tenth of that time. The share of a process covers one interval. The first
-//! answer holds no row, because the thread has taken no list yet. In the mode
-//! `query`, the query of `processes` takes the list, at most one each 250 ms.
-//! The share then covers the time since the query before. ADR 0171 in
-//! `docs/contributor/adr` records the rules.
-//!
-//! A variable of this data source takes the name of a signal, and not the value
-//! of a label. [`DataSource::label_values`] returns the names of the signals for
-//! every query. ADR 0042 in `docs/contributor/adr` states when the runtime asks for those
-//! names.
-//!
-//! # The load average and the usage of the program
-//!
-//! The type [`UsageReader`] is not a data source. A program that embeds this
-//! crate uses it to read the load average of the machine and the usage of its
-//! own process. [`Usage`] holds the numbers of one read. Each read refreshes the
-//! process of the caller alone, and it never lists the processes of the machine.
-//! ADR 0122 in `docs/contributor/adr` records the rule.
-//!
-//! The reader and the sampler of the store take the load average from one
-//! function. A system with no load average therefore gives `NaN` to the reader,
-//! and it gives no sample to the store. ADR 0198 in `docs/contributor/adr` records the rule.
+//! - The collector reads the sensors, and it records the series of each network
+//!   interface, only after a query asked for them. The first answer of such a
+//!   query therefore holds no point.
+//! - A system that does not give a signal returns an empty series for it, and
+//!   no error.
+//! - A variable of this data source takes the name of a signal, and not the
+//!   value of a label. [`DataSource::label_values`] returns the names of the
+//!   signals for every query. ADR 0042 in `docs/contributor/adr` states when
+//!   the runtime asks for those names.
+//! - Nobody measured the rules of the swap traffic, of the memory pressure, and
+//!   of the types of the cores on a Linux machine.
 
 // ADR 0148 allows `unsafe` code in the module `macos_vm`, and ADR 0197 allows it
 // in the module `macos_procs`. ADR 0207 allows it in the module `macos_net`, and
@@ -374,8 +163,7 @@ const DEFAULT_COLLECT: Schedule = Schedule::Every(Duration::from_secs(1));
 /// When the list of the processes takes its samples, for a declaration that
 /// states no option `processes`: one list each 2 seconds.
 ///
-/// The owner of the project chose this default on 2026-12-08. This constant is
-/// the one place that holds it.
+/// This constant is the one place that holds it.
 const DEFAULT_PROCESSES: Schedule = Schedule::Every(Duration::from_secs(2));
 
 /// The shortest interval that the options `collect` and `processes` accept, in
@@ -1358,7 +1146,6 @@ mod tests {
     }
 
     /// A program before ADR 0198 wrote a store file with no series of the load.
-    /// The program of the owner of the project runs with such a file.
     #[test]
     fn a_store_file_from_before_the_load_keeps_its_samples_and_the_load_starts_at_the_next_sample()
     {
@@ -2395,11 +2182,9 @@ mod tests {
         );
     }
 
-    /// The first query of `temperature.cores` takes a sample at once. The
-    /// program sends that query in its first set of queries, and another query
-    /// of that set already took a sample at the same moment. Each series that
-    /// the second sample writes then holds two samples at one moment. ADR 0172
-    /// in `docs/contributor/adr` records the fault that this test holds.
+    /// Each series can hold two samples at one moment after the first query of
+    /// `temperature.cores`. ADR 0172 in `docs/contributor/adr` records the
+    /// fault that this test holds.
     #[test]
     fn two_samples_at_one_moment_keep_each_later_value_of_the_answer() {
         let points = [(1_000, 5.0), (1_000, 5.0), (2_000, 7.0), (3_000, 8.0)];
@@ -2410,8 +2195,6 @@ mod tests {
         );
     }
 
-    /// A moment that holds several samples gives the largest of them, as a
-    /// step of the grid of time does.
     #[test]
     fn a_moment_with_two_samples_gives_the_larger_sample() {
         for points in [[(1_000, 5.0), (1_000, 6.0)], [(1_000, 6.0), (1_000, 5.0)]] {
@@ -2810,8 +2593,7 @@ mod tests {
     /// Returns a data source whose store holds the samples of made-up
     /// interfaces, and which reads no interface of the machine.
     ///
-    /// [`source_with_samples`] states the form of each entry. That source
-    /// takes no sample, so it reads no interface of the machine.
+    /// [`source_with_samples`] states the form of each entry.
     fn source_with_interfaces(samples: &[(&str, Timestamp, f64)]) -> SysinfoSource {
         source_with_samples(samples)
     }
@@ -2845,13 +2627,9 @@ mod tests {
         (times.to_vec(), columns)
     }
 
-    /// The built-in dashboard asks for `cpu`, `cpu.cores`, and
-    /// `temperature.cores` in one set of queries. The first query of
-    /// `temperature.cores` takes a sample at once, at the moment of the sample
-    /// of that set. Each series of the processor then holds two samples at its
-    /// first moment. The panels drew the first sample, and no later sample,
-    /// until that moment left the window. ADR 0172 in `docs/contributor/adr`
-    /// records the fault.
+    /// Each series of the processor can hold two samples at its first moment,
+    /// because the first query of `temperature.cores` takes a sample at once.
+    /// ADR 0172 in `docs/contributor/adr` records the fault.
     #[test]
     fn a_signal_with_two_samples_at_its_first_moment_answers_each_later_sample() {
         let mut samples = Vec::new();
@@ -3560,16 +3338,12 @@ mod tests {
     /// run without a dependency on an async runtime.
     ///
     /// The loop polls without a pause and without a limit. The waker that it
-    /// builds wakes nothing. The function therefore holds one rule: the future
-    /// must reach its end after a limited number of polls, and it must never
-    /// wait for a wake. Every data source of this crate awaits nothing, so each
-    /// future here reaches its end on the first poll.
+    /// builds wakes nothing.
     ///
-    /// A future that returns `Poll::Pending` even once turns this loop into a
-    /// spin that never ends. Such a test reports no failure. It holds a
-    /// processor at full speed until the job reaches its limit of time, and the
-    /// report then names a timeout. Use an async runtime for a future that
-    /// awaits.
+    /// Every data source of this crate awaits nothing. A future that returns
+    /// `Poll::Pending` even once turns this loop into a spin that never ends.
+    /// The report of the test then names a timeout. Use an async runtime for a
+    /// future that awaits.
     ///
     /// `crates/thunderbox-source/src/lib.rs` and
     /// `crates/thunderbox-source-testdata/src/lib.rs` each hold a copy of this
