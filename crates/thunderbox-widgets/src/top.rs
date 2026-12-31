@@ -281,9 +281,6 @@ pub(crate) fn rank(
         bits: options.bits,
         ..PanelOptions::default()
     };
-    // A column that the field `threshold_columns` names takes the thresholds
-    // of the panel too. It takes none of the other settings of the column of
-    // the dashboard (ADR 0195 in docs/contributor/adr).
     let colored_options = PanelOptions {
         scale: options.scale,
         short: options.short,
@@ -322,9 +319,6 @@ pub(crate) fn rank(
             } else {
                 plain_options
             };
-            // The `min` and the `max` of the panel reach the column of the
-            // dashboard alone. Each column takes the range of its own entry
-            // of the field `ranges`.
             let base = if home != Some(column) && named(&header.text) {
                 PanelOptions {
                     gradient: named_gradient,
@@ -825,7 +819,7 @@ mod tests {
 
     /// The scale and the short form describe a count of bytes, so they reach
     /// every column. The unit and the decimal places of the panel describe the
-    /// column that gives the order alone.
+    /// column of the dashboard alone.
     #[test]
     fn the_scale_and_the_short_form_of_the_panel_reach_every_column() {
         let theme = Theme::default();
@@ -1522,8 +1516,8 @@ mod tests {
         }
     }
 
-    /// The limits and the thresholds of a top panel describe the column that
-    /// gives the order. The gradient follows the same rule.
+    /// The limits and the thresholds of a top panel describe the column of the
+    /// dashboard. The gradient follows the same rule.
     #[test]
     fn a_gradient_of_a_top_panel_leaves_each_other_column_to_its_data_source() {
         let theme = Theme::default();

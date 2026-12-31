@@ -398,8 +398,8 @@ fn assert_steady(case: Case, what: &str) -> Vec<usize> {
     shifts
 }
 
-/// The rule that the user asked for: at one scale, a sample keeps its shape
-/// while it moves to the left.
+/// The rule of ADR 0113: at one scale, a sample keeps its shape while it moves
+/// to the left.
 #[test]
 fn a_moment_keeps_its_column_of_dots_while_the_window_moves() {
     let (changed, marked, shifts) =
@@ -1337,8 +1337,6 @@ fn rising(k: i64) -> f64 {
 
 /// ADR 0157 in `docs/contributor/adr`, decision 10: the percentile of the
 /// window changes in many frames, and the round end holds the top of the axis.
-/// The measurement: the percentile changed in 14 of 29 moves, from 89.6 to
-/// 96.1, and the top stayed at 100 in each of the 30 frames.
 #[test]
 fn the_round_end_holds_the_top_while_the_percentile_changes_with_the_window() {
     let theme = Theme::default();

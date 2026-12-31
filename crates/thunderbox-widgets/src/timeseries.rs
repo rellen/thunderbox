@@ -1447,12 +1447,7 @@ impl<'a> TimeSeriesPanel<'a> {
     }
 
     /// Returns `true` when ratatui reserves the rows of the axis of time below
-    /// the plot. The places [`TimeLabelPlace::Below`] and
-    /// [`TimeLabelPlace::InTheLine`] return `true`. A chart that states no
-    /// axis of time ([`TimeSeriesPanel::time_axis`]) returns `false`. The
-    /// places [`TimeLabelPlace::Hidden`] and [`TimeLabelPlace::Inside`] return
-    /// `false` too, so the plot takes those rows. The value of [`ChartAxis`]
-    /// does not change the answer.
+    /// the plot. The value of [`ChartAxis`] does not change the answer.
     fn reserves_the_rows_of_the_axis_of_time(&self) -> bool {
         self.time_axis
             && matches!(
@@ -2051,8 +2046,6 @@ impl<'a> TimeSeriesPanel<'a> {
                 .bounds(plot.y_bounds)
                 .labels_alignment(alignment)
                 .labels(value_labels),
-            // A legend takes width from the chart. Hide the legend when the chart
-            // holds one series only, or when the panel is too narrow.
             hide_legend: self.hides_the_legend(plot, area),
             inside: Inside::default(),
             in_line,
@@ -2430,7 +2423,6 @@ impl<'a> TimeSeriesPanel<'a> {
     ) {
         let (parts, plot) = (&settled.parts, &settled.plot);
         let datasets = || self.datasets(plot, 0..plot.series.len(), layer, true);
-        // A chart on the grid of time already holds the cells of its plot.
         let cells = settled
             .probed
             .clone()
@@ -3644,7 +3636,6 @@ impl<'a> TimeSeriesPanel<'a> {
         } else if self.filled && several {
             self.render_composed(parts, plot, None, area, buf);
         } else {
-            // A stacked chart is a filled chart, whatever `filled` holds.
             let layer = if self.filled || plot.stacked {
                 Layer::Area
             } else {
@@ -3752,10 +3743,6 @@ fn plot_cells(parts: &ChartParts<'_>, plot: &Plot, area: Rect) -> PlotCells {
 /// - When the three labels do not fit, the middle label leaves. When the first
 ///   and the last label do not fit, the last label leaves. When the first label
 ///   does not fit alone, it leaves too. No label is cut (ADR 0065).
-///
-/// The code of today cuts the labels below the line in the same order: the
-/// place of the middle label is the narrowest, and the first label stands in
-/// the label column.
 fn places_in_the_line(widths: [u16; 3], columns: Range<u16>, gap: u16) -> [Option<u16>; 3] {
     let (left, right) = (u32::from(columns.start), u32::from(columns.end));
     let span = right.saturating_sub(left);
@@ -5746,7 +5733,8 @@ ________________________________________________________________________________
         Marker::Block,
     ];
 
-    /// Returns the same filled panel of three series that holds a legend.
+    /// Returns three series with names of different lengths, for a chart that
+    /// holds a legend.
     fn three_series_with_a_legend() -> Vec<Frame> {
         let wave = (0..60)
             .map(|i| Some(50.0 + 30.0 * ((i as f64) / 5.0).sin()))
@@ -6254,8 +6242,6 @@ ________________________________________________________________________________
         );
     }
 
-    /// A gap in time between two values is not a hole, so the series holds one
-    /// run.
     #[test]
     fn collect_keeps_a_gap_in_time_inside_one_run() {
         let stamps = vec![0, 1_000, 10_000];
@@ -8688,7 +8674,7 @@ mod align_tests {
         );
     }
 
-    /// Returns a panel whose axis of values holds `0%` and `100%`.
+    /// Returns frames whose axis of values holds `0%` and `100%`.
     fn percent_frames() -> Vec<Frame> {
         frames(vec![Some(0.0), Some(100.0)])
     }

@@ -872,11 +872,9 @@ fn share_widths(fixed: &[Option<usize>], room: usize) -> Vec<usize> {
 /// and the top panel give the weight that a column states with `flex`. The grid
 /// panel gives the weight that a part states with `flex`.
 ///
-/// No flex column takes fewer than [`MIN_COLUMN`] cells. A flex column whose
-/// share falls below that width takes exactly [`MIN_COLUMN`] cells. The other
-/// flex columns then share the rest, again in the ratio of their weights. A
-/// caller that gives at least [`room_needed`] cells never takes cells that the
-/// room does not hold.
+/// Each flex column has the smallest width [`MIN_COLUMN`], and
+/// [`share_with_minimums`] states the rule. A caller that gives at least
+/// [`room_needed`] cells never takes cells that the room does not hold.
 pub(crate) fn share_weighted(
     fixed: &[Option<usize>],
     weights: &[usize],

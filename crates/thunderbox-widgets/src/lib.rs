@@ -18,9 +18,10 @@
 //! # The panels
 //!
 //! Each panel takes a title, the data, and a theme. Each panel also takes a
-//! [`PanelOptions`] value. That value states the unit, the number of decimal
-//! places, the scale, the short form, the range of a meter, the thresholds,
-//! and the gradient.
+//! [`PanelOptions`] value. A grid panel takes it for each value part, and a
+//! strip panel takes it for each chart. That value states the unit, the number
+//! of decimal places, the scale, the short form, the range of a meter, the
+//! thresholds, and the gradient.
 //!
 //! - [`TimeSeriesPanel`] draws one or more values against time.
 //! - [`StatPanel`] draws one large number for each series.
@@ -43,8 +44,8 @@
 //!
 //! # The clock of a panel
 //!
-//! A chart with clock labels, a table panel, and a top panel each write a time
-//! of day. Each of the three holds a method `clock` that takes a
+//! A time series panel, a strip panel, a table panel, and a top panel each
+//! write a time of day. Each of the four holds a method `clock` that takes a
 //! [`ClockZone`]. The default is the clock of Coordinated Universal Time. A
 //! program gives [`ClockZone::Local`] a [`Zone`] to show a local time. This
 //! crate reads no zone of a machine, and it holds no library for time zones.
