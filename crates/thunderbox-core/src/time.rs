@@ -181,9 +181,8 @@ impl TimeRange {
 
     /// Returns the start and the end as absolute milliseconds.
     ///
-    /// The `now` parameter supplies the reference time. The method puts the
-    /// smaller value first, even if the caller supplies the range in the
-    /// opposite order. It reads [`TimeRange::window`], which holds that rule.
+    /// The `now` parameter supplies the reference time. [`TimeRange::window`]
+    /// holds the rule for the order of the two ends.
     pub fn resolve(&self, now: Timestamp) -> (Timestamp, Timestamp) {
         let window = self.window(now);
         (window.from, window.to)
@@ -836,7 +835,6 @@ mod tests {
         );
     }
 
-    /// A move forward of many steps must still stop at the present moment.
     #[test]
     fn a_move_forward_that_passes_the_present_moment_stops_at_it() {
         let ahead = fixed_in_the_past().panned(NOW, 7_200_000);

@@ -987,6 +987,7 @@ table `[time]`. Both texts name the same moment.
 | A panel states `value_labels` and an `axis` that is not `"full"`. | `panel "NAME" states the field value_labels, and its axis is inside the chart. Such a chart has no label column` |
 | A panel that is not a time series panel or a strip panel states the field `time_labels`. | `panel "NAME" states the field time_labels. Only a panel of the kind timeseries or strip reads that field` |
 | A panel that is not a bar gauge panel states the field `bar`. | `panel "NAME" states the field bar. Only a panel of the kind bargauge reads that field` |
+| A panel that is not a gauge panel states the field `range_row`. | `panel "NAME" states the field range_row. Only a panel of the kind gauge reads that field` |
 | A panel that is not a time series panel or a strip panel states the field `step`. | `panel "NAME" states the field step. Only a panel of the kind timeseries or strip reads that field` |
 | A panel that is not a time series panel or a strip panel states the field `marker`. | `panel "NAME" states the field marker. Only a panel of the kind timeseries or strip reads that field` |
 | A panel that is not a time series panel or a strip panel states the field `stack_series`. | `panel "NAME" states the field stack_series. Only a panel of the kind timeseries or strip reads that field` |
@@ -1003,7 +1004,7 @@ table `[time]`. Both texts name the same moment.
 | A level of a gradient is not larger than the level before it. | `panel "NAME" states the gradient levels A and B in that order. Each level must be larger than the level before it` |
 | A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a gradient and a threshold. | `panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
 | A time series panel, a strip panel, or a row panel states a `[[panel.threshold]]` table. A time series panel or a strip panel that also states a gradient is such a panel. | `panel "NAME" states the field threshold. Only a panel of the kind stat, gauge, bargauge, table, or top reads that field` |
-| A time series panel or a row panel states `unit_color = true`. | `panel "NAME" states the field unit_color. A panel of the kind KIND colours no number of its own`, where KIND is `timeseries` or `row` |
+| A time series panel, a strip panel, or a row panel states `unit_color = true`. | `panel "NAME" states the field unit_color. A panel of the kind KIND colours no number of its own`, where KIND is `timeseries`, `strip`, or `row` |
 | A grid panel states `unit_color = true` on the panel itself. | `panel "NAME" is a grid and states the field unit_color. A part of a grid of the kind value states it` |
 | A panel that is not a grid panel states the field `order`, `by`, `columns`, `rows`, `border`, or `part`. | `panel "NAME" states the field FIELD. Only a panel of the kind grid reads that field` |
 | A grid panel states the field `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `reduce`, or `threshold`. | `panel "NAME" is a grid and states the field FIELD. A grid reads that field in a part, and not on the panel` |

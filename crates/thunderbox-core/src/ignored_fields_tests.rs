@@ -204,7 +204,6 @@ fn the_step_last_returns_the_same_error_as_each_other_step() {
     }
 }
 
-/// A panel that states no step holds no step, and it uses the step `last`.
 #[test]
 fn a_panel_that_states_no_step_holds_none_and_uses_the_step_last() {
     for kind in ["timeseries", "stat", "row", "strip"] {
@@ -311,7 +310,6 @@ fn a_new_field_returns_its_error_before_range_row_a_gradient_and_a_threshold() {
     assert_eq!(err, number_error("unit"));
 }
 
-/// The check of the targets of a row panel runs before each check of a field.
 #[test]
 fn a_row_with_a_target_and_a_unit_returns_the_error_of_the_target() {
     let text = panel_of("row", "unit = \"percent\"", "")

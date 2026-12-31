@@ -199,8 +199,7 @@ impl Field {
     /// - the column name alone.
     ///
     /// [`crate::legend::apply`] writes the display name from the pattern of a
-    /// target. That step runs before a panel calls this method. This method
-    /// reads the display name, and [`crate::legend::apply`] writes it.
+    /// target. That step runs before a panel calls this method.
     pub fn display_name(&self) -> String {
         if let Some(n) = &self.config.display_name {
             return n.clone();

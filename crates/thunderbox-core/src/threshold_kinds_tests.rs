@@ -111,7 +111,6 @@ fn a_row_that_states_a_gradient_and_a_threshold_returns_the_error_of_the_gradien
     );
 }
 
-/// The check of the gradient comes first for a grid panel too.
 #[test]
 fn a_grid_that_states_a_gradient_and_a_threshold_returns_the_error_of_the_gradient() {
     let err = Dashboard::from_toml(&panel_of("grid", "gradient = true", THRESHOLD))
@@ -126,7 +125,6 @@ fn a_grid_that_states_a_gradient_and_a_threshold_returns_the_error_of_the_gradie
     );
 }
 
-/// The check of the threshold comes before the check of `unit_color`.
 #[test]
 fn a_chart_that_states_a_threshold_and_unit_color_returns_the_error_of_the_threshold() {
     for kind in ["timeseries", "strip", "row"] {

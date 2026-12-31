@@ -184,216 +184,35 @@ impl Dashboard {
     ///
     /// # Errors
     ///
-    /// This method returns an error in each of these conditions:
+    /// This method returns an error when the content holds a fault of one of
+    /// these groups:
     ///
-    /// - the field `title_padding` states a text that holds no character, more
-    ///   than [`MAX_TITLE_PADDING_CHARS`] characters, or a control character;
-    /// - the field `title_bar_line` states a table with such a text;
-    /// - the field `range_steps` states a list that [`RangeSteps::check`]
-    ///   rejects;
-    /// - the title is empty;
-    /// - the refresh duration has a form that this crate cannot read;
-    /// - the refresh duration does not fit in a count of milliseconds;
-    /// - an end of the `[time]` table is an offset whose sum with the present
-    ///   moment does not fit in a count of milliseconds;
-    /// - the time range is wider than [`crate::MAX_SPAN_MS`];
-    /// - the time range is narrower than [`crate::MIN_SPAN_MS`];
-    /// - the refresh duration is 0, in any unit;
-    /// - a panel has a width or a height of 0;
-    /// - a panel states a unit that [`UNITS`] does not hold;
-    /// - a panel states one of the fields `scale`, `short`, and `bits`, and its
-    ///   unit is `percent` or `seconds`. No count of bytes can reach such a
-    ///   panel. A top panel and a strip panel are not in this rule;
-    /// - a panel reaches past the right edge of the grid;
-    /// - a row panel states one of the fields `unit`, `decimals`, `scale`,
-    ///   `short`, `bits`, `min`, and `max`. A row panel shows no data. This
-    ///   check comes before each other check of a field of the panel. A row
-    ///   panel with a `min` above its `max` therefore returns this error;
-    /// - a panel of the kind timeseries, strip, table, top, or row states the
-    ///   field `reduce`, also with the step `last`. Such a panel reduces no
-    ///   column to one number. A grid panel returns the error of a grid panel,
-    ///   which a later item of this list states;
-    /// - a panel of the kind timeseries, stat, gauge, bargauge, strip, row, or
-    ///   grid states the field `ranges`;
-    /// - a table panel or a top panel that states no gradient states the field
-    ///   `min`, `max`, or `ranges`. Such a panel reads the three fields for the
-    ///   range of the gradient alone. This check comes before the check of the
-    ///   order of `min` and `max`;
-    /// - a panel sets a `min` that is not smaller than its `max`;
-    /// - a panel states a range for a column with an empty name;
-    /// - a panel states a range that holds a number that is not finite;
-    /// - a panel states a range whose first number is not smaller than its
-    ///   second number;
-    /// - a panel that is not a top panel states a `sort` column;
-    /// - a top panel states a `sort` column that has an empty name;
-    /// - a panel that is not a table panel or a top panel states the field
-    ///   `left`;
-    /// - a panel states a `left` column that has an empty name;
-    /// - a panel that is not a table panel or a top panel states the field
-    ///   `widths`;
-    /// - a panel states a width for a column that has an empty name;
-    /// - a panel states the width 0 for a column;
-    /// - a panel that is not a table panel or a top panel states the field
-    ///   `sortable`. An empty list counts, because it states that the keys
-    ///   of the sort select no column;
-    /// - a panel states a `sortable` column that has an empty name;
-    /// - a panel that is not a top panel states the field `lift`;
-    /// - a panel states a limit of the field `lift` that is negative or that
-    ///   is not finite;
-    /// - a panel that is not a time series panel or a strip panel states the
-    ///   field `value_labels`;
-    /// - a panel that is not a time series panel or a strip panel states the
-    ///   field `axis`;
-    /// - a panel states the field `value_labels`, and its `axis` is not `full`;
-    /// - a panel that is not a time series panel or a strip panel states the
-    ///   field `time_labels`;
-    /// - a panel that is not a bar gauge panel states the field `bar`;
-    /// - a panel that is not a gauge panel states the field `range_row`;
-    /// - a panel that is not a time series panel or a strip panel states the
-    ///   field `step`;
-    /// - a panel that is not a time series panel or a strip panel states the
-    ///   field `marker`;
-    /// - a panel that is not a time series panel or a strip panel states the
-    ///   field `stack_series`;
-    /// - a panel that is not a time series panel or a strip panel states the
-    ///   field `max_percentile`;
-    /// - a panel states a `max_percentile` that is not more than 0, or that is
-    ///   more than 100;
-    /// - a time series panel states the fields `max` and `max_percentile`. A
-    ///   strip panel checks the pair for each chart instead;
-    /// - a panel that is not a time series panel or a strip panel states the
-    ///   field `label_width`;
-    /// - a panel states a `label_width` that is not from 1 to
-    ///   [`MAX_LABEL_WIDTH`];
-    /// - a panel states the field `label_width`, and its `axis` is not `full`;
-    /// - a panel that is not a time series panel states the field `group_by`;
-    /// - a panel states a `group_by` with an empty name;
-    /// - a row panel states the field `gradient`;
-    /// - a panel states a gradient that [`Gradient::check`] rejects. That
-    ///   method lists the five conditions;
-    /// - a panel of the kind stat, gauge, bargauge, table, or top states a
-    ///   gradient and a threshold. One of the two decides the colour of a
-    ///   number;
-    /// - a time series panel, a strip panel, or a row panel states a
-    ///   threshold. Such a panel colours no number by a threshold. A row panel
-    ///   that states a gradient returns the error of the gradient first. A
-    ///   grid panel returns the error of a grid panel, which a later item of
-    ///   this list states;
-    /// - a grid panel states the field `gradient`. A part of a grid states the
-    ///   gradient;
-    /// - a panel that is not a grid panel states one of the fields `order`,
-    ///   `by`, `columns`, `rows`, `border`, and `part`;
-    /// - a grid panel states one of the fields `unit`, `decimals`, `scale`,
-    ///   `short`, `bits`, `min`, `max`, `reduce`, and `threshold`. A grid panel
-    ///   reads these fields in its parts;
-    /// - a grid panel states no `by`, or a `by` with an empty name;
-    /// - a grid panel states a limit of 0 for `columns` or `rows`;
-    /// - a grid panel states a `min` above the `max` for `columns` or `rows`;
-    /// - a grid panel states the key `cells` and the key `columns` or `rows` in
-    ///   the field `border`;
-    /// - a grid panel states the key `join` in the field `border`, and it
-    ///   states neither the key `columns` nor the key `rows`;
-    /// - a grid panel states the keys `join` and `outer` in the field `border`;
-    /// - a grid panel holds no part;
-    /// - a part states a field that its kind does not read. A label reads
-    ///   `text`, `width`, `flex`, and `min_width`. A chart reads `target`, `min`,
-    ///   `max`, `threshold`, `gradient`, `width`, `flex`, and `min_width`. A
-    ///   value reads `target`, `min`, `max`, `unit`, `decimals`, `scale`,
-    ///   `short`, `bits`, `threshold`, `gradient`, `width`, `flex`, and
-    ///   `min_width`. A bar reads `target`, `min`, `max`, `bar`, `threshold`,
-    ///   `gradient`, `width`, `flex`, and `min_width`;
-    /// - a chart part, a bar part, or a value part states a gradient that
-    ///   [`Gradient::check`] rejects;
-    /// - a chart part, a bar part, or a value part states a gradient and a
-    ///   threshold;
-    /// - a part states both `width` and `flex`;
-    /// - a part states both `width` and `min_width`;
-    /// - a label part or a value part states `min_width` and no `flex`. A chart
-    ///   part and a bar part can state `min_width` with no `flex`;
-    /// - a part states the width 0, or the flex 0;
-    /// - a label part states no text, or an empty text;
-    /// - a chart part, a bar part, or a value part states no target, or states
-    ///   a target name that no target of the panel has;
-    /// - a chart part, a bar part, or a value part has a `min` that is not
-    ///   smaller than its `max`;
-    /// - a value part states a unit that [`UNITS`] does not hold;
-    /// - a value part states `scale`, `short`, or `bits`, and its unit is not a
-    ///   count of bytes;
-    /// - a value part states the unit `percent`, `seconds`, or `celsius`, and
-    ///   its target states an input unit;
-    /// - a row panel does not span the whole width of the grid with one row;
-    /// - a row panel holds a target;
-    /// - a panel that is not a row panel states the field `collapsed`;
-    /// - a panel crosses the line of a row panel;
-    /// - two row panels stand on one line;
-    /// - a panel names a data source that the dashboard does not declare, and
-    ///   the dashboard declares at least one data source;
-    /// - a variable has a name that no query can refer to;
-    /// - two variables carry one name;
-    /// - a variable states no choice;
-    /// - a variable states its choices in two places;
-    /// - a variable states a current value that is not one of its options;
-    /// - a variable names a data source that the dashboard does not declare,
-    ///   and the dashboard declares at least one data source;
-    /// - the query of a variable refers to a variable;
-    /// - a panel refers to a variable that the dashboard does not declare;
-    /// - a target states a name that is empty;
-    /// - two targets of one panel state the same name;
-    /// - a target states the field `legend` as an empty list;
-    /// - a target states an empty name in the field `legend`;
-    /// - a name of the field `legend` of a target takes as many cells as the
-    ///   name before it, or more;
-    /// - a target states an input unit that [`INPUT_UNITS`] does not hold, with
-    ///   or without the suffix `/s`;
-    /// - a target states an input unit, and its panel states the unit `percent`
-    ///   or the unit `seconds`. An input unit gives a count of bytes. A strip
-    ///   panel checks the unit of each chart instead;
-    /// - a target of a panel that is not a time series panel or a strip panel
-    ///   states the field `below` as `true`;
-    /// - a time series panel states the field `min`, and one of its targets
-    ///   draws below the zero line;
-    /// - a time series panel states a gradient, and one of its targets draws
-    ///   below the zero line;
-    /// - a time series panel states `stack_series = true`, and one of its
-    ///   targets draws below the zero line;
-    /// - a time series panel states `stack_series = true` and a gradient;
-    /// - a time series panel states `stack_series = true` and the marker
-    ///   `line` or `heavy line`;
-    /// - a target states an input unit, and its time series panel states the
-    ///   unit `percent`, `seconds`, or `celsius`;
-    /// - a panel that is not a strip panel states the list `chart` or the
-    ///   field `empty_chart`;
-    /// - a strip panel holds no chart;
-    /// - a target of a strip panel states no name;
-    /// - a target of a strip panel has a name that no chart names;
-    /// - a chart names no target, names a target that the panel does not
-    ///   hold, or names one target two times;
-    /// - a chart states the weight 0;
-    /// - a chart states a unit that [`UNITS`] does not hold;
-    /// - a chart states one of the fields `scale`, `short`, and `bits`, and
-    ///   the unit of the chart is not a count of bytes;
-    /// - a chart has a `min` that is not smaller than its `max`;
-    /// - a chart states a `max_percentile` that is not more than 0, or that is
-    ///   more than 100;
-    /// - a chart has a `max` and a `max_percentile`;
-    /// - a chart states a gradient that [`Gradient::check`] rejects;
-    /// - a chart draws below the zero line, and it has a `min`, a gradient, or
-    ///   a stack;
-    /// - a chart has a stack and a gradient;
-    /// - a strip panel states the marker `line` or `heavy line`, and each of
-    ///   its charts has a stack;
-    /// - a chart has the unit `percent`, `seconds`, or `celsius`, and one of
-    ///   its targets states an input unit.
+    /// - a field of the dashboard holds a value that no rule accepts, such as
+    ///   an empty title or a refresh of 0;
+    /// - the time range is wider than [`crate::MAX_SPAN_MS`], or narrower than
+    ///   [`crate::MIN_SPAN_MS`];
+    /// - a panel, a part of a grid, or a chart of a strip states a field that
+    ///   its kind does not read. The comment of each field names the kinds that
+    ///   read it;
+    /// - a field holds a value that its comment does not permit, or a panel
+    ///   states two fields that exclude each other;
+    /// - a panel reaches past the right edge of the grid, or it crosses the
+    ///   line of a row panel;
+    /// - a panel, a chart, or a variable names a target, a data source, or a
+    ///   variable that the dashboard does not declare.
+    ///
+    /// The section "Second step" of `docs/user/reference/dashboard-file.md`
+    /// lists each fault with the text of its error.
     ///
     /// A chart has a field when the chart states it, or when the panel states
     /// it and the chart does not. [`StripChart::fields_in`] holds that rule.
     ///
-    /// Both checks read the data sources that the dashboard declares. This
-    /// method therefore accepts any name in a dashboard that declares no data
-    /// source. A program that embeds thunderbox can hold such a dashboard,
-    /// because that program supplies its own data sources.
-    /// ADR 0016 in `docs/contributor/adr` states that rule, and it states how a wrong name
-    /// then reaches the screen.
+    /// The checks of a data source read the data sources that the dashboard
+    /// declares. This method therefore accepts any name in a dashboard that
+    /// declares no data source. A program that embeds thunderbox can hold such
+    /// a dashboard, because that program supplies its own data sources. ADR
+    /// 0016 in `docs/contributor/adr` states that rule, and it states how a
+    /// wrong name then reaches the screen.
     pub fn validate(&self) -> Result<()> {
         self.title_padding.check().map_err(|reason| {
             Error::Dashboard(format!("The field title_padding is wrong. {reason}"))
@@ -492,9 +311,6 @@ impl Dashboard {
             }
             Self::validate_ranges(panel)?;
             if let Some(sort) = &panel.sort {
-                // A panel of another kind ignores the field. A person who
-                // writes it on such a panel expects an order that the panel
-                // never draws.
                 if panel.kind != PanelKind::Top {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states the sort column {sort:?}. Only a panel of the \
@@ -510,9 +326,7 @@ impl Dashboard {
                 }
             }
             if !panel.left.is_empty() {
-                // A panel of another kind draws no column of numbers. A person
-                // who writes the field on such a panel expects a change that
-                // the panel never draws.
+                // A panel of another kind draws no column of numbers.
                 if !matches!(panel.kind, PanelKind::Table | PanelKind::Top) {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states the field left. Only a panel of the kind table \
@@ -528,10 +342,8 @@ impl Dashboard {
                 }
             }
             if let Some(sortable) = &panel.sortable {
-                // A panel of another kind puts no rows in order. A person who
-                // writes the field on such a panel expects keys that the
-                // panel never reads. An empty list counts too, because it
-                // states that the keys select no column.
+                // A panel of another kind puts no rows in order. An empty list
+                // counts too, because it states that the keys select no column.
                 if !matches!(panel.kind, PanelKind::Table | PanelKind::Top) {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states the field sortable. Only a panel of the kind \
@@ -547,9 +359,8 @@ impl Dashboard {
                 }
             }
             if let Some(lift) = &panel.lift {
-                // A panel of another kind puts no rows in order by a column,
-                // so it lifts no row. A person who writes the field on such a
-                // panel expects a lift that the panel never draws.
+                // A panel of another kind puts no rows in order by a column, so
+                // it lifts no row.
                 if panel.kind != PanelKind::Top {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states the field lift. Only a panel of the kind top \
@@ -585,9 +396,7 @@ impl Dashboard {
                 }
             }
             if !panel.widths.is_empty() {
-                // A panel of another kind draws no column. A person who writes
-                // the field on such a panel expects a change that the panel
-                // never draws.
+                // A panel of another kind draws no column.
                 if !matches!(panel.kind, PanelKind::Table | PanelKind::Top) {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} states the field widths. Only a panel of the kind table \
@@ -609,9 +418,7 @@ impl Dashboard {
                     )));
                 }
             }
-            // A panel of another kind draws no axis of values. A person who
-            // writes the field on such a panel expects a change that the panel
-            // never draws.
+            // A panel of another kind draws no axis of values.
             if panel.value_labels.is_some() && !panel.draws_charts() {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field value_labels. Only a panel of the kind \
@@ -619,9 +426,7 @@ impl Dashboard {
                     panel.title
                 )));
             }
-            // A panel of another kind draws no chart axis. A person who writes
-            // the field on such a panel expects a change that the panel never
-            // draws.
+            // A panel of another kind draws no chart axis.
             if panel.axis.is_some() && !panel.draws_charts() {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field axis. Only a panel of the kind \
@@ -640,9 +445,7 @@ impl Dashboard {
                     panel.title
                 )));
             }
-            // A panel of another kind draws no axis of time. A person who
-            // writes the field on such a panel expects a change that the panel
-            // never draws.
+            // A panel of another kind draws no axis of time.
             if panel.time_labels.is_some() && !panel.draws_charts() {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field time_labels. Only a panel of the kind \
@@ -650,9 +453,7 @@ impl Dashboard {
                     panel.title
                 )));
             }
-            // A panel of another kind draws no bar. A person who writes the
-            // field on such a panel expects a change that the panel never
-            // draws.
+            // A panel of another kind draws no bar.
             if panel.bar.is_some() && panel.kind != PanelKind::BarGauge {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field bar. Only a panel of the kind bargauge \
@@ -660,9 +461,8 @@ impl Dashboard {
                     panel.title
                 )));
             }
-            // A panel of another kind draws no range row. A person who writes
-            // the field on such a panel expects a change that the panel never
-            // draws (ADR 0199 in docs/contributor/adr).
+            // A panel of another kind draws no range row. ADR 0199 in
+            // docs/contributor/adr records the rule.
             if panel.range_row.is_some() && panel.kind != PanelKind::Gauge {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field range_row. Only a panel of the kind gauge \
@@ -670,8 +470,7 @@ impl Dashboard {
                     panel.title
                 )));
             }
-            // A panel of another kind draws no axis of time. A step of a
-            // grid of time means nothing there.
+            // A panel of another kind draws no axis of time.
             if panel.step.is_some() && !panel.draws_charts() {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field step. Only a panel of the kind \
@@ -755,9 +554,8 @@ impl Dashboard {
                 }
             }
             // A strip panel writes a header row above each chart, and each
-            // other kind draws no chart with a legend. A person who writes the
-            // field on such a panel expects a legend that the panel never
-            // draws (ADR 0159 in docs/contributor/adr).
+            // other kind draws no chart with a legend (ADR 0159 in
+            // docs/contributor/adr).
             if panel.legend.is_some() && panel.kind != PanelKind::TimeSeries {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} states the field legend. Only a panel of the kind \
@@ -767,8 +565,7 @@ impl Dashboard {
             }
             // The field sets the form of the values in a legend in the border.
             // A panel of another kind draws no such legend, and a legend in a
-            // box or no legend shows no value. A person who writes the field
-            // there expects a change that the panel never draws (ADR 0173 in
+            // box or no legend shows no value (ADR 0173 in
             // docs/contributor/adr).
             if panel.legend_decimals.is_some() {
                 if panel.kind != PanelKind::TimeSeries {
@@ -908,9 +705,10 @@ impl Dashboard {
                 }
             }
             Self::validate_grid_fields(panel)?;
-            // A diverging chart is a time series panel. Each other kind of
-            // panel draws no zero line, so it would ignore the field. ADR
-            // 0111 in docs/contributor/adr records the three checks.
+            // Only a time series panel and a strip panel draw a diverging
+            // chart. Each other kind of panel draws no zero line, so it would
+            // ignore the field. ADR 0111 in docs/contributor/adr records the
+            // three checks.
             if panel.diverges() {
                 if !panel.draws_charts() {
                     return Err(Error::Dashboard(format!(
@@ -1116,9 +914,6 @@ impl Dashboard {
                 }
             }
         }
-        // Only a table panel and a top panel draw a column of numbers that
-        // a gradient colours. ADR 0208 in docs/contributor/adr records the
-        // rule.
         let reads_ranges = match panel.kind {
             PanelKind::Table | PanelKind::Top => true,
             PanelKind::TimeSeries
@@ -1136,9 +931,6 @@ impl Dashboard {
                 panel.title
             )));
         }
-        // A table panel and a top panel read these three fields for the
-        // range of the gradient alone. With no gradient the panel ignores
-        // them (ADR 0208 in docs/contributor/adr).
         if reads_ranges && panel.gradient.is_none() {
             for (field, stated) in [
                 ("min", panel.min.is_some()),
@@ -1199,10 +991,9 @@ impl Dashboard {
 
     /// Checks the fields of a panel that belong to the kind grid.
     ///
-    /// A panel of another kind draws no cell of parts. A person who writes
-    /// these fields on such a panel expects a change that the panel never
-    /// draws. A grid panel reads the unit, the limits, and the thresholds in
-    /// its parts. The same fields on the panel itself would have no effect.
+    /// A panel of another kind draws no cell of parts. A grid panel reads the
+    /// unit, the limits, and the thresholds in its parts. The same fields on
+    /// the panel itself would have no effect.
     ///
     /// # Errors
     ///
@@ -1705,6 +1496,10 @@ pub struct Variable {
 
 /// One panel, and its place on the grid.
 ///
+/// Some fields belong to some kinds of panel alone. The comment of such a field
+/// names those kinds, and [`Dashboard::validate`] rejects the field on each
+/// other kind of panel.
+///
 /// The `unit`, `decimals`, `scale`, `short`, `min`, `max`, and `thresholds`
 /// fields repeat the fields of [`crate::FieldConfig`]. A data source fills the column configuration. The
 /// panel wins where the two disagree, because a person wrote the panel and a
@@ -1727,7 +1522,8 @@ pub struct Panel {
     /// [`Scale::Iec`].
     ///
     /// [`Dashboard::validate`] rejects the field when the unit of the panel is
-    /// `percent` or `seconds`, unless the panel is a top panel.
+    /// not a count of bytes. A top panel and a strip panel can state the field
+    /// with each unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<Scale>,
     /// States whether a count of bytes takes the short form, which leaves out
@@ -1736,7 +1532,8 @@ pub struct Panel {
     /// then the long form.
     ///
     /// [`Dashboard::validate`] rejects the field when the unit of the panel is
-    /// `percent` or `seconds`, unless the panel is a top panel.
+    /// not a count of bytes. A top panel and a strip panel can state the field
+    /// with each unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub short: Option<bool>,
     /// States whether a count of bytes shows in bits. The text `95.4Mibit/s`
@@ -1749,7 +1546,8 @@ pub struct Panel {
     /// unit that the screen shows. They count bits when this field is `true`.
     ///
     /// [`Dashboard::validate`] rejects the field when the unit of the panel is
-    /// `percent` or `seconds`, unless the panel is a top panel.
+    /// not a count of bytes. A top panel and a strip panel can state the field
+    /// with each unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bits: Option<bool>,
     /// The smallest value that a meter shows. A gauge needs this value.
@@ -1772,10 +1570,9 @@ pub struct Panel {
     /// `docs/contributor/adr` records the rules.
     ///
     /// Only a panel of the kind [`PanelKind::TimeSeries`] or
-    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
-    /// the field on every other kind of panel. It also rejects a value that
-    /// is not more than 0, and a value that is more than 100. It rejects a
-    /// time series panel that states this field and the field `max`.
+    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects a
+    /// value that is not more than 0, and a value that is more than 100. It
+    /// rejects a time series panel that states this field and the field `max`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_percentile: Option<f64>,
     /// The step that turns a column of numbers into the one number that a stat
@@ -1787,9 +1584,8 @@ pub struct Panel {
     /// sees the step `last` on a panel that reads no step.
     ///
     /// Only a panel of the kind [`PanelKind::Stat`], [`PanelKind::Gauge`], or
-    /// [`PanelKind::BarGauge`] reads this field. [`Dashboard::validate`]
-    /// rejects the field on every other kind of panel, and it rejects the step
-    /// `last` there too. ADR 0205 in `docs/contributor/adr` records the rule.
+    /// [`PanelKind::BarGauge`] reads this field. ADR 0205 in
+    /// `docs/contributor/adr` records the rule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reduce: Option<Reduce>,
     /// The name of the column that puts the rows of a top panel in order.
@@ -1803,7 +1599,6 @@ pub struct Panel {
     /// in `docs/contributor/adr` records the rules.
     ///
     /// Only a panel of the kind [`PanelKind::Top`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort: Option<String>,
     /// The headers of the columns that stand at the left of their cells.
@@ -1814,8 +1609,7 @@ pub struct Panel {
     /// column holds numbers. A name that no header shows has no effect.
     ///
     /// Only a panel of the kind [`PanelKind::Table`] or [`PanelKind::Top`]
-    /// reads this field. [`Dashboard::validate`] rejects the field on every
-    /// other kind of panel.
+    /// reads this field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<String>,
     /// The number of cells that each named column takes.
@@ -1828,9 +1622,8 @@ pub struct Panel {
     /// header shows has no effect.
     ///
     /// Only a panel of the kind [`PanelKind::Table`] or [`PanelKind::Top`]
-    /// reads this field. [`Dashboard::validate`] rejects the field on every
-    /// other kind of panel. It also rejects a width of 0 and a name that is
-    /// empty.
+    /// reads this field. [`Dashboard::validate`] rejects a width of 0 and a
+    /// name that is empty.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub widths: BTreeMap<String, u16>,
     /// The headers of the columns that a key of the sort can select.
@@ -1844,8 +1637,7 @@ pub struct Panel {
     /// effect. ADR 0188 in `docs/contributor/adr` records the rules.
     ///
     /// Only a panel of the kind [`PanelKind::Table`] or [`PanelKind::Top`]
-    /// reads this field. [`Dashboard::validate`] rejects the field on every
-    /// other kind of panel. It also rejects a name that is empty.
+    /// reads this field. [`Dashboard::validate`] rejects a name that is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sortable: Option<Vec<String>>,
     /// The two limits of the lift of a top panel.
@@ -1860,8 +1652,8 @@ pub struct Panel {
     /// in `docs/contributor/adr` records the decision.
     ///
     /// Only a panel of the kind [`PanelKind::Top`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
-    /// It also rejects a limit that is negative or that is not finite.
+    /// [`Dashboard::validate`] rejects a limit that is negative or that is not
+    /// finite.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lift: Option<Lift>,
     /// The headers of more columns that take the thresholds of the panel.
@@ -1875,8 +1667,7 @@ pub struct Panel {
     /// `docs/contributor/adr` records the rule.
     ///
     /// Only a panel of the kind [`PanelKind::Top`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel,
-    /// and it rejects a name that is empty.
+    /// [`Dashboard::validate`] rejects a name that is empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub threshold_columns: Vec<String>,
     /// The range of the gradient for each named column.
@@ -1900,10 +1691,9 @@ pub struct Panel {
     ///
     /// Only a panel of the kind [`PanelKind::Table`] or [`PanelKind::Top`]
     /// reads this field, and only with a gradient. [`Dashboard::validate`]
-    /// rejects the field on every other kind of panel, and on such a panel
-    /// with no gradient. It also rejects a name that is empty and a number
-    /// that is not finite. It rejects a range whose first number is not
-    /// smaller than its second number.
+    /// rejects the field on a panel with no gradient. It also rejects a name
+    /// that is empty and a number that is not finite. It rejects a range whose
+    /// first number is not smaller than its second number.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ranges: BTreeMap<String, [f64; 2]>,
     /// States whether a row panel starts collapsed.
@@ -1914,7 +1704,6 @@ pub struct Panel {
     /// program never writes the file.
     ///
     /// Only a panel of the kind [`PanelKind::Row`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collapsed: Option<bool>,
     /// States the side of the label column where the labels of the axis of
@@ -1926,42 +1715,31 @@ pub struct Panel {
     /// [`LabelAlign::Right`].
     ///
     /// Only a panel of the kind [`PanelKind::TimeSeries`] or
-    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
-    /// the field on every other kind of panel.
+    /// [`PanelKind::Strip`] reads this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_labels: Option<LabelAlign>,
     /// States the form of the value axis of a chart.
     ///
-    /// The value `full` draws a column of value labels and a line. The values
-    /// `inside` and `inside right` draw no such column. They write the two
-    /// ends of the range inside the plot. A panel that states no value uses
+    /// The file writes `full`, `inside`, or `inside right`, and [`ChartAxis`]
+    /// describes each form. A panel that states no value uses
     /// [`ChartAxis::Full`]. This field does not set the time axis. The field
     /// `time_labels` sets it.
     ///
-    /// The text `inside with time` still loads, as an old name for `inside`.
-    /// ADR 0164 in `docs/contributor/adr` records the rule.
-    ///
     /// Only a panel of the kind [`PanelKind::TimeSeries`] or
-    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
-    /// the field on every other kind of panel.
-    /// It also rejects a panel that states `value_labels` and a form other
-    /// than `full`, because such a chart has no label column.
+    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects a
+    /// panel that states `value_labels` and a form other than `full`, because
+    /// such a chart has no label column.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axis: Option<ChartAxis>,
     /// States the time axis of a chart.
     ///
-    /// The value `below` draws the labels in a row below the line of the axis
-    /// of time. The value `in the line` writes the labels into that line, and
-    /// the plot takes the row below it. The value `none` draws no line and no
-    /// label, and the plot takes those rows. The value `inside` writes the
-    /// line and the labels over one row of the plot, and the plot takes the
-    /// rows of the axis. A panel that states no value uses
-    /// [`TimeLabelPlace::Below`], for every value of `axis`. ADR 0142, ADR
+    /// The file writes `below`, `in the line`, `none`, or `inside`, and
+    /// [`TimeLabelPlace`] describes each form. A panel that states no value
+    /// uses [`TimeLabelPlace::Below`], for every value of `axis`. ADR 0142, ADR
     /// 0164, and ADR 0168 in `docs/contributor/adr` record the rules.
     ///
     /// Only a panel of the kind [`PanelKind::TimeSeries`] or
-    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
-    /// the field on every other kind of panel.
+    /// [`PanelKind::Strip`] reads this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_labels: Option<TimeLabelPlace>,
     /// The width of the label column of a chart, as a count of cells.
@@ -1976,20 +1754,18 @@ pub struct Panel {
     /// `docs/contributor/adr` records the rules.
     ///
     /// Only a panel of the kind [`PanelKind::TimeSeries`] or
-    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
-    /// the field on every other kind of panel. It also rejects a value that is
-    /// not from 1 to [`MAX_LABEL_WIDTH`]. It rejects a panel whose `axis` is
-    /// not `full`, because such a chart has no label column.
+    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects a
+    /// value that is not from 1 to [`MAX_LABEL_WIDTH`]. It rejects a panel
+    /// whose `axis` is not `full`, because such a chart has no label column.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_width: Option<u16>,
     /// States the height of the bars of a bar gauge panel.
     ///
-    /// The value `full` fills the whole height of each row. The values `half`,
-    /// `third`, and `line` draw a thinner bar in the middle of the row. A panel
-    /// that states no value uses [`BarHeight::Full`].
+    /// The file writes `full`, `half`, `third`, or `line`, and [`BarHeight`]
+    /// describes each form. A panel that states no value uses
+    /// [`BarHeight::Full`].
     ///
     /// Only a panel of the kind [`PanelKind::BarGauge`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bar: Option<BarHeight>,
     /// States whether each meter of a gauge panel draws its range row.
@@ -2002,21 +1778,16 @@ pub struct Panel {
     /// `docs/contributor/adr` records the rules.
     ///
     /// Only a panel of the kind [`PanelKind::Gauge`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range_row: Option<bool>,
     /// States the width of one step of the grid of time of a chart.
     ///
-    /// A chart puts each point on a grid of time that does not move with the
-    /// window. The value `exact` gives a step of the width of the window
-    /// divided by the columns of the plot. The value `round` gives a round
-    /// step, such as 1 second. A panel that states no value uses
-    /// [`StepWidth::Exact`]. ADR 0113 in `docs/contributor/adr` records the
-    /// rule.
+    /// The file writes `exact` or `round`, and [`StepWidth`] describes each
+    /// form. A panel that states no value uses [`StepWidth::Exact`]. ADR 0113
+    /// in `docs/contributor/adr` records the rule.
     ///
     /// Only a panel of the kind [`PanelKind::TimeSeries`] or
-    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
-    /// the field on every other kind of panel.
+    /// [`PanelKind::Strip`] reads this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<StepWidth>,
     /// The marker that this chart draws with.
@@ -2032,8 +1803,7 @@ pub struct Panel {
     /// two texts on a panel whose charts all stack (ADR 0210).
     ///
     /// Only a panel of the kind [`PanelKind::TimeSeries`] or
-    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
-    /// the field on every other kind of panel.
+    /// [`PanelKind::Strip`] reads this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marker: Option<Marker>,
     /// States whether a chart stacks its series.
@@ -2047,24 +1817,20 @@ pub struct Panel {
     /// `docs/contributor/adr` records the rules.
     ///
     /// Only a panel of the kind [`PanelKind::TimeSeries`] or
-    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects
-    /// the field on every other kind of panel.
-    /// It also rejects a stack with a target that draws below the zero line,
-    /// and a stack with a gradient.
+    /// [`PanelKind::Strip`] reads this field. [`Dashboard::validate`] rejects a
+    /// stack with a target that draws below the zero line, and a stack with a
+    /// gradient.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack_series: Option<bool>,
     /// States the place of the legend of a chart.
     ///
-    /// The value `box` draws the legend of today, in a box in a corner of the
-    /// plot. The value `border` writes the legend in the top border of the
-    /// panel, at the right end. The value `none` draws no legend. A panel that
-    /// states no value uses [`ChartLegend::Box`]. ADR 0159 in
-    /// `docs/contributor/adr` records the rules.
+    /// The file writes `box`, `border`, or `none`, and [`ChartLegend`]
+    /// describes each place. A panel that states no value uses
+    /// [`ChartLegend::Box`]. ADR 0159 in `docs/contributor/adr` records the
+    /// rules.
     ///
-    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
-    /// A strip panel writes a header row above each chart in place of a
-    /// legend.
+    /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field. A
+    /// strip panel writes a header row above each chart in place of a legend.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legend: Option<ChartLegend>,
     /// The number of decimal places of the values in the legend of a chart.
@@ -2079,9 +1845,9 @@ pub struct Panel {
     /// rules.
     ///
     /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
-    /// It also rejects the field on a panel whose legend is not in the border
-    /// (`legend = "border"`), because only that legend shows values.
+    /// [`Dashboard::validate`] rejects the field on a panel whose legend is not
+    /// in the border (`legend = "border"`), because only that legend shows
+    /// values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legend_decimals: Option<u8>,
     /// The gradient that colours a chart by the height of each cell, or a
@@ -2125,20 +1891,16 @@ pub struct Panel {
     ///
     /// A panel of the kind [`PanelKind::Stat`], [`PanelKind::Gauge`],
     /// [`PanelKind::BarGauge`], [`PanelKind::Table`], or [`PanelKind::Top`]
-    /// reads this field. [`Dashboard::validate`] rejects the field on a panel
-    /// of the kind [`PanelKind::TimeSeries`], [`PanelKind::Strip`], or
-    /// [`PanelKind::Row`], and on a grid panel. A part of the kind `value` states the field in a grid.
+    /// reads this field. A part of the kind `value` states the field in a grid
+    /// panel.
     #[serde(default, skip_serializing_if = "is_false")]
     pub unit_color: bool,
     /// The order in which the cells of a grid panel fill the panel.
     ///
-    /// The value `rows` fills a row from left to right before it starts the
-    /// next row. The value `columns` fills a column from the top before it
-    /// starts the next column, and it balances the columns when every cell
-    /// fits. A grid panel that states no order uses [`GridOrder::Rows`].
+    /// The file writes `rows` or `columns`, and [`GridOrder`] describes each
+    /// order. A grid panel that states no order uses [`GridOrder::Rows`].
     ///
     /// Only a panel of the kind [`PanelKind::Grid`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<GridOrder>,
     /// The name of the label that makes the cells of a grid panel.
@@ -2147,8 +1909,7 @@ pub struct Panel {
     /// makes one cell for each core of a processor.
     ///
     /// A panel of the kind [`PanelKind::Grid`] needs this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
-    /// It also rejects a name that is empty.
+    /// [`Dashboard::validate`] rejects a name that is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
     /// The name of the label that splits the series of a chart into groups.
@@ -2165,8 +1926,7 @@ pub struct Panel {
     /// one value at a time.
     ///
     /// Only a panel of the kind [`PanelKind::TimeSeries`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
-    /// It also rejects a name that is empty.
+    /// [`Dashboard::validate`] rejects a name that is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_by: Option<String>,
     /// The limits of the count of columns of a grid panel.
@@ -2178,8 +1938,8 @@ pub struct Panel {
     /// limit takes any count that fits.
     ///
     /// Only a panel of the kind [`PanelKind::Grid`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
-    /// It also rejects a limit of 0, and a `min` that is above the `max`.
+    /// [`Dashboard::validate`] rejects a limit of 0, and a `min` that is above
+    /// the `max`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns: Option<Limit>,
     /// The limits of the count of rows of a grid panel.
@@ -2188,8 +1948,8 @@ pub struct Panel {
     /// the rows of its area, and not more rows than the largest count.
     ///
     /// Only a panel of the kind [`PanelKind::Grid`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
-    /// It also rejects a limit of 0, and a `min` that is above the `max`.
+    /// [`Dashboard::validate`] rejects a limit of 0, and a `min` that is above
+    /// the `max`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<Limit>,
     /// The lines that a grid panel draws between its cells.
@@ -2200,9 +1960,8 @@ pub struct Panel {
     /// key as false. ADR 0125 in `docs/contributor/adr` records the rules.
     ///
     /// Only a panel of the kind [`PanelKind::Grid`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
-    /// It also rejects a `join` that has no line to join, a `join` with an
-    /// `outer`, and a `cells` with a line.
+    /// [`Dashboard::validate`] rejects a `join` that has no line to join, a
+    /// `join` with an `outer`, and a `cells` with a line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border: Option<GridBorder>,
     /// The place of the panel on the grid.
@@ -2211,11 +1970,8 @@ pub struct Panel {
     ///
     /// A panel of the kind [`PanelKind::Stat`], [`PanelKind::Gauge`],
     /// [`PanelKind::BarGauge`], [`PanelKind::Table`], or [`PanelKind::Top`]
-    /// reads the list. [`Dashboard::validate`] rejects a threshold on a panel
-    /// of the kind [`PanelKind::TimeSeries`], [`PanelKind::Strip`], or
-    /// [`PanelKind::Row`], which colours no number by a threshold. A grid
-    /// panel states its thresholds in its parts. ADR 0200 in
-    /// `docs/contributor/adr` records the rule.
+    /// reads the list. A grid panel states its thresholds in its parts. ADR
+    /// 0200 in `docs/contributor/adr` records the rule.
     #[serde(default, rename = "threshold", skip_serializing_if = "Vec::is_empty")]
     pub thresholds: Vec<Threshold>,
     /// The queries that supply the data for this panel.
@@ -2226,38 +1982,31 @@ pub struct Panel {
     ///
     /// A grid panel needs at least one part. [`Part`] describes each kind of
     /// part. Only a panel of the kind [`PanelKind::Grid`] reads this list.
-    /// [`Dashboard::validate`] rejects the list on every other kind of panel.
     #[serde(default, rename = "part", skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<Part>,
     /// The charts of a strip panel, from the top of the panel to the bottom.
     ///
     /// A strip panel needs at least one chart. [`StripChart`] describes the
     /// fields of a chart. Only a panel of the kind [`PanelKind::Strip`] reads
-    /// this list. [`Dashboard::validate`] rejects the list on every other kind
-    /// of panel. ADR 0149 in `docs/contributor/adr` records the rules.
+    /// this list. ADR 0149 in `docs/contributor/adr` records the rules.
     #[serde(default, rename = "chart", skip_serializing_if = "Vec::is_empty")]
     pub charts: Vec<StripChart>,
     /// States what a strip panel does with a chart that holds no series.
     ///
-    /// The value `stays` keeps the rows of the chart, and the chart writes
-    /// `no data` in its plot. The value `leaves` gives the rows of the chart to
-    /// the other charts. A panel that states no value uses
-    /// [`EmptyChart::Stays`].
+    /// The file writes `stays` or `leaves`, and [`EmptyChart`] describes each
+    /// value. A panel that states no value uses [`EmptyChart::Stays`].
     ///
     /// Only a panel of the kind [`PanelKind::Strip`] reads this field.
-    /// [`Dashboard::validate`] rejects the field on every other kind of panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub empty_chart: Option<EmptyChart>,
 }
 
 /// The order in which the cells of a grid panel fill the panel.
 ///
-/// The variant [`GridOrder::Rows`] fills a row from left to right before it
-/// starts the next row. The variant [`GridOrder::Columns`] fills a column from
-/// the top before it starts the next column. A panel of 4 rows and 8 cells
-/// shows the difference. In row order, the first row holds the cells 0 to 3.
-/// In column order, the first column holds the cells 0 to 3. When every cell
-/// fits, column order balances the columns: 10 cells fill two columns of 5.
+/// A panel of 4 rows and 8 cells shows the difference. In row order, the first
+/// row holds the cells 0 to 3. In column order, the first column holds the
+/// cells 0 to 3. When every cell fits, column order balances the columns: 10
+/// cells fill two columns of 5.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GridOrder {
@@ -2410,8 +2159,8 @@ pub enum PartKind {
     /// part.
     Bar,
     /// The last number of a series, as text. The part reads the fields
-    /// `target`, `unit`, `decimals`, `scale`, `short`, `bits`, `threshold`,
-    /// `gradient`, `unit_color`, `width`, `flex`, and `min_width`.
+    /// `target`, `min`, `max`, `unit`, `decimals`, `scale`, `short`, `bits`,
+    /// `threshold`, `gradient`, `unit_color`, `width`, `flex`, and `min_width`.
     Value,
 }
 
@@ -2856,12 +2605,9 @@ impl Target {
 /// A chart keeps a column of cells at its left edge. That column holds the
 /// labels of the axis of values. The chart plans the width of that column from
 /// its own unit and range, before the data arrives (ADR 0161 in
-/// `docs/contributor/adr`). A panel that shows a share of use writes `100%`,
-/// and a panel that shows a rate writes `8.3GiB/s`. The second panel therefore
-/// draws the narrower chart. A person who reads one panel above the other reads two
-/// axes of time that start at different cells.
-///
-/// This rule states what a dashboard does about that.
+/// `docs/contributor/adr`). Two charts of one stack can therefore start at
+/// different cells. ADR 0039 in `docs/contributor/adr` states the reason for
+/// this rule.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Align {
@@ -3346,15 +3092,8 @@ pub enum LabelAlign {
 
 /// The form of the value axis of a chart.
 ///
-/// A chart of the form `full` draws these two parts of the value axis:
-///
-/// - a column of value labels;
-/// - a line of the value axis.
-///
-/// A chart of another form gives that room to the plot. It then writes the
-/// two ends of its range inside the plot, over the cells of the chart. This
-/// type does not set the time axis. [`TimeLabelPlace`] sets it. ADR 0126 and
-/// ADR 0164 in `docs/contributor/adr` record the rules.
+/// This type does not set the time axis. [`TimeLabelPlace`] sets it. ADR 0126
+/// and ADR 0164 in `docs/contributor/adr` record the rules.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChartAxis {
     /// The chart draws a column of value labels and a line of the value axis.
@@ -3404,11 +3143,8 @@ pub enum ChartLegend {
 
 /// The time axis of a chart.
 ///
-/// A chart draws a line for the axis of time. The labels of that axis stand
-/// in a row below the line, or in the line itself. The line and its labels
-/// can also stand inside the plot. A chart can also draw no axis of time. The
-/// value of [`ChartAxis`] does not change this choice. ADR 0142, ADR 0164, and
-/// ADR 0168 in `docs/contributor/adr` record the rules.
+/// The value of [`ChartAxis`] does not change this choice. ADR 0142, ADR 0164,
+/// and ADR 0168 in `docs/contributor/adr` record the rules.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TimeLabelPlace {
     /// The labels stand in a row below the line of the axis of time. This
@@ -3768,8 +3504,6 @@ grid = {{ x = 0, y = 0, w = 12, h = 8 }}
         );
     }
 
-    /// Every other kind of panel ignores the field. A person who writes it on
-    /// such a panel expects an order that the panel never draws.
     #[test]
     fn validate_returns_an_error_for_a_sort_column_on_a_panel_that_is_not_a_top_panel() {
         for kind in ["timeseries", "stat", "gauge", "bargauge", "table"] {
@@ -4855,16 +4589,12 @@ grid = { x = 0, y = 12, w = 24, h = 6 }
         assert!(err.contains("shows no data"), "The message is wrong. {err}");
     }
 
-    /// Every other kind of panel ignores the field. A person who writes it on
-    /// such a panel expects a collapse that the panel never draws.
     #[test]
     fn validate_returns_an_error_for_the_field_collapsed_on_a_panel_that_is_not_a_row() {
         let err = rows_error("kind = \"table\"", "kind = \"table\"\ncollapsed = false");
         assert!(err.contains("kind row"), "The message is wrong. {err}");
     }
 
-    /// A row panel holds the panels below it by their place on the grid. A
-    /// panel that crosses the line of a row panel would belong to two places.
     #[test]
     fn validate_returns_an_error_for_a_panel_that_crosses_the_line_of_a_row_panel() {
         let err = rows_error(
@@ -4903,8 +4633,7 @@ grid = { x = 20, y = 0, w = 8, h = 4 }
     }
 
     /// A panel of a very large `x` must return an error, and it must not end
-    /// the program. The check adds `x` and `w`, and that addition passed the
-    /// largest number that a `u16` holds before this rule.
+    /// the program. The sum of `x` and `w` does not fit in a `u16`.
     #[test]
     fn validate_returns_an_error_for_a_panel_that_starts_past_the_grid() {
         let toml = r#"
@@ -6317,7 +6046,6 @@ options = ["sine"]
     }
 }
 
-/// Tests for the panel of the kind `grid`, and for the parts of its cells.
 #[cfg(test)]
 mod grid_tests {
     use super::*;

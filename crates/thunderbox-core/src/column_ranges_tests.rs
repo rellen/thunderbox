@@ -253,8 +253,6 @@ fn a_threshold_does_not_take_the_place_of_a_gradient() {
     }
 }
 
-/// The checks of a panel with no gradient take the fields in the order `min`,
-/// `max`, and then `ranges`.
 #[test]
 fn the_checks_of_a_panel_with_no_gradient_take_the_order_min_max_and_ranges() {
     for kind in SHEET_KINDS {
@@ -302,8 +300,6 @@ fn a_panel_with_no_gradient_returns_that_error_before_the_order_of_its_numbers()
     }
 }
 
-/// A panel with a gradient keeps the error of the order of `min` and `max`.
-/// That check comes before the checks of the entries of `ranges`.
 #[test]
 fn a_panel_with_a_gradient_returns_the_error_of_min_and_max_before_a_wrong_range() {
     for kind in SHEET_KINDS {
@@ -322,7 +318,6 @@ fn a_panel_with_a_gradient_returns_the_error_of_min_and_max_before_a_wrong_range
     }
 }
 
-/// A name that is empty comes before the order of the numbers of its range.
 #[test]
 fn a_range_with_an_empty_name_returns_that_error_before_the_order_of_its_numbers() {
     let text = panel_of("table", "gradient = true\nranges = { \"\" = [5, 1] }", "");

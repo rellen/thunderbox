@@ -342,8 +342,6 @@ mod tests {
         assert_eq!(widths.len(), 23);
     }
 
-    /// The owner gave these examples: from 3 minutes, the key `-` goes to 5
-    /// minutes, and the key `+` goes to 2 minutes.
     #[test]
     fn a_width_between_two_steps_goes_to_the_next_step() {
         let steps = RangeSteps::Default;
@@ -360,8 +358,6 @@ mod tests {
         }
     }
 
-    /// The owner gave these examples: from 14 days, the key `+` goes to 7
-    /// days, and from 30 seconds, the key `-` goes to 1 minute.
     #[test]
     fn past_the_ends_the_keys_double_and_halve_the_width() {
         let steps = RangeSteps::Default;

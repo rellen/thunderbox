@@ -696,8 +696,8 @@ fn validate_returns_an_error_for_unit_color_on_a_strip() {
     );
 }
 
-/// The dashboard file of section 5.4 of the investigation, with the name of
-/// the kind and of the field of a stack that the project chose.
+/// The file of the panel `memory` that shows the memory, the swap space, and
+/// the traffic of the swap space.
 #[test]
 fn the_memory_panel_of_the_investigation_reads_as_a_strip() {
     let text = r#"
