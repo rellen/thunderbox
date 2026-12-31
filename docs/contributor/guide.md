@@ -210,6 +210,29 @@ A change to a Nix file, to `flake.lock`, to `Cargo.lock`, or to
 `rust-toolchain.toml` also runs `nix flake check`. Section 4.4 of
 [CLAUDE.md](../../CLAUDE.md) states why.
 
+## Run the property tests with other inputs
+
+A property test makes many inputs and checks one rule for each of them. The store
+file and the layout of the grid hold such tests, in `file_properties.rs` and in
+`grid_properties.rs`. The usual run takes a fixed seed, so one commit always tests
+the same inputs.
+
+Run more inputs with another seed after a change to the store file or to the
+layout:
+
+```
+PROPTEST_RNG_SEED=1 PROPTEST_CASES=20000 cargo test --no-fail-fast -p thunderbox-source-sysinfo -p thunderbox-dashboard --lib properties
+```
+
+Each number for the seed gives other inputs. The command takes about one minute.
+nextest can stop such a long run at its limit of time, so the command uses
+`cargo test`.
+
+A failure prints the smallest input that the library found, and it writes no
+file. First decide whether the rule or the code is wrong. For a fault of the code,
+write a named test that holds that input, and repair the code.
+[ADR 0230](adr/0230-the-property-tests-of-the-store-file-and-of-the-layout-use-proptest-with-a-fixed-seed.md) records the decision.
+
 ## Add a key, an option, or a variable
 
 The tests of `crates/thunderbox/src/help_tests.rs` compare the help text with the

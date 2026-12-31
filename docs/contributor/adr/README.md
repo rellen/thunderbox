@@ -271,3 +271,4 @@ git show 4d8c223a0e7ea3bd62b85e7819be8c4ee10cb451:docs/ARCHITECTURE.md
 | [0227](0227-a-hole-that-leaves-no-column-empty-draws-no-gap.md) | A hole that leaves no column empty draws no gap | Accepted | A report of the owner of the project, on 2026-12-29. |
 | [0228](0228-the-lint-script-reports-a-back-quote-or-a-fence-that-no-line-closes.md) | The lint script reports a back quote or a fence that no line closes | Accepted | A request of the owner of the project, on 2026-12-29. |
 | [0229](0229-a-comment-states-the-rule-of-today-and-the-record-holds-the-history.md) | A comment states the rule of today, and the record holds the history | Accepted | A request of the owner of the project, on 2026-12-31. |
+| [0230](0230-the-property-tests-of-the-store-file-and-of-the-layout-use-proptest-with-a-fixed-seed.md) | The property tests of the store file and of the layout use proptest with a fixed seed | Accepted | A request of the owner of the project, on 2026-12-31. |

@@ -861,3 +861,7 @@ grid = { x = 12, y = 14, w = 12, h = 6 }
         }
     }
 }
+
+#[cfg(test)]
+#[path = "grid_properties.rs"]
+mod properties;
