@@ -1776,6 +1776,7 @@ shows. The example
 | the script that takes each rule out of the code and reports the tests that fail | [ADR 0186](adr/0186-one-script-of-the-project-takes-each-rule-out-of-the-code-and-reports-the-tests-that-fail.md) |
 | `tz-rs`, which reads the rules of a time zone | [ADR 0137](adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md), [the evidence](research.md#time-zone-library-tz-rs) |
 | the licence | [ADR 0057](adr/0057-license-under-mit-or-apache.md) |
+| what a comment in the code states, and what the record of a decision holds | [ADR 0229](adr/0229-a-comment-states-the-rule-of-today-and-the-record-holds-the-history.md) |
 | the style of every document, and the marks that the script of the style reports | [ADR 0002](adr/0002-write-every-document-in-simplified-technical-english.md), [ADR 0228](adr/0228-the-lint-script-reports-a-back-quote-or-a-fence-that-no-line-closes.md) |
 
 ### 11.1 The limits of time of the workflow
