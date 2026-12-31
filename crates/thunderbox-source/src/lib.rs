@@ -34,23 +34,14 @@
 //!
 //! The fifth duty holds because each panel reads a frame of two lengths in its
 //! own way. A frame of two lengths holds columns with different numbers of
-//! rows. A chart draws `no data` for such a frame. A stat panel, a gauge panel
-//! and a bar gauge panel read the column of numbers alone, and each one draws
-//! a value. A table draws the symbol of a value that is not there in each cell
-//! of the short column.
+//! rows.
 //!
 //! The runtime of `thunderbox-dashboard` therefore checks each frame of each
-//! answer. It reads every column: the time column, each column of numbers,
-//! each column of text, and each column of true and false values. A frame of
-//! two lengths gives the panel an error, and every panel draws that error. The
-//! error names the data source, the length of the shortest column, and the
-//! length of the longest column. ADR 0081 in `docs/contributor/adr` states the
-//! reason.
+//! answer. A frame of two lengths gives the panel an error, and every panel
+//! draws that error. ADR 0081 in `docs/contributor/adr` states the reason.
 //!
 //! A program that gives frames to a panel of `thunderbox-widgets` directly
-//! meets no such check. Each panel then reads a frame of two lengths in its
-//! own way, and a chart draws `no data`. Such a program keeps the fifth duty
-//! itself.
+//! meets no such check. Such a program keeps the fifth duty itself.
 //!
 //! The third duty belongs to the data source, because the caller cannot always
 //! keep it. A caller stops a query at an await point. A data source that holds
@@ -63,11 +54,6 @@
 //! carries the label `core` therefore draws as `0{core="0"}`. Such a data
 //! source states the short name in `FieldConfig::display_name`, and a target
 //! that holds no pattern then draws that short name.
-//!
-//! The sysinfo data source states that name, because it names each column after
-//! the position of the core. The Prometheus data source states none. Every
-//! column of one metric carries the same name there, and the labels alone
-//! separate those columns.
 //!
 //! A data source cannot always keep the first duty. The Prometheus data source
 //! names a column after the text of the query when the answer holds no name of
@@ -114,10 +100,8 @@ pub struct SourceDescriptor {
     /// `true` if the data source reduces the number of points itself, to the
     /// limit in `max_data_points`.
     ///
-    /// No code reduces the number of points when this field is `false`. Every
-    /// read of this field sits inside a test module today, and `Cargo.lock`
-    /// holds no crate that reduces a series. ADR 0062 in `docs/contributor/adr` records that
-    /// absence.
+    /// No code reduces the number of points when this field is `false`. ADR
+    /// 0062 in `docs/contributor/adr` records that absence.
     ///
     /// A data source that drops samples can also give the number of a panel
     /// that shows one number. [`QueryRequest::reduce`] states the rule.
@@ -347,16 +331,11 @@ mod tests {
     /// run without a dependency on an async runtime.
     ///
     /// The loop polls without a pause and without a limit. The waker that it
-    /// builds wakes nothing. The function therefore holds one rule: the future
-    /// must reach its end after a limited number of polls, and it must never
-    /// wait for a wake. Every data source of this crate awaits nothing, so each
-    /// future here reaches its end on the first poll.
+    /// builds wakes nothing.
     ///
-    /// A future that returns `Poll::Pending` even once turns this loop into a
-    /// spin that never ends. Such a test reports no failure. It holds a
-    /// processor at full speed until the job reaches its limit of time, and the
-    /// report then names a timeout. Use an async runtime for a future that
-    /// awaits.
+    /// A future that returns `Poll::Pending` even once therefore turns this
+    /// loop into a spin that never ends. The report of the test then names a
+    /// timeout. Use an async runtime for a future that awaits.
     ///
     /// `crates/thunderbox-source-sysinfo/src/lib.rs` and
     /// `crates/thunderbox-source-testdata/src/lib.rs` each hold a copy of this
