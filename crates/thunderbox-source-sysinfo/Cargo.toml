@@ -28,6 +28,9 @@ toml = { workspace = true }
 # MIT OR Apache-2.0. ADR 0185 in docs/contributor/adr states the decision.
 flate2 = "1.1"
 
+[dev-dependencies]
+proptest = { workspace = true }
+
 # The modules `macos_vm`, `macos_procs`, and `macos_net` call the kernel of
 # macOS through `libc`. The lock file already holds `libc`, because `sysinfo`
 # uses it, so it gains no package. ADR 0148, ADR 0197, and ADR 0207 in

@@ -74,3 +74,10 @@ unicode-width = "0.2"
 # calls no function of the C library. ADR 0137 in docs/contributor/adr and
 # docs/contributor/research.md state the evidence.
 tz-rs = "0.7"
+
+# The library that makes the inputs of the property tests. Only tests use it, so
+# each crate names it in `[dev-dependencies]`. The feature `std` reads the
+# variables that change the seed and the count of the cases. The other default
+# features start a process for each case, and no test needs that. ADR 0230 in
+# docs/contributor/adr states the decision.
+proptest = { version = "1.12", default-features = false, features = ["std"] }

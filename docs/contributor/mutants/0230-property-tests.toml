@@ -1,0 +1,147 @@
+# The mutants of ADR 0230 in docs/contributor/adr. Each mutant takes one rule of
+# the store file or of the layout out of the code. The property tests report each
+# one, and no other test of the workspace did so when the project added them.
+# Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0230-property-tests.toml
+#
+# The command runs the property tests alone.
+command = "cargo nextest run --no-fail-fast --retries 0 -p thunderbox-source-sysinfo -p thunderbox-dashboard --lib -E 'test(properties)'"
+
+[[mutant]]
+rule = "a cut of a name leaves each character whole"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "    while !text.is_char_boundary(end) {\n        end -= 1;\n    }\n"
+replace = ""
+
+[[mutant]]
+rule = "a name has room for 65,535 bytes"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "text.len().min(usize::from(u16::MAX))"
+replace = "text.len().min(usize::from(u16::MAX) - 1)"
+
+[[mutant]]
+rule = "a longer name loses its end"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "let mut end = text.len().min(usize::from(u16::MAX));"
+replace = "let mut end = text.len();"
+
+[[mutant]]
+rule = "a moment that repeats does not rise"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = ".all(|((a, _), (b, _))| a < b)"
+replace = ".all(|((a, _), (b, _))| a <= b)"
+
+[[mutant]]
+rule = "a series whose moments do not rise keeps its own moments"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "!rises(samples) || run_start(&column, samples).is_some()"
+replace = "run_start(&column, samples).is_some()"
+
+[[mutant]]
+rule = "the merge keeps the order"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "(Some(&a), Some(&b)) if a > b => right.next(),"
+replace = "(Some(&a), Some(&b)) if a > b => left.next(),"
+
+[[mutant]]
+rule = "the merge holds a shared moment one time"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "            (Some(_), Some(_)) => {\n                right.next();\n                left.next()\n            }"
+replace = "            (Some(_), Some(_)) => left.next(),"
+
+[[mutant]]
+rule = "the merge keeps the end of the column"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "(Some(_), None) => left.next(),"
+replace = "(Some(_), None) => None,"
+
+[[mutant]]
+rule = "a run compares each moment"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = ".all(|(moment, (at, _))| *moment == at)"
+replace = ".all(|(moment, (at, _))| *moment <= at)"
+
+[[mutant]]
+rule = "a run compares more than its first moment"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "    run.iter()\n        .zip(samples.iter())\n        .all(|(moment, (at, _))| *moment == at)\n        .then_some(start)"
+replace = "    run.first().map(|_| start)"
+
+[[mutant]]
+rule = "a copy names the first series with the values"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "first_of.entry(hash).or_default().push(index);"
+replace = "first_of.entry(hash).or_default().push(index.saturating_sub(1));"
+
+[[mutant]]
+rule = "a count of 0 samples is a fault"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "        if length == 0 {"
+replace = "        if false {"
+
+[[mutant]]
+rule = "a form of the moments that no rule knows is a fault"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "            _ => return Err(Fault::Shape(\"form of the moments\")),"
+replace = "            _ => cursor.moments(length, \"form of the moments\")?,"
+
+[[mutant]]
+rule = "a form of the values that no rule knows is a fault"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "            VALUES_BITS => {"
+replace = "            VALUES_BITS | 2.. => {"
+
+[[mutant]]
+rule = "a copy has the count of its series"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "Some((_, samples)) if samples.len() == length => {"
+replace = "Some((_, samples)) => {"
+
+[[mutant]]
+rule = "the room for the headers follows the bytes and not the count"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "let mut headers: Vec<(String, usize)> = Vec::new();"
+replace = "let mut headers: Vec<(String, usize)> = Vec::with_capacity(count.min(1 << 24));"
+
+[[mutant]]
+rule = "the moments check the length before they take memory"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "        let raw = self.take(count.checked_mul(8).ok_or(Fault::Shape(field))?, field)?;\n"
+replace = "        let _room: Vec<Timestamp> = Vec::with_capacity(count.min(1 << 24));\n        let raw = self.take(count.checked_mul(8).ok_or(Fault::Shape(field))?, field)?;\n"
+
+[[mutant]]
+rule = "the row panels stand from the top to the bottom"
+file = "crates/thunderbox-dashboard/src/grid.rs"
+find = "    rows.sort_by_key(|row| (row.y, row.index));\n"
+replace = ""
+
+[[mutant]]
+rule = "the end of the line saturates"
+file = "crates/thunderbox-dashboard/src/grid.rs"
+find = "row.y.saturating_add(row.h)"
+replace = "(row.y + row.h)"
+
+[[mutant]]
+rule = "the pool never goes below zero"
+file = "crates/thunderbox-dashboard/src/grid.rs"
+find = "area.height.saturating_sub(lines)"
+replace = "(area.height.max(lines) - lines).max(1)"
+
+[[mutant]]
+rule = "each place ends inside the area"
+file = "crates/thunderbox-dashboard/src/grid.rs"
+find = "            .min(area.height)\n"
+replace = ""
+
+[[mutant]]
+rule = "the lowest panel states the rows of the grid"
+file = "crates/thunderbox-dashboard/src/grid.rs"
+find = "        .max()\n        .unwrap_or(1)"
+replace = "        .last()\n        .unwrap_or(1)"
+
+[[mutant]]
+rule = "the scale has room for the largest product"
+file = "crates/thunderbox-dashboard/src/grid.rs"
+find = "(u32::from(value) * u32::from(span)) / u32::from(whole)"
+replace = "u32::from(value.wrapping_mul(span)) / u32::from(whole)"

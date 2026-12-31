@@ -406,6 +406,26 @@ records the decision.
 
 ---
 
+## Inputs of the property tests: proptest
+
+A property test makes many inputs and checks one rule for each of them.
+[ADR 0230](adr/0230-the-property-tests-of-the-store-file-and-of-the-layout-use-proptest-with-a-fixed-seed.md)
+records the decision and the measurements. Each fact of this section comes from
+the index of crates.io and from the source of each crate, on 31 December 2026.
+
+| crate | version | release date | licence | oldest release of Rust | what it adds to `Cargo.lock` |
+|---|---|---|---|---|---|
+| `proptest` | 1.12.0 | 2026-10-10 | MIT or Apache-2.0 | 1.88 | `proptest`, `core_detect` 1.0.0, `rand_xorshift` 0.5.0, `regex-syntax` 0.8.12, and `unarray` 0.1.4 |
+| `quickcheck` | 1.1.0 | 2026-02-10 | Unlicense or MIT | 1.85 | `quickcheck` |
+
+- Each package that `proptest` adds holds the licence MIT or Apache-2.0.
+- The project takes the feature `std` alone. The function that reads the
+  variables of the seed and of the count needs that feature.
+- `proptest` makes a failed input smaller through the functions that built it.
+  `quickcheck` asks the writer of the test for that code.
+
+---
+
 ## How to reduce the number of points
 
 `minmaxlttb` 0.1.4 has 1,471 downloads in 90 days. It first selects the smallest

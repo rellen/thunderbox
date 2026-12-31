@@ -1129,3 +1129,7 @@ mod tests {
         assert!(matches!(decompress(b"plain text"), Err(Fault::Gzip(_))));
     }
 }
+
+#[cfg(test)]
+#[path = "file_properties.rs"]
+mod properties;
