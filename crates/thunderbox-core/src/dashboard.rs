@@ -1369,9 +1369,9 @@ impl Dashboard {
                 }
                 let o = &other.grid;
                 // The other panel covers the rows from `o.y` up to
-                // `o.y + o.h`. The addition saturates, as the check of the
-                // width does.
-                if o.y <= g.y && g.y < o.y.saturating_add(o.h) {
+                // `o.y + o.h`. That end can be past the range of a `u16`, and
+                // a sum that saturates would lose the last row.
+                if o.y <= g.y && u32::from(g.y) < u32::from(o.y) + u32::from(o.h) {
                     return Err(Error::Dashboard(format!(
                         "panel {:?} crosses the line of the row {:?} at y = {}",
                         other.title, panel.title, g.y
@@ -4617,6 +4617,29 @@ grid = { x = 0, y = 12, w = 24, h = 6 }
             err.contains("crosses the line"),
             "The message is wrong. {err}"
         );
+    }
+
+    /// The line of a row panel at the last row of the grid ends past the range
+    /// of a `u16`. The check of the line must hold there too.
+    #[test]
+    fn validate_returns_an_error_for_a_panel_on_the_line_of_a_row_panel_at_the_last_row() {
+        for other in [
+            "grid = { x = 0, y = 65535, w = 24, h = 1 }",
+            "grid = { x = 0, y = 65000, w = 24, h = 65535 }",
+        ] {
+            let toml = format!(
+                "title = \"x\"\n\
+                 [[panel]]\ntitle = \"details\"\nkind = \"row\"\n\
+                 grid = {{ x = 0, y = 65535, w = 24, h = 1 }}\n\
+                 [[panel]]\ntitle = \"chart\"\nkind = \"timeseries\"\n{other}\n"
+            );
+            let err = Dashboard::from_toml(&toml).expect_err("The panel crosses the line.");
+            assert!(
+                err.to_string()
+                    .contains("crosses the line of the row \"details\""),
+                "The message must name the row panel. {err}"
+            );
+        }
     }
 
     #[test]
