@@ -82,9 +82,7 @@ struct Series {
 struct Format {
     /// The name that the report prints.
     name: &'static str,
-    /// The function that writes every series into bytes.
     encode: fn(&[Series]) -> Vec<u8>,
-    /// The function that reads every series from bytes.
     decode: fn(&[u8]) -> Vec<Series>,
     /// The format writes each value as text, so a hole returns as one fixed
     /// number that is not a number. The check then compares a hole with a
@@ -624,14 +622,12 @@ mod wire {
 
     /// A position inside a buffer that a decoder reads.
     pub struct Cursor<'a> {
-        /// The bytes that the decoder reads.
         bytes: &'a [u8],
         /// The index of the next byte.
         at: usize,
     }
 
     impl<'a> Cursor<'a> {
-        /// Returns a cursor at the first byte.
         pub fn new(bytes: &'a [u8]) -> Self {
             Self { bytes, at: 0 }
         }
@@ -651,12 +647,10 @@ mod wire {
             }
         }
 
-        /// Reads a count that [`put_number`] wrote.
         pub fn count(&mut self) -> usize {
             usize::try_from(self.number()).expect("A count must fit in a usize.")
         }
 
-        /// Reads the next `length` bytes.
         pub fn take(&mut self, length: usize) -> &'a [u8] {
             let slice = &self.bytes[self.at..self.at + length];
             self.at += length;
@@ -680,7 +674,7 @@ mod wire {
             self.take(length)
         }
 
-        /// Reads eight bytes as one number of 64 bits.
+        /// Reads the next eight bytes.
         pub fn eight(&mut self) -> [u8; 8] {
             self.take(8)
                 .try_into()
