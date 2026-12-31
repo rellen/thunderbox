@@ -1176,9 +1176,6 @@ fn rows_of_each_frame(bytes: &[u8]) -> Vec<std::collections::BTreeSet<usize>> {
 /// six frames change the title bar in the six seconds of the test. The test
 /// asks that two of them also change a panel. A slow machine can therefore let
 /// four answers come after the hold of 100 milliseconds, and it still passes.
-/// Before ADR 0136 the time now and the numbers changed in two frames of each
-/// second. A frame then changed both only when the program started near a
-/// whole second.
 ///
 /// The test reads no time of a frame. ADR 0136 records the time from the whole
 /// second to the frame as a measurement, because a slow machine changes that
@@ -1573,14 +1570,11 @@ fn a_dashboard_that_reads_this_machine_shows_the_load_average_in_the_first_row_a
 /// screen, and two spaces. It holds the short form of the footprint, and it
 /// does not hold the label. The short form ends at the last cell of the row.
 /// The test checks the form of each part and not its value. ADR 0133 in
-/// `docs/contributor/adr` records the rule. ADR 0139 added the hint, which
-/// takes 15 cells before the footprint.
+/// `docs/contributor/adr` records the rule.
 ///
-/// ADR 0156 made the list of the keys 4 cells longer, so the terminal of the
-/// test grew from 115 to 119 columns. The short form of the invented values
-/// `cpu  17%  mem  32Mi` then needs 114 columns. The values of this machine can
-/// take more cells than the invented values. The test therefore keeps 5 spare
-/// cells, as the terminal of 115 columns did before.
+/// The short form of the invented values `cpu  17%  mem  32Mi` needs 114
+/// columns. The values of this machine can take more cells than the invented
+/// values, so the test keeps 5 spare cells.
 #[test]
 fn a_terminal_of_119_columns_shows_the_short_form_of_the_footprint_with_no_label() {
     let path = write_dashboard("machine-short.toml", MACHINE_DASHBOARD);

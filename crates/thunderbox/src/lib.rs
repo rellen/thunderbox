@@ -924,9 +924,6 @@ async fn run(program: Program, options: Run) -> Result<i32> {
 
     use std::io::IsTerminal;
 
-    // A redirect of the output gives the program a file or a pipe in place of a
-    // terminal. A dashboard there reaches no person, so the program returns an
-    // error.
     if !std::io::stdout().is_terminal() {
         bail!(
             "The program draws a dashboard only on a terminal. The standard output of \
@@ -934,8 +931,8 @@ async fn run(program: Program, options: Run) -> Result<i32> {
         );
     }
 
-    // The program reads the environment here alone. The function `place` reads
-    // it through a function, so a test passes the variables that it states.
+    // The function `place` reads the environment through a function, so a test
+    // passes the variables that it states.
     let place = store_file::place(
         &options.store,
         |name| std::env::var_os(name),
@@ -1220,12 +1217,9 @@ fn status_text_of(facts: &StatusFacts<'_>, width: u16) -> String {
     } else {
         parts.push(KEYS.to_string());
     }
-    // The row drops the last part while it is too wide. A part that names a
-    // window becomes the short form first. A person who reads that the window
-    // stands still, or that it moves on, needs the keys that change that. The
-    // short form names those keys too. The note about the store file becomes
-    // its short form in the same way. The row drops a short form only when it
-    // does not fit either.
+    // The row drops the last part while it is too wide. The sentence of a
+    // window and the note about the store file each take their short form
+    // first.
     while row_width(&parts) > usize::from(width) {
         match (&window_forms, parts.last()) {
             (Some((sentence, short)), Some(last)) if last == sentence => {
@@ -2365,8 +2359,6 @@ fn wait_of(until_refresh: Option<Duration>) -> Duration {
 /// time for its answer therefore costs a second frame. The loop draws the
 /// first frame with the numbers that it has, and the answer draws the second.
 ///
-/// The time equals [`WAKE`]. Before this hold, the frame of a new second could
-/// come one wake late. The hold therefore makes no frame later than that.
 /// ADR 0136 in `docs/contributor/adr` states the decision.
 const FRAME_HOLD: Duration = WAKE;
 
@@ -3342,38 +3334,10 @@ mod tests {
         }
     }
 
-    /// The default dashboard is the demonstration of thunderbox. A person who
-    /// runs the program with no file must see every type of panel that shows
-    /// data. The stat panel and the gauge panel are the two exceptions.
-    ///
-    /// The stat panel `cpu now` left the default dashboard. The stacked chart
-    /// `user+system` took its place (ADR 0150 in `docs/contributor/adr`).
-    /// `dashboards/rows.toml` and the reference page of the stat panel
-    /// demonstrate the stat panel instead.
-    ///
-    /// A row panel shows no data, and the list below leaves it out. Each row
-    /// panel takes one line of a terminal, and the default dashboard must fit a
-    /// small terminal. `dashboards/rows.toml` demonstrates the row panels
-    /// instead.
-    ///
-    /// The list also leaves out the bar gauge panel. The panel `cores` was a bar
-    /// gauge panel. It became a grid panel with a bar part (ADR 0121 in
-    /// `docs/contributor/adr`). It then left the default dashboard, because the
-    /// grid `core charts` shows the same load (ADR 0179). The scene `half_bars`
-    /// and `dashboards/` demonstrate the bar gauge panel instead.
-    ///
-    /// The list also leaves out the gauge panel. The gauge `memory` left the
-    /// default dashboard, and the strip panel `memory` took its place (ADR 0152
-    /// in `docs/contributor/adr`). The reference page of the gauge panel and
-    /// `dashboards/` demonstrate the gauge panel instead.
-    ///
-    /// The list also leaves out the table panel. The table `the most recent
-    /// rows for each core` left the default dashboard, because the grid `core
-    /// charts` shows the same numbers as a chart for each core (ADR 0177 in
-    /// `docs/contributor/adr`). The top panel `processes` draws the same sheet
-    /// as a table panel (ADR 0174). The reference page of the table panel
-    /// demonstrates the table panel instead. No file of `dashboards/` holds a
-    /// table panel.
+    /// The dashboard inside floc holds these four kinds of panel. It holds no
+    /// stat panel (ADR 0150 in `docs/contributor/adr`), no gauge panel (ADR
+    /// 0152), no table panel (ADR 0177), and no bar gauge panel (ADR 0179). The
+    /// dashboard inside thunderbox shows each kind of panel (ADR 0204).
     #[test]
     fn the_dashboard_inside_the_program_shows_every_type_of_panel() {
         let dash =
@@ -3504,8 +3468,8 @@ mod tests {
 
     /// The row is one cell high. `CLAUDE.md` states that a text which does not
     /// fit gives way, in the section `The rule for a short label inside a
-    /// panel`. This row drops a whole sentence, and it shortens no sentence of
-    /// its own.
+    /// panel`. This row drops a whole sentence. Only the sentence of a window
+    /// and the note about the store file have a short form.
     #[test]
     fn the_status_row_drops_the_sentence_that_a_person_needs_least() {
         let text = status_text(2, 0, None, Some(Duration::from_secs(30)), true, None, 40);
@@ -3962,8 +3926,8 @@ mod tests {
         );
     }
 
-    /// thunderbox keeps its own three keys, and it uses none of the keys that
-    /// move the time range.
+    /// The keys `Tab`, `BackTab`, and `m` belong to [`DashboardView`], so
+    /// `time_key` asks for no range for them.
     #[test]
     fn a_key_of_the_dashboard_moves_no_time_range() {
         let declared = thunderbox_core::TimeRange::default();
@@ -4082,8 +4046,8 @@ mod tests {
         );
     }
 
-    /// thunderbox keeps its own three keys, and it uses none of the keys of a
-    /// variable. The keys of the time range are also its own.
+    /// The keys of a variable are no keys of the time range, so `time_key` asks
+    /// for no range for them.
     #[test]
     fn a_key_of_a_variable_moves_no_time_range() {
         let declared = thunderbox_core::TimeRange::default();
@@ -4252,7 +4216,6 @@ mod tests {
             (vec!["-h"], help()),
             (vec!["--version"], version()),
             (vec!["-V"], version()),
-            // The rows of the table of the fault.
             (vec!["--colour"], unknown("--colour")),
             (vec!["-x"], unknown("-x")),
             (
@@ -4322,7 +4285,7 @@ mod tests {
             ),
             (vec!["--store-files"], unknown("--store-files")),
             (vec!["--", "--no-store"], shows(Some("--no-store"))),
-            // The two commands of the logger.
+            // The commands of the logger.
             (vec!["--log"], Ok(Command::Log(StoreArgs::default()))),
             (
                 vec!["--state-dir", "/s", "--log"],
@@ -5181,8 +5144,6 @@ mod tests {
         );
     }
 
-    /// The loop asks the runtime for its wait. The wait is the smaller of one
-    /// wake and the time until the next refresh.
     #[test]
     fn the_wait_of_the_loop_is_the_smaller_of_one_wake_and_the_time_until_a_refresh() {
         let ms = Duration::from_millis;
@@ -5399,8 +5360,6 @@ mod tests {
         }
     }
 
-    /// The loop passes the wait that it chose to the first call of the
-    /// terminal.
     #[test]
     fn the_first_call_of_the_terminal_waits_for_the_time_that_the_loop_chose() {
         let mut waits = Vec::new();
@@ -6626,8 +6585,6 @@ mod tests {
         assert_eq!(range_text(&reversed, BAR_NOW, UTC), "now-2m to now");
     }
 
-    /// Each key that moves or scales the range changes the label to the range
-    /// that the key asks for.
     #[test]
     fn the_label_names_the_range_after_each_key_that_moves_or_scales_it() {
         let declared = TimeRange::default();
@@ -7083,7 +7040,6 @@ mod tests {
         }
     }
 
-    /// A share below one half of one percent rounds to `0%`.
     #[test]
     fn a_share_of_the_processor_below_half_a_percent_shows_as_0_percent() {
         for (share, text) in [(0.0, "cpu   0%"), (0.49, "cpu   0%"), (0.6, "cpu   1%")] {
@@ -8381,9 +8337,7 @@ mod footprint_tests {
 
     /// The list of the keys, the hint of a row panel, and the hint of the full
     /// screen take 106 cells. The row with the whole footprint then needs 149
-    /// cells, and the row with the short form needs 127 cells. ADR 0139 in
-    /// `docs/contributor/adr` added the hint of the full screen, and ADR 0156
-    /// made the list of the keys 4 cells longer.
+    /// cells, and the row with the short form needs 127 cells.
     #[test]
     fn the_hint_of_a_row_panel_takes_its_room_before_the_footprint() {
         let facts = StatusFacts {

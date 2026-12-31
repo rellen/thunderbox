@@ -174,7 +174,6 @@ pub fn place(
     system: System,
     key: &str,
 ) -> Place {
-    // An empty variable counts as a variable that is not set.
     let set = |name: &str| variable(name).filter(|value| !value.is_empty());
     if args.no_store || set(NO_STORE_VARIABLE).is_some_and(|value| turns_off(&value)) {
         return Place::Off;

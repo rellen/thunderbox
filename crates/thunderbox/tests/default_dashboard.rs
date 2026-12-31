@@ -71,23 +71,16 @@ async fn answer() -> Arc<Snapshot> {
 /// Its label part builds the text `P0`, `E1`, `C2`, and the like from the labels
 /// `core_type` and `core`.
 ///
-/// The store of that data source orders its names by the text, so a machine of
-/// ten cores or more once drew `C0, C1, C10, C11, C2`. It now draws the cores in
-/// the order of their position, and this test reads that order back. The grid
-/// takes the order of its cells from this order. The first frame of the grid
-/// holds the target `load`, and the second frame holds the target `heat`.
+/// The data source puts the cores in the order of their position, and not in
+/// the order of the text of their names. This test reads that order back. The
+/// grid takes the order of its cells from this order. The first frame of the
+/// grid holds the target `load`, and the second frame holds the target `heat`.
 ///
-/// The table of the cores stated the pattern `C{{core}}`, and this test read
-/// its names too. The table left the built-in dashboard (ADR 0177 in
-/// `docs/contributor/adr`), so no panel of the built-in dashboard states a
-/// pattern on the query `cpu.cores`. The tests of `legend.rs` in
-/// `thunderbox-core` cover a pattern. The test
+/// No panel of the built-in dashboard states a pattern on the query
+/// `cpu.cores`. The tests of `legend.rs` in `thunderbox-core` cover a pattern.
+/// The test
 /// `a_target_of_the_sysinfo_data_source_that_states_no_pattern_keeps_the_short_name`
 /// in `thunderbox-dashboard` covers a target that states none.
-///
-/// The grid `cores` stated the same query and the same order. It left the
-/// built-in dashboard too (ADR 0179), and this test reads the grid
-/// `core charts` in its place.
 #[tokio::test]
 async fn the_default_dashboard_names_each_core_by_its_position() {
     let snapshot = answer().await;
@@ -258,13 +251,11 @@ fn five_colours() -> Gradient {
     }
 }
 
-/// One panel states a gradient. The panel `cpu` colours its chart by the
-/// height of each cell, with the five colours of [`five_colours`]. It states
-/// the range 0 to 100, so the last colour means a load near 100 percent.
-/// No other panel states a gradient. The grid `core charts` states its gradient
-/// in its parts, and a later test reads them. The table of the cores also stated a gradient, and it left the
-/// built-in dashboard (ADR 0177 in `docs/contributor/adr`). The grid `cores`
-/// stated a gradient in its parts too, and it left as well (ADR 0179).
+/// One panel states a gradient. The panel `cpu` colours its chart by the height
+/// of each cell, with the five colours of [`five_colours`]. It states the range
+/// 0 to 100, so the last colour means a load near 100 percent. No other panel
+/// states a gradient. The grid `core charts` states its gradient in its parts,
+/// and a later test reads them.
 #[test]
 fn the_panel_of_the_processor_states_a_gradient_over_0_to_100() {
     let dashboard =
@@ -475,9 +466,8 @@ async fn each_panel_of_the_default_dashboard_stays_on_a_terminal_of_110_by_32_ce
 }
 
 /// The second row of the grid holds the panels `memory` and `network`, and each
-/// panel is 12 columns wide. The grid `cores` stood between the two panels, and
-/// it left the built-in dashboard (ADR 0179 in `docs/contributor/adr`). The two
-/// panels then took its columns, so the row holds two equal panels.
+/// panel is 12 columns wide. ADR 0179 in `docs/contributor/adr` records the
+/// change.
 #[test]
 fn the_panels_memory_and_network_hold_the_second_row_in_equal_halves() {
     let dashboard =
@@ -515,8 +505,7 @@ fn the_panels_memory_and_network_hold_the_second_row_in_equal_halves() {
 }
 
 /// The third row of the grid holds the panel `processes` alone, at the whole
-/// width of the grid. The table of the cores stood at the left of that panel,
-/// and it left the built-in dashboard (ADR 0177 in `docs/contributor/adr`).
+/// width of the grid. ADR 0177 in `docs/contributor/adr` records the change.
 #[test]
 fn the_panel_of_the_processes_holds_the_third_row_alone() {
     let dashboard =
@@ -555,7 +544,7 @@ async fn the_panel_of_the_processes_shows_its_seven_columns_on_a_terminal_of_110
         .position(|l| l.contains("processes"))
         .expect("The panel must keep its title.");
     // The test starts the header at the cell where the title of this panel
-    // starts. Another panel stood beside this panel before ADR 0177.
+    // starts.
     let row: Vec<char> = lines[title].chars().collect();
     let start = row
         .windows("processes".len())
@@ -847,8 +836,7 @@ fn each_number_of_the_core_charts_takes_the_colour_of_its_fifth_of_the_range() {
 }
 
 /// The grid `core charts` draws a line between two columns of cells, and it
-/// draws no other line. The grid `cores` stated no border, and it left the
-/// built-in dashboard (ADR 0179 in `docs/contributor/adr`).
+/// draws no other line.
 #[test]
 fn only_the_grid_of_the_core_charts_draws_a_line_between_its_columns() {
     let dashboard =
@@ -1329,16 +1317,14 @@ fn network_frames_with_short_names() -> Vec<thunderbox_core::Frame> {
         .collect()
 }
 
-/// The legend of the panel `network` writes each value as a whole number of
-/// at most three digits. Each value takes the 7 cells of `999Ki/s`. The newest
+/// The legend of the panel `network` writes each value as a whole number of at
+/// most three digits. Each value takes the 7 cells of `999Ki/s`. The newest
 /// values are 9.2 and 6.9 kibibytes per second, and the legend writes `9Ki/s`
-/// and `7Ki/s`. The panel of the scene `app` holds 55 cells. It shows the
-/// names with the values, which need 40 cells. An area of 74 cells gives the
-/// panel 37 cells, and the panel then shows the triangles with the values,
-/// which need 37 cells. Before ADR 0179 the panel held 37 cells in the area of
-/// the scene `app`. The key `z` shows the names with the values on any
-/// width that holds 40 cells.
-/// ADR 0173 in `docs/contributor/adr` records the rule.
+/// and `7Ki/s`. The panel of the scene `app` holds 55 cells. It shows the names
+/// with the values, which need 40 cells. An area of 74 cells gives the panel 37
+/// cells, and the panel then shows the triangles with the values, which need 37
+/// cells. The key `z` shows the names with the values on any width that holds
+/// 40 cells. ADR 0173 in `docs/contributor/adr` records the rule.
 #[test]
 fn the_panel_network_writes_whole_numbers_in_its_legend_at_the_size_of_the_scene_app() {
     let rows = rows_of_the_panel_network_in_group(false, network_frames_with_short_names(), None);
@@ -1794,10 +1780,9 @@ fn axis_columns(rows: &[String]) -> std::collections::BTreeSet<usize> {
 /// line (ADR 0162), so the second chart fits. The key `z` shows them all.
 ///
 /// The panel is 53 cells wide in the scene, and the names of the four bands fit
-/// in the header of the chart `ram`. The panel took 36 cells before ADR 0179 in
-/// `docs/contributor/adr`, and the names did not fit then. The test also draws
-/// the panel on 72 columns, which gives it 36 cells again. The header then
-/// shows the title, the total, and the top.
+/// in the header of the chart `ram`. The test also draws the panel on 72
+/// columns, which gives it 36 cells. The names do not fit there. The header
+/// then shows the title, the total, and the top.
 #[tokio::test]
 async fn the_panel_memory_shows_the_charts_ram_and_swap_and_a_note_for_the_other_chart() {
     let screen = draw_the_built_in_dashboard(None).await;
@@ -2184,12 +2169,11 @@ fn label_column(rows: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The panel `memory` of the `app` scene shows the charts `ram` and `swap`.
-/// The data source testdata declares 0 and 16 Gi for `ram`, and 0 and 4 Gi
-/// for `swap`. Each chart therefore plans its column from that range, and the
-/// widest label `16Gi` starts in the first cell inside the border. The column
-/// once held the 7 cells of `999.9Gi`. ADR 0161 in `docs/contributor/adr`
-/// records the rule.
+/// The panel `memory` of the `app` scene shows the charts `ram` and `swap`. The
+/// data source testdata declares 0 and 16 Gi for `ram`, and 0 and 4 Gi for
+/// `swap`. Each chart therefore plans its column from that range, and the
+/// widest label `16Gi` starts in the first cell inside the border. ADR 0161 in
+/// `docs/contributor/adr` records the rule.
 #[tokio::test]
 async fn the_label_column_of_the_panel_memory_holds_its_widest_label_at_the_size_of_the_scene_app()
 {
