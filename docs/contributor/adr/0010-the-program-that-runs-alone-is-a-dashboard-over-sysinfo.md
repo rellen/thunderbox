@@ -6,7 +6,7 @@
 | Recorded | 2026-11-20 |
 | Source | `docs/ARCHITECTURE.md` section 7 |
 | Code | `crates/thunderbox/src/main.rs`, `crates/thunderbox/src/default.toml`, `crates/thunderbox-source-sysinfo` |
-| Tests | `the_dashboard_inside_the_program_is_correct`, `the_dashboard_inside_the_program_reads_this_machine`, `the_dashboard_inside_the_program_shows_every_type_of_panel`, `the_default_dashboard_draws_the_names_that_it_drew_before` |
+| Tests | `the_dashboard_inside_the_program_is_correct`, `the_dashboard_inside_the_program_reads_this_machine`, `the_dashboard_inside_floc_shows_four_kinds_of_panel`, `the_default_dashboard_draws_the_names_that_it_drew_before` |
 | Related | [ADR 0004](0004-design-for-the-way-inside-another-program-first.md), [ADR 0036](0036-each-label-of-the-time-axis-states-its-distance-from-now.md), [ADR 0037](0037-the-refresh-continues-while-the-window-stands-still.md) |
 
 ## Context
