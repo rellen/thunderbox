@@ -15,7 +15,6 @@ const API_BASE: &str = "https://rellen.github.io/thunderbox/api";
 /// One library crate of the workspace.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Row {
-    /// The name of the package.
     pub name: String,
     /// The description, with each run of white space reduced to one space.
     pub description: String,

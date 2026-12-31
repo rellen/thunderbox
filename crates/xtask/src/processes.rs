@@ -1,12 +1,9 @@
 //! The test that no code of the project acts on another process.
 //!
-//! thunderbox and floc read a machine. They send no signal to another process,
-//! they do not end it, and they do not change its priority. They start no
-//! program, with two exceptions. The function `lookup_user` of the data source
-//! sysinfo starts `id`. The function `start_manager` of the program starts
-//! `launchctl` or `systemctl`. Section 4.5 of `CLAUDE.md` states the rule. ADR
-//! 0214 in `docs/contributor/adr` records the decision and the gaps of this
-//! check, and ADR 0226 records the second exception.
+//! thunderbox and floc read a machine. They never act on another process, and
+//! the constant `PERMISSIONS` names each program that they start. Section 4.5
+//! of `CLAUDE.md` states the rule. ADR 0214 in `docs/contributor/adr` records
+//! the decision and the gaps of this check.
 //!
 //! The test reads the text of each Rust file of each crate, so it also reads
 //! the code of another operating system. It splits the text into tokens. A
@@ -156,13 +153,10 @@ const HARMLESS: [&str; 7] = [
     "Termination",
 ];
 
-/// The rule about an act on a process, as a failure states it.
 const ACT_RULE: &str =
     "No code sends a signal to another process, ends it, or changes its priority.";
-/// The rule about a start of a program, as a failure states it.
 const START_RULE: &str = "The code starts no program, except `id` in the function `lookup_user`, \
      and `launchctl` and `systemctl` in the function `start_manager`.";
-/// The rule about code that hides from the check, as a failure states it.
 const HIDE_RULE: &str = "The check must read the real name of each function that the code calls.";
 
 /// One part of the text of a Rust file.
@@ -1178,7 +1172,6 @@ mod tests {
             repository
         }
 
-        /// Writes one file.
         fn write(&self, file: &str, text: &str) {
             let path = self.0.join(file);
             std::fs::create_dir_all(path.parent().expect("A test path must have a parent."))
