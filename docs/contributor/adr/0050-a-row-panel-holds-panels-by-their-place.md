@@ -6,7 +6,7 @@
 | Recorded | 2026-11-20 |
 | Source | `docs/ARCHITECTURE.md` section 12 |
 | Code | `crates/thunderbox-dashboard/src/grid.rs`, `crates/thunderbox-core/src/dashboard.rs` |
-| Tests | `a_row_panel_holds_each_panel_below_it_up_to_the_next_row_panel`, `a_dashboard_reads_a_row_panel_and_the_state_that_it_starts_in`, `validate_returns_an_error_for_a_panel_that_crosses_the_line_of_a_row_panel`, `validate_returns_an_error_for_a_row_panel_that_does_not_span_the_grid`, `validate_returns_an_error_for_a_row_panel_that_holds_a_target` |
+| Tests | `a_row_panel_holds_each_panel_below_it_up_to_the_next_row_panel`, `a_dashboard_reads_a_row_panel_and_the_state_that_it_starts_in`, `validate_returns_an_error_for_a_panel_that_crosses_the_line_of_a_row_panel`, `validate_returns_an_error_for_a_panel_on_the_line_of_a_row_panel_at_the_last_row`, `validate_returns_an_error_for_a_row_panel_that_does_not_span_the_grid`, `validate_returns_an_error_for_a_row_panel_that_holds_a_target` |
 | Related | [ADR 0051](0051-a-row-panel-takes-one-line.md), [ADR 0052](0052-the-runtime-owns-the-collapse.md), [ADR 0053](0053-a-panel-that-appears-costs-a-set-of-queries.md), [ADR 0054](0054-the-program-binds-enter-and-space.md) |
 
 ## Context
