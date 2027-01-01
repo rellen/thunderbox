@@ -259,7 +259,7 @@ key `q`, and it gave the key `Tab` to thunderbox.
 5. Press `m`.
 
 The chart draws each point with another glyph. A glyph is the set of
-characters that draws the points of a chart. Press `m` three more times, and
+characters that draws the points of a chart. Press `m` five more times, and
 the chart returns to the first glyph. The program reports the glyph to
 thunderbox with the method `set_marker`, because the glyph changes the number
 of points that each panel asks for. A time series panel whose file states a
@@ -374,5 +374,7 @@ which key reaches that function.
 - Read [Two ways into another program](../explanation/two-ways-into-another-program.md)
   to choose between the two ways.
 - Read [The crates](../reference/crates.md) for the crates that a program uses.
+- Read [Crate `thunderbox-source`](../reference/crates.md#crate-thunderbox-source)
+  to supply a data source of your own.
 - Read [The command line](../reference/command-line.md) for the keys of the
   program `thunderbox`.

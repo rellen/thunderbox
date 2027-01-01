@@ -117,31 +117,27 @@ library that took one of them would take it from the program.
 
 ## What the program must do
 
-The library cannot keep every rule alone. A program that holds a dashboard must
-keep four rules of its own:
+The library cannot keep every rule alone, because some faults do not show inside
+it. Only the program sees its own async runtime, its own loop, and its own list
+of data sources. A program that breaks such a rule often gets no error:
 
-- The async runtime must run tasks on a thread other than the thread that
-  draws. A thread is one sequence of steps that the processor runs beside other
-  sequences. A runtime of one thread runs no query while the loop that draws
-  waits for a key. Every panel then shows `loading…` for ever, and no error
-  reaches the screen.
-- The program can report the area and the marker on each wake, because the
-  runtime ignores a value that did not change. A wake is one pass of the loop
-  of the program. The program changes the time range only after a key press.
-  Each change of the time range starts a new set of queries, which is the whole
-  group of queries of one refresh. A change on each wake would stop each set
-  before it answers.
-- A dashboard that declares no data source accepts any name of a data source.
-  An embedded dashboard often declares none, because the program builds its own
-  list of data sources. A wrong name then appears as an error in each panel, and
-  not as an error before the program draws.
-- A program can ask the runtime for a receiver, which reports each new set of
-  answers. A receiver that outlives its runtime reports a refresh for ever. A
-  program that reads a dashboard file again makes a new runtime, and it must
-  also take a new receiver.
+- A program can change the time range on each wake, which is one pass of its
+  loop. Each change starts a new set of queries, which is the whole group of
+  queries of one refresh. The next change then stops that set before it answers.
+- A dashboard inside another program often declares no data source, because the
+  program builds its own list of data sources. thunderbox then accepts a wrong
+  name, and each panel shows the error only after the program draws.
 
+The async runtime is the clearest example. A thread is one sequence of steps that
+the processor runs beside other sequences. The loop that draws waits for a key,
+and that wait stops its thread. A runtime of one thread therefore runs no query
+while the loop waits. Every panel then shows `loading…` for ever, and no error
+reaches the screen. The runtime must run its tasks on another thread.
+
+The reference lists
+[the rules of a program that holds a dashboard](../reference/crates.md#rules-of-a-program-that-holds-a-dashboard).
 [ADR 0016](../../contributor/adr/0016-a-program-that-holds-a-dashboard-holds-four-rules.md)
-gives each rule and its measurement.
+records four of them and the reason for each.
 
 ## Why the program draws a frame only when the screen can change
 
@@ -205,13 +201,20 @@ states the decision.
 
 ## Why the program binds the keys
 
-The layer of the dashboard consumes three keys alone. The keys `Tab` and
-`Shift+Tab` move the selection between the panels, and the key `m` changes the
-marker. The marker is the set of characters that a chart draws its points with.
-The layer consumes those keys only while the dashboard has the focus of the
-person. Every other key belongs to the program. On the full screen, the program
-passes `Tab` and `Shift+Tab` to the map of the full screen first, and the view
-then reads neither key.
+The layer of the dashboard consumes a key only while the dashboard has the focus
+of the person. Two keys work with every kind of panel. The key `Tab`, also with
+`Shift`, moves the selection, and the key `m` changes the marker. The marker is
+the set of characters that a chart draws its points with. Each other key of the
+layer needs a selected panel that can use it. The keys of the sort, for example,
+need a table panel or a top panel. The layer leaves every other key to the
+program.
+
+The menu of the groups is the one exception. In that menu, a person chooses the
+group of series that a panel draws. While that menu is open, the layer
+consumes every key, so the program must pass each key to it first.
+[The command line](../reference/command-line.md#the-keys-that-the-crate-thunderbox-dashboard-binds)
+lists the keys of the layer, and [The crates](../reference/crates.md) gives the
+order in which a program passes a key on.
 
 Four groups of keys follow one pattern: the keys of the time range, of a
 variable, of a row panel, and of the full screen. The full screen is the state

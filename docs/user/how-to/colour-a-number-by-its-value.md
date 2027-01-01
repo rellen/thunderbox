@@ -99,30 +99,21 @@ source = "test"
 expr = "sine"
 ```
 
-## Know the range that the gradient divides
+## Give each column a range of its own
 
-The panel finds each end of the range with the first rule that applies:
+The fields `min` and `max` set the range of a panel, and a top panel gives them
+to the column of its field `sort` alone. A table panel or a top panel can hold
+numbers of two units, such as a share of the processor and a count of bytes. The
+field `ranges` gives a column a range of its own:
 
-1. A table panel or a top panel reads the field `ranges`, which names a
-   column by its header. The column takes the range of its entry.
-2. The field `min` of the panel sets the lower end, and the field `max` sets
-   the upper end. A top panel gives these two fields to the column of its
-   field `sort` alone.
-3. A data source can attach a range to a column. The panel then takes that
-   range.
-4. The panel takes the smallest and the largest value of the data in every
-   other condition. It adds zero to that range.
+1. Add the field `ranges` to the panel. Write the header of each column of the
+   second unit in it.
+2. Give each header two numbers in the unit of its column: the low end and the
+   high end. Write the numbers in bits for a panel that states `bits = true`.
+3. Run the program with your dashboard file.
 
-The last rule gives a range that changes with the data. A number can then
-change its colour while its value stays the same. State `min` and `max` to
-keep each colour at one place.
-
-A panel that states `bits = true` states `min`, `max`, `ranges`, and the
-levels in bits.
-
-A table panel can hold numbers of two units, such as a share of the
-processor and a count of bytes. Give each column of the second unit a range of
-its own with the field `ranges`:
+This dashboard file gives the columns `cputime` and `MemB` a range each. The
+other columns of numbers take the range from 0 to 100:
 
 ```toml
 title = "processes"
@@ -148,18 +139,10 @@ On a table panel and a top panel the three fields set the range of the
 gradient alone. The program therefore rejects `min`, `max`, and `ranges` on
 such a panel with no gradient.
 
-## Know the parts that take the colour
-
-| kind | the part that takes the colour |
-|---|---|
-| `stat` | The digits of the number and its small chart. |
-| `gauge` | The bar, and the digits of the number where they stand on the empty part of the bar. The digits on the filled part are dark or light, by the colour of the bar. |
-| `bargauge` | The bar, and the digits of the number beside it. |
-| `table` | The digits of each number. |
-| `top` | The digits of each number of the column that the field `sort` names, and of each column that `ranges` names. A key of the sort moves no colour. |
-
-These parts keep their colour: a time, a text, an identifier such as the number
-of a process, and the symbol `—` of a value that is not there.
+The section
+[Gradient of a number](../reference/numbers-and-units.md#gradient-of-a-number)
+states the order of the rules for a range. It also states the part of each kind
+of panel that takes the colour.
 
 ## Colour the unit too
 
@@ -170,15 +153,12 @@ The unit, here `°C`, takes the colour of plain text.
 2. Add the field `unit_color = true`.
 3. Run the program. The unit now takes the colour of the digits.
 
-The field changes no symbol, no width, and no colour of a bar. A gauge panel draws the number in a dark or light colour on the filled part of the bar, so the field changes nothing there. A time series
-panel, a row panel, and a grid panel itself reject the value `true`. The page
+The field changes no symbol, no width, and no colour of a bar. A gauge panel
+draws the number in a dark or light colour on the filled part of the bar, so the
+field changes nothing there. A time series panel, a row panel, and a grid panel
+itself reject the value `true`. The page
 [Numbers and units](../reference/numbers-and-units.md#colour-of-the-unit) states
 the rule.
-
-A data source can attach thresholds to a column. The gradient of the panel wins
-over them. The list of the processes is an example: its column `cpu` carries
-two thresholds, and a top panel that states a gradient colours that column by
-the gradient alone.
 
 ## Colour the parts of a grid panel
 
@@ -189,8 +169,9 @@ shows how.
 
 ## When a number shows an unexpected colour
 
-- The panel states no `min` and no `max`. The range then follows the data, as
-  the section above states.
+- The panel states no `min` and no `max`. The range can then follow the data, so
+  a number changes its colour while its value stays the same. State `min` and
+  `max` to keep each colour at one place.
 - The values stay inside one part of the range. A value between 5 and 20 in a
   range from 0 to 100 stays in the first third, so it shows the first colour
   alone.
@@ -200,6 +181,12 @@ shows how.
 - The panel is a table panel or a top panel, and the range of `min` and `max`
   does not fit the unit of the column. Give the column its own range with the
   field `ranges`.
+- The data source attaches thresholds to the column. The gradient of the panel
+  wins over them. The column `cpu` of the list of the processes is an example,
+  because it carries two thresholds.
+- The cell holds no number that the gradient colours. A time, a text, and an
+  identifier such as the number of a process keep their colour. The symbol `—`
+  of a value that is not there also keeps its colour.
 
 ## Pages for the facts and the reasons
 

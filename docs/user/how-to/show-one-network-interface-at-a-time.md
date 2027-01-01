@@ -54,6 +54,7 @@ refresh = "1s"
 
 [source.machine]
 kind = "sysinfo"
+history = "24h"
 
 [[panel]]
 title = "network"
@@ -120,12 +121,9 @@ legend = "in"
 
 ## Bind the keys in your own program
 
-A program that holds a thunderbox dashboard reads its own keys first. The type
-`DashboardView` of the crate `thunderbox-dashboard` opens the menu when it reads
-`Enter` on a panel that states `group_by`. While
-`DashboardView::menu_is_open` returns `true`, pass each key to
-`DashboardView::handle_key` before your program reads the key. The example
-`crates/thunderbox-dashboard/examples/full_embed.rs` holds that step.
+The section
+[Order of the functions that read a key](../reference/crates.md#order-of-the-functions-that-read-a-key)
+states how a program that holds a dashboard binds the keys of the menu.
 
 ## Pages that give the facts
 

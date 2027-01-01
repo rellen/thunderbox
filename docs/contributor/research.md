@@ -312,8 +312,8 @@ The measurement: a program of ten lines read these texts with
   `unsafe` function for this reason, but a crate of an earlier edition calls it
   as a safe function.
 - **A call of `localtime_r` through `libc`.** It holds the same fault, and it
-  puts `unsafe` code into this project. The project holds no `unsafe` code of
-  its own outside its tests.
+  puts `unsafe` code into `thunderbox-dashboard`, which forbids such code. Outside
+  the tests, only modules of the data source `sysinfo` hold `unsafe` code.
 - **jiff.** It is sound, and it reads no C function for the zone. It reads the
   zone of the machine again after 5 minutes, so it follows a person who gives
   the machine another zone. It adds four packages or more to `Cargo.lock`, and

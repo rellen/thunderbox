@@ -10,7 +10,7 @@ before each change, and the rules in it bind every contributor.
 1. [The architecture](architecture.md) describes the parts of the program.
 2. [The decision records](adr/README.md) state each decision, and the reason
    for it. Read the records that govern the part that you change.
-3. Section 1 of [CLAUDE.md](../../CLAUDE.md) states the style of every
+3. Section 1 of [CLAUDE.md](../../CLAUDE.md#1-the-documentation-standard) states the style of every
    document. [ADR 0002](adr/0002-write-every-document-in-simplified-technical-english.md)
    states why the project keeps that style.
 
@@ -28,10 +28,10 @@ The shell holds these tools:
 - the release of Rust that `rust-toolchain.toml` names, with `rustfmt` and
   `clippy`;
 - `rust-analyzer`, which is the program that reads the code for an editor;
-- `python3`, which runs the two files of `scripts`;
+- `python3`, which runs the scripts of the folder `scripts`;
 - `agg`, together with the font Unifont;
 - `mdbook`, which builds the documentation site. Section 9 of
-  [CLAUDE.md](../../CLAUDE.md) states the commands and the rules of the site.
+  [CLAUDE.md](../../CLAUDE.md#9-the-documentation-site) states the commands and the rules of the site.
 
 direnv is a program that loads a shell when a person enters a directory. The
 file `.envrc` tells direnv to load the shell of the flake. Run `direnv allow`
@@ -53,10 +53,10 @@ command inside this directory tree. The pin holds the output of clippy and of
 test` instead, or use a shell that direnv loaded.
 
 The workflow `checks` runs two jobs for each operating system. The newest job
-runs the first thirteen commands of section 4 of [CLAUDE.md](../../CLAUDE.md). The
+runs the first thirteen commands of section 4 of [CLAUDE.md](../../CLAUDE.md#4-the-commands-that-check-the-code). The
 oldest job compiles the workspace and runs the tests with the oldest release. It
 runs nothing else. One more job, `advisories`, runs the last command of that
-section one time, on Linux. Section 4.1 of [CLAUDE.md](../../CLAUDE.md) gives the command that
+section one time, on Linux. Section 4.1 of [CLAUDE.md](../../CLAUDE.md#41-the-checks-that-run-with-the-oldest-release) gives the command that
 runs the oldest check on a machine that holds no rustup.
 
 rustup installs the release by itself when the machine does not hold it. A
@@ -87,35 +87,30 @@ nix flake update rust-overlay
 
 A change that adds a feature, or that changes what a person sees or does,
 holds its documentation in the same pull request. Section 8 of
-[CLAUDE.md](../../CLAUDE.md) states this rule in full. In short, the change
-holds two kinds of documentation.
+[CLAUDE.md](../../CLAUDE.md#8-each-feature-holds-its-documentation)
+states this rule in full. Follow these steps:
 
-**The user documentation** sits in [docs/user](../user/README.md). It has four
-kinds, and the change updates each kind that the feature reaches:
+1. Search [docs/user](../user/README.md) for each name that the change touches.
+   Correct each page that states the old fact.
+2. Change the reference first. Then write or change each guide, explanation, and
+   tutorial that the feature reaches. Section 8.1 states when a feature needs each
+   kind.
+3. Add a row for each new page to a table of `docs/user/README.md`, in the group
+   that fits.
+4. Load each dashboard file that a page holds.
+5. Write a [decision record](adr/README.md) for each decision, each open question,
+   and each design that you examined and did not take. Section 8.2 states the
+   status of each record.
+6. Change [the architecture](architecture.md) when the parts or the way between
+   them change. Add a row to its table of the features for a new feature.
+7. Run `cargo xtask site generate`, which adds each new page to the sidebar of the
+   site.
 
-| kind | when the change needs it |
-|---|---|
-| reference | always. Each new field, key, kind of panel, data source, query, option, or message takes an entry. |
-| how-to guide | when the feature serves a task that a person names. |
-| explanation | when the feature changes how a person must think about thunderbox. |
-| tutorial | when a beginner meets the feature on the first path through the program. |
-
-**The contributor documentation** sits in this folder:
-
-- one [decision record](adr/README.md) for each decision that the change takes;
-- one record of the status Proposed for each question that the change leaves
-  open;
-- one record of the status Rejected for each design that the change examined
-  and did not take. That record names the fault that a reader measured in the
-  design;
-- a change to [the architecture](architecture.md) when the parts or the way
-  between them change, and a row in its table of the features.
-
-Every page follows the style of section 1 of [CLAUDE.md](../../CLAUDE.md).
+Every page follows the style of section 1 of [CLAUDE.md](../../CLAUDE.md#1-the-documentation-standard).
 
 ## Check a change
 
-Run the fourteen commands of section 4 of [CLAUDE.md](../../CLAUDE.md) before each
+Run the fourteen commands of section 4 of [CLAUDE.md](../../CLAUDE.md#4-the-commands-that-check-the-code) before each
 commit. The newest job of the workflow `checks` runs the first thirteen commands in
 the same order. It runs the two commands of the site on Linux alone. The job
 `advisories` runs the last command. The oldest job runs the tests with the oldest
@@ -139,13 +134,13 @@ The command `cargo nextest run --workspace` runs the tests. nextest is a test
 runner that the shell of the flake holds. It stops a test that runs longer than
 its limit of time, and it names that test. A machine that holds no nextest runs
 `cargo test --no-fail-fast` in its place. Section 4 of
-[CLAUDE.md](../../CLAUDE.md) states both commands, and
+[CLAUDE.md](../../CLAUDE.md#4-the-commands-that-check-the-code) states both commands, and
 [ADR 0184](adr/0184-each-test-and-each-step-of-the-workflow-has-a-limit-of-time.md)
 records each limit.
 
 A test that passes states nothing by itself. Take each rule that the change
 adds out of the code, run `cargo nextest run --workspace`, and read which tests
-fail. Section 4.3 of [CLAUDE.md](../../CLAUDE.md) states that step. The script
+fail. Section 4.3 of [CLAUDE.md](../../CLAUDE.md#43-the-check-that-a-test-really-holds-a-rule) states that step. The script
 `scripts/mutate.py` takes that step for each mutant of a file of mutants. A
 mutant is one exact change of the code. The script tests each mutant in a copy
 of the repository under `target/mutate`, and it reports the tests that failed.
@@ -160,7 +155,7 @@ compare the page of the command line and the hints of the status row with the
 help text. The next section gives the steps for a new key.
 
 The tests also fail when a file of the repository holds a line of a
-conflict marker. Section 7.1 of [CLAUDE.md](../../CLAUDE.md) states the rule.
+conflict marker. Section 7.1 of [CLAUDE.md](../../CLAUDE.md#71-a-line-of-a-conflict-marker) states the rule.
 
 The test file `crates/thunderbox-dashboard/tests/allocations.rs` holds a
 budget of allocations for each counted frame. A change to the code that draws
@@ -184,7 +179,7 @@ case. Follow these steps to write a new pin:
 2. Read `git diff crates/thunderbox-dashboard/tests/pin`. Each cell that differs
    must be a cell that the change alters on purpose.
 3. Commit the new pin with the change. Give the reason in the commit message.
-4. Record a picture when section 6 of [CLAUDE.md](../../CLAUDE.md) asks for one.
+4. Record a picture when section 6 of [CLAUDE.md](../../CLAUDE.md#6-the-picture-in-a-pull-request) asks for one.
 
 After a rebase over a commit that also changed a pin, run the command again. Do
 not merge the two texts of a pin.
@@ -208,7 +203,7 @@ gives the commands.
 
 A change to a Nix file, to `flake.lock`, to `Cargo.lock`, or to
 `rust-toolchain.toml` also runs `nix flake check`. Section 4.4 of
-[CLAUDE.md](../../CLAUDE.md) states why.
+[CLAUDE.md](../../CLAUDE.md#44-the-flake) states why.
 
 ## Run the property tests with other inputs
 
@@ -254,7 +249,7 @@ Follow these steps for a new key:
    new kind of panel.
 5. Change `KEYS` only when the status row must name the key. Then change the
    copy in `crates/thunderbox-dashboard/examples/full_embed.rs` too.
-6. Record the scene `help` again. Section 6 of [CLAUDE.md](../../CLAUDE.md) names
+6. Record the scene `help` again. Section 6 of [CLAUDE.md](../../CLAUDE.md#6-the-picture-in-a-pull-request) names
    the other scenes that the change can reach.
 
 A key can act only together with a condition that no state holds. No test then
@@ -292,7 +287,7 @@ so the error can have no relation to your change. Follow these steps:
    A second crate can stop the first one. Then name both crates in one command.
    On 2026-12-22, `cargo update -p url` moved nothing, and
    `cargo update -p url -p form_urlencoded` moved both.
-4. Run the commands of section 4 of [CLAUDE.md](../../CLAUDE.md), the commands of
+4. Run the commands of section 4 of [CLAUDE.md](../../CLAUDE.md#4-the-commands-that-check-the-code), the commands of
    its section 4.1, and `nix flake check`.
 5. Commit `Cargo.lock` in a commit of its own.
 
@@ -309,12 +304,12 @@ records these decisions.
 ## Show the change in a pull request
 
 - A change that alters the screen holds a picture. [Make the pictures
-  again](pictures.md) states how, and section 6 of [CLAUDE.md](../../CLAUDE.md)
+  again](pictures.md) states how, and section 6 of [CLAUDE.md](../../CLAUDE.md#6-the-picture-in-a-pull-request)
   states where the picture goes.
 - A pull request of more than one commit takes a title that covers every
-  commit. Section 5 of [CLAUDE.md](../../CLAUDE.md) states the steps.
+  commit. Section 5 of [CLAUDE.md](../../CLAUDE.md#5-the-title-of-a-pull-request) states the steps.
 - The repository merges a pull request with a rebase. Section 7 of
-  [CLAUDE.md](../../CLAUDE.md) states what follows from that.
+  [CLAUDE.md](../../CLAUDE.md#7-the-merge-rewrites-a-commit) states what follows from that.
 
 ## The licence of a contribution
 

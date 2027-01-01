@@ -249,16 +249,8 @@ smallest value 0 for each signal.
 | `swap` | 0 to the swap total of 4 Gi | `4Gi` | 3 |
 | `pressure` | 0 to 100 | `100%` | 4 |
 
-A chart with no known range takes the widest label of its unit:
-
-| unit of the chart | widest label | cells |
-|---|---|---|
-| `percent` | `100%` | 4 |
-| `celsius` | `100°C` | 5 |
-| `duration` | `999:59:59` | 9 |
-| `bytes` with `short = true` | `999.9Gi` | 7 |
-| `bytes/s` with `short = true` | `999.9Gi/s` | 9 |
-| `bytes/s` with `bits = true` and `short = true` | `999.9Gib/s` | 10 |
+A chart with no known range takes the widest label of its unit. The section
+[The label column](timeseries.md#the-label-column) lists the width of each unit.
 
 A chart gives no more than a third of the width inside the border to the
 labels. Every chart of a strip has the same width, so each one keeps the same
@@ -267,7 +259,7 @@ third.
 A dashboard that states `align = "column"` gives one width to a stack of
 panels. A strip panel then takes the widest width of its stack, as a time
 series panel does. The page
-[Start each chart of a stack at the same cell](../../how-to/start-each-chart-of-a-stack-at-the-same-cell.md)
+[Show one moment at the same column of each chart](../../how-to/start-each-chart-of-a-stack-at-the-same-cell.md)
 states the rule.
 
 ## Rows of the charts

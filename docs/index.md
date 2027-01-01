@@ -23,6 +23,9 @@ the program on this machine.
 
 [Watch this machine](user/tutorials/watch-this-machine.md)
 
+[Install thunderbox](user/how-to/install-thunderbox.md) gives the steps to install
+the programs.
+
 </div>
 <div class="home-part">
 
@@ -47,6 +50,14 @@ decision records of the project.
 </div>
 
 ## The crates
+
+A program of your own can hold a thunderbox panel or a whole dashboard. Read
+[Two ways into another program](user/explanation/two-ways-into-another-program.md)
+to choose. Then follow
+[Put a panel inside your program](user/tutorials/put-a-panel-inside-your-program.md)
+or
+[Put a dashboard inside your program](user/tutorials/put-a-dashboard-inside-your-program.md).
+[Crates](user/reference/crates.md) lists the types and the rules.
 
 Each crate below links to its API documentation.
 

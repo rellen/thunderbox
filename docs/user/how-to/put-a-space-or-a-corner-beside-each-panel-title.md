@@ -4,6 +4,9 @@ This guide puts padding on each side of the title of every panel. By default,
 the title starts in the cell after the top-left corner of the border, as in
 `╭cpu─────╮`. The field `title_padding` changes that.
 
+The section [Draw a line through the title bar](#draw-a-line-through-the-title-bar)
+holds a second task. It draws a line that separates the texts of the title bar.
+
 ## Choose a form
 
 1. Open your dashboard file.
@@ -32,6 +35,7 @@ title_padding = "square"
 
 [source.machine]
 kind = "sysinfo"
+history = "24h"
 
 [[panel]]
 title = "cpu"
@@ -121,17 +125,10 @@ the form `"square"`, because that dashboard states no `title_bar_line`.
 
 ## Know the limits of the field
 
-- The field applies to every panel that has a border. No panel states it for
-  itself.
-- A space takes the style of the title. Each other padding character takes the
-  style of the border, also for the panel that has the selection.
-- A title that does not fit with its padding draws with no padding. A title that
-  still does not fit is cut at the right corner.
-- A title that is empty takes no padding.
-- A row panel has no border, so the field does not reach it.
-- The program rejects a name that is not `"none"`, `"space"`, `"corners"`, or
-  `"square"`. It also rejects a table with another key, a table that omits a key, and a text
-  of no character or of more than 4 characters.
+- The field applies to every panel that has a border. You cannot state it for one
+  panel. A row panel has no border, so its title takes no padding.
+- A title that does not fit with its padding draws with no padding. Make the
+  panel wider, or make the title shorter.
 
 ## Pages for the facts and the reasons
 

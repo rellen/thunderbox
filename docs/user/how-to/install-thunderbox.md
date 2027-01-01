@@ -110,6 +110,8 @@ gives the steps for a program from Cargo and for a program from Nix.
 
 ## Pages for the facts and the reasons
 
+- Run `floc`, and read [Watch this machine](../tutorials/watch-this-machine.md).
+  That tutorial shows your first dashboard.
 - On Linux, the data source `prometheus` needs the certificate of each
   certificate authority. Read
   [Give the Prometheus source a CA file](give-the-prometheus-source-a-ca-file.md).

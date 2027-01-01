@@ -3,51 +3,12 @@
 This page lists the arguments and the options of the programs `thunderbox`
 and `floc`. It also lists each key, and each text of the status row.
 
-## Two programs
-
-The package `thunderbox` holds two programs, and the same code runs both:
-
-- `thunderbox` is the dashboard platform. With no file, it shows a dashboard
-  over the data source `testdata`, which makes its own values. That dashboard
-  shows each type of panel, and it reads no data of this machine.
-- `floc` shows the state of this machine. With no file, it shows a dashboard
-  that reads this machine through the data source `sysinfo`.
-
-Each program reads the same arguments, options, keys, and variables. Each
-program also shows each dashboard file. These texts name the program that
-runs:
-
-- the help text, and the line of `--version`;
-- the errors of the command line;
-- the label of the footprint;
-- the question of the dialog that confirms the stop;
-- the title of the dashboard inside the program.
-
-The examples of this page show `thunderbox`, and floc writes `floc` in each
-such place.
-
-The command `thunderbox` with no file draws this dashboard. It holds a panel
-of each type. Each panel title names the type of the panel and its query. The
-row panel reads no query, so its title is the type alone:
-
-![thunderbox with no file draws ten panels of nine types over the data source testdata. Each panel title names the type of the panel and its query. The key Tab moves the cyan border from panel to panel. The key Enter on the row panel hides the top panel and the grid panel, and the key Enter shows them again. The status row ends with the hints enter fold and z full screen. It adds the hint ,.i sort while the cyan border stands on the table panel or the top panel.](../../media/built_in.gif)
-
-No key, option, or variable of the programs sends a signal to another process,
-ends it, or changes its priority. The options `--install-logger` and
-`--remove-logger` ask the service manager of the system to stop or start the
-logger of the program. The section [Install and remove](#install-and-remove)
-states the rules.
-[ADR 0214](../../contributor/adr/0214-a-test-fails-when-code-of-the-project-acts-on-another-process.md) records the rule.
-
-Both programs use the same folder of the store file and the same variables.
-[ADR 0203](../../contributor/adr/0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md) records the decision.
-
-The tutorial [Watch this machine](../tutorials/watch-this-machine.md) runs the
-program for the first time. The guide
-[Show an earlier window](../how-to/show-an-earlier-window.md) uses the keys of
-the time range. The guide
-[Show one panel on the whole screen](../how-to/show-one-panel-on-the-whole-screen.md)
-uses the key `z`.
+| subject | sections |
+|---|---|
+| The start and the stop of a program | [Usage](#usage), [Options](#options), [Two programs](#two-programs), [Exit code](#exit-code), [Errors of the command line](#errors-of-the-command-line), [Errors before the terminal opens](#errors-before-the-terminal-opens) |
+| The samples of this machine | [Store file](#store-file), [Logger](#logger), [Service file](#service-file), [Install and remove](#install-and-remove) |
+| The keys and the mouse | [The keys](#the-keys), [Menu of the groups](#menu-of-the-groups), [Dialog that confirms the stop](#dialog-that-confirms-the-stop), [Mouse](#mouse) |
+| The rows of the screen | [Parts of the screen](#parts-of-the-screen), [Title bar](#title-bar), [Row of the variables](#row-of-the-variables), [Status row](#status-row), [Footprint of the program](#footprint-of-the-program) |
 
 ## Usage
 
@@ -132,12 +93,58 @@ The block `Usage:` also states that the argument `--` ends the options:
 
 ![The program writes its help text. The block Usage states that the argument -- ends the options.](../../media/help.gif)
 
+## Two programs
+
+The package `thunderbox` holds two programs, and the same code runs both:
+
+- `thunderbox` is the dashboard platform. With no file, it shows a dashboard
+  over the data source `testdata`, which makes its own values. That dashboard
+  shows each type of panel, and it reads no data of this machine.
+- `floc` shows the state of this machine. With no file, it shows a dashboard
+  that reads this machine through the data source `sysinfo`.
+
+Each program reads the same arguments, options, keys, and variables. Each
+program also shows each dashboard file. These texts name the program that
+runs:
+
+- the help text, and the line of `--version`;
+- the errors of the command line;
+- the label of the footprint;
+- the question of the dialog that confirms the stop;
+- the title of the dashboard inside the program.
+
+The examples of this page show `thunderbox`, and floc writes `floc` in each
+such place.
+
+The command `thunderbox` with no file draws this dashboard. It holds a panel
+of each type. Each panel title names the type of the panel and its query. The
+row panel reads no query, so its title is the type alone:
+
+![thunderbox with no file draws ten panels of nine types over the data source testdata. Each panel title names the type of the panel and its query. The key Tab moves the cyan border from panel to panel. The key Enter on the row panel hides the top panel and the grid panel, and the key Enter shows them again. The status row ends with the hints enter fold and z full screen. It adds the hint ,.i sort while the cyan border stands on the table panel or the top panel.](../../media/built_in.gif)
+
+No key, option, or variable of the programs sends a signal to another process,
+ends it, or changes its priority. The options `--install-logger` and
+`--remove-logger` ask the service manager of the system to stop or start the
+logger of the program. The section [Install and remove](#install-and-remove)
+states the rules.
+[ADR 0214](../../contributor/adr/0214-a-test-fails-when-code-of-the-project-acts-on-another-process.md) records the rule.
+
+Both programs use the same folder of the store file and the same variables.
+[ADR 0203](../../contributor/adr/0203-the-program-floc-shows-this-machine-and-thunderbox-with-no-file-shows-test-data.md) records the decision.
+
+The tutorial [Watch this machine](../tutorials/watch-this-machine.md) runs the
+program for the first time. The guide
+[Show an earlier window](../how-to/show-an-earlier-window.md) uses the keys of
+the time range. The guide
+[Show one panel on the whole screen](../how-to/show-one-panel-on-the-whole-screen.md)
+uses the key `z`.
+
 ## Exit code
 
 | code | condition |
 |---|---|
 | `0` | A person stopped the program with a key. The keys `y`, `Enter`, and `q` of the dialog return this code, and so does the key `Ctrl+C`. The options `--help`, `--version`, `--service-file`, `--install-logger`, and `--remove-logger` also return this code when they work. They return it when the standard output is a closed pipe, as in `thunderbox --help \| head -1`. A logger returns this code after a stop signal. |
-| `1` | The program stopped with an error. The program also returns 1 when its standard output is not a terminal. Each error of the command line returns 1 as well. The next two sections list the errors that a person meets most often. |
+| `1` | The program stopped with an error. The program also returns 1 when its standard output is not a terminal. Each error of the command line returns 1 as well. These sections list the errors: [Errors of the command line](#errors-of-the-command-line), [Errors before the terminal opens](#errors-before-the-terminal-opens), and [Logger](#logger). |
 | `129` | The signal `SIGHUP` stopped the program. The terminal sends this signal when it closes. |
 | `130` | The signal `SIGINT` stopped the program. The command `kill -INT` sends it. |
 | `131` | The signal `SIGQUIT` stopped the program. The command `kill -QUIT` sends it. |
@@ -196,6 +203,31 @@ The command `thunderbox --colour` writes one line, and it draws no dashboard:
 
 ![The terminal holds one line: `Error: The program does not know the option --colour. Run thunderbox --help to read the list of the options.`](../../media/unknown_option.gif)
 
+## Errors before the terminal opens
+
+The program reads the dashboard and makes each data source before it takes the
+terminal. It then checks that its standard output is a terminal. A fault in one
+of these steps stops the program. The program writes the message of the fault
+to the standard error. It writes nothing to the standard output, so it sends no
+control sequence to another program. A control sequence is a text that moves
+the cursor of a terminal or changes a colour.
+
+| the first line of the message | condition |
+|---|---|
+| `Error: The program cannot read FILE.` | The program cannot open or read the file. |
+| `Error: The dashboard in FILE is not correct.` | The file is not valid TOML, or the content holds a fault. [The dashboard file](dashboard-file.md#faults-that-the-program-rejects) lists each fault. |
+| `Error: The program cannot make the data sources of the dashboard.` | A `[source.NAME]` table names a kind that this build does not hold. A table that holds an option which its data source rejects gives this error as well. |
+| `Error: The program draws a dashboard only on a terminal. The standard output of the program is not a terminal.` | The standard output is a file or a pipe, for example after `thunderbox > out.txt`. The program returns 1 and writes nothing to the standard output. |
+| `Error: The program cannot start the terminal.` | The program found a terminal, and the terminal refused the start. The program returns the terminal to its first state, and it then returns 1. |
+
+The lines after the words `Caused by:` state the reason.
+
+A person who sends the standard output to a file sees this message on the
+terminal. The error output still reaches the terminal, and the program draws no
+dashboard:
+
+![The terminal holds one line: `Error: The program draws a dashboard only on a terminal. The standard output of the program is not a terminal.` The program draws no dashboard.](../../media/not_a_terminal.gif)
+
 ## Store file
 
 A dashboard that reads this machine saves the samples of the data source
@@ -215,7 +247,7 @@ options do. The section [Mouse](#mouse) states the variable
 | `THUNDERBOX_STATE_DIR` | The program keeps the samples in a file in this folder, as `--state-dir` does. |
 | `XDG_STATE_HOME` | On Linux, the default folder is `thunderbox` in this folder. The program ignores a relative path. XDG is the X Desktop Group, which wrote the rules of the folders of a user on Linux. |
 | `HOME` | The default folder on Linux without `XDG_STATE_HOME`, and on macOS, starts in this folder. |
-| `TZ` | The variable names the time zone of a dashboard that states `clock = "local"`. The guide [Show the local time](../how-to/show-the-local-time.md) states its values. |
+| `TZ` | The variable names the time zone of a dashboard that states `clock = "local"`. The section [Time zone of a local clock](time-ranges.md#time-zone-of-a-local-clock) states its values. |
 
 The program takes the place in this order:
 
@@ -305,8 +337,10 @@ the variables or the folder of a shell:
 On macOS, the file states no `StandardErrorPath` when the variable `HOME` is
 not set.
 
-Each of these faults writes a message and returns 1. The two messages of the
-store file in the table above also apply.
+Each of these faults writes a message and returns 1. Two messages of the
+section [Logger](#logger) also apply. They start with
+`Error: The logger needs the store file.` and with
+`Error: The program finds no folder for the store file.`
 
 | the message | condition |
 |---|---|
@@ -367,37 +401,13 @@ the install continues. The folder `target` of Cargo is such a folder. The comman
 [ADR 0226](../../contributor/adr/0226-the-option-install-logger-gives-the-logger-to-the-service-manager.md)
 records the decision.
 
-## Errors before the terminal opens
-
-The program reads the dashboard and makes each data source before it takes the
-terminal. It then checks that its standard output is a terminal. A fault in one
-of these steps stops the program. The program writes the message of the fault
-to the standard error. It writes nothing to the standard output, so it sends no
-control sequence to another program. A control sequence is a text that moves
-the cursor of a terminal or changes a colour.
-
-| the first line of the message | condition |
-|---|---|
-| `Error: The program cannot read FILE.` | The program cannot open or read the file. |
-| `Error: The dashboard in FILE is not correct.` | The file is not valid TOML, or the content holds a fault. [The dashboard file](dashboard-file.md#faults-that-the-program-rejects) lists each fault. |
-| `Error: The program cannot make the data sources of the dashboard.` | A `[source.NAME]` table names a kind that this build does not hold. A table that holds an option which its data source rejects gives this error as well. |
-| `Error: The program draws a dashboard only on a terminal. The standard output of the program is not a terminal.` | The standard output is a file or a pipe, for example after `thunderbox > out.txt`. The program returns 1 and writes nothing to the standard output. |
-| `Error: The program cannot start the terminal.` | The program found a terminal, and the terminal refused the start. The program returns the terminal to its first state, and it then returns 1. |
-
-The lines after the words `Caused by:` state the reason.
-
-A person who sends the standard output to a file sees this message on the
-terminal. The error output still reaches the terminal, and the program draws no
-dashboard:
-
-![The terminal holds one line: `Error: The program draws a dashboard only on a terminal. The standard output of the program is not a terminal.` The program draws no dashboard.](../../media/not_a_terminal.gif)
-
 ## The keys
 
-The program reads a key when a person presses it. Two parts of the code bind the
-keys. The program binds most keys itself. The crate `thunderbox-dashboard` binds
-the keys of the second table, and it uses them inside the dashboard. It also
-takes every key while the menu of the groups is open.
+The program binds the keys of the first table. The crate `thunderbox-dashboard`
+binds the keys of the second table, and it takes every key while the menu of the
+groups is open. The section
+[Order of the functions that read a key](crates.md#order-of-the-functions-that-read-a-key)
+states the order for a program of your own.
 
 ### The keys that the program binds
 
@@ -424,19 +434,6 @@ The full screen is the state in which one panel fills the whole area of the
 panels. The section [Rules of the keys of the full screen](#rules-of-the-keys-of-the-full-screen)
 states its rules.
 
-The crate `thunderbox-dashboard` holds the rule of each key of this table from
-`Left` to `Shift+Tab`. It also holds the rule of `Esc` on the full screen. The
-functions `full_screen_key`, `time_key`, `variable_key`, and `row_key` hold
-those rules. The program reads `Ctrl+C` first. While the dialog shows, the
-dialog takes each other key. The program then keeps `q` and `r`. It passes each
-other key to `full_screen_key`. A key that this function does not take opens
-the dialog when the key is `Esc`. The program passes each other key to
-`time_key`, `variable_key`, and `row_key`, in that order. A key that no
-function takes then reaches the type `DashboardView`. The menu of the groups
-is the one exception. While it is open, the program passes each key to
-`DashboardView` right after the dialog, and it acts on none of them. The page [The crates](crates.md) lists
-these items.
-
 ### The keys that the crate thunderbox-dashboard binds
 
 The type `DashboardView` of the crate `thunderbox-dashboard` uses these keys:
@@ -458,10 +455,6 @@ The type `DashboardView` of the crate `thunderbox-dashboard` uses these keys:
 The border of the selected panel is cyan. The guide
 [Change the glyph of a chart](../how-to/change-the-glyph-of-a-chart.md)
 describes each glyph.
-
-On the full screen, the program passes `Tab` and `Shift+Tab` to
-`full_screen_key` first, and that function takes them. The type
-`DashboardView` therefore reads neither key on the full screen.
 
 ### Rules of the keys of the sort
 
@@ -528,21 +521,14 @@ On the full screen, the program passes `Tab` and `Shift+Tab` to
 - The key `f` makes a held range follow the clock behind. It holds a following
   range. It does nothing on a live range, because a live range already follows
   the clock.
-- The keys `-` and `+` move the width along a list of steps. The default
-  steps are 1m, 2m, 5m, 10m, 15m, 20m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1d, 2d,
-  3d, 5d, and 7d. The key `-` goes to the next wider step, and the key `+`
-  goes to the next narrower step. The key `=` does what the key `+` does.
-- A width between two steps goes to the next step in the direction of the key.
-  From 3 minutes, the key `-` goes to 5 minutes, and the key `+` goes to 2
-  minutes.
-- At the widest step and after it, the key `-` doubles the width. At the
-  narrowest step and before it, the key `+` halves the width. From 7 days, the
-  key `-` goes to 14 days. From 14 days, the key `+` goes to 7 days, because
-  7 days is a step.
+- The keys `-` and `+` move the width along a list of steps. The key `-` goes
+  to the next wider step, and the key `+` goes to the next narrower step. The
+  key `=` does what the key `+` does. The section
+  [Steps of the width](time-ranges.md#steps-of-the-width) states the default
+  steps. It also states the rules for a width between two steps, and for a
+  width past an end of the list.
 - The field `range_steps` of the dashboard file chooses the steps. The page
-  [The dashboard file](dashboard-file.md#field-range_steps) states its values,
-  and the page [Time ranges](time-ranges.md#steps-of-the-width) states the
-  steps of each value.
+  [The dashboard file](dashboard-file.md#field-range_steps) states its values.
 - The keys `-` and `+` keep the mode of the range.
 - The keys `-` and `+` hold the later end of the time range still. They move
   the earlier end.
@@ -876,8 +862,6 @@ Each key that moves or scales the range changes this text at once.
   one line for each other row, and 3 lines for the panels.
 - The bar also leaves when its line would make the renderer drop a panel that
   it draws without the bar. The panels then keep that line.
-- A terminal that is too small for the bar therefore draws the screen that the
-  program drew before the bar existed.
 
 [ADR 0119](../../contributor/adr/0119-the-program-draws-a-title-bar-in-the-first-row.md)
 records the decision.
@@ -952,48 +936,55 @@ rule.
   adds no hint after the short form.
 - The row draws the short hint `f holds, 0 returns.` of a following sentence
   only when the complete sentence does not fit.
-- For a dashboard that holds a row panel, the row adds the hint `enter fold`
-  after the list of the keys. Two spaces stand before the hint.
-- The row adds the hint `enter fold` only while the row ends with the list of
-  the keys. The longer row must also fit. The list and the hint need 91
-  columns.
-- The row adds the hint `enter group` while the selected panel states
-  `group_by`. The hint follows the list of the keys, and the hint
-  `enter fold` when that hint shows. Two spaces stand before the hint. The longer row must
-  also fit. The list and the hint need 92 columns. The list and the hints
-  `enter fold` and `enter group` need 104 columns.
-- The row adds the hint `z full screen` after the list of the keys, and after
-  the hints `enter fold`, `enter group`, and `,.i sort` when they show. Two spaces stand
-  before the hint. The longer row must also fit. The list and the hint need 94
-  columns. The list and the hints `enter fold` and `z full screen` need 106
-  columns. With the hint `enter group` as well, they need 119 columns.
-- The row adds the hint `,.i sort` while the selected panel is a table panel or
-  a top panel that takes the keys of the sort. The hint follows the list of
-  the keys, and the hint `enter fold` when that hint shows. Two spaces stand
-  before the hint. The longer row must also fit. The list and the hint need 89
-  columns. The list and the hints `enter fold` and `,.i sort` need 101
-  columns. The list and the hints `,.i sort` and `z full screen` need 104
-  columns, and with the hint `enter fold` as well, they need 116 columns. A
-  panel that states `group_by` is a time series panel, so the hints
-  `enter group` and `,.i sort` never show together.
-- The hints `enter fold`, `enter group`, and `z full screen` are each longer
-  than the hint before it. A row that is too narrow for one of them is
-  therefore too narrow for each later one. The hint `,.i sort` is shorter than
-  the hint `enter fold`. A row of 89 or 90 columns can therefore show
-  `,.i sort` without `enter fold`.
-- On the full screen, the row adds neither `enter fold` nor `z full screen`.
-  The list of the keys starts with `esc back`, and it holds 85 characters. A
-  terminal of 80 columns therefore cuts the end of that list when the list is
-  the only text of the row. Beside a sentence, the list gives way as a whole,
-  as the list of the dashboard does. A panel on the full screen that states
-  `group_by` adds the hint `enter group` after that list. The two need 98
-  columns. A table panel or a top panel on the full screen adds the hint
-  `,.i sort` after that list, and the two need 95 columns.
+- The row adds a hint only after the list of the keys, or after another hint.
+  Two spaces stand before each hint. The row adds the hint only when the longer
+  row fits. The table below states the widths.
 - While the menu of the groups is open, the row adds no hint.
 - The row adds no hint for the keys `PgUp`, `PgDn`, `Home`, and `End`, and
   no hint for the mouse. The help text names them. A hint such as
   `pgup pgdn rows` and the list of the keys need 95 columns together, and a
   terminal of 80 columns does not hold them.
+
+The row adds the hints in the order of this table:
+
+| hint | condition |
+|---|---|
+| `enter fold` | The dashboard holds a row panel, and the screen shows every panel. |
+| `enter group` | The selected panel, or the panel of the full screen, states `group_by`. |
+| `,.i sort` | The selected panel, or the panel of the full screen, is a table panel or a top panel that takes the keys of the sort. |
+| `z full screen` | The screen shows every panel. |
+
+A panel that states `group_by` is a time series panel, so the hints
+`enter group` and `,.i sort` never show together.
+
+The dashboard needs these columns for the list of the keys and its hints:
+
+| hint at the end of the list | columns with no other hint | columns with other hints |
+|---|---|---|
+| none, so the list stands alone | 79 | none |
+| `enter fold` | 91 | none |
+| `enter group` | 92 | 104 with `enter fold` |
+| `,.i sort` | 89 | 101 with `enter fold` |
+| `z full screen` | 94 | 106 with `enter fold`, 107 with `enter group`, 119 with `enter fold` and `enter group`, 104 with `,.i sort`, and 116 with `enter fold` and `,.i sort` |
+
+- The hints `enter fold`, `enter group`, and `z full screen` are each longer
+  than the hint before it. A row that is too narrow for one of them is
+  therefore too narrow for each later one.
+- The hint `,.i sort` is shorter than the hint `enter fold`. A row of 89 or 90
+  columns can therefore show `,.i sort` without `enter fold`.
+
+The full screen needs these columns. Its list of the keys starts with
+`esc back`:
+
+| text of the full screen | columns |
+|---|---|
+| the list of the keys alone | 85 |
+| the list and the hint `enter group` | 98 |
+| the list and the hint `,.i sort` | 95 |
+
+A terminal of 80 columns cuts the end of the list of the full screen when the
+list is the only text of the row. Beside a sentence, the list leaves as a whole,
+as the list of the dashboard does.
 
 ### Held window on a local clock
 
@@ -1095,15 +1086,10 @@ The footprint follows these rules:
   3. No footprint, when the row holds neither form.
 - The short form of the example is `cpu  17%  mem  32Mi`. It takes 19 columns.
   It ends at the last cell of the row, and it takes the style of the row.
-- The footprint of the example takes 41 columns. The hints of the keys take
-  their room before the footprint. The list of the keys, the hint
-  `z full screen`, and the short form need 115 columns. With the whole
-  footprint, they need 137 columns. With the hint `enter fold` as well, they
-  need 127 columns and 149 columns. On the full screen, they need 106 columns
-  and 128 columns.
-- The footprint of floc takes 35 columns, because its label is 6 cells
-  shorter. Each width of the whole footprint above is then 6 columns smaller.
-  The short form is the same for both programs.
+- The whole footprint of thunderbox takes 41 columns. The whole footprint of
+  floc takes 35 columns, because its label is 6 cells shorter.
+- The hints of the keys take their room before the footprint. The next table
+  states the columns that the row needs.
 - The program measures the width in cells. A wide character takes two cells.
 - A dashboard that reads test data alone or Prometheus alone shows no
   footprint. The status row of such a dashboard is the row with no footprint,
@@ -1113,6 +1099,18 @@ The footprint follows these rules:
 - The footprint takes the style of the status row.
 - The status row stays on a short terminal, so the footprint also stays when
   the title bar leaves.
+
+Each row of this table holds the list of the keys. A row of the dashboard also
+holds the hint `z full screen`:
+
+| the row, for thunderbox | columns with the short form | columns with the whole footprint |
+|---|---|---|
+| the dashboard | 115 | 137 |
+| the dashboard with the hint `enter fold` | 127 | 149 |
+| the full screen | 106 | 128 |
+
+For floc, each width of the whole footprint is 6 columns smaller. The short form
+is the same for both programs.
 
 [ADR 0127](../../contributor/adr/0127-the-status-row-shows-the-footprint-of-the-program-and-the-title-bar-keeps-the-load-average.md)
 records the rule. [ADR 0133](../../contributor/adr/0133-the-footprint-of-the-program-takes-a-short-form-on-a-narrow-terminal.md)

@@ -337,7 +337,7 @@ APP_DASHBOARD = apply_changes(DEFAULT_DASHBOARD, APP_SCENE)
 GRID_DASHBOARD = (
     pathlib.Path(__file__).resolve().parent.parent / "dashboards" / "grid.toml"
 ).read_text(encoding="utf-8").replace(
-    '[source.machine]\nkind = "sysinfo"',
+    '[source.machine]\nkind = "sysinfo"\nhistory = "24h"',
     '[source.machine]\nkind = "testdata"\nseed = 7\nseries = 10',
 )
 

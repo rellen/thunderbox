@@ -1,9 +1,11 @@
-# Start each chart of a stack at the same cell
+# Show one moment at the same column of each chart
 
-This guide makes the charts of a stack start at the same cell. A stack is the
-set of panels that hold the same columns of the grid, one above another. Each
-chart keeps a column for the labels of its values at its left edge. Each chart
-plans the width of that column from its own unit and range. Two charts of a
+This guide puts one moment at the same column of each chart of a stack. You can
+then compare the charts from the top to the bottom. A stack is the set of panels
+that hold the same columns of the grid, one above another.
+
+Each chart keeps a column for the labels of its values at its left edge. It plans
+the width of that column from its own unit and range. Two charts of a
 stack can therefore start at different cells.
 
 ![Two charts stand in one column, under no rule. The two charts start at different cells.](../../media/stack_none.gif)
@@ -33,24 +35,21 @@ the same column on both axes of time.
 
 ## Know the limits of the rule
 
-- The rule reaches the panels of the kind `timeseries`.
-- Two charts with a different `x` or a different `w` keep their own
-  measurements.
-- A chart gives no more than a third of its width to the labels.
-- Each chart plans the width of its label column before the data arrives: from
-  the field `label_width`, from the range of its axis when both ends are known,
-  or from the unit of its panel. The widest width of a stack is the width of
-  the stack. The page
-  [The time series panel](../reference/panels/timeseries.md#the-label-column)
-  gives the rules.
-- The field `value_labels` of a panel chooses the side of the label column where
-  the labels of the values stand. Both values give the chart the same width, so
-  the rule keeps each chart at the same cell under both values.
-- The value `none` lets each chart measure its own labels. A dashboard file
-  that states no field `align` uses that value.
+- The rule reaches the panels of the kind `timeseries` alone. A panel of the kind
+  `strip` can hold several charts on one axis of time. The guide
+  [Show several charts in one panel](show-several-charts-in-one-panel.md) shows
+  it.
+- The rule does not reach a chart that states `axis = "inside"` or
+  `axis = "inside right"`, because that chart has no label column.
+- The stack takes the widest label column of its charts. A chart gives no more
+  than a third of its width to the labels. To make the column narrower, add the
+  field `label_width` to each chart of the stack. The guide
+  [Give a chart the room of its axis](give-a-chart-the-room-of-its-axis.md#give-the-label-column-a-fixed-width)
+  gives the steps.
 
 ## Pages for the facts and the reasons
 
-- [The dashboard file](../reference/dashboard-file.md) states the field `align`.
-- [The time series panel](../reference/panels/timeseries.md) states the column of
-  the labels.
+- [The dashboard file](../reference/dashboard-file.md#field-align) states the
+  field `align`.
+- [The time series panel](../reference/panels/timeseries.md#the-label-column)
+  states how a chart plans the width of its label column.

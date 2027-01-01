@@ -26,6 +26,24 @@ source = "machine"
 expr = "memory"
 ```
 
+## Fields that the panel reads
+
+| field | what the panel does with it |
+|---|---|
+| `unit` | The panel writes the number and the range row in this unit. |
+| `decimals` | The panel writes the number and the range row with this number of decimal places. |
+| `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
+| `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
+| `bits` | The panel writes a count of bytes in bits when the value is `true`. |
+| `min` | The panel puts this value at the left end of each meter. The value counts bits when the panel states `bits = true`. |
+| `max` | The panel puts this value at the right end of each meter. The value counts bits when the panel states `bits = true`. |
+| `reduce` | The panel reduces each series to one number with this step. |
+| `[[panel.threshold]]` | The panel colours the bar with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
+| `gradient` | The panel colours the bar with the colour of the gradient at the number. The program rejects a panel that states a gradient and a threshold. |
+| `range_row` | The panel draws no range row when the value is `false`, and the bar takes that row. A panel that states `true`, or no value, draws the range row. The section [Range row](#range-row) states the rule. |
+| `unit_color` | The unit of each number on the empty part of the bar takes the colour of the number when the value is `true`. A panel that states no value draws that unit in the colour of plain text. The value changes nothing on the filled part of the bar, where the number takes a dark or a light colour. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
+| `[[panel.target]]` | The panel shows one meter for each series of the answer of each target. |
+
 ## Data that the panel needs
 
 A data source answers a query with frames. A frame is a table of columns, and
@@ -69,16 +87,20 @@ same parts.
   background. The digits and the unit both take that foreground. The field
   `unit_color` changes nothing there. The theme states the two colours in its
   fields `bar_text_dark` and `bar_text_light`. The defaults are black and white.
-  A bar of the colours `Green`, `Yellow`, `Cyan`, `Gray`, `White`, `LightRed`,
+- The program chooses the foreground by the relative luminance of the bar, as
+  WCAG 2.1 defines it. A bar with a luminance above 0.179 takes dark text. A bar
+  with a lower luminance takes light text. A named colour and an indexed colour
+  take the RGB value of the default palette of the program `xterm`. The colour
+  `DarkGray` takes light text, and the colour `Reset` takes light text.
+- A bar of the colours `Green`, `Yellow`, `Cyan`, `Gray`, `White`, `LightRed`,
   `LightGreen`, `LightYellow`, `LightMagenta`, and `LightCyan` takes dark text.
-  A bar of any other colour takes light text. The page
-  [Numbers and units](../numbers-and-units.md#colour-of-the-unit) states the
-  rule for a colour by RGB value.
+  A bar of any other named colour takes light text.
 - A cell of the number that stands on the empty part keeps its colours. A digit
   takes the colour of the bar. The unit takes the colour of plain text, unless
-  the panel states `unit_color`.
+  the panel states `unit_color`. The unit then takes the colour of the bar.
 - A number can stand over the end of the filled part. Each cell then follows
-  the rule of its own part.
+  the rule of its own part. The digits can then take the dark or light
+  foreground while the unit takes the colour of plain text.
 - The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit)
   states the rule of the unit.
 - A number below the range gives an empty bar. A number above the range gives a
@@ -141,24 +163,6 @@ compare two refreshes.
     narrow holds the note alone.
 - The panel cuts a name that is too long. A full stop marks the cut.
 
-## Fields that the panel reads
-
-| field | what the panel does with it |
-|---|---|
-| `unit` | The panel writes the number and the range row in this unit. |
-| `decimals` | The panel writes the number and the range row with this number of decimal places. |
-| `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
-| `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
-| `bits` | The panel writes a count of bytes in bits when the value is `true`. |
-| `min` | The panel puts this value at the left end of each meter. The value counts bits when the panel states `bits = true`. |
-| `max` | The panel puts this value at the right end of each meter. The value counts bits when the panel states `bits = true`. |
-| `reduce` | The panel reduces each series to one number with this step. |
-| `[[panel.threshold]]` | The panel colours the bar with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
-| `gradient` | The panel colours the bar with the colour of the gradient at the number. The program rejects a panel that states a gradient and a threshold. |
-| `range_row` | The panel draws no range row when the value is `false`, and the bar takes that row. A panel that states `true`, or no value, draws the range row. The section [Range row](#range-row) states the rule. |
-| `unit_color` | The unit of each number on the empty part of the bar takes the colour of the number when the value is `true`. A panel that states no value draws that unit in the colour of plain text. The value changes nothing on the filled part of the bar, where the number takes a dark or a light colour. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
-| `[[panel.target]]` | The panel shows one meter for each series of the answer of each target. |
-
 ## Texts that the panel can draw
 
 | text | condition |
@@ -189,5 +193,10 @@ compare two refreshes.
   hides the range row of a short gauge.
 - [Architecture decision record 0108](../../../contributor/adr/0108-a-gradient-can-colour-a-number-by-its-value.md)
   states why a gradient and a threshold do not stand in one panel.
+- [Architecture decision record 0134](../../../contributor/adr/0134-the-number-of-a-gauge-is-dark-where-it-stands-on-the-filled-part-of-the-bar.md)
+  states why the number of a gauge has its own foreground on the filled part of
+  the bar.
+- [Architecture decision record 0145](../../../contributor/adr/0145-the-text-on-a-gauge-bar-is-dark-or-light-by-the-colour-of-the-bar.md)
+  states how the program chooses a dark or a light foreground.
 - [Numbers and units](../numbers-and-units.md) lists the units and the steps of
   `reduce`.

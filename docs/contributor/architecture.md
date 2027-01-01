@@ -164,6 +164,8 @@ records govern that way:
 
 ### 5.1 Facts of a frame
 
+#### Rules of a frame
+
 A frame is one complete draw of the cells of the screen. The program once drew
 a frame on each wake, and nine frames of ten repeated the frame before them.
 ratatui wrote no cell for such a frame, but each one still drew the whole
@@ -251,6 +253,8 @@ Section 5.2 gives the measurement, and
 [ADR 0136](adr/0136-a-refresh-of-a-whole-count-of-seconds-starts-on-the-whole-second.md)
 states the decision.
 
+#### Method of the measurement
+
 The method of the measurement, and the measurements of this change:
 
 The tool `scripts/measure.py` makes each measurement of this section and of
@@ -296,6 +300,8 @@ sum by the wall time of the run, which is the time that a clock shows. The call
 tool that runs several programs from one process cannot use it. The tool runs
 each program a stated number of times, and it alternates the programs. It
 gives the median of each measure.
+
+#### Measurements of the frames
 
 The author of ADR 0094 measured this table before the project held the tool.
 That method took the steps above with the key `q` alone. It read
@@ -357,6 +363,8 @@ the table above. Each delay was shorter than 200 milliseconds:
 | macOS, 2026-12-16 | a change of the window size | 7.6 milliseconds | 9.1 milliseconds | 23.8 milliseconds |
 | Linux, 2026-12-16 | the key `Tab` | 7.9 milliseconds | 12.0 milliseconds | 24.1 milliseconds |
 | Linux, 2026-12-16 | a change of the window size | 8.0 milliseconds | 13.5 milliseconds | 24.9 milliseconds |
+
+#### Budget of allocations
 
 Each frame of the panels has a budget of allocations. An allocation is one
 request for memory on the heap. The heap is the memory that a program asks for
@@ -428,6 +436,8 @@ after it.
 The test file `frame_pins.rs` beside it draws two whole frames. It compares each
 cell with a pin, which is a stored form of the frame
 ([ADR 0215](adr/0215-a-test-compares-each-cell-of-two-whole-frames-with-a-pin.md)).
+
+#### Synchronized update
 
 Each frame lies between the start and the end of a synchronized update. This
 is a mode of a terminal. The sequence `ESC [?2026h` starts it, and
@@ -1783,6 +1793,7 @@ shows. The example
 | `tz-rs`, which reads the rules of a time zone | [ADR 0137](adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md), [the evidence](research.md#time-zone-library-tz-rs) |
 | the licence | [ADR 0057](adr/0057-license-under-mit-or-apache.md) |
 | what a comment in the code states, and what the record of a decision holds | [ADR 0229](adr/0229-a-comment-states-the-rule-of-today-and-the-record-holds-the-history.md) |
+| the groups of the index of the guides, and the one page that owns each fact | [ADR 0238](adr/0238-the-index-groups-the-guides-and-one-page-owns-each-fact.md) |
 | the style of every document, and the marks that the script of the style reports | [ADR 0002](adr/0002-write-every-document-in-simplified-technical-english.md), [ADR 0228](adr/0228-the-lint-script-reports-a-back-quote-or-a-fence-that-no-line-closes.md) |
 
 ### 11.1 The limits of time of the workflow
@@ -1922,7 +1933,7 @@ documents of each feature that exists.
 | the field `below` of a target, and the diverging chart | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [time series panel](../user/reference/panels/timeseries.md#diverging-chart), [how-to](../user/how-to/draw-the-download-above-and-the-upload-below-one-line.md) | 0096, 0111 |
 | the field `stack_series` of a time series panel, and the stacked chart | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#stacked-chart), [how-to](../user/how-to/stack-the-series-of-a-chart.md) | 0140, 0141, 0192, 0210 |
 | the field `legend` of a time series panel, which writes the legend in the top border of the panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md#field-legend), [how-to](../user/how-to/name-each-series.md#show-the-names-in-the-top-border), [tutorial](../user/tutorials/watch-this-machine.md) | 0159 |
-| the width of each value of the legend in the top border and of the header of a strip chart, which a chart plans before the data arrives | [time series panel](../user/reference/panels/timeseries.md#width-of-each-value), [strip panel](../user/reference/panels/strip.md#header-row), [how-to](../user/how-to/name-each-series.md#show-the-names-in-the-top-border), [tutorial](../user/tutorials/watch-this-machine.md) | 0166 |
+| the width of each value of the legend in the top border and of the header of a strip chart, which a chart plans before the data arrives | [time series panel](../user/reference/panels/timeseries.md#width-of-each-value), [strip panel](../user/reference/panels/strip.md#header-row), [how-to](../user/how-to/name-each-series.md#show-the-names-in-the-top-border) | 0166 |
 | the list of shorter names in the field `legend` of a target | [reference of the dashboard file](../user/reference/dashboard-file.md#table-paneltarget), [legend patterns](../user/reference/legend-patterns.md#shorter-names), [time series panel](../user/reference/panels/timeseries.md#shorter-names-in-the-border), [strip panel](../user/reference/panels/strip.md#total-in-the-header), [how-to](../user/how-to/name-each-series.md#give-each-name-a-shorter-form), [tutorial](../user/tutorials/watch-this-machine.md) | 0165 |
 | the strip panel, which draws several charts in one border with one column for each value axis, and its field `empty_chart` | [reference](../user/reference/panels/strip.md), [how-to](../user/how-to/show-several-charts-in-one-panel.md), [reference of the dashboard file](../user/reference/dashboard-file.md#table-panelchart) | 0149 |
 | the field `value_labels` of a time series panel | [reference of the dashboard file](../user/reference/dashboard-file.md), [time series panel](../user/reference/panels/timeseries.md) | 0039, 0089 |
@@ -1941,9 +1952,9 @@ documents of each feature that exists.
 | the grid panel, with its parts and its two orders | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0105, 0106, 0107, 0155, 0158, 0212 |
 | the part `bar` of a grid panel | [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md), [reference](../user/reference/panels/grid.md#bar), [reference of the dashboard file](../user/reference/dashboard-file.md) | 0121, 0179 |
 | the field `axis` of a time series panel, which draws the ends of the range inside the plot | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#axes-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md) | 0126, 0164 |
-| the field `max_percentile` of a time series panel and of a chart of a strip panel, which sets the top of the axis of values at a percentile of the values, and the built-in panel `network` | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#top-at-a-percentile), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile) | 0157 |
+| the field `max_percentile` of a time series panel and of a chart of a strip panel, which sets the top of the axis of values at a percentile of the values, and the built-in panel `network` | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#top-at-a-percentile), [how-to](../user/how-to/repair-a-chart-that-one-spike-makes-flat.md) | 0157 |
 | the field `label_width` of a time series panel and of a strip panel, and the width of the label column that a chart plans before the data arrives | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#the-label-column), [reference of the strip panel](../user/reference/panels/strip.md#label-column), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#give-the-label-column-a-fixed-width) | 0161 |
-| the end of an axis that follows a percentile, which grows at once and shrinks late, and the ends that `DashboardView` keeps for each chart | [reference](../user/reference/panels/timeseries.md#top-at-a-percentile), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#let-the-top-of-the-axis-follow-a-percentile), [tutorial](../user/tutorials/put-a-dashboard-inside-your-program.md) | 0167 |
+| the end of an axis that follows a percentile, which grows at once and shrinks late, and the ends that `DashboardView` keeps for each chart | [reference](../user/reference/panels/timeseries.md#top-at-a-percentile), [how-to](../user/how-to/repair-a-chart-that-one-spike-makes-flat.md), [tutorial](../user/tutorials/put-a-dashboard-inside-your-program.md) | 0167 |
 | the field `time_labels` of a time series panel, which writes the time labels in the line of the axis of time | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-labels-in-the-line), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#write-the-time-labels-in-the-line) | 0142, 0164 |
 | the value `inside` of the field `time_labels`, which writes the time axis over one row of the plot, and the built-in panel `network`, which draws its time axis on its zero line | [reference of the dashboard file](../user/reference/dashboard-file.md), [reference](../user/reference/panels/timeseries.md#time-axis-inside-the-plot), [how-to](../user/how-to/give-a-chart-the-room-of-its-axis.md#put-the-time-axis-inside-the-plot), [tutorial](../user/tutorials/watch-this-machine.md) | 0168 |
 | the field `border` of a grid panel, which draws lines between the cells, a frame, and a box round each cell | [reference of the dashboard file](../user/reference/dashboard-file.md#border-of-a-grid), [reference](../user/reference/panels/grid.md#lines-between-the-cells), [how-to](../user/how-to/show-one-row-of-small-charts-for-each-core.md#draw-lines-between-the-cells) | 0125 |

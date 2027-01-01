@@ -6,29 +6,6 @@ exception: they draw the line alone. The section [Line glyphs](#line-glyphs)
 states their rules. A stacked chart draws with braille in place of these two
 glyphs.
 
-A cell of the chart holds one colour. A chart of two series or more therefore
-chooses one series for each cell, and it follows these rules:
-
-- A cell that a line crosses shows that line together with the fill of the same
-  series in that cell. No line removes the dots of its own fill.
-- Each series shows its fill from its line down to the next line below it. The
-  lowest series shows its fill down to the bottom of the axis.
-- Where two lines share a cell, the later series shows. The later series is the
-  series that the legend lists later.
-- The legend, the axes, and the labels stay on top of the chart.
-- A value past an end of the axis fills the plot up to that end. The field
-  `max` or the field `min` of the panel can set such an end. The chart draws
-  no dot outside its plot. The section
-  [A value past an end of the axis](#a-value-past-an-end-of-the-axis) states
-  the rules.
-
-A chart of one series keeps every dot of its fill. Such a chart can also
-colour each cell by its height. The section [Gradient](#gradient) states that
-rule.
-
-A chart can also draw some series above a zero line and the others below it.
-The section [Diverging chart](#diverging-chart) states that rule.
-
 The example below is a part of a dashboard file, and it does not load alone.
 The file also needs a `title`, and a table `[source.machine]` of the kind
 `sysinfo`.
@@ -44,6 +21,38 @@ grid = { x = 0, y = 0, w = 16, h = 8 }
 source = "machine"
 expr = "cpu"
 ```
+
+## Fields that the panel reads
+
+| field | what the panel does with it |
+|---|---|
+| `unit` | The panel writes the labels of the axis of values in this unit. A panel that states no unit takes the unit of the first series. |
+| `decimals` | The panel writes the labels of the axis of values with this number of decimal places. A panel that states no number takes the number of the first series. |
+| `scale` | The panel writes the labels of the axis of values on this scale, when the labels hold a count of bytes. A panel that states no scale takes the scale of the first series, and then the IEC scale. |
+| `short` | The panel writes the labels of the axis of values with no letter `B` when the value is `true`. A panel that states no value takes the form of the first series, and then the long form. |
+| `bits` | The panel writes the labels of the axis of values in bits when the value is `true`. A panel that states no value takes the form of the first series, and then bytes. |
+| `min` | The panel puts this value at the bottom of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart cannot state this field. |
+| `max` | The panel puts this value at the top of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart puts this value at the end of each side. |
+| `max_percentile` | The panel puts the top of the axis of values at 1.2 times this percentile of the values in the window. The top grows at once when the percentile passes it, and it shrinks when the percentile falls below half of it. The value is more than 0 and not more than 100. A panel cannot state this field and `max`. The section [Top at a percentile](#top-at-a-percentile) states the rule. |
+| `value_labels` | The panel draws the labels of the axis of values at this side of their column. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. A panel that states no value uses `"right"`. |
+| `label_width` | The panel gives the label column this count of cells, from 1 to 32. A label that is wider shows the symbol `—`. A panel that states no value plans the width from the range of its axis or from its unit. A chart with an `axis` other than `"full"` cannot state this field. The section [The label column](#the-label-column) states the rules. |
+| `axis` | The panel draws the value axis in this form. The value `"full"` draws the column of labels and the line of the value axis. The values `"inside"` and `"inside right"` write the two ends of the range inside the plot. A panel that states no value uses `"full"`. This field does not set the time axis. The section [Axes inside the plot](#axes-inside-the-plot) states the rule. |
+| `time_labels` | The panel draws the time axis in this form. The value `"below"` draws the labels below the line of that axis. The value `"in the line"` writes them into the line, and the plot takes the row below it. The value `"none"` draws no line and no label. The value `"inside"` writes the line and the labels over one row of the plot. A panel that states no value uses `"below"`, for every value of `axis`. The sections [Time labels in the line](#time-labels-in-the-line) and [Time axis inside the plot](#time-axis-inside-the-plot) state the rules. |
+| `step` | The panel takes this width for one step of its grid of time. The value `"exact"` divides the window by the columns of dots of the plot. The value `"round"` takes a round time, such as 1 second. A panel that states no value uses `"exact"`. The section [Grid of time](#grid-of-time) states the rule. |
+| `marker` | The panel draws its chart with this marker. A panel that states no value uses the marker of the dashboard. A stacked chart draws with braille in place of `line` and `heavy line`. The section [Field `marker`](#field-marker) states the rule. |
+| `stack_series` | The value `true` draws each series on top of the sum of the series before it. A panel that states no value draws each series from the bottom of the axis. The section [Stacked chart](#stacked-chart) states the rules. |
+| `legend` | The panel shows its legend in this place. The value `"box"` draws a box in the plot. The value `"border"` writes the legend in the top border of the panel. The value `"none"` draws no legend. A panel that states no value uses `"box"`. The section [Field `legend`](#field-legend) states the rules. |
+| `legend_decimals` | The panel writes the values of its legend in the border with this number of decimal places. The value `0` writes a whole number of at most three digits. A panel that states no value writes them in the format of the axis of values. The section [Whole numbers in the legend](#whole-numbers-in-the-legend) states the rules. |
+| `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. A diverging chart cannot state this field. |
+| `group_by` | The panel draws one group of its series at a time: the series that carry one value of this label. The person chooses the group from a menu. A panel that states no value draws every series. The section [Field `group_by`](#field-group_by) states the rules. |
+| `[[panel.target]]` | The panel draws the answer of each target. A target that states `below = true` draws its series below the zero line of a diverging chart. The section [Diverging chart](#diverging-chart) states the rule. |
+
+The program rejects the field `reduce` on the panel, because a chart reduces no
+column to one number. It also rejects a `[[panel.threshold]]` table on the panel,
+because a chart colours no number by a threshold.
+
+The field `align` of the dashboard also applies to this panel. The page
+[The dashboard file](../dashboard-file.md#field-align) states that rule.
 
 ## Data that the panel needs
 
@@ -118,6 +127,29 @@ each column holds one value for each row.
   [Change the glyph of a chart](../../how-to/change-the-glyph-of-a-chart.md)
   describes each glyph. The section [Line glyphs](#line-glyphs) states the
   rules of the glyphs `line` and `heavy line`.
+
+A cell of the chart holds one colour. A chart of two series or more therefore
+chooses one series for each cell, and it follows these rules:
+
+- A cell that a line crosses shows that line together with the fill of the same
+  series in that cell. No line removes the dots of its own fill.
+- Each series shows its fill from its line down to the next line below it. The
+  lowest series shows its fill down to the bottom of the axis.
+- Where two lines share a cell, the later series shows. The later series is the
+  series that the legend lists later.
+- The legend, the axes, and the labels stay on top of the chart.
+- A value past an end of the axis fills the plot up to that end. The field
+  `max` or the field `min` of the panel can set such an end. The chart draws
+  no dot outside its plot. The section
+  [A value past an end of the axis](#a-value-past-an-end-of-the-axis) states
+  the rules.
+
+A chart of one series keeps every dot of its fill. Such a chart can also
+colour each cell by its height. The section [Gradient](#gradient) states that
+rule.
+
+A chart can also draw some series above a zero line and the others below it.
+The section [Diverging chart](#diverging-chart) states that rule.
 
 ## Grid of time
 
@@ -633,26 +665,15 @@ the rules above. The section
 
 ### Round numbers
 
-The round numbers depend on the unit and on the scale:
-
-| value | round numbers |
-|---|---|
-| a count of bytes on the IEC scale | 1, 2, 4, 8, 16, 32, 64, 128, 256, and 512 times a power of 1024 |
-| each other value | 1, 2, and 5 times a power of 10 |
-
-A label of a count of bytes on the IEC scale therefore reads `16Mi/s`, and not
-`15.3Mi/s`. A percent, a number of seconds, a temperature, and a number with
-no unit take 1, 2, and 5 times a power of 10. A count of bytes on the SI scale
-takes them too. The top of a share of use stops at 100 while the data does not
-pass 100. A panel that shows a count of bytes in bits takes the round number of
-the bits that the labels show.
+A round number depends on the unit and on the scale. The table
+[Round numbers of an axis](../numbers-and-units.md#round-numbers-of-an-axis)
+lists the round numbers of each unit. A label of a count of bytes on the IEC
+scale therefore reads `16Mi/s`, and not `15.3Mi/s`.
 
 The axis scales again only when the data passes a round number. A value that
 stays below the top does not move any end. When the data does pass a round
 number, the axis changes one time, and the whole shape of the chart changes
-with it. The reason is the same as for the scale of the grid of time. The page
-[Numbers and units](../numbers-and-units.md#round-numbers-of-an-axis) holds the
-numbers of each unit.
+with it. The reason is the same as for the scale of the grid of time.
 
 A diverging chart applies the same rule to each side. The top of the upper
 side and the end of the lower side are round numbers of their own data. A
@@ -792,8 +813,7 @@ The program writes `"inside"` when it writes a file back.
 The default value of `time_labels` is `"below"` for every value of `axis`. A
 panel that states `axis = "inside"` or `axis = "inside right"` and no
 `time_labels` therefore draws the line and the labels of the time axis below
-the plot. An older file drew no time axis for such a panel. Add `time_labels = "none"` to such a panel to keep the old
-screen.
+the plot. State `time_labels = "none"` for a panel with no time axis.
 
 The sketches below show a panel `cpu` with the range 0 to 100 percent. Each
 panel states `time_labels = "none"`, so the chart draws no time axis. The dots
@@ -1093,7 +1113,9 @@ The widths of rule 3:
 
 The scale `si` takes one cell less than the scale `iec`, because its letters
 hold one character. A count of bytes in bits takes the cells of the word `bit`
-in place of the cells of the word `B`, which are 3 and 1. A panel that states
+in place of the cells of the word `B`, which are 3 and 1. The short form of a
+count of bytes in bits holds the letter `b`, as in `999.9Mib/s`. It therefore
+takes one cell more than the short form of bytes. A panel that states
 `decimals` takes 3 whole digits and the stated places, with the decimal point.
 The unit `duration` ignores `decimals`, so it keeps 9 cells.
 
@@ -1376,8 +1398,9 @@ its legend beside the legend of a panel that states no field.
 
 The field `group_by` names a label of the series of the panel. Each value of
 that label is one group. The panel draws one group at a time, and the person
-chooses the group from a menu. ADR 0169 in `docs/contributor/adr` records the
-rules.
+chooses the group from a menu.
+[ADR 0169](../../../contributor/adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md)
+records the rules.
 
 ```toml
 [[panel]]
@@ -1408,8 +1431,7 @@ These rules make the list of the groups:
 - The list starts with the group `all`. That group draws each series that
   carries no value of the label. The sum above is such a series. When every
   series carries a value, the group `all` draws every series.
-- A panel cannot remove the group `all`, and each panel starts at `all`. A
-  panel at `all` therefore draws what it drew before the field.
+- A panel cannot remove the group `all`, and each panel starts at `all`.
 - The panel adds no numbers. A sum comes from a target of its own, such as
   `network.rx`.
 - A group that leaves the answer gives the next group in the order of the
@@ -1431,19 +1453,11 @@ These rules show the group:
   frame to the next. Another group starts that end from the first rule again,
   because its series can lie in another range.
 
-These keys choose the group:
-
-- Press `Tab` until the cyan border reaches the panel. Then press `Enter`. A
-  menu of the groups opens over the panel. The cursor starts on the group that the panel
-  draws.
-- The up arrow and the down arrow move the cursor. `Enter` shows the group
-  under the cursor. `Esc` closes the menu with no change.
-- Every other key does nothing while the menu is open. `Ctrl+C` still stops
-  the program.
-- On the full screen, `Enter` opens the menu of the panel on the screen. The
-  full screen draws the same group as the dashboard.
-
-The page [The command line](../command-line.md) lists the keys. The page
+Select the panel with `Tab`, and press `Enter`. A menu of the groups opens over
+the panel. The section [Menu of the groups](../command-line.md#menu-of-the-groups)
+states each key of the menu. On the full screen, `Enter` opens the menu of the
+panel on the screen. The full screen draws the same group as the dashboard. The
+guide
 [Show one network interface at a time](../../how-to/show-one-network-interface-at-a-time.md)
 shows the menu.
 
@@ -1463,38 +1477,6 @@ the points of braille while the glyph is `line` or `heavy line`.
 The page
 [Why each panel asks for its own points](../../explanation/why-each-panel-asks-for-its-own-points.md)
 explains the rule.
-
-## Fields that the panel reads
-
-| field | what the panel does with it |
-|---|---|
-| `unit` | The panel writes the labels of the axis of values in this unit. A panel that states no unit takes the unit of the first series. |
-| `decimals` | The panel writes the labels of the axis of values with this number of decimal places. A panel that states no number takes the number of the first series. |
-| `scale` | The panel writes the labels of the axis of values on this scale, when the labels hold a count of bytes. A panel that states no scale takes the scale of the first series, and then the IEC scale. |
-| `short` | The panel writes the labels of the axis of values with no letter `B` when the value is `true`. A panel that states no value takes the form of the first series, and then the long form. |
-| `bits` | The panel writes the labels of the axis of values in bits when the value is `true`. A panel that states no value takes the form of the first series, and then bytes. |
-| `min` | The panel puts this value at the bottom of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart cannot state this field. |
-| `max` | The panel puts this value at the top of the axis of values. The value counts bits when the panel states `bits = true`. A diverging chart puts this value at the end of each side. |
-| `max_percentile` | The panel puts the top of the axis of values at 1.2 times this percentile of the values in the window. The top grows at once when the percentile passes it, and it shrinks when the percentile falls below half of it. The value is more than 0 and not more than 100. A panel cannot state this field and `max`. The section [Top at a percentile](#top-at-a-percentile) states the rule. |
-| `value_labels` | The panel draws the labels of the axis of values at this side of their column. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. A panel that states no value uses `"right"`. |
-| `label_width` | The panel gives the label column this count of cells, from 1 to 32. A label that is wider shows the symbol `—`. A panel that states no value plans the width from the range of its axis or from its unit. A chart with an `axis` other than `"full"` cannot state this field. The section [The label column](#the-label-column) states the rules. |
-| `axis` | The panel draws the value axis in this form. The value `"full"` draws the column of labels and the line of the value axis. The values `"inside"` and `"inside right"` write the two ends of the range inside the plot. A panel that states no value uses `"full"`. This field does not set the time axis. The section [Axes inside the plot](#axes-inside-the-plot) states the rule. |
-| `time_labels` | The panel draws the time axis in this form. The value `"below"` draws the labels below the line of that axis. The value `"in the line"` writes them into the line, and the plot takes the row below it. The value `"none"` draws no line and no label. The value `"inside"` writes the line and the labels over one row of the plot. A panel that states no value uses `"below"`, for every value of `axis`. The sections [Time labels in the line](#time-labels-in-the-line) and [Time axis inside the plot](#time-axis-inside-the-plot) state the rules. |
-| `step` | The panel takes this width for one step of its grid of time. The value `"exact"` divides the window by the columns of dots of the plot. The value `"round"` takes a round time, such as 1 second. A panel that states no value uses `"exact"`. The section [Grid of time](#grid-of-time) states the rule. |
-| `marker` | The panel draws its chart with this marker. A panel that states no value uses the marker of the dashboard. A stacked chart draws with braille in place of `line` and `heavy line`. The section [Field `marker`](#field-marker) states the rule. |
-| `stack_series` | The value `true` draws each series on top of the sum of the series before it. A panel that states no value draws each series from the bottom of the axis. The section [Stacked chart](#stacked-chart) states the rules. |
-| `legend` | The panel shows its legend in this place. The value `"box"` draws a box in the plot. The value `"border"` writes the legend in the top border of the panel. The value `"none"` draws no legend. A panel that states no value uses `"box"`. The section [Field `legend`](#field-legend) states the rules. |
-| `legend_decimals` | The panel writes the values of its legend in the border with this number of decimal places. The value `0` writes a whole number of at most three digits. A panel that states no value writes them in the format of the axis of values. The section [Whole numbers in the legend](#whole-numbers-in-the-legend) states the rules. |
-| `gradient` | The panel colours each cell of a chart of one series by the height of that cell. The section [Gradient](#gradient) states the rule. A panel that states no value draws the series in one colour. A diverging chart cannot state this field. |
-| `group_by` | The panel draws one group of its series at a time: the series that carry one value of this label. The person chooses the group from a menu. A panel that states no value draws every series. The section [Field `group_by`](#field-group_by) states the rules. |
-| `[[panel.target]]` | The panel draws the answer of each target. A target that states `below = true` draws its series below the zero line of a diverging chart. The section [Diverging chart](#diverging-chart) states the rule. |
-
-The program rejects the field `reduce` on the panel, because a chart reduces no
-column to one number. It also rejects a `[[panel.threshold]]` table on the panel,
-because a chart colours no number by a threshold.
-
-The field `align` of the dashboard also applies to this panel. The page
-[The dashboard file](../dashboard-file.md#field-align) states that rule.
 
 ## Texts that the panel can draw
 

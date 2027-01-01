@@ -47,7 +47,10 @@ In the names below, `SYSTEM` stands for the name of one of these systems.
   package, the shell, and rustup therefore use one release.
 - The package holds the feature `prometheus`, so it holds every data source.
 - The build reads the files `Cargo.toml` and `Cargo.lock`, and the directories
-  `crates` and `dashboards`. A change to any other file starts no new build.
+  `crates` and `dashboards`. Its tests also read
+  `docs/user/reference/command-line.md` and `scripts/measure.py`. A change to
+  any other file of the repository starts no new build, except a change to the
+  flake itself.
 - The build links the library `aws-lc` of nixpkgs. The data source
   `prometheus` needs that library.
 - The check phase is the part of the build that runs the tests. It runs

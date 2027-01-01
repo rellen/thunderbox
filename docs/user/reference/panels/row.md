@@ -30,6 +30,22 @@ The guide
 [Group panels under row panels](../../how-to/group-panels-under-row-panels.md)
 adds row panels to a dashboard.
 
+## Fields that the panel reads
+
+| field | what the panel does with it |
+|---|---|
+| `title` | The line shows this title. |
+| `grid` | The line stands at the row `y` of the grid. The field must state `x = 0`, `w = 24`, and `h = 1`. |
+| `collapsed` | The row panel starts collapsed when this field holds `true`. The default value is `false`. |
+
+- The program rejects a target on a row panel, because a row panel shows no
+  data.
+- The program rejects the field `collapsed` on a panel of every other kind.
+- The program rejects a `[[panel.threshold]]` table on a row panel, because a
+  row panel shows no data.
+- The program rejects the fields `unit`, `decimals`, `scale`, `short`, `bits`,
+  `min`, `max`, and `reduce` on a row panel, because a row panel shows no data.
+
 ## Panels that a row panel holds
 
 - A row panel holds each panel that starts below its line, up to the line of
@@ -83,22 +99,6 @@ The line of a collapsed row panel looks like this:
 | `z` | Do nothing. A row panel shows no data, so it cannot fill the area of the panels. On the full screen, `Tab` skips each row panel. |
 
 The page [The command line](../command-line.md#the-keys) lists every key.
-
-## Fields that the panel reads
-
-| field | what the panel does with it |
-|---|---|
-| `title` | The line shows this title. |
-| `grid` | The line stands at the row `y` of the grid. The field must state `x = 0`, `w = 24`, and `h = 1`. |
-| `collapsed` | The row panel starts collapsed when this field holds `true`. The default value is `false`. |
-
-- The program rejects a target on a row panel, because a row panel shows no
-  data.
-- The program rejects the field `collapsed` on a panel of every other kind.
-- The program rejects a `[[panel.threshold]]` table on a row panel, because a
-  row panel shows no data.
-- The program rejects the fields `unit`, `decimals`, `scale`, `short`, `bits`,
-  `min`, `max`, and `reduce` on a row panel, because a row panel shows no data.
 
 ## Texts that the panel can draw
 

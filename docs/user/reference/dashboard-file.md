@@ -20,6 +20,7 @@ to = "now"
 
 [source.machine]
 kind = "sysinfo"
+history = "24h"
 
 [[panel]]
 title = "cpu"
@@ -154,7 +155,7 @@ applies to the panels of the kind `timeseries` alone. A chart gives a third of
 its width or less to its labels.
 
 The guide
-[Start each chart of a stack at the same cell](../how-to/start-each-chart-of-a-stack-at-the-same-cell.md)
+[Show one moment at the same column of each chart](../how-to/start-each-chart-of-a-stack-at-the-same-cell.md)
 uses this rule.
 
 ### Field `clock`
@@ -183,8 +184,9 @@ clock = "local"
   needs no restart.
 - The program reads the time zone of the machine one time, when it first draws
   a local time. A time zone is the set of rules that gives a place its local
-  time. The guide [Show the local time](../how-to/show-the-local-time.md)
-  states where the program reads the zone.
+  time. The section
+  [Time zone of a local clock](time-ranges.md#time-zone-of-a-local-clock) states
+  where the program reads the zone.
 - A dashboard that states no field `clock` shows UTC, and the program then
   reads no time zone.
 - The labels of a chart that state a distance from the present moment, as
@@ -230,7 +232,8 @@ title_padding = { left = "┤ ", right = " ├" }
   character before the title is `┐`, and the character after the title is `┌`.
   The corners of the panel stay round. The value follows each other rule of the
   value `"corners"`.
-- The built-in dashboard of floc states `title_padding = "corners"`.
+- Each built-in dashboard states `title_padding = "corners"`. The programs
+  thunderbox and floc hold one built-in dashboard each.
   A dashboard file that you give to the program states its own value, and the
   value is `"none"` when the file states none.
 - A table needs both keys. Each key holds 1 to 4 characters, and it holds no
@@ -247,7 +250,6 @@ title_padding = { left = "┤ ", right = " ├" }
   that still does not fit is cut at the right corner.
 - A title that is empty takes no padding.
 - A row panel has no border. The padding does not reach a row panel.
-- The default dashboard of the program states no padding.
 
 The guide
 [Put a space or a corner beside each panel title](../how-to/put-a-space-or-a-corner-beside-each-panel-title.md)
@@ -316,8 +318,8 @@ title_bar_line = { left = "┤ ", right = " ├" }
 - A terminal can be too narrow for the time now with its line. The row then
   shows the time now with no line. A terminal that is too narrow for that shows
   an empty row.
-- The built-in dashboard of floc states no `title_bar_line`, so its title
-  bar draws the form `"corners"`.
+- Each built-in dashboard states no `title_bar_line`, so its title bar draws the
+  form `"corners"`.
 
 The guide
 [Put a space or a corner beside each panel title](../how-to/put-a-space-or-a-corner-beside-each-panel-title.md#draw-a-line-through-the-title-bar)
@@ -329,14 +331,14 @@ The field `marker` states the marker that the charts of the dashboard draw with
 when the program starts. A marker is the set of characters that a chart draws
 its points with. The field takes one of six texts:
 
-| text | what it draws |
-|---|---|
-| `"braille"` | Braille characters. Each cell holds 2 parts across and 4 parts down. |
-| `"octant"` | Octant characters. Each cell holds 2 parts across and 4 parts down. |
-| `"half block"` | Half block characters. Each cell holds 1 part across and 2 parts down. |
-| `"block"` | Full block characters. Each cell holds 1 part. |
-| `"line"` | A line of the arc characters `─ │ ╭ ╮ ╯ ╰`, and no fill. |
-| `"heavy line"` | A line of the heavy characters `━ ┃ ┏ ┓ ┛ ┗`, and no fill. |
+| text | what it draws | the font |
+|---|---|---|
+| `"braille"` | Braille characters. Each cell holds 2 parts across and 4 parts down. | Most fonts hold these characters. |
+| `"octant"` | Octant characters. Each cell holds 2 parts across and 4 parts down, and no gap separates one cell from the next. | The font must hold the characters of Unicode 16. |
+| `"half block"` | Half block characters. Each cell holds 1 part across and 2 parts down. | Every font holds these characters. |
+| `"block"` | Full block characters. Each cell holds 1 part. | Every font holds these characters, and a plain terminal can show them. |
+| `"line"` | A line of the arc characters `─ │ ╭ ╮ ╯ ╰`, and no fill. | Most fonts hold these characters. |
+| `"heavy line"` | A line of the heavy characters `━ ┃ ┏ ┓ ┛ ┗`, and no fill. | Most fonts hold these characters. |
 
 ```toml
 marker = "heavy line"
@@ -353,10 +355,8 @@ marker = "heavy line"
   order of the table. It changes each chart that states no marker, and the
   small chart of each stat panel and of each grid panel. It does not change a
   panel that states a marker.
-- A small chart draws no line. It draws bars with `"line"` and `"heavy line"`, and
-  the section
-  [Read the bars of a small chart](../how-to/change-the-glyph-of-a-chart.md#read-the-bars-of-a-small-chart)
-  lists them.
+- A small chart draws no line. The section
+  [Bars of a small chart](#bars-of-a-small-chart) states what it draws.
 - A stacked chart draws with braille while the marker is `"line"` or
   `"heavy line"`. The program accepts the two texts at the top level of each
   dashboard. The section
@@ -367,6 +367,27 @@ marker = "heavy line"
 - The page [Change the glyph of a chart](../how-to/change-the-glyph-of-a-chart.md)
   shows the use of the field.
 
+#### Bars of a small chart
+
+A small chart is the chart of a stat panel or of a grid panel. The chart of a
+grid panel is one row high, and three markers draw bars in it:
+
+| marker | bars, from the smallest number to the largest number |
+|---|---|
+| `"block"` | `▄` and `█` |
+| `"line"` and `"heavy line"` | `▁`, `▂`, `▃`, `▄`, `▅`, `▆`, `▇`, and `█` |
+
+- The other markers draw dots or half blocks in the chart of a grid panel.
+- The chart of a stat panel always draws bars. The marker `"block"` gives it the
+  two bars of the table, and each other marker gives it the eight bars.
+- Each number draws a bar, and the smallest number draws the first bar of its row
+  of the table. A cell with no bar therefore holds no data.
+- A light shade, `░`, stands in the place of a hole in the data.
+- A font can lack some of the eight bars. Every font holds the two bars of the
+  marker `"block"`.
+
+![A grid panel at the left draws three small charts, and a stat panel at the right draws one number above a small chart. The charts first draw with the marker block, so each cell of the grid holds a half block or a full block. The key m then selects the marker line, and the same charts draw with eight heights of bars. The smallest number of each chart still draws a bar.](../../media/small_bars.gif)
+
 ### Field `range_steps`
 
 The key `-` makes the time range wider, and the keys `+` and `=` make it
@@ -375,8 +396,8 @@ chooses the steps. The field takes one of three values:
 
 | value | the steps |
 |---|---|
-| `"default"` | 1m, 2m, 5m, 10m, 15m, 20m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1d, 2d, 3d, 5d, and 7d. A file with no field takes these steps. |
-| `"powers_of_two"` | 1m, 2m, 4m, 8m, 16m, 32m, 64m, and so on. Each step is two times the step before it, up to the last such width that is not wider than 3650 days. |
+| `"default"` | 18 widths from 1 minute to 7 days. A file with no field takes these steps. |
+| `"powers_of_two"` | 1 minute, and each step two times the step before it, up to the last such width that is not wider than 3650 days. |
 | a list of durations | The widths that the list states. |
 
 ```toml
@@ -402,8 +423,9 @@ range_steps = ["1m", "5m", "1h", "1d"]
   writes no field.
 - The field belongs to the top level. A program has no option and no variable
   of the environment for it.
-- The page [Time ranges](time-ranges.md#steps-of-the-width) states how each
-  key moves along the steps, and what each key does past the ends.
+- The page [Time ranges](time-ranges.md#steps-of-the-width) lists the steps of
+  each value. It also states how each key moves along the steps, and what each
+  key does past the ends.
 
 The guide
 [Choose the steps of the keys - and +](../how-to/choose-the-steps-of-the-keys-minus-and-plus.md)
@@ -446,22 +468,38 @@ source by this name.
 - The program makes each data source before it opens the terminal.
 - A data source returns an error for an option that it does not know.
 - The data sources `sysinfo` and `testdata` ignore the field `url`.
-- The data source `sysinfo` reads the options `history`, `collect`, and
-  `processes`. The option `collect` states when the data source takes a sample
-  of the machine. The option `processes` states when it takes a list of the
-  processes. Each takes a duration, which is a clock apart from the field
-  `refresh`, or the text `"query"`, which takes a sample when a panel asks.
+- The data source `sysinfo` reads the options `history`, `collect`, `processes`,
+  and `store`. The option `history` states how long the data source keeps each
+  sample. The option `collect` states when it takes a sample of the machine, and
+  the option `processes` states when it takes a list of the processes. Each of
+  these two takes a duration, which is a clock apart from the field `refresh`. It
+  also takes the text `"query"`, which takes a sample when a panel asks. The
+  option `store` states whether the program saves the samples to a file.
 
-The page [The data sources](data-sources/README.md) lists the options of each
-kind.
+The page of each kind lists its options:
+
+- [Sysinfo data source](data-sources/sysinfo.md#options)
+- [Prometheus data source](data-sources/prometheus.md#fields-and-the-options)
+- [Testdata data source](data-sources/testdata.md#options)
 
 ### Table `[[panel]]`
+
+The column "the kinds that read it" names each kind of panel that reads the
+field.
+
+#### Fields of each panel
 
 | field | type | default | the kinds that read it | what it states |
 |---|---|---|---|---|
 | `title` | text | required | every kind | The name that the border of the panel shows. A row panel shows the name in its line. |
 | `kind` | text | required | every kind | The kind of the panel. The page [The panels](panels/README.md) lists each kind. |
 | `grid` | inline table | required | every kind | The place of the panel on the grid. |
+| `[[panel.target]]` | array of tables | none | every kind except `row` | One query of the panel. |
+
+#### Fields of the numbers
+
+| field | type | default | the kinds that read it | what it states |
+|---|---|---|---|---|
 | `unit` | text | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The unit of each value. The value must be `percent`, `bytes`, `bytes/s`, `seconds`, `celsius`, or `duration`. The page [Numbers and units](numbers-and-units.md) states the rule of each unit. |
 | `decimals` | whole number from 0 to 255 | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The number of decimal places. |
 | `scale` | `"iec"` or `"si"` | `"iec"` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The scale that writes a count of bytes. The IEC scale counts in steps of 1024, with the letters `Ki`, `Mi`, and `Gi`. The SI scale counts in steps of 1000, with the letters `K`, `M`, and `G`. |
@@ -469,55 +507,86 @@ kind.
 | `bits` | true or false | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The unit of a count of bytes. The value `true` writes the count in bits. The column stays in bytes, and the panel multiplies each number by 8, so the text `95.4Mibit/s` replaces `11.9MiB/s`. The fields `min` and `max`, and the thresholds of the panel, then count bits. |
 | `min` | number | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The smallest value of the axis, of the small chart, or of the meter. It is also the lower end of the range of a gradient, and a table panel and a top panel read it for that range alone. The program rejects it on a table panel or a top panel that states no gradient. The value counts bits when the panel states `bits = true`. |
 | `max` | number | none | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The largest value of the axis, of the small chart, or of the meter. It is also the upper end of the range of a gradient, and a table panel and a top panel read it for that range alone. The program rejects it on a table panel or a top panel that states no gradient. The value counts bits when the panel states `bits = true`. |
-| `max_percentile` | number more than 0 and not more than 100 | none | `timeseries`, `strip` | The percentile of the values in the window that sets the top of the axis of values. The value `90` puts the top at 1.2 times the 90th percentile in the first frame, in place of the round number above the largest value. The top then grows at once when the percentile passes it, and it shrinks when the percentile falls below half of it. A value above the top draws at the top, and the top cell of its column takes another colour. The value `100` gives the axis of a panel that states no field. The page [Time series panel](panels/timeseries.md#top-at-a-percentile) states the rules. |
 | `reduce` | text | `"last"` | `stat`, `gauge`, `bargauge` | The step that reduces a column of numbers to one number. |
+
+#### Fields of the colours
+
+| field | type | default | the kinds that read it | what it states |
+|---|---|---|---|---|
+| `gradient` | true or false, or a table | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The gradient that colours a chart of one series by the height of each cell, or a number by its value. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
+| `unit_color` | true or false | `false` | `stat`, `gauge`, `bargauge`, `table`, `top` | The value `true` gives the unit of each number the colour of the number. The value `false` draws the unit in the colour of plain text, and only the digits take the colour. A gauge ignores the value where its number stands on the filled part of the bar, because that number takes a dark or a light colour. The page [Numbers and units](numbers-and-units.md#colour-of-the-unit) states the rule. |
+| `[[panel.threshold]]` | array of tables | none | `stat`, `gauge`, `bargauge`, `table`, `top` | One bound, and the colour of a value that reaches it. The bound counts bits when the panel states `bits = true`. Such a panel states a threshold or a gradient, and not both. The program rejects the table on a panel of the kind `timeseries`, `strip`, or `row`. |
+
+#### Fields of a chart
+
+| field | type | default | the kinds that read it | what it states |
+|---|---|---|---|---|
+| `axis` | `"full"`, `"inside"`, or `"inside right"` | `"full"` | `timeseries`, `strip` | The form of the value axis of the chart. The value `"full"` draws a column of value labels and a line of the value axis. The other values draw no such column and no such line, and they write the two ends of the range inside the plot. This field does not set the time axis. The field `time_labels` sets it. The old text `"inside with time"` still loads, as an old name for `"inside"`. The page [Time series panel](panels/timeseries.md#axes-inside-the-plot) states the rule. |
+| `value_labels` | `"left"` or `"right"` | `"right"` | `timeseries`, `strip` | The side of the label column where the labels of the axis of values stand. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. |
+| `label_width` | whole number from 1 to 32 | none | `timeseries`, `strip` | The width of the label column of the chart, as a count of cells. A label that is wider shows the symbol `—` in place of its number. A panel that states no width plans it before the data arrives: from the range of the axis when both ends are known, or else from the widest label of the unit. A strip panel gives the width to each of its charts, and a chart cannot state the field. The page [Time series panel](panels/timeseries.md#the-label-column) states the rules. |
+| `time_labels` | `"below"`, `"in the line"`, `"none"`, or `"inside"` | `"below"` | `timeseries`, `strip` | The time axis of the chart. The value `"below"` draws the labels in a row below the line of that axis. The value `"in the line"` writes them into the line, and the plot takes the row below it. The value `"none"` draws no line and no label of the time axis, and the plot takes those rows. The value `"inside"` gives those rows to the plot, and it writes the line and the labels over one row of the plot: the zero line of a diverging chart, or the last row of each other chart. The default is `"below"` for every value of `axis`, so a panel that states `axis = "inside"` and no `time_labels` draws a time axis. The page [Time series panel](panels/timeseries.md#time-labels-in-the-line) states the rule. |
+| `step` | `"exact"` or `"round"` | `"exact"` | `timeseries`, `strip` | The width of one step of the grid of time of the chart. The value `"exact"` divides the window by the columns of dots of the plot, so the plot shows the window. The value `"round"` takes a round time, such as 1 second, so the chart moves by the same count of columns on each refresh. The plot shows a little more than the window, and the program asks the data source for that time. The page [Time series panel](panels/timeseries.md#grid-of-time) states the rule. |
+| `max_percentile` | number more than 0 and not more than 100 | none | `timeseries`, `strip` | The percentile of the values in the window that sets the top of the axis of values. The value `90` puts the top at 1.2 times the 90th percentile in the first frame, in place of the round number above the largest value. The top then grows at once when the percentile passes it, and it shrinks when the percentile falls below half of it. A value above the top draws at the top, and the top cell of its column takes another colour. The value `100` gives the axis of a panel that states no field. The page [Time series panel](panels/timeseries.md#top-at-a-percentile) states the rules. |
+| `marker` | text | the marker of the dashboard | `timeseries`, `strip` | The marker that this chart draws with. The texts are the six texts of the field `marker` of the top level. A chart that states a marker always draws with it, and the key `m` does not change it. A chart that stacks its series draws with braille in place of `"line"` and `"heavy line"`. The page [Time series panel](panels/timeseries.md#field-marker) states the rule. |
+| `stack_series` | true or false | `false` | `timeseries`, `strip` | The value `true` draws each series on top of the sum of the series before it. The first target lies at the bottom, and the upper edge of the last band is the sum of all the series. Each series shows as a band of its own colour, and the axis of values starts at 0. The page [Time series panel](panels/timeseries.md#stacked-chart) states the rules, and the guide [Stack the series of a chart](../how-to/stack-the-series-of-a-chart.md) shows an example. |
+| `legend` | `"box"`, `"border"`, or `"none"` | `"box"` | `timeseries` | The place of the legend of the chart. The value `"box"` draws a box in a corner of the plot. The value `"border"` writes the legend in the top border of the panel, at the right end, with the name and the newest value of each series. The value `"none"` draws no legend. The page [Time series panel](panels/timeseries.md#field-legend) states the rules. |
+| `legend_decimals` | whole number from 0 to 255 | none | `timeseries` | The number of decimal places of the values in the legend in the border. The value `0` writes each value as a whole number of at most three digits, as `9Ki/s` or `1Mi/s`. The field changes the legend alone, and a panel that states no value writes the legend values in the format of the axis of values. The field needs `legend = "border"`. The page [Time series panel](panels/timeseries.md#whole-numbers-in-the-legend) states the rules. |
+| `group_by` | text | none | `timeseries` | The name of the label that splits the series of the chart into groups. The chart draws one group at a time, and the person chooses the group from a menu with the key `Enter`. The first group is `all`, which draws each series that carries no value of the label. The name must not be empty. The page [Time series panel](panels/timeseries.md#field-group_by) states the rules. |
+
+#### Fields of a gauge panel and a bar gauge panel
+
+| field | type | default | the kinds that read it | what it states |
+|---|---|---|---|---|
+| `range_row` | true or false | `true` | `gauge` | The value `false` draws no range row below the bar of each meter, and the bar takes that row. The value `true` draws the smallest value of the range at the left of that row and the largest value at the right. The page [Gauge panel](panels/gauge.md#range-row) states the rule. |
+| `bar` | `"full"`, `"half"`, `"third"`, or `"line"` | `"full"` | `bargauge` | The height of each bar. The value `"full"` fills the whole height of the row, and a bar ends on one eighth of a cell. The other values draw a bar in the middle of the row, and a bar ends on one half of a cell. The value `"half"` is half the height of the row, the value `"third"` is one third, and the value `"line"` is a heavy line. The value `"half"` needs a font that knows Unicode 16, and the value `"third"` needs Unicode 13. |
+
+#### Fields of a table panel and a top panel
+
+| field | type | default | the kinds that read it | what it states |
+|---|---|---|---|---|
 | `sort` | text | none | `top` | The header of the column that puts the rows in order. A column of numbers puts its largest number first, and a column of text puts its text in the order from A to Z. |
 | `sortable` | array of text | every column | `table`, `top` | The headers of the columns that the keys `,` and `.` select. An empty list turns the keys off. |
 | `lift` | inline table with the numbers `high` and `low` | `{ high = 30, low = 10 }` | `top` | The two limits of the lift of the lazy order. A column that states the hint `lift_by`, such as the column `lazy` of the query `processes`, moves its busy rows up to the top. A limit that the table does not state takes the value of the default. The page [Top panel](panels/top.md#lift-of-the-lazy-order) states the rule. |
 | `threshold_columns` | list of headers | `[]` | `top` | More columns that take the thresholds of the panel, by the text of their headers, as in `threshold_columns = ["cpu"]`. The column of the field `sort` always takes them. A name that no header shows has no effect. The page [Top panel](panels/top.md#configuration-of-the-columns) states the rule. |
 | `left` | array of text | empty | `table`, `top` | The headers of the columns that stand at the left. Each name is the text that the header of a column shows. |
-| `widths` | table of whole numbers | empty | `table`, `top` | The number of cells of each named column. Each key is the text that the header of a column shows. Each value is 1 or more. The columns that state no width share the rest of the panel in equal parts. |
+| `widths` | table of whole numbers | empty | `table`, `top` | The number of cells of each named column. Each key is the text that the header of a column shows. Each value is 1 or more. The columns that state no width share the rest of the panel in the ratio of their weights. The section [Width of the columns](panels/table.md#width-of-the-columns) states the rule. |
 | `ranges` | table of arrays of two numbers | empty | `table`, `top`, with a gradient | The range of the gradient for each named column, as in `ranges = { cpu = [0, 100], MemB = [0, 4000000000] }`. Each key is the text that the header of a column shows, and a name that no header shows has no effect. Each value holds the low end and the high end of the range. The entry wins over `min` and `max` for its column. The numbers count bits when the panel states `bits = true`. The pages [Table panel](panels/table.md#range-of-each-column) and [Top panel](panels/top.md#range-of-the-gradient) state the rules. |
-| `value_labels` | `"left"` or `"right"` | `"right"` | `timeseries`, `strip` | The side of the label column where the labels of the axis of values stand. The value `"right"` ends each label at the axis. The value `"left"` starts each label at the left edge of the column. |
-| `label_width` | whole number from 1 to 32 | none | `timeseries`, `strip` | The width of the label column of the chart, as a count of cells. A label that is wider shows the symbol `—` in place of its number. A panel that states no width plans it before the data arrives: from the range of the axis when both ends are known, or else from the widest label of the unit. A strip panel gives the width to each of its charts, and a chart cannot state the field. The page [Time series panel](panels/timeseries.md#the-label-column) states the rules. |
-| `axis` | `"full"`, `"inside"`, or `"inside right"` | `"full"` | `timeseries`, `strip` | The form of the value axis of the chart. The value `"full"` draws a column of value labels and a line of the value axis. The other values draw no such column and no such line, and they write the two ends of the range inside the plot. This field does not set the time axis. The field `time_labels` sets it. The old text `"inside with time"` still loads, as an old name for `"inside"`. The page [Time series panel](panels/timeseries.md#axes-inside-the-plot) states the rule. |
-| `time_labels` | `"below"`, `"in the line"`, `"none"`, or `"inside"` | `"below"` | `timeseries`, `strip` | The time axis of the chart. The value `"below"` draws the labels in a row below the line of that axis. The value `"in the line"` writes them into the line, and the plot takes the row below it. The value `"none"` draws no line and no label of the time axis, and the plot takes those rows. The value `"inside"` gives those rows to the plot, and it writes the line and the labels over one row of the plot: the zero line of a diverging chart, or the last row of each other chart. The default is `"below"` for every value of `axis`, so a panel that states `axis = "inside"` and no `time_labels` draws a time axis. The page [Time series panel](panels/timeseries.md#time-labels-in-the-line) states the rule. |
-| `bar` | `"full"`, `"half"`, `"third"`, or `"line"` | `"full"` | `bargauge` | The height of each bar. The value `"full"` fills the whole height of the row, and a bar ends on one eighth of a cell. The other values draw a bar in the middle of the row, and a bar ends on one half of a cell. The value `"half"` is half the height of the row, the value `"third"` is one third, and the value `"line"` is a heavy line. The value `"half"` needs a font that knows Unicode 16, and the value `"third"` needs Unicode 13. |
-| `range_row` | true or false | `true` | `gauge` | The value `false` draws no range row below the bar of each meter, and the bar takes that row. The value `true` draws the smallest value of the range at the left of that row and the largest value at the right. The page [Gauge panel](panels/gauge.md#range-row) states the rule. |
-| `step` | `"exact"` or `"round"` | `"exact"` | `timeseries`, `strip` | The width of one step of the grid of time of the chart. The value `"exact"` divides the window by the columns of dots of the plot, so the plot shows the window. The value `"round"` takes a round time, such as 1 second, so the chart moves by the same count of columns on each refresh. The plot shows a little more than the window, and the program asks the data source for that time. The page [Time series panel](panels/timeseries.md#grid-of-time) states the rule. |
-| `marker` | text | the marker of the dashboard | `timeseries`, `strip` | The marker that this chart draws with. The texts are the six texts of the field `marker` of the top level. A chart that states a marker always draws with it, and the key `m` does not change it. A chart that stacks its series draws with braille in place of `"line"` and `"heavy line"`. The page [Time series panel](panels/timeseries.md#field-marker) states the rule. |
-| `stack_series` | true or false | `false` | `timeseries`, `strip` | The value `true` draws each series on top of the sum of the series before it. The first target lies at the bottom, and the upper edge of the last band is the sum of all the series. Each series shows as a band of its own colour, and the axis of values starts at 0. The page [Time series panel](panels/timeseries.md#stacked-chart) states the rules, and the guide [Stack the series of a chart](../how-to/stack-the-series-of-a-chart.md) shows an example. |
-| `legend` | `"box"`, `"border"`, or `"none"` | `"box"` | `timeseries` | The place of the legend of the chart. The value `"box"` draws a box in a corner of the plot. The value `"border"` writes the legend in the top border of the panel, at the right end, with the name and the newest value of each series. The value `"none"` draws no legend. The page [Time series panel](panels/timeseries.md#field-legend) states the rules. |
-| `legend_decimals` | whole number from 0 to 255 | none | `timeseries` | The number of decimal places of the values in the legend in the border. The value `0` writes each value as a whole number of at most three digits, as `9Ki/s` or `1Mi/s`. The field changes the legend alone, and a panel that states no value writes the legend values in the format of the axis of values. The field needs `legend = "border"`. The page [Time series panel](panels/timeseries.md#whole-numbers-in-the-legend) states the rules. |
-| `gradient` | true or false, or a table | `false` | `timeseries`, `stat`, `gauge`, `bargauge`, `table`, `top`, `strip` | The gradient that colours a chart of one series by the height of each cell, or a number by its value. The value `true` gives the default gradient. The section [Field `gradient`](#field-gradient) lists the keys of the table. |
-| `unit_color` | true or false | `false` | `stat`, `gauge`, `bargauge`, `table`, `top` | The value `true` gives the unit of each number the colour of the number. The value `false` draws the unit in the colour of plain text, and only the digits take the colour. A gauge ignores the value where its number stands on the filled part of the bar, because that number takes a dark or a light colour. The page [Numbers and units](numbers-and-units.md#colour-of-the-unit) states the rule. |
+
+#### Fields of a grid panel
+
+| field | type | default | the kinds that read it | what it states |
+|---|---|---|---|---|
 | `by` | text | required for `grid` | `grid` | The name of the label that makes the cells of a grid panel. The panel makes one cell for each value of that label. The name must not be empty. |
-| `group_by` | text | none | `timeseries` | The name of the label that splits the series of the chart into groups. The chart draws one group at a time, and the person chooses the group from a menu with the key `Enter`. The first group is `all`, which draws each series that carries no value of the label. The name must not be empty. The page [Time series panel](panels/timeseries.md#field-group_by) states the rules. |
+| `[[panel.part]]` | array of tables | required for `grid` | `grid` | One part of a cell of a grid panel. The parts stand in the cell in the order of the list. |
 | `order` | `"rows"` or `"columns"` | `"rows"` | `grid` | The order in which the cells fill the panel. The value `"rows"` fills a row before it starts the next row. The value `"columns"` fills a column from the top before it starts the next column, and it balances the columns when every cell fits. |
 | `columns` | whole number from 1 to 65535, or a table | none | `grid` | The limits of the count of columns of a grid panel. A number states an exact count. A table states `min`, `max`, or both, as in `columns = { min = 1, max = 4 }`. The panel takes the fewest columns that show every cell, inside the limits. The section [Limits of a grid](#limits-of-a-grid) lists the rules. |
 | `rows` | whole number from 1 to 65535, or a table | none | `grid` | The limits of the count of rows of a grid panel. The field takes the same forms as `columns`. The panel uses the rows of its area, and not more rows than the largest count. |
-| `collapsed` | true or false | `false` | `row` | The state that a row panel starts in. |
-| `[[panel.threshold]]` | array of tables | none | `stat`, `gauge`, `bargauge`, `table`, `top` | One bound, and the colour of a value that reaches it. The bound counts bits when the panel states `bits = true`. Such a panel states a threshold or a gradient, and not both. The program rejects the table on a panel of the kind `timeseries`, `strip`, or `row`. |
 | `border` | table of true or false keys | none | `grid` | The lines between the cells of a grid panel, a frame round the grid, and a box round each cell. The table holds the keys `columns`, `rows`, `join`, `outer`, and `cells`. A key that the table omits is false. The section [Border of a grid](#border-of-a-grid) lists the keys and the rules. |
-| `[[panel.part]]` | array of tables | required for `grid` | `grid` | One part of a cell of a grid panel. The parts stand in the cell in the order of the list. |
+
+#### Fields of a strip panel and a row panel
+
+| field | type | default | the kinds that read it | what it states |
+|---|---|---|---|---|
 | `[[panel.chart]]` | array of tables | required for `strip` | `strip` | One chart of a strip panel. The charts stand in the panel in the order of the list, from the top. The section [Table `[[panel.chart]]`](#table-panelchart) lists its fields. |
 | `empty_chart` | `"stays"` or `"leaves"` | `"stays"` | `strip` | What a chart with no series does. The value `"stays"` keeps the rows of the chart, and the chart writes `no data` in its plot. The value `"leaves"` gives the rows of the chart to the other charts. The page [Strip panel](panels/strip.md#chart-with-no-series) states the rule. |
-| `[[panel.target]]` | array of tables | none | every kind except `row` | One query of the panel. |
+| `collapsed` | true or false | `false` | `row` | The state that a row panel starts in. |
+
+#### Rules of the fields
 
 These rules apply to the fields of a panel:
 
 - A data source can attach a unit, decimal places, a scale, a short form, a
-  form in bits, a range, and thresholds to a column. The field of the panel replaces the value of the
-  column for each of these.
+  form in bits, a range, and thresholds to a column. The field of the panel
+  replaces the value of the column for each of these.
 - Only a count of bytes reads `scale`, `short`, and `bits`. A count of bytes is
   the unit `bytes` or the unit `bytes/s`. The page [Numbers and units](numbers-and-units.md)
   states the rule.
 - The program matches the field `unit` against the six names exactly. The
   name `Percent` is a fault, and so is an empty name.
 - A top panel applies `unit`, `decimals`, and the thresholds to one column
-  alone. That column is the column that `sort` names, or the first column of
-  numbers of a panel that states no `sort` field. A key of the sort moves the
-  order to another column, and the settings stay with that column. The panel
+  alone. That column is the column that `sort` names. A panel that states no
+  `sort` field takes its first column of numbers that is not an identifier. A key
+  of the sort moves the order to another column, and the settings do not move. The panel
   applies `scale`, `short`, and `bits` to every column.
 - A top panel applies its gradient to the column that `sort` names, and to
   each column that `ranges` names. A key of the sort moves no colour. Each
@@ -530,26 +599,11 @@ These rules apply to the fields of a panel:
   in bytes.
 - A data source can attach a width to a column. The field `widths` of the panel
   replaces that width for each column that it names.
-- A panel ignores a field that its kind does not read, with these exceptions.
-  The program rejects `sort`, `lift`, and a list `threshold_columns` that
-  holds a name on a panel that is not a top panel. It rejects
-  `left`, `widths`, `sortable`, and `ranges` on a panel that is not a table
-  panel or a top panel. It rejects `min`, `max`, and `ranges` on a table panel
-  or a top panel that states no gradient. It rejects
-  `value_labels`, `axis`, `time_labels`, `step`, `marker`, `stack_series`,
-  `max_percentile`, and `label_width` on a panel that is not a time series
-  panel or a strip panel. It rejects `legend` and `legend_decimals` on a panel that is not a time
-  series panel. It rejects `legend_decimals` on a time series panel whose `legend` is not
-  `"border"`. It rejects `value_labels` and `label_width` on a panel that
-  states an `axis` other than `"full"`.
-  It rejects `bar` on a panel that is not a bar gauge panel. It rejects
-  `gradient` on a row panel and on a grid panel. It rejects `unit_color = true` on a
-  time series panel, on a strip panel, on a row panel, and on a grid panel. It rejects `collapsed` on a
-  panel that is not a row panel. It rejects `by`, `order`, `columns`, `rows`,
-  `border`, and `[[panel.part]]` on a panel that is not a grid panel. It rejects
-  `[[panel.chart]]` and `empty_chart` on a panel that is not a strip panel. It
-  rejects a target on a row panel. It rejects a target that states `below = true`
-  on a panel that is not a time series panel or a strip panel.
+- The program rejects most fields on a panel of a kind that does not read them.
+  The section
+  [Fields that the kind does not read](#fields-that-the-kind-does-not-read) gives
+  each such field and its error. A field that the section does not name has no
+  effect on such a panel.
 - A time series panel whose target states `below = true` draws a diverging
   chart. Such a panel cannot state `min`, and it cannot state a gradient.
 - A time series panel that states `stack_series = true` draws a stacked chart.
@@ -587,9 +641,10 @@ These rules apply to the fields of a panel:
   before each other check of the fields of the panel. A row panel that states
   a `min` above its `max` therefore returns the error of the field `min`.
 - The program rejects `reduce` on a panel of the kind `timeseries`, `strip`,
-  `table`, `top`, or `row`. Such a panel reduces no column to one number. The step `last` counts, although it is the default step. This check
-  comes before each other check of the fields of the panel, except the check
-  of a row panel above.
+  `table`, `top`, or `row`. Such a panel reduces no column to one number. The
+  step `last` counts, although it is the default step. This check comes before
+  each other check of the fields of the panel, except the check of a row panel
+  above.
 
 A dashboard that states a threshold on a time series panel stops the program
 before it draws:
@@ -764,7 +819,7 @@ not read.
 | `scale` | `"iec"` or `"si"` | `"iec"` | `value` | The scale that writes a count of bytes. |
 | `short` | true or false | `false` | `value` | The short form of a count of bytes. |
 | `bits` | true or false | `false` | `value` | The form in bits of a count of bytes. |
-| `width` | whole number | by the kind | every kind | The fixed width of the part, in cells. The value must be 1 or more. A part must not state both `width` and `flex`. A label that states neither takes the width of its widest text. A value that states neither takes 4 cells for `percent`, 5 for `celsius`, and 6 for each other unit. A chart or a bar that states neither takes `flex = 1`. |
+| `width` | whole number | by the kind | every kind | The fixed width of the part, in cells. The value must be 1 or more. A part must not state both `width` and `flex`. A label that states neither takes the width of its widest text. A value that states neither takes 4 cells for `percent`, 5 for `celsius`, 9 for `duration`, and 6 for each other unit. A chart or a bar that states neither takes `flex = 1`. |
 | `flex` | whole number | by the kind | every kind | The share of the cells that remain, after the fixed parts and the gaps. The value must be 1 or more. A part with `flex = 2` takes twice the width of a part with `flex = 1`. A part with a flex takes its `min_width` or more. |
 | `min_width` | whole number | `4` | every kind | The smallest width of a part that has a flex, in cells. The value is 0 or more. A part whose share is under this number takes this number, and the other flex parts share the rest. The value `0` lets the part take no cell. The part then draws nothing and takes no gap. A bar with the value `0` also leaves the cell when its width is under 3 cells. A chart or a bar can state the key with no `flex`. A label or a value must state a `flex` with it. A part must not state both `width` and `min_width`. |
 | `[[panel.part.threshold]]` | array of tables | none | `chart`, `bar`, `value` | One bound, and the colour of a chart, a bar, or a value that reaches it. The table has the fields of `[[panel.threshold]]`. A part states a threshold or a gradient, and not both. |
@@ -897,6 +952,7 @@ The program rejects a field that it does not know in each of these places:
 - a `[[panel.threshold]]` table;
 - a table that states the limits `columns` or `rows` of a grid panel;
 - the table `border` of a grid panel;
+- the table `lift` of a top panel;
 - a `[[panel.part]]` table, and a `[[panel.part.threshold]]` table;
 - a `[[panel.chart]]` table;
 - a `[[panel.target]]` table;
@@ -923,6 +979,13 @@ The field `range_steps` gives these reasons in the same report. `NAME` and
 | A list holds a value that is not a text, such as `60`. | ``invalid type: integer `60`, expected a string`` |
 | A list holds a duration that the program cannot read, such as `"1.5h"`. | `The time value "TEXT" is not correct.` and the reason, as for each other duration |
 
+The table `lift` of a top panel gives these reasons in the same report:
+
+| fault | the reason |
+|---|---|
+| A panel states a limit of `lift` that is not a number, such as `high = "30"`. | ``invalid type: string "30", expected f64`` |
+| The table `lift` holds a key other than `high` and `low`. | ``unknown field `NAME`, expected `high` or `low` `` |
+
 ### Second step: `Dashboard::validate`
 
 The reason of a fault of this step starts with `The dashboard is not correct.`
@@ -935,6 +998,8 @@ for a value of the file. `FIELD` is `from` or `to`.
 The program writes a moment in the largest unit that divides it exactly. A file
 that holds `from = "now-300s"` therefore shows `now-5m` in the texts about the
 table `[time]`. Both texts name the same moment.
+
+#### Faults of the top level and of the table `[time]`
 
 | fault | the text of the error |
 |---|---|
@@ -953,38 +1018,33 @@ table `[time]`. Both texts name the same moment.
 | The time range of the table `[time]` is wider than 3650 days. | `` The `[time]` table holds a `from` field of FROM and a `to` field of TO. That range is wider than 3650 days. `` |
 | The time range of the table `[time]` is narrower than 1 second. | `` The `[time]` table holds a `from` field of FROM and a `to` field of TO. That range is narrower than 1000 milliseconds. `` |
 | The field `refresh` holds a duration of 0, in any unit. | `The field refresh holds "TEXT". The value must be more than 0. A dashboard with no field refresh does not refresh on a clock.` |
+
+#### Faults of the place of a panel
+
+| fault | the text of the error |
+|---|---|
 | A panel has a width or a height of 0. | `panel "NAME" has zero extent` |
 | A panel reaches past the right edge of the grid. | `panel "NAME" spans past the 24-column grid (x=X w=W)` |
+| A row panel does not span the whole width of the grid with one row. | `row "NAME" must span the whole grid with one row, as in grid = { x = 0, y = Y, w = 24, h = 1 }` |
+| A row panel holds a target. | `row "NAME" holds a target. A row panel shows no data` |
+| A panel crosses the line of a row panel. | `panel "NAME" crosses the line of the row "ROW" at y = Y` |
+| Two row panels stand on one line. | `panel "NAME" crosses the line of the row "ROW" at y = Y` |
+
+#### Fields that the kind does not read
+
+| fault | the text of the error |
+|---|---|
 | A row panel states the field `unit`, `decimals`, `scale`, `short`, `bits`, `min`, or `max`. | `panel "NAME" states the field FIELD. Only a panel of the kind timeseries, stat, gauge, bargauge, table, top, or strip reads that field` |
 | A panel of the kind `timeseries`, `strip`, `table`, `top`, or `row` states the field `reduce`, also as `reduce = "last"`. | `panel "NAME" states the field reduce. Only a panel of the kind stat, gauge, or bargauge reads that field` |
 | A panel that is not a table panel or a top panel states the field `ranges`. | `panel "NAME" states the field ranges. Only a panel of the kind table or top reads that field` |
-| A table panel or a top panel that states no gradient states the field `min`, `max`, or `ranges`. | `panel "NAME" states the field FIELD, and it states no gradient. A panel of the kind table or top reads that field for the range of the gradient alone` |
-| A panel states a `unit` that is not one of the six names. | `The panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius, duration.` |
-| A panel that is not a top panel or a strip panel states `scale`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field scale, and its unit is UNIT. Only a count of bytes has a scale` |
-| A panel that is not a top panel or a strip panel states `short`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field short, and its unit is UNIT. Only a count of bytes has a short form` |
-| A panel that is not a top panel or a strip panel states `bits`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field bits, and its unit is UNIT. Only a count of bytes has a form in bits` |
-| A panel states a `min` that is not smaller than its `max`. | `panel "NAME" has min MIN and max MAX; min must be smaller than max` |
-| A panel states a range for a column that has an empty name. | `panel "NAME" states a range for a column with an empty name` |
-| A panel states a range that holds a number that is not finite, such as `nan` or `inf`. | `panel "NAME" states the range [LOW, HIGH] for the column "COLUMN". Each number of a range must be finite` |
-| A panel states a range whose first number is not smaller than its second number. | `panel "NAME" states the range [LOW, HIGH] for the column "COLUMN". The first number must be smaller than the second number` |
 | A panel that is not a top panel states a `sort` column. | `panel "NAME" states the sort column "COLUMN". Only a panel of the kind top reads that field` |
-| A top panel states a `sort` column that has an empty name. | `panel "NAME" states a sort column with an empty name` |
 | A panel that is not a top panel states the field `lift`. | `panel "NAME" states the field lift. Only a panel of the kind top reads that field` |
-| A panel states a limit of `lift` that is negative or that is not finite, such as `high = -1`. | `panel "NAME" states the lift limit high = -1. A limit of the lift must be a finite number of 0 or more` |
-| A panel states a limit of `lift` that is not a number, such as `high = "30"`. | ``invalid type: string "30", expected f64`` |
-| The table `lift` holds a key other than `high` and `low`. | ``unknown field `NAME`, expected `high` or `low` `` |
 | A panel that is not a top panel states a name in the field `threshold_columns`. | `panel "NAME" states the field threshold_columns. Only a panel of the kind top reads that field` |
-| A top panel states a name of `threshold_columns` that is empty. | `panel "NAME" states a threshold column with an empty name` |
 | A panel that is not a table panel or a top panel states the field `left`. | `panel "NAME" states the field left. Only a panel of the kind table or top reads that field` |
-| A panel states a `left` column that has an empty name. | `panel "NAME" states a left column with an empty name` |
 | A panel that is not a table panel or a top panel states the field `widths`. | `panel "NAME" states the field widths. Only a panel of the kind table or top reads that field` |
-| A panel states a width for a column that has an empty name. | `panel "NAME" states a width for a column with an empty name` |
-| A panel states the width 0 for a column. | `panel "NAME" states the width 0 for the column "COLUMN". A width must be 1 or more` |
 | A panel that is not a table panel or a top panel states the field `sortable`, also as an empty list. | `panel "NAME" states the field sortable. Only a panel of the kind table or top reads that field` |
-| A panel states a `sortable` column that has an empty name. | `panel "NAME" states a sortable column with an empty name` |
 | A panel that is not a time series panel or a strip panel states the field `value_labels`. | `panel "NAME" states the field value_labels. Only a panel of the kind timeseries or strip reads that field` |
 | A panel that is not a time series panel or a strip panel states the field `axis`. | `panel "NAME" states the field axis. Only a panel of the kind timeseries or strip reads that field` |
-| A panel states `value_labels` and an `axis` that is not `"full"`. | `panel "NAME" states the field value_labels, and its axis is inside the chart. Such a chart has no label column` |
 | A panel that is not a time series panel or a strip panel states the field `time_labels`. | `panel "NAME" states the field time_labels. Only a panel of the kind timeseries or strip reads that field` |
 | A panel that is not a bar gauge panel states the field `bar`. | `panel "NAME" states the field bar. Only a panel of the kind bargauge reads that field` |
 | A panel that is not a gauge panel states the field `range_row`. | `panel "NAME" states the field range_row. Only a panel of the kind gauge reads that field` |
@@ -993,22 +1053,80 @@ table `[time]`. Both texts name the same moment.
 | A panel that is not a time series panel or a strip panel states the field `stack_series`. | `panel "NAME" states the field stack_series. Only a panel of the kind timeseries or strip reads that field` |
 | A panel that is not a time series panel states the field `legend`. A strip panel is such a panel. | `panel "NAME" states the field legend. Only a panel of the kind timeseries reads that field` |
 | A panel that is not a time series panel states the field `legend_decimals`. A strip panel is such a panel. | `panel "NAME" states the field legend_decimals. Only a panel of the kind timeseries reads that field` |
-| A time series panel states `legend_decimals`, and its `legend` is not `"border"`. | `panel "NAME" states the field legend_decimals, and its legend is not in the border. The field changes the values of a legend in the border only` |
 | A panel that is not a time series panel states the field `group_by`. A strip panel and a grid panel are such panels. | `panel "NAME" states the field group_by. Only a panel of the kind timeseries reads that field` |
-| A panel states `group_by` with an empty name. | `panel "NAME" states the field group_by with an empty name. The field names the label that makes the groups` |
 | A row panel states a gradient. | `row "NAME" states the field gradient. A row panel shows no data` |
-| A gradient holds fewer than 2 colours. | `panel "NAME" states a gradient with fewer than 2 colours. A gradient needs 2 colours or more` |
-| A colour of a gradient is not a known name, and it does not have the form `#rrggbb`. | `panel "NAME" states the gradient colour "TEXT". The known colours are black, red, green, yellow, blue, magenta, cyan, gray, darkgray, lightred, lightgreen, lightyellow, lightblue, lightmagenta, lightcyan, white, and a text of the form #rrggbb` |
-| A gradient states levels, and their count is not the count of the colours minus 1. | `panel "NAME" states a gradient of N colours, and the count of its levels is M. The count must be K, or the list must be empty` |
-| A level of a gradient is not a finite number. | `panel "NAME" states a gradient level that is not a finite number` |
-| A level of a gradient is not larger than the level before it. | `panel "NAME" states the gradient levels A and B in that order. Each level must be larger than the level before it` |
-| A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a gradient and a threshold. | `panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
 | A time series panel, a strip panel, or a row panel states a `[[panel.threshold]]` table. A time series panel or a strip panel that also states a gradient is such a panel. | `panel "NAME" states the field threshold. Only a panel of the kind stat, gauge, bargauge, table, or top reads that field` |
 | A time series panel, a strip panel, or a row panel states `unit_color = true`. | `panel "NAME" states the field unit_color. A panel of the kind KIND colours no number of its own`, where KIND is `timeseries`, `strip`, or `row` |
 | A grid panel states `unit_color = true` on the panel itself. | `panel "NAME" is a grid and states the field unit_color. A part of a grid of the kind value states it` |
 | A panel that is not a grid panel states the field `order`, `by`, `columns`, `rows`, `border`, or `part`. | `panel "NAME" states the field FIELD. Only a panel of the kind grid reads that field` |
 | A grid panel states the field `unit`, `decimals`, `scale`, `short`, `bits`, `min`, `max`, `reduce`, or `threshold`. | `panel "NAME" is a grid and states the field FIELD. A grid reads that field in a part, and not on the panel` |
 | A grid panel states the field `gradient` on the panel itself. | `panel "NAME" is a grid and states the field gradient. A part of a grid states the gradient` |
+| A panel that is not a strip panel states `[[panel.chart]]`. | `panel "NAME" states the field chart. Only a panel of the kind strip reads that field` |
+| A panel that is not a strip panel states `empty_chart`. | `panel "NAME" states the field empty_chart. Only a panel of the kind strip reads that field` |
+| A target of a panel that is not a time series panel or a strip panel states `below = true`. | `panel "NAME" states the field below for a target. Only a panel of the kind timeseries or strip draws a series below a zero line` |
+| A panel that is not a time series panel or a strip panel states the field `label_width`. | `panel "NAME" states the field label_width. Only a panel of the kind timeseries or strip reads that field` |
+| A panel that is not a time series panel or a strip panel states the field `max_percentile`. | `panel "NAME" states the field max_percentile. Only a panel of the kind timeseries or strip reads that field` |
+| A panel that is not a row panel states the field `collapsed`. | `panel "NAME" states the field collapsed. Only a panel of the kind row reads that field` |
+
+#### Faults of the numbers of a panel
+
+| fault | the text of the error |
+|---|---|
+| A panel states a `unit` that is not one of the six names. | `The panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius, duration.` |
+| A panel that is not a top panel or a strip panel states `scale`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field scale, and its unit is UNIT. Only a count of bytes has a scale` |
+| A panel that is not a top panel or a strip panel states `short`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field short, and its unit is UNIT. Only a count of bytes has a short form` |
+| A panel that is not a top panel or a strip panel states `bits`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field bits, and its unit is UNIT. Only a count of bytes has a form in bits` |
+| A panel states a `min` that is not smaller than its `max`. | `panel "NAME" has min MIN and max MAX; min must be smaller than max` |
+
+#### Faults of a gradient
+
+| fault | the text of the error |
+|---|---|
+| A gradient holds fewer than 2 colours. | `panel "NAME" states a gradient with fewer than 2 colours. A gradient needs 2 colours or more` |
+| A colour of a gradient is not a known name, and it does not have the form `#rrggbb`. | `panel "NAME" states the gradient colour "TEXT". The known colours are black, red, green, yellow, blue, magenta, cyan, gray, darkgray, lightred, lightgreen, lightyellow, lightblue, lightmagenta, lightcyan, white, and a text of the form #rrggbb` |
+| A gradient states levels, and their count is not the count of the colours minus 1. | `panel "NAME" states a gradient of N colours, and the count of its levels is M. The count must be K, or the list must be empty` |
+| A level of a gradient is not a finite number. | `panel "NAME" states a gradient level that is not a finite number` |
+| A level of a gradient is not larger than the level before it. | `panel "NAME" states the gradient levels A and B in that order. Each level must be larger than the level before it` |
+| A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` states a gradient and a threshold. | `panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
+
+#### Faults of a chart
+
+| fault | the text of the error |
+|---|---|
+| A panel states `value_labels` and an `axis` that is not `"full"`. | `panel "NAME" states the field value_labels, and its axis is inside the chart. Such a chart has no label column` |
+| A time series panel states `legend_decimals`, and its `legend` is not `"border"`. | `panel "NAME" states the field legend_decimals, and its legend is not in the border. The field changes the values of a legend in the border only` |
+| A panel states `group_by` with an empty name. | `panel "NAME" states the field group_by with an empty name. The field names the label that makes the groups` |
+| A panel states the field `min`, and one of its targets states `below = true`. | `panel "NAME" states the field min, and a target of it draws below the zero line. Each side of that chart starts at the zero line` |
+| A panel states a gradient, and one of its targets states `below = true`. | `panel "NAME" states a gradient, and a target of it draws below the zero line. That chart keeps the colour of each series` |
+| A panel states `stack_series = true`, and one of its targets states `below = true`. | `panel "NAME" states the field stack_series, and a target of it draws below the zero line. A stack starts at the bottom of the axis` |
+| A panel states `stack_series = true` and a gradient. | `panel "NAME" states the field stack_series and a gradient. Each band of a stack keeps the colour of its series` |
+| A time series panel states `stack_series = true` and the marker `"line"` or `"heavy line"`. | `panel "NAME" states the field stack_series and the marker "line". A stacked chart draws with no line marker` |
+| A strip panel states the marker `"line"` or `"heavy line"`, and each of its charts stacks its series. | `panel "NAME" states the marker "line", and each of its charts stacks its series. A stacked chart draws with no line marker` |
+| A panel states a `label_width` of 0, or a `label_width` above 32. | `panel "NAME" states label_width = VALUE. The value must be a whole number from 1 to 32` |
+| A panel states `label_width` and an `axis` that is not `"full"`. | `panel "NAME" states the field label_width, and its axis is inside the chart. Such a chart has no label column` |
+| A panel states a `max_percentile` that is not more than 0, or that is more than 100. | `panel "NAME" states max_percentile = VALUE. The value must be more than 0 and not more than 100` |
+| A time series panel states the fields `max` and `max_percentile`. | `panel "NAME" states the fields max and max_percentile. Only one of the two can set the top of the axis of values` |
+
+#### Faults of a table panel and a top panel
+
+| fault | the text of the error |
+|---|---|
+| A table panel or a top panel that states no gradient states the field `min`, `max`, or `ranges`. | `panel "NAME" states the field FIELD, and it states no gradient. A panel of the kind table or top reads that field for the range of the gradient alone` |
+| A panel states a range for a column that has an empty name. | `panel "NAME" states a range for a column with an empty name` |
+| A panel states a range that holds a number that is not finite, such as `nan` or `inf`. | `panel "NAME" states the range [LOW, HIGH] for the column "COLUMN". Each number of a range must be finite` |
+| A panel states a range whose first number is not smaller than its second number. | `panel "NAME" states the range [LOW, HIGH] for the column "COLUMN". The first number must be smaller than the second number` |
+| A top panel states a `sort` column that has an empty name. | `panel "NAME" states a sort column with an empty name` |
+| A panel states a limit of `lift` that is negative or that is not finite, such as `high = -1`. | `panel "NAME" states the lift limit high = -1. A limit of the lift must be a finite number of 0 or more` |
+| A top panel states a name of `threshold_columns` that is empty. | `panel "NAME" states a threshold column with an empty name` |
+| A panel states a `left` column that has an empty name. | `panel "NAME" states a left column with an empty name` |
+| A panel states a width for a column that has an empty name. | `panel "NAME" states a width for a column with an empty name` |
+| A panel states the width 0 for a column. | `panel "NAME" states the width 0 for the column "COLUMN". A width must be 1 or more` |
+| A panel states a `sortable` column that has an empty name. | `panel "NAME" states a sortable column with an empty name` |
+
+#### Faults of a grid panel
+
+| fault | the text of the error |
+|---|---|
 | A grid panel states no `by`. | `panel "NAME" is a grid and states no field by. A grid needs the name of the label that makes its cells` |
 | A grid panel states a `by` with an empty name. | `panel "NAME" states a field by with an empty name` |
 | A grid panel states `columns = 0` or `rows = 0`. | `panel "NAME" states columns = 0. A grid needs 1 column or more`, and the same sentence with `rows` and `row` |
@@ -1018,8 +1136,33 @@ table `[time]`. Both texts name the same moment.
 | A grid panel states `join` in the field `border`, and it states neither `columns` nor `rows`. | `panel "NAME" states the key join in the field border, and it states no line. The key join needs the key columns or the key rows` |
 | A grid panel states `join` and `outer` in the field `border`. | `panel "NAME" states the keys join and outer in the field border. The lines join the frame, and they do not reach the border of the panel` |
 | A grid panel holds no part. | `panel "NAME" is a grid and holds no part. A grid needs at least one part, as in [[panel.part]]` |
-| A panel that is not a strip panel states `[[panel.chart]]`. | `panel "NAME" states the field chart. Only a panel of the kind strip reads that field` |
-| A panel that is not a strip panel states `empty_chart`. | `panel "NAME" states the field empty_chart. Only a panel of the kind strip reads that field` |
+
+#### Faults of a part
+
+| fault | the text of the error |
+|---|---|
+| A part states a key that its kind does not read. | `part N of panel "NAME" is a KIND and states the field FIELD. A KIND does not read that field` |
+| A part states both `width` and `flex`. | `part N of panel "NAME" states both width and flex. A part states one of the two` |
+| A part states both `width` and `min_width`. | `part N of panel "NAME" states both width and min_width. A part with a fixed width does not shrink` |
+| A label part or a value part states `min_width` and no `flex`. A chart part and a bar part can state `min_width` with no `flex`. | `part N of panel "NAME" is a KIND and states min_width and no flex. A KIND that states no flex takes a fixed width, so it does not shrink` |
+| A part states the width 0. | `part N of panel "NAME" states the width 0. A width must be 1 or more` |
+| A part states the flex 0. | `part N of panel "NAME" states the flex 0. A flex must be 1 or more` |
+| A label part states no `text`. | `part N of panel "NAME" is a label and states no text. A label needs the field text` |
+| A label part states an empty `text`. | `part N of panel "NAME" states a text that is empty` |
+| A chart part, a bar part, or a value part states no `target`. | `part N of panel "NAME" is a KIND and states no target. A KIND needs the name of a target of the panel` |
+| A chart part, a bar part, or a value part states a `target` that no target of the panel names. | `part N of panel "NAME" names the target "TARGET", and no target of the panel has that name.` and a sentence that lists the names |
+| A chart part, a bar part, or a value part states a `min` that is not smaller than its `max`. | `part N of panel "NAME" has min MIN and max MAX; min must be smaller than max` |
+| A chart part, a bar part, or a value part states a gradient and a threshold. | `part N of panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
+| A chart part, a bar part, or a value part states a gradient that the check of a panel rejects. | `part N of panel "NAME" states` and the fault, as the group [Faults of a gradient](#faults-of-a-gradient) states it |
+| A label part, a chart part, or a bar part states `unit_color = true`. | `part N of panel "NAME" is a KIND and states the field unit_color. A KIND does not read that field`, as the row for a part that states a key that its kind does not read |
+| A value part states a `unit` that is not one of the six names. | `part N of panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius, duration.` |
+| A value part states `scale`, `short`, or `bits`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `part N of panel "NAME" states the field FIELD, and its unit is UNIT. Only a count of bytes has a NOUN` |
+| A value part states the unit `percent`, `seconds`, `celsius`, or `duration`, and its target states an `input`. | `part N of panel "NAME" states the unit UNIT, and its target "TARGET" states the input unit "TEXT". An input unit gives a count of bytes` |
+
+#### Faults of a strip panel
+
+| fault | the text of the error |
+|---|---|
 | A strip panel holds no chart. | `panel "NAME" is a strip and holds no chart. A strip needs at least one chart, as in [[panel.chart]]` |
 | A target of a strip panel states no name. | `panel "NAME" is a strip, and its target N states no name. A chart of a strip finds each target by its name` |
 | No chart names a target of a strip panel. | `panel "NAME" holds the target "TARGET", and no chart names it. Each target of a strip belongs to a chart` |
@@ -1038,24 +1181,23 @@ table `[time]`. Both texts name the same moment.
 | A chart has a stack, and one of its targets states `below = true`. | `chart N of panel "NAME" stacks its series, and a target of it draws below the zero line. A stack starts at the bottom of the axis` |
 | A chart has a stack and a gradient. | `chart N of panel "NAME" stacks its series and has a gradient. Each band of a stack keeps the colour of its series` |
 | A chart has the unit `percent`, `seconds`, `celsius`, or `duration`, and one of its targets states an input unit. | `chart N of panel "NAME" has the unit UNIT, and its target "TARGET" states the input unit "INPUT". An input unit gives a count of bytes` |
-| A target of a panel that is not a time series panel or a strip panel states `below = true`. | `panel "NAME" states the field below for a target. Only a panel of the kind timeseries or strip draws a series below a zero line` |
-| A panel states the field `min`, and one of its targets states `below = true`. | `panel "NAME" states the field min, and a target of it draws below the zero line. Each side of that chart starts at the zero line` |
-| A panel states a gradient, and one of its targets states `below = true`. | `panel "NAME" states a gradient, and a target of it draws below the zero line. That chart keeps the colour of each series` |
-| A panel states `stack_series = true`, and one of its targets states `below = true`. | `panel "NAME" states the field stack_series, and a target of it draws below the zero line. A stack starts at the bottom of the axis` |
-| A panel states `stack_series = true` and a gradient. | `panel "NAME" states the field stack_series and a gradient. Each band of a stack keeps the colour of its series` |
-| A time series panel states `stack_series = true` and the marker `"line"` or `"heavy line"`. | `panel "NAME" states the field stack_series and the marker "line". A stacked chart draws with no line marker` |
-| A strip panel states the marker `"line"` or `"heavy line"`, and each of its charts stacks its series. | `panel "NAME" states the marker "line", and each of its charts stacks its series. A stacked chart draws with no line marker` |
-| A panel that is not a time series panel or a strip panel states the field `label_width`. | `panel "NAME" states the field label_width. Only a panel of the kind timeseries or strip reads that field` |
-| A panel states a `label_width` of 0, or a `label_width` above 32. | `panel "NAME" states label_width = VALUE. The value must be a whole number from 1 to 32` |
-| A panel states `label_width` and an `axis` that is not `"full"`. | `panel "NAME" states the field label_width, and its axis is inside the chart. Such a chart has no label column` |
-| A panel that is not a time series panel or a strip panel states the field `max_percentile`. | `panel "NAME" states the field max_percentile. Only a panel of the kind timeseries or strip reads that field` |
-| A panel states a `max_percentile` that is not more than 0, or that is more than 100. | `panel "NAME" states max_percentile = VALUE. The value must be more than 0 and not more than 100` |
-| A time series panel states the fields `max` and `max_percentile`. | `panel "NAME" states the fields max and max_percentile. Only one of the two can set the top of the axis of values` |
-| A row panel does not span the whole width of the grid with one row. | `row "NAME" must span the whole grid with one row, as in grid = { x = 0, y = Y, w = 24, h = 1 }` |
-| A row panel holds a target. | `row "NAME" holds a target. A row panel shows no data` |
-| A panel that is not a row panel states the field `collapsed`. | `panel "NAME" states the field collapsed. Only a panel of the kind row reads that field` |
-| A panel crosses the line of a row panel. | `panel "NAME" crosses the line of the row "ROW" at y = Y` |
-| Two row panels stand on one line. | `panel "NAME" crosses the line of the row "ROW" at y = Y` |
+
+#### Faults of a target
+
+| fault | the text of the error |
+|---|---|
+| A target states the `name` with an empty text. | `panel "NAME" states a target with an empty name` |
+| Two targets of one panel state the same `name`. | `panel "NAME" states the target name "TEXT" two times. Each target of a panel needs its own name` |
+| A target states the field `legend` as an empty list. | `panel "NAME" states the field legend of a target as an empty list. The list needs one name or more` |
+| A target states an empty name, or a name of spaces alone, in the field `legend`. | `panel "NAME" states an empty name in the field legend of a target` |
+| A name of the list of the field `legend` takes as many cells as the name before it, or more. | `panel "NAME" states the legend names "LONGER" and "SHORTER" in this order. Each name of the list must take fewer cells than the name before it` |
+| A target states an `input` that is not one of the known texts. | `panel "NAME" states the input unit "TEXT". The known input units are B, kB, KB, MB, GB, TB, KiB, MiB, GiB, TiB, bit, kbit, Kbit, Mbit, Gbit, Tbit, Kibit, Mibit, Gibit, Tibit, each with or without /s` |
+| A target states an `input`, and its panel states the unit `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the unit UNIT, and a target of it states the input unit "TEXT". An input unit gives a count of bytes` |
+
+#### Faults of a variable and of a name
+
+| fault | the text of the error |
+|---|---|
 | A panel names a data source that the dashboard does not declare. The program makes this check only when the dashboard declares one data source or more. | `panel "NAME" refers to undeclared source "SOURCE"` |
 | A variable has a name that no query can refer to. | `variable "NAME" has a name that no query can refer to.` and the rule of a name |
 | Two variables carry one name. | `the dashboard declares two variables that carry the name "NAME"` |
@@ -1065,30 +1207,6 @@ table `[time]`. Both texts name the same moment.
 | A variable names a data source that the dashboard does not declare. The program makes this check only when the dashboard declares one data source or more. | `variable "NAME" refers to undeclared source "SOURCE"` |
 | The query of a variable refers to a variable. | `variable "NAME" refers to the variable "OTHER". The query of a variable refers to no variable` |
 | A panel refers to a variable that the dashboard does not declare. | `panel "NAME" refers to undeclared variable "VARIABLE"` |
-| A target states the `name` with an empty text. | `panel "NAME" states a target with an empty name` |
-| Two targets of one panel state the same `name`. | `panel "NAME" states the target name "TEXT" two times. Each target of a panel needs its own name` |
-| A target states the field `legend` as an empty list. | `panel "NAME" states the field legend of a target as an empty list. The list needs one name or more` |
-| A target states an empty name, or a name of spaces alone, in the field `legend`. | `panel "NAME" states an empty name in the field legend of a target` |
-| A name of the list of the field `legend` takes as many cells as the name before it, or more. | `panel "NAME" states the legend names "LONGER" and "SHORTER" in this order. Each name of the list must take fewer cells than the name before it` |
-| A target states an `input` that is not one of the known texts. | `panel "NAME" states the input unit "TEXT". The known input units are B, kB, KB, MB, GB, TB, KiB, MiB, GiB, TiB, bit, kbit, Kbit, Mbit, Gbit, Tbit, Kibit, Mibit, Gibit, Tibit, each with or without /s` |
-| A target states an `input`, and its panel states the unit `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the unit UNIT, and a target of it states the input unit "TEXT". An input unit gives a count of bytes` |
-| A part states a key that its kind does not read. | `part N of panel "NAME" is a KIND and states the field FIELD. A KIND does not read that field` |
-| A part states both `width` and `flex`. | `part N of panel "NAME" states both width and flex. A part states one of the two` |
-| A part states both `width` and `min_width`. | `part N of panel "NAME" states both width and min_width. A part with a fixed width does not shrink` |
-| A label part or a value part states `min_width` and no `flex`. A chart part and a bar part can state `min_width` with no `flex`. | `part N of panel "NAME" is a KIND and states min_width and no flex. A KIND that states no flex takes a fixed width, so it does not shrink` |
-| A part states the width 0. | `part N of panel "NAME" states the width 0. A width must be 1 or more` |
-| A part states the flex 0. | `part N of panel "NAME" states the flex 0. A flex must be 1 or more` |
-| A label part states no `text`. | `part N of panel "NAME" is a label and states no text. A label needs the field text` |
-| A label part states an empty `text`. | `part N of panel "NAME" states a text that is empty` |
-| A chart part, a bar part, or a value part states no `target`. | `part N of panel "NAME" is a KIND and states no target. A KIND needs the name of a target of the panel` |
-| A chart part, a bar part, or a value part states a `target` that no target of the panel names. | `part N of panel "NAME" names the target "TARGET", and no target of the panel has that name.` and a sentence that lists the names |
-| A chart part, a bar part, or a value part states a `min` that is not smaller than its `max`. | `part N of panel "NAME" has min MIN and max MAX; min must be smaller than max` |
-| A chart part, a bar part, or a value part states a gradient and a threshold. | `part N of panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
-| A chart part, a bar part, or a value part states a gradient that the check of a panel rejects. | `part N of panel "NAME" states` and the fault, as the five rows for a gradient above state it |
-| A label part, a chart part, or a bar part states `unit_color = true`. | `part N of panel "NAME" is a KIND and states the field unit_color. A KIND does not read that field`, as the row for a part that states a key that its kind does not read |
-| A value part states a `unit` that is not one of the six names. | `part N of panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius, duration.` |
-| A value part states `scale`, `short`, or `bits`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `part N of panel "NAME" states the field FIELD, and its unit is UNIT. Only a count of bytes has a NOUN` |
-| A value part states the unit `percent`, `seconds`, `celsius`, or `duration`, and its target states an `input`. | `part N of panel "NAME" states the unit UNIT, and its target "TARGET" states the input unit "TEXT". An input unit gives a count of bytes` |
 
 The program checks every variable before it checks a panel. A dashboard can
 therefore declare a variable after the panel that refers to it.
@@ -1107,12 +1225,15 @@ of this step. The program rejects each of these faults:
 The reason of a fault of this step starts with `The dashboard is not correct.`
 Two faults of the data source `prometheus` are the exception. They are a
 duration of the wrong form, and a duration that does not fit. The reason of
-each starts with `The time value`. The options `history`, `collect`, and
-`processes` of the data source `sysinfo` have no such exception. Each error
-names the option, the value, and the values that the option accepts.
+each starts with `The time value`. The options of the data source `sysinfo` have
+no such exception. Each error names the option, the value, and the values that the
+option accepts.
 
-The page [The data sources](data-sources/README.md) lists the options of each
-kind, and the text of each error.
+The page of each kind gives the text of each error:
+
+- [Sysinfo data source](data-sources/sysinfo.md#errors-of-the-options)
+- [Prometheus data source](data-sources/prometheus.md#errors-of-the-options)
+- [Testdata data source](data-sources/testdata.md#options)
 
 ## Pages that give the reason
 

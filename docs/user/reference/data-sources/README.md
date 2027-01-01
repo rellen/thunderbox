@@ -56,10 +56,10 @@ list.
 
 | fact | `sysinfo` | `prometheus` | `testdata` |
 |---|---|---|---|
-| the options | `history` | `name`, `min_step`, `timeout` | `seed`, `series`, `efficiency_cores` |
+| the options | `history`, `collect`, `processes`, `store` | `name`, `min_step`, `timeout` | `seed`, `series`, `efficiency_cores` |
 | the longest wait for one query | 60 seconds | 5 seconds more than the `timeout` | 60 seconds |
 | the choices of a variable | the name of each query | each value of one label | none |
-| the label of a series | `core` and `core_type`, on the signals `cpu.cores` and `temperature.cores` alone | each label of the server, except `__name__` | `series`, and `core` with `core_type` on the queries `cpu.cores` and `temperature.cores` |
+| the label of a series | `core` and `core_type` on the queries `cpu.cores` and `temperature.cores`, and `interface` on the queries `network.rx.interfaces` and `network.tx.interfaces` | each label of the server, except `__name__` | `core` and `core_type` on the queries `cpu.cores` and `temperature.cores`, `interface` on the queries `network.rx.interfaces` and `network.tx.interfaces`, and `series` on each other query, except the queries of the memory, `network.rx`, `network.tx`, and `processes`, which carry no label |
 | the data source attaches a unit to each column of numbers | yes | no | yes |
 
 ### The point limit

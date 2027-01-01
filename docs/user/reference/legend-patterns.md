@@ -2,8 +2,8 @@
 
 A pattern builds the name of each series. A data source answers a query with
 frames. A frame is a table of columns, and a series is a column of numbers. A
-person writes the pattern in the `legend` field of a target. The dashboard applies the pattern after the data
-source answers, so a data source never reads a pattern.
+person writes the pattern in the `legend` field of a target. The dashboard applies
+the pattern after the data source answers, so a data source never reads a pattern.
 
 The guide [Name each series](../how-to/name-each-series.md) writes a pattern for
 each data source.
@@ -128,7 +128,7 @@ pages [Time series panel](panels/timeseries.md#field-legend) and
 |---|---|---|
 | `sysinfo` | The name of the query. The query `cpu.cores` names each column after the position of its core: `0`, `1`, and so on. The query `processes` names its columns `pid`, `name`, `user`, `cpu`, `lazy`, `cputime`, and `MemB`. | `core` and `core_type` on the queries `cpu.cores` and `temperature.cores`. `interface` on the queries `network.rx.interfaces` and `network.tx.interfaces`. |
 | `prometheus` | The name of the metric. A series with no name of a metric takes the text of the query. | Every label of the series, except `__name__`. |
-| `testdata` | The text of the query, for every series of one answer. The query `processes` names its columns `pid`, `name`, `user`, `cpu`, `lazy`, `cputime`, and `MemB`. | `series`, which holds `0`, `1`, and so on. The query `processes` attaches no label. |
+| `testdata` | The text of the query, for every series of one answer. The queries `network.rx.interfaces` and `network.tx.interfaces` name each column after its interface. The query `processes` names its columns `pid`, `name`, `user`, `cpu`, `lazy`, `cputime`, and `MemB`. | `series`, which holds `0`, `1`, and so on. The queries `cpu.cores` and `temperature.cores` carry `core` and `core_type` in place of `series`, and the queries `network.rx.interfaces` and `network.tx.interfaces` carry `interface`. The queries of the memory and of the swap area, the queries `network.rx` and `network.tx`, and the query `processes` attach no label. |
 
 These patterns give each series a name of its own:
 

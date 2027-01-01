@@ -53,8 +53,8 @@ gives each row panel one line. It then divides the other rows of the grid onto
 the lines that remain.
 
 A dashboard that holds no row panel keeps every place that it held before row
-panels existed. The default dashboard of the program holds no row panel, because
-it must fit a small terminal.
+panels existed. The built-in dashboard of floc holds no row panel, because it
+must fit a small terminal.
 
 ## A collapse gives the space to the other panels
 

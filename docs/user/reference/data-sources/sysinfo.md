@@ -53,11 +53,8 @@ kind = "sysinfo"
 store = false
 ```
 
-The example below takes each sample only when a panel asks, as the data source
-did before
-[ADR 0171](../../../contributor/adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md).
-It is a part of a dashboard file, and it does not load alone. The file also
-needs a `title`.
+The example below takes each sample only when a panel asks. It is a part of a
+dashboard file, and it does not load alone. The file also needs a `title`.
 
 ```toml
 [source.machine]
@@ -116,30 +113,30 @@ ignores the spaces around the name.
 | query | what it reports | unit | range | label |
 |---|---|---|---|---|
 | `cpu` | The share of the processor in use, across every core. | `percent` | 0 to 100 | none |
-| `cpu.cores` | The share of each core in use. The data source returns one series for each core that the machine reports. | `percent` | 0 to 100 | `core` and `core_type` |
-| `cpu.user` | The share of the processor in user code, in percent of the whole machine. The section "The user share and the system share" below states the rule. | `percent` | 0 to 100 | none |
-| `cpu.system` | The share of the processor in system code, in percent of the whole machine. | `percent` | 0 to 100 | none |
-| `load.1m` | The load average of the machine for 1 minute. Linux and macOS. The section "The load average" below states the rule. | none | 0 and more | none |
-| `load.5m` | The load average of the machine for 5 minutes. Linux and macOS. | none | 0 and more | none |
-| `load.15m` | The load average of the machine for 15 minutes. Linux and macOS. | none | 0 and more | none |
-| `temperature.cores` | The temperature of each core. The section "The temperature of a core" below states the rule. The data source returns one series for each core that `cpu.cores` returns. | `celsius` | 0 to 100 | `core` and `core_type` |
+| `cpu.cores` | The share of each core in use. The data source returns one series for each core that the machine reports. The section [Answer of a signal](#answer-of-a-signal) states the order and the names, and the section [The type of a core](#the-type-of-a-core) states the label `core_type`. | `percent` | 0 to 100 | `core` and `core_type` |
+| `cpu.user` | The share of the processor in user code, in percent of the whole machine. The section [The user share and the system share](#the-user-share-and-the-system-share) states the rule. | `percent` | 0 to 100 | none |
+| `cpu.system` | The share of the processor in system code, in percent of the whole machine. The [same section](#the-user-share-and-the-system-share) states the rule. | `percent` | 0 to 100 | none |
+| `load.1m` | The load average of the machine for 1 minute. Linux and macOS. The section [The load average](#the-load-average) states the rule. | none | 0 and more | none |
+| `load.5m` | The load average of the machine for 5 minutes. Linux and macOS. The [same section](#the-load-average) states the rule. | none | 0 and more | none |
+| `load.15m` | The load average of the machine for 15 minutes. Linux and macOS. The [same section](#the-load-average) states the rule. | none | 0 and more | none |
+| `temperature.cores` | The temperature of each core. The section [The temperature of a core](#the-temperature-of-a-core) states the rule. The data source returns one series for each core that `cpu.cores` returns. | `celsius` | 0 to 100 | `core` and `core_type` |
 | `memory` | The share of the memory in use. | `percent` | 0 to 100 | none |
-| `memory.bytes` | The memory in use. The section "The layers of the memory" below states the rule. | `bytes` | 0 to the total memory | none |
-| `memory.cache` | The memory that holds data of files and that the system can take back. | `bytes` | 0 to the total memory | none |
-| `memory.free` | The memory that holds nothing. | `bytes` | 0 to the total memory | none |
+| `memory.bytes` | The memory in use. The section [The layers of the memory](#the-layers-of-the-memory) states the rule. | `bytes` | 0 to the total memory | none |
+| `memory.cache` | The memory that holds data of files and that the system can take back. The [same section](#the-layers-of-the-memory) states the rule. | `bytes` | 0 to the total memory | none |
+| `memory.free` | The memory that holds nothing. The [same section](#the-layers-of-the-memory) states the rule. | `bytes` | 0 to the total memory | none |
 | `swap` | The share of the swap area in use. | `percent` | 0 to 100 | none |
-| `swap.bytes` | The swap area in use. | `bytes` | 0 to the swap total | none |
-| `memory.apps` | The memory of programs. Linux and macOS. The section "The parts of the memory in use" below states the rule. | `bytes` | 0 to the total memory | none |
-| `memory.wired` | The memory in use that the programs and the compressed memory leave. Linux and macOS. | `bytes` | 0 to the total memory | none |
-| `memory.compressed` | The memory that the compressor occupies. Linux and macOS. | `bytes` | 0 to the total memory | none |
-| `swap.in` | The bytes in each second that moved into memory from the swap area. Linux and macOS. The section "The swap traffic and the pressure" below states the rule. | `bytes/s` | 0 and more | none |
-| `swap.out` | The bytes in each second that moved out of memory into the swap area. Linux and macOS. | `bytes/s` | 0 and more | none |
-| `memory.pressure` | The share of time in which at least one task waited for memory. Linux only. | `percent` | 0 to 100 | none |
-| `network.rx` | The sum of the bytes that each network interface received in one second. The section "The network interfaces" below states what the sum counts. | `bytes/s` | 0 and more | none |
-| `network.tx` | The sum of the bytes that each network interface sent in one second. | `bytes/s` | 0 and more | none |
-| `network.rx.interfaces` | The bytes that each network interface received in one second. The data source returns one series for each interface that has carried a byte since the machine started. | `bytes/s` | 0 and more | `interface` |
-| `network.tx.interfaces` | The bytes that each network interface sent in one second. The data source returns one series for each interface that has carried a byte since the machine started. | `bytes/s` | 0 and more | `interface` |
-| `processes` | One row for each process of the machine. The section below states the columns. | `percent` and `bytes` | 0 and more | none |
+| `swap.bytes` | The swap area in use. The section [The layers of the memory](#the-layers-of-the-memory) states the largest value. | `bytes` | 0 to the swap total | none |
+| `memory.apps` | The memory of programs. Linux and macOS. The section [The parts of the memory in use](#the-parts-of-the-memory-in-use) states the rule. | `bytes` | 0 to the total memory | none |
+| `memory.wired` | The memory in use that the programs and the compressed memory leave. Linux and macOS. The [same section](#the-parts-of-the-memory-in-use) states the rule. | `bytes` | 0 to the total memory | none |
+| `memory.compressed` | The memory that the compressor occupies. Linux and macOS. The [same section](#the-parts-of-the-memory-in-use) states the rule. | `bytes` | 0 to the total memory | none |
+| `swap.in` | The bytes in each second that moved into memory from the swap area. Linux and macOS. The section [The swap traffic and the pressure](#the-swap-traffic-and-the-pressure) states the rule. | `bytes/s` | 0 and more | none |
+| `swap.out` | The bytes in each second that moved out of memory into the swap area. Linux and macOS. The [same section](#the-swap-traffic-and-the-pressure) states the rule. | `bytes/s` | 0 and more | none |
+| `memory.pressure` | The share of time in which at least one task waited for memory. Linux only. The [same section](#the-swap-traffic-and-the-pressure) states the rule. | `percent` | 0 to 100 | none |
+| `network.rx` | The sum of the bytes that each network interface received in one second. The section [The network interfaces](#the-network-interfaces) states what the sum counts. | `bytes/s` | 0 and more | none |
+| `network.tx` | The sum of the bytes that each network interface sent in one second. The [same section](#the-network-interfaces) states what the sum counts. | `bytes/s` | 0 and more | none |
+| `network.rx.interfaces` | The bytes that each network interface received in one second. The data source returns one series for each interface that has carried a byte since the machine started. The section [The network interfaces](#the-network-interfaces) states the rules. | `bytes/s` | 0 and more | `interface` |
+| `network.tx.interfaces` | The bytes that each network interface sent in one second. The data source returns one series for each interface that has carried a byte since the machine started. The section [The network interfaces](#the-network-interfaces) states the rules. | `bytes/s` | 0 and more | `interface` |
+| `processes` | One row for each process of the machine. The section [List of the processes](#list-of-the-processes) states the columns. | `percent` and `bytes` | 0 and more | none |
 
 A query of another name gives this error in the panel:
 
@@ -172,12 +169,27 @@ frame:
   [The type of a core](#the-type-of-a-core) states the letters.
 - The signals `network.rx.interfaces` and `network.tx.interfaces` name each
   column after its interface, such as `eth0`. Each such column carries the
-  label `interface`, and the label holds the same name. The section "The
-  network interfaces" below states the rules.
+  label `interface`, and the label holds the same name. The section
+  [The network interfaces](#the-network-interfaces) states the rules.
 
 The machine decides what the list of the cores holds. It reports one entry for
 each stream of instructions that it can run. A machine that runs two streams on
 one piece of hardware therefore reports two entries for that piece.
+
+### Signals that need two samples
+
+Some signals need two samples:
+
+- The first sample of `cpu` and of `cpu.cores` reports a share of 0. The
+  machine needs two samples to measure a share.
+- The first sample adds no point to `network.rx` and `network.tx`. A rate needs
+  two totals. The first sample that holds an interface adds no point to the
+  series of that interface, for the same reason.
+- The first sample adds no point to `swap.in` and `swap.out`. A rate needs two
+  counters.
+- A machine that holds no swap area adds no point to `swap` and to
+  `swap.bytes`. The answer holds a time column and an empty column of numbers,
+  and it holds no error. A panel of that signal then shows `no data`.
 
 ## The network interfaces
 
@@ -248,13 +260,11 @@ share.
 - A system that is neither Linux nor macOS, and a read that fails, add no point.
   The answer then holds an empty series and no error.
 - The sum of the two shares can be a little smaller than the query `cpu`, and it
-  never exceeds 100. On one Mac, the difference between `cpu` and the sum had a
-  mean of 0.03 percentage points over 60 samples, and the largest difference
-  was 0.29. On Linux, the crate `sysinfo` also counts the steal time as busy
-  time, so the difference there is about the share of steal time. Nobody
-  measured that on a Linux machine.
-- The Linux rule is not measured. A person who owns a Linux machine can help.
-  Report the first line of `/proc/stat` when a chart looks wrong.
+  never exceeds 100. On Linux, the crate `sysinfo` also counts the steal time as
+  busy time, so the difference there is about the share of steal time.
+- Nobody measured the Linux rule. The section
+  [Rules that no measurement confirms](#rules-that-no-measurement-confirms)
+  states what you can report.
 - The built-in dashboard of floc stacks the two shares in its panel `user+system`.
 - The two shares form a stack group. A long window therefore gives both shares
   of each step from one sample, and their sum never exceeds 100 there either.
@@ -310,9 +320,9 @@ A chart can stack them, and the empty space above the stack does not exist.
 
 The data source takes the total from the crate `sysinfo`. On Linux it takes the
 memory in use and the free memory from that crate too. On macOS it takes the
-memory in use and the cache from the memory statistics. The section "The parts
-of the memory in use" splits the memory in use. The rule is different on each
-system.
+memory in use and the cache from the memory statistics. The section
+[The parts of the memory in use](#the-parts-of-the-memory-in-use) splits the
+memory in use. The rule is different on each system.
 
 | layer | Linux | macOS |
 |---|---|---|
@@ -335,14 +345,10 @@ to the total. It never writes a layer that is below 0.
 - On macOS the swap total grows when the system adds a swap file. The answer
   declares the total of the last sample, also for a point from before the growth.
 
-The Linux rule is not measured. No Linux machine measured the layers, and the
-cache is INFERRED from the kernel documentation. The macOS rule of the cache is
-INFERRED too, because Apple does not publish the formulas. The macOS free memory
-holds more than the free pages. It also holds the speculative pages and the pages
-that stand in no category. One Mac held between 0.9 GiB and 1.1 GiB of such
-pages. A person who owns a Linux
-machine can help. Report a case where a layer looks wrong, together with the
-fields `MemTotal`, `MemFree`, and `MemAvailable` of the file `/proc/meminfo`.
+Nobody measured the Linux rule, and the macOS rule of the cache is INFERRED. The
+section
+[Rules that no measurement confirms](#rules-that-no-measurement-confirms) states
+both facts.
 
 The data source does not give the available memory as a query. On macOS the
 crate `sysinfo` computes it so that it overlaps the memory in use.
@@ -359,7 +365,7 @@ cache.
 |---|---|---|
 | `memory.apps` | The field `AnonPages` of the file `/proc/meminfo`. It holds the memory of programs that no file backs. | The internal pages less the purgeable pages. The crate `sysinfo` and the program `htop` use the same rule. |
 | `memory.wired` | What the two other parts leave of the memory in use. It holds the memory of the kernel, the shared memory, and each other page that the system cannot take back. | The wired pages. |
-| `memory.compressed` | The field `Zswap` of the same file. A kernel that holds no zswap gives 0. | The pages that the compressor occupies. It is INFERRED that this equals the line Compressed of Activity Monitor. |
+| `memory.compressed` | The field `Zswap` of the same file. A kernel that holds no zswap gives 0. | The pages that the compressor occupies. |
 
 On Linux, the data source cuts the memory of programs to the memory in use. It
 cuts the compressed memory to what the programs leave. No part is below 0. The
@@ -381,12 +387,11 @@ compressed, so that they never add up to more than `memory.bytes`.
 - On macOS, the call needs `unsafe` code. One module of the data source holds that code,
   and [architecture decision record 0148](../../../contributor/adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md) states the rule.
 - The swap traffic of macOS comes from the same call. The counters `swapins` and
-  `swapouts` give `swap.in` and `swap.out` with the rule of the section "The
-  swap traffic and the pressure". That the counters count pages is INFERRED.
-- Only one Mac and one release of macOS ran the macOS rules. Nobody ran the
-  Linux rules on a Linux machine. A person who owns another system can report a
-  number that looks wrong. For Linux, report the lines `MemTotal`,
-  `MemAvailable`, `AnonPages`, and `Zswap` of `/proc/meminfo`.
+  `swapouts` give `swap.in` and `swap.out` with the rule of the section
+  [The swap traffic and the pressure](#the-swap-traffic-and-the-pressure).
+- Nobody ran the Linux rules on a Linux machine. The section
+  [Rules that no measurement confirms](#rules-that-no-measurement-confirms)
+  states what you can report.
 
 [Architecture decision record 0144](../../../contributor/adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md)
 states the reason for each rule of the layers.
@@ -423,16 +428,14 @@ draws it shows `no data`.
 The size of a page comes from the system, and the data source reads it one
 time. It is 4096 bytes on most machines.
 
-Nobody measured these rules on a Linux machine. The format of the pressure
-file comes from the kernel documentation. No document lists the fields of
-`/proc/vmstat`, so it is INFERRED that `pswpin` and `pswpout` count pages. A
-person who owns a Linux machine can help. Report the first lines of
-`/proc/pressure/memory`, and the lines `pswpin` and `pswpout` of
-`/proc/vmstat`, when a chart looks wrong.
+Nobody measured these rules on a Linux machine. The section
+[Rules that no measurement confirms](#rules-that-no-measurement-confirms) states
+what you can report.
 
 On macOS the crate `sysinfo` gives neither number, so the data source reads the
-swap counters with its own call. The section "The parts of the memory in use"
-states that call.
+swap counters with its own call. The section
+[The parts of the memory in use](#the-parts-of-the-memory-in-use) states that
+call.
 
 ## The temperature of a core
 
@@ -453,40 +456,27 @@ steps. A core takes the first step that gives it a number.
 3. **No number.** A core that no step covers gets a hole in its series. A panel
    shows the symbol `—` for a hole.
 
-Only one machine measured the rule: a Mac with an M1 Max processor. It has 10
-cores and 28 sensors, and no label names a core. Its sensors `PMU tdie0` to
-`PMU tdie10` give each core the average. The other facts are INFERRED, which
-means that nobody measured them:
-
-- the label `coretemp Core N`, and the file that holds the number of the
-  physical core;
-- the names `pACC` and `eACC`;
-- each label of the list in step 2 that starts with `k10temp`, `zenpower`,
-  `cpu_thermal`, or `coretemp Package`.
-
-No Linux machine measured the rule of step 1. The rule ships as it is, and the
-project marks it as not measured. A person who owns a Linux machine can help.
-Report the label of each sensor that your machine holds, and the file
-`topology/core_id` of each core, in an issue of the project.
+Only one Mac measured the rule, and its sensors reach step 2 alone. The section
+[Rules that no measurement confirms](#rules-that-no-measurement-confirms) names
+the labels that nobody measured.
 
 [Architecture decision record 0104](../../../contributor/adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md)
 states the reason for each step.
 
-The sensors cost time. One read took 61 ms on the Mac above, and one sample
-without the sensors took less than 1 ms. The data source therefore reads the
-sensors only after a query of `temperature.cores` asked for them. A dashboard
-with no such query never reads a sensor.
+The sensors cost time. One read took 61 ms on that Mac, and one sample without
+the sensors took less than 1 ms. The data source therefore reads the sensors
+only after a query of `temperature.cores` asked for them. A dashboard with no
+such query never reads a sensor.
 
 After the first query, the data source reads the sensors one time each 5
 seconds. A sample in between writes the last temperature again, so the history
-holds a number for each sample and a chart has no hole. A query takes no
-sample, so the first answer of `temperature.cores` holds no point. The next
-sample of the [collector](#collector) reads the sensors, and the next refresh
-shows the temperature. No field of the dashboard file sets the interval of 5
-seconds. The reason is cost. A read at each sample of a collection of 1 second
-would spend 6 percent of one core. On the Mac above, a sample took 61 ms with a
-read, and less than 1 ms without one. The mean of 10 samples, one each second,
-fell from 68 ms to between 14 ms and 22 ms.
+holds a number for each sample and a chart has no hole. A query takes no sample,
+so the first answer of `temperature.cores` holds no point. The next sample of
+the [collector](#collector) reads the sensors, and the next refresh shows the
+temperature. No field of the dashboard file sets the interval of 5 seconds. The
+reason is cost. A read at each sample of a collection of 1 second would spend 6
+percent of one core. On that Mac, the mean of 10 samples, one each second, fell
+from 68 ms to between 14 ms and 22 ms.
 
 ## The type of a core
 
@@ -516,9 +506,9 @@ The data source never guesses a type. When the lists of Linux do not name exactl
 the cores of the machine, each core has the letter `C`. A container can cause that
 result.
 
-Only one machine measured the rule: a Mac with an M1 Max processor. No Linux
-machine measured it. The rule of Linux comes from the documents and the source
-code of the kernel.
+No Linux machine measured the rule of Linux. The section
+[Rules that no measurement confirms](#rules-that-no-measurement-confirms) states
+its origin.
 [ADR 0213](../../../contributor/adr/0213-the-data-source-sysinfo-gives-each-core-the-letter-of-its-type-and-floc-shows-it.md)
 states the reason for each rule.
 
@@ -535,8 +525,7 @@ The option `collect` selects one of two modes for the store:
   before. The panels of one refresh therefore share one sample. No thread runs
   for the store, and the distance between two samples is the field `refresh`.
   The first query of `temperature.cores` takes a sample at once, so that its
-  answer holds a point. This mode is the rule of the data source before
-  [ADR 0171](../../../contributor/adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md).
+  answer holds a point.
 
 These rules hold in the mode of an interval:
 
@@ -653,12 +642,10 @@ so this data source keeps a store of samples.
   records the rule.
 - A window can hold no more samples than the point limit. The query then
   returns each sample with its own time.
-- A series can hold two samples at one moment, for example when a program
-  passes one moment to two queries with `collect = "query"`. Before ADR 0171,
-  the first query of `temperature.cores` gave such a moment too.
-  The answer holds one row for that moment, and the row holds the largest of
-  the samples, as a step does. A hole never wins over a number. Each later row
-  keeps its own value.
+- A series can hold two samples at one moment, for example when a program passes
+  one moment to two queries with `collect = "query"`. The answer holds one row
+  for that moment, and the row holds the largest of the samples, as a step does.
+  A hole never wins over a number. Each later row keeps its own value.
   [ADR 0172](../../../contributor/adr/0172-a-moment-of-the-data-source-sysinfo-that-holds-several-samples-gives-the-largest-of-them.md)
   records the rule. A series of a stack group gives the first sample of such a
   moment in place of the largest.
@@ -748,17 +735,17 @@ default.
 
 ### Place of the store file
 
-The program takes the first of these places that exists:
+The program takes the first of these rules that applies:
 
-1. the option `--no-store`, which turns the file off;
+1. the option `--no-store`, or the variable `THUNDERBOX_NO_STORE` with the
+   value `1`, `true`, `yes`, or `on`, in uppercase or lowercase letters. Each
+   of the two turns the file off;
 2. the option `--store-file PATH`, which names the whole path of the file;
 3. the option `--state-dir DIR`, which names the folder of the file;
-4. the variable `THUNDERBOX_NO_STORE`, which turns the file off for the value
-   `1`, `true`, `yes`, or `on`, in uppercase or lowercase letters;
-5. the variable `THUNDERBOX_STORE_FILE`, which names the whole path of the
+4. the variable `THUNDERBOX_STORE_FILE`, which names the whole path of the
    file;
-6. the variable `THUNDERBOX_STATE_DIR`, which names the folder of the file;
-7. the default folder.
+5. the variable `THUNDERBOX_STATE_DIR`, which names the folder of the file;
+6. the default folder.
 
 The default folder depends on the operating system:
 
@@ -780,13 +767,7 @@ another machine then shows no samples of the first machine.
 
 Each of these rules also applies:
 
-- An option of the command line wins over each variable. A variable wins over
-  the default folder.
-- `--no-store` and `THUNDERBOX_NO_STORE` win over every place, at every
-  level.
-- The options `--store-file` and `--state-dir` together return an error. The
-  variable `THUNDERBOX_STORE_FILE` wins over the variable
-  `THUNDERBOX_STATE_DIR`.
+- The options `--store-file` and `--state-dir` together return an error.
 - An empty variable counts as a variable that is not set.
 - The program makes a folder that does not exist, with the mode `0700`. Only
   the owner can then read the folder. The file takes the mode `0600`.
@@ -1036,22 +1017,6 @@ start with a store file of a full day, it held 90 MiB to 170 MiB. The read of
 the file uses about 150 MiB for a short time, and the system does not always
 take that memory back at once.
 
-
-### Signals that need two samples
-
-Some signals need two samples:
-
-- The first sample of `cpu` and of `cpu.cores` reports a share of 0. The
-  machine needs two samples to measure a share.
-- The first sample adds no point to `network.rx` and `network.tx`. A rate needs
-  two totals. The first sample that holds an interface adds no point to the
-  series of that interface, for the same reason.
-- The first sample adds no point to `swap.in` and `swap.out`. A rate needs two
-  counters.
-- A machine that holds no swap area adds no point to `swap` and to
-  `swap.bytes`. The answer holds a time column and an empty column of numbers,
-  and it holds no error. A panel of that signal then shows `no data`.
-
 ## List of the processes
 
 The query `processes` reads no store. Its answer holds one frame, named
@@ -1067,139 +1032,200 @@ The query `processes` reads no store. Its answer holds one frame, named
 | `cputime` | The CPU time that the process used since it started, summed over all cores. | numbers, in whole seconds | `duration` | 9 cells |
 | `MemB` | The memory that the process holds in physical memory, in bytes. | numbers | `bytes`, in the short form | 5 cells |
 
-- The frame holds no time column, because a row describes a process and not a
-  moment.
-- The column `pid` holds numbers, and it is an identifier. A panel writes the
-  process 1234 as `1234`, and never as `1.2K`. A top panel that states no
-  `sort` field does not take this column for its order. The field
-  `sort = "pid"` and the keys of the sort put the largest number first. The page [Numbers and units](../numbers-and-units.md)
-  states the rules for an identifier.
-- The column `user` holds the name of the effective user of the process. The
-  effective user decides the rights of the process. A program with the bit
-  `setuid` runs with the user of its file, and not with the user who started
-  it. The column then shows that user, for example `root` for `sudo`. The programs
-  `btop` and `bottom` show the same user.
-- The data source reads the list of the users of the machine at the first sample. The
-  list holds no name for some accounts. An example is an account whose shell is
-  `false`. A system user of macOS is such an account. The data source then
-  asks the operating system for the name of each number that the list does not
-  hold. It starts the program `id` for this, one time for each number, and it
-  keeps the answer. A process whose user has no name at all shows the number of
-  the user, for example `241`.
+The frame holds no time column, because a row describes a process and not a
+moment.
+
+### Rows of the list
+
+- The rows come in the order of the number of each process. A top panel puts
+  them in its own order.
+- The list holds each process one time. It holds no thread of a process as a row
+  of its own.
+- On macOS, the data source reads the list of the processes from the kernel with
+  its own code. The list gives the number of the effective user and the start of
+  each process, also of a process of another user. The column `user` therefore
+  shows a name for each process there, such as `root`. Linux also gives the
+  number of the user of each process.
+- On macOS, a program with no root rights gets no share, no CPU time, and no
+  memory of a process of another user. Such a row shows 0 in the columns `cpu`,
+  `lazy`, `cputime`, and `MemB`. It comes last in the order of each of these
+  columns.
 - The data source only reads the processes. It sends no signal to a process, it
   does not end one, and it does not change its priority. The program `id` is the
   one program that the data source starts. The options `--install-logger` and
   `--remove-logger` of the command line start `launchctl` or `systemctl`. No
   dashboard does so.
-- On macOS, the data source reads the list of the processes from the kernel
-  with its own code. The list gives the number of the effective user of each
-  process, also of a process of another user. The column `user` therefore shows a name for each
-  process there, such as `root`. Linux also gives each number.
-- On macOS, a program with no root rights gets no share, no CPU time, and no
-  memory of a process of another user. Such a row shows 0 in the
-  columns `cpu`, `lazy`, `cputime`, and `MemB`.
-- The column `user` shows an empty cell for a process that has no number of a
-  user. The column has the weight 1, and the column `name` has the
-  weight 3. They share the free room of a panel in the ratio 3 to 1. A panel
-  cuts a name that does not fit, and it ends the cut text with a full stop. The field `sort = "user"` and the keys
-  of the sort put the names in the order from A to Z. The page
-  [The top panel](../panels/top.md) states that order.
-- The column `cputime` holds numbers. Each number is the CPU time that the
-  process used since it started, in whole seconds, summed over all cores. A
-  process that runs on two cores for one second adds two seconds. The data
-  source drops the part of a second, as the program `ps` does.
-- The column `cputime` states the unit `duration` and a width of 9 cells. A
-  panel writes the form `H:MM:SS`, with two digits for the minutes and for the
-  seconds, as in `0:03:07` and `12:41:09`. A value of 1000 hours or more shows
-  the whole hours and the letter `h`, as in `1234h`. A value above 99999999
-  hours shows `99999999h`. The page
+
+### Column `pid`
+
+The column `pid` holds numbers, and it is an identifier. A panel writes the
+process 1234 as `1234`, and never as `1.2K`. A top panel that states no `sort`
+field does not take this column for its order. The field `sort = "pid"` and the
+keys of the sort put the largest number first. The page
+[Numbers and units](../numbers-and-units.md) states the rules for an identifier.
+
+### Column `user`
+
+- The column holds the name of the effective user of the process. The effective
+  user decides the rights of the process. A program with the bit `setuid` runs
+  with the user of its file, and not with the user who started it. The column
+  then shows that user, for example `root` for `sudo`. The programs `btop` and
+  `bottom` show the same user.
+- The data source reads the list of the users of the machine at the first
+  sample. The list holds no name for some accounts. An example is an account
+  whose shell is `false`. A system user of macOS is such an account.
+- The data source then asks the operating system for the name of each number
+  that the list does not hold. It starts the program `id` for this, one time for
+  each number, and it keeps the answer.
+- A process whose user has no name at all shows the number of the user, for
+  example `241`. A process that has no number of a user shows an empty cell.
+- The field `sort = "user"` and the keys of the sort put the names in the order
+  from A to Z. The page [The top panel](../panels/top.md) states that order.
+
+### Column `cputime`
+
+- Each number is the CPU time that the process used since it started, in whole
+  seconds, summed over all cores. A process that runs on two cores for one
+  second adds two seconds. The data source drops the part of a second, as the
+  program `ps` does.
+- The column states the unit `duration`. A panel writes the form `H:MM:SS`, with
+  two digits for the minutes and for the seconds, as in `0:03:07` and
+  `12:41:09`. A value of 1000 hours or more shows the whole hours and the letter
+  `h`, as in `1234h`. A value above 99999999 hours shows `99999999h`. The page
   [Numbers and units](../numbers-and-units.md#duration) states the rules of the
   unit.
-- Each time of `cputime` takes the 9 cells of the column at each refresh, with
-  spaces at its left. The column and its header stand at the right, as each
-  column of numbers does. The field `left` of a panel still keeps the column at
-  the left.
+- Each time takes the 9 cells of the column at each refresh, with spaces at its
+  left. The column and its header stand at the right, as each column of numbers
+  does. The field `left` of a panel still keeps the column at the left.
 - The field `sort = "cputime"` and the keys of the sort put the largest CPU
   time first, with the arrow `▼`, as for each column of numbers. A top panel
   that states no `sort` field still takes the column `cpu` for its order. The
   column `cpu` is its first column of numbers that is not an identifier.
-- The column `lazy` holds the CPU time of the process divided by the age of the
+
+### Column `lazy`
+
+- The column holds the CPU time of the process divided by the age of the
   process, in percent. A process that ran on one core for half of its life
   shows `50%`. A process that ran on two cores for its whole life shows `200%`.
-  The column changes slowly, so a top panel in its order keeps its rows in
+  A process with no CPU time shows `0%`.
+- The column changes slowly, so a top panel in its order keeps its rows in
   place from one refresh to the next.
 - The data source reads the start of each process in whole seconds, and it
   reads the age on the clock of the machine. A process that started in this
-  second takes an age of one second. On macOS, the list of the kernel gives the
-  start of each process, also of a process of another user.
-- A process with no CPU time shows `0%` in the column `lazy`. On macOS, the
-  operating system gives no CPU time for a process of another user when the
-  program runs with no root rights. Each such process therefore shows `0%` in
-  the columns `cpu` and `lazy`, and it comes last in the order of either
-  column.
-- The column `lazy` states the hint `lift_by = "cpu"`. A top panel in the order
-  of `lazy` therefore moves each busy process up to the top, by the rule of the
+  second takes an age of one second.
+- The column states the hint `lift_by = "cpu"`. A top panel in the order of
+  `lazy` therefore moves each busy process up to the top, by the rule of the
   program btop. The section
   [Lift of the lazy order](../panels/top.md#lift-of-the-lazy-order) states the
   rule. The built-in dashboard of floc puts its processes in this order.
-- The column `lazy` takes 5 cells. The header `lazy` takes four cells, and the
-  cell of the arrow of the order takes one more. A share of four digits, such
-  as `1250%`, fits too.
-- The column `MemB` holds bytes. It states the unit `bytes` and the short form.
-  A panel writes the letter of the scale alone, as in `855Mi` and `2.1Gi`. The
-  column states no scale, so the panel chooses it, and the default is the IEC
-  scale. The field `scale = "si"` of a panel gives `900M` in place of `858Mi`
-  for 900 million bytes. A table panel or a top panel rounds a number that does
-  not fit its 5 cells, so `12.3Mi` shows `12Mi`. The header `MemB` states that
-  the values are bytes.
-- The data source states a width for six columns. A table panel or a top
-  panel gives each of them exactly that many cells, and the column `name` takes
-  the rest. The field `widths` of a panel replaces a width. A number of 7 digits
-  in the column `pid` shows `—` in 6 cells. A share above 999 in the column `cpu`
-  shows `—` in 4 cells.
-- The rows come in the order of the number of each process. A top panel puts
-  them in its own order.
-- The list holds each process one time. It holds no thread of a process as a row
-  of its own.
-- The first sample reports a share of 0 for each process.
-- The data source keeps no list from the past. A window that does not hold the
-  moment of the last sample returns the seven columns and no row. The panel then
-  shows `no data`.
+
+### Column `MemB`
+
+The column holds bytes. It states the unit `bytes` and the short form. A panel
+writes the letter of the scale alone, as in `855Mi` and `2.1Gi`. The column
+states no scale, so the panel chooses it, and the default is the IEC scale. The
+field `scale = "si"` of a panel gives `900M` in place of `858Mi` for 900 million
+bytes. The header `MemB` states that the values are bytes.
+
+### Width of each column
+
+- The data source states a width for five columns. A table panel or a top panel
+  gives each of them exactly that many cells. The field `widths` of a panel
+  replaces a width.
+- The columns `name` and `user` share the free room of a panel in the ratio 3
+  to 1, by their weights. A panel cuts a name that does not fit, and it ends the
+  cut text with a full stop.
+- A number of 7 digits in the column `pid` shows `—` in 6 cells. A share above
+  999 in the column `cpu` shows `—` in 4 cells.
+- The header `lazy` takes four cells of its column, and the cell of the arrow of
+  the order takes one more. A share of four digits, such as `1250%`, fits too.
+- A table panel or a top panel rounds a number that does not fit the 5 cells of
+  the column `MemB`, so `12.3Mi` shows `12Mi`.
+
+### Moment of the list
+
 - The data source takes no sample of the processes for a dashboard that asks
   for no list of the processes.
+- The first list reports a share of 0 for each process.
+- The data source keeps no list from the past. The list carries the moment of
+  its read. A window that does not hold that moment returns the seven columns
+  and no row. The panel then shows `no data`.
 - The option `processes` selects one of two modes for the list, as the option
   `collect` does for the store. The section [Collector](#collector) states
   both modes.
-- In the mode of an interval, which is the default with 2 seconds, a thread
-  of the program takes a list at each interval. The first query of `processes`
-  starts that thread, and no query takes a list. A query reads the last list,
-  so it waits for no read of the processes. The share in the column `cpu`
-  then covers one interval, 2 seconds by default, whatever the refresh of the
+
+These rules hold in the mode of an interval, which is the default with 2
+seconds:
+
+- A thread of the program takes a list at each interval. The first query of
+  `processes` starts that thread, and no query takes a list. A query reads the
+  last list, so it waits for no read of the processes.
+- The share in the column `cpu` covers one interval, whatever the refresh of the
   dashboard is.
-- In the mode of an interval, the first answer of `processes` holds no row,
-  because the thread has taken no list yet. The thread takes its first list
-  250 milliseconds or more after that query, on the next whole multiple of the
-  interval on the clock. The first list reports a share of 0 for each process,
-  and the list after it reports the shares.
-- In the mode of an interval, the thread keeps its clock while no panel asks,
-  until the program stops. A panel inside a collapsed row then finds a list of
-  the last interval when it returns.
+- The first answer of `processes` holds no row, because the thread has taken no
+  list yet. The thread takes its first list 250 milliseconds or more after that
+  query, on the next whole multiple of the interval on the clock. The list after
+  the first list reports the shares.
+- The thread keeps its clock while no panel asks, until the program stops. A
+  panel inside a collapsed row then finds a list of the last interval when it
+  returns.
 - A panic ends the thread of the list, as the section [Collector](#collector)
   states for the thread of the store. Each later query of `processes` then
   gives the same error, with the name `thunderbox-processes`. The queries of the
   signals still answer.
-- The list carries the moment of its read. A window shows the list only when
-  the window holds that moment.
-- In the mode `query`, a query of `processes` takes the list when the panel
-  asks. It takes no list within 250 milliseconds of the list before, so the
-  panels of one refresh share one list. The share in the column `cpu` covers
-  the time since the query before, which is the field `refresh`.
-- One list of 1,015 processes took 13.6 ms on one machine, through the crate
-  `sysinfo`. On macOS the data source reads the list with its own calls to the
-  kernel. One list there takes about a tenth of that time. In the mode
-  `query`, each refresh waits for that read before it shows its answers. In the
-  mode of an interval, the thread reads the processes, and a refresh reads the
-  last list.
+
+These rules hold in the mode `query`:
+
+- A query of `processes` takes the list when the panel asks. It takes no list
+  within 250 milliseconds of the list before, so the panels of one refresh share
+  one list. Each refresh waits for that read before it shows its answers.
+- The share in the column `cpu` covers the time since the query before, which is
+  the field `refresh`.
+
+One list of 1,015 processes took 13.6 ms on one machine, through the crate
+`sysinfo`. On macOS, the data source reads the list with its own calls to the
+kernel. One list there takes about a tenth of that time.
+
+## Rules that no measurement confirms
+
+A fact is INFERRED when it comes from a document or from source code, and nobody
+measured it. Only one Mac and one release of macOS ran the rules of macOS. No
+Linux machine measured the rules of Linux. You can help with a report in an
+issue of the project.
+
+- **The user share and the system share.** Nobody measured the Linux rule, or
+  the difference that the steal time makes. Report the first line of
+  `/proc/stat` when a chart looks wrong.
+- **The layers of the memory.** The cache of Linux is INFERRED from the kernel
+  documentation. The macOS rule of the cache is INFERRED, because Apple does not
+  publish the formulas. On one Mac, the free memory held between 0.9 GiB and
+  1.1 GiB of speculative pages and of pages that stand in no category. Report
+  the fields `MemTotal`, `MemFree`, and `MemAvailable` of the file
+  `/proc/meminfo` when a layer looks wrong.
+- **The parts of the memory in use.** It is INFERRED that `memory.compressed` of
+  macOS equals the line Compressed of Activity Monitor. For Linux, report the
+  lines `MemTotal`, `MemAvailable`, `AnonPages`, and `Zswap` of
+  `/proc/meminfo` when a number looks wrong.
+- **The swap traffic and the pressure.** The format of the pressure file comes
+  from the kernel documentation. No document lists the fields of `/proc/vmstat`,
+  so it is INFERRED that `pswpin` and `pswpout` count pages. It is also INFERRED
+  that the counters `swapins` and `swapouts` of macOS count pages. Report the
+  first lines of `/proc/pressure/memory`, and the lines `pswpin` and `pswpout`
+  of `/proc/vmstat`, when a chart looks wrong.
+- **The temperature of a core.** The one machine is a Mac with an M1 Max
+  processor. It has 10 cores and 28 sensors, and no label names a core. Its
+  sensors `PMU tdie0` to `PMU tdie10` give each core the average. These facts
+  are INFERRED:
+  - the label `coretemp Core N`, and the file that holds the number of the
+    physical core;
+  - the names `pACC` and `eACC`;
+  - each label of step 2 that starts with `k10temp`, `zenpower`, `cpu_thermal`,
+    or `coretemp Package`.
+
+  Report the label of each sensor that your Linux machine holds, and the file
+  `topology/core_id` of each core.
+- **The type of a core.** The same Mac measured the rule of macOS. The rule of
+  Linux comes from the documents and the source code of the kernel.
 
 ## A variable of this data source
 
@@ -1220,23 +1246,9 @@ query = { source = "machine", expr = "any text" }
 ## The load average and the usage of the program
 
 A program that embeds this crate can read the load average of the machine and
-the usage of its own process. The type `UsageReader` reads them, and the type
-`Usage` holds the numbers of one read:
-
-- `load` holds the load average for 1, 5, and 15 minutes;
-- `cpu` holds the share of the processor that the process used since the read
-  before. A value of 100 is one whole core, as in the column `cpu` of the query
-  `processes`;
-- `memory` holds the memory of the process in physical memory, in bytes.
-
-A number that the machine does not give is `NaN`. `UsageReader::new` refreshes
-the process one time, so the first read reports the share since that call. Each
-read refreshes the process of the caller alone. It never lists the processes of
-the machine. The program `thunderbox` uses this type for the load average of
-its title bar, as [the title bar](../command-line.md#title-bar) states. It also
-uses this type for the footprint of its status row, as
-[the footprint of the program](../command-line.md#footprint-of-the-program)
-states.
+the usage of its own process. The section
+[Types `UsageReader` and `Usage`](../crates.md#types-usagereader-and-usage)
+states the types for that work.
 
 ## The longest wait
 
@@ -1250,8 +1262,6 @@ The data source states no longest wait. thunderbox therefore waits 60 seconds.
   states why a sample carries the moment of the machine.
 - [Architecture decision record 0047](../../../contributor/adr/0047-the-process-list-of-sysinfo-keeps-no-past.md)
   states why the list of the processes keeps no past.
-- [Architecture decision record 0049](../../../contributor/adr/0049-the-number-of-a-process-is-text.md)
-  states why the number of a process was text. Record 0083 replaced it.
 - [Architecture decision record 0104](../../../contributor/adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md)
   states why a core takes its own sensor or the average of the processor
   sensors.

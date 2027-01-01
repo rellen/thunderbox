@@ -10,6 +10,7 @@ of this machine, and the busiest process comes first.
    ```toml
    [source.machine]
    kind = "sysinfo"
+   history = "24h"
    ```
 
 2. Add a panel of the kind `top` that asks for the query `processes`:
@@ -70,8 +71,9 @@ The panel now puts the process that holds the most memory first. A process
 that holds 1000000000 bytes or more is red in the column `MemB`.
 
 The column `MemB` holds bytes in the short form. It shows the letter of the
-scale alone, as in `855Mi`. The thresholds and the fields `unit` and `decimals`
-of a top panel describe the column of the field `sort` alone. The fields
+scale alone, as in `855Mi`. The fields `unit` and `decimals` of a top panel
+describe the column of the field `sort` alone, and so do the thresholds. The
+field `threshold_columns` gives the thresholds to more columns. The fields
 `scale` and `short` reach every column. [The top panel](../reference/panels/top.md)
 states the rules of the order and of each column.
 

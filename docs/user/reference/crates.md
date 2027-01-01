@@ -76,7 +76,7 @@ on `thunderbox-core`.
 | `PanelData` | The data that a panel shows: `Loading`, `Frames`, or `Error`. |
 | `PanelOptions` | The unit, the decimal places, the scale, the short form, the form in bits, the range, the step of `reduce`, the thresholds, and the gradient of a panel. |
 | `Theme` | The colours and the styles that a panel uses. The default theme draws a title and a table header in bold. Its field `title_padding` states the padding on each side of the title of a panel, and its default is none. The type `TitlePadding` holds the forms `None`, `Space`, `Corners`, `Square`, and `Text`. Its fields `bar_text_dark` and `bar_text_light` state the colours of the number of a gauge where it stands on the filled part of the bar. The method `bar_text_for` picks one of the two colours by the colour of the bar. The defaults are black and white. Its field `clipped` states the colour of the top cell of a column whose value passes the top of the axis of a chart. The default is white. A program that builds a `Theme` with every field written out must state each field. |
-| `Marker` | The glyph that a chart draws a point with. The crate `thunderbox-core` holds the type, and this crate exports it again. |
+| `Marker` | The glyph that a chart draws a point with. The crate `thunderbox-core` holds the type, and this crate exports it again as `thunderbox_widgets::Marker`. The crate `thunderbox-dashboard` offers it as `thunderbox_dashboard::widgets::Marker`. |
 | `draws_a_panel` | The function that states whether a panel of one size holds a cell for its data. |
 | `NumberFormat` | The value that states how to write a number: the unit, the decimal places, the scale, the short form, and the form in bits. `NumberFormat::text` writes the number. |
 | `format_value`, `format_time`, `format_clock`, `format_from_now`, `format_window`, `format_held_window`, `format_held_window_short` | The functions that write a number, a time of day, a time of day with a date for a long span, a label of the axis of time, the sentence of a window, the sentence of a held window, and the short form of that sentence. |
@@ -92,6 +92,11 @@ the buffer can start away from the origin. Each panel draws only inside the
 intersection of the area and the buffer, and it does not panic. The
 intersection is the part that both share.
 
+A program sets the glyph of a panel with `.marker(Marker::Block)` on a
+`TimeSeriesPanel` or a `StatPanel`. A `TimeSeriesPanel` that stacks its series
+draws with braille in place of a line glyph. Such a program calls
+`marker.for_chart(true)` before it counts the points that it asks for.
+
 This command runs a short example of this way:
 
 ```
@@ -106,7 +111,7 @@ keeps its terminal and its event loop, and it binds its own keys.
 | item | what it is |
 |---|---|
 | `DashboardRuntime` | The dashboard runtime. It runs the queries of a dashboard, it refreshes them, and it holds the time range and the state of each panel. |
-| `DashboardView` | The view. It draws a dashboard from a snapshot, and it reads the keys `Tab`, `Shift+Tab`, and `m`. It reads `Enter` on a panel that states `group_by`, and every key while the menu of the groups is open. It reads the keys `,`, `<`, `.`, and `>` on a table panel or a top panel. It also reads the keys `PgUp`, `PgDn`, `Home`, and `End` on a table panel or a top panel. Its method `handle_mouse` reads an event of the mouse, and its methods `row_place` and `set_row_place` read and set the place of the rows of a panel. Its methods `group` and `set_group` read and set the group of a panel, and its method `menu_is_open` reports the menu. Its methods `sort` and `set_sort` read and set the column that a key of the sort chose for a panel, and its method `selection_sorts` reports whether the keys of the sort reach the selected panel. On the full screen, it draws one panel on the whole area. Its method `select` selects a panel. It draws each time of day on the clock that the field `clock` of the dashboard file states. Its method `with_zone` gives the zone of a local clock, and its method `clock_zone` returns the clock for a row that the program writes itself. |
+| `DashboardView` | The view. It draws a dashboard from a snapshot, and it reads the keys and the events of the mouse that the program passes to it. The section [Methods of `DashboardView`](#methods-of-dashboardview) lists its methods. |
 | `LocalZone` | The time zone of this machine, which is the default zone of a `DashboardView`. `LocalZone::from_tz` returns the zone that a text of the variable `TZ` names. The crate `tz-rs` reads the rules of the zone. |
 | `Snapshot` | The state of every panel at one moment. Its field `full_screen` names the panel that fills the whole area of the panels, or holds `None`. |
 | `PanelState` | The state of one panel: `Loading`, `Ready`, or `Error`. |
@@ -123,15 +128,54 @@ keeps its terminal and its event loop, and it binds its own keys.
 | `AREA_QUIET_TIME`, `AREA_MAX_HOLD` | An area is the part of the terminal that holds the panels. A new area must stand still for 250 milliseconds before the dashboard runtime takes it. The dashboard runtime holds a new area for 1000 milliseconds or less. |
 | `widgets` | A second name for the crate `thunderbox-widgets`. |
 
-These rules bind a program that uses this crate:
+### Methods of `DashboardView`
+
+| method | what it does |
+|---|---|
+| `new` | It returns a view with the default theme and the default marker. |
+| `with_theme` | It sets the theme. |
+| `with_marker`, `marker` | They set and read the marker of the dashboard. |
+| `with_zone`, `clock_zone` | The first gives the zone of a local clock. The second returns the clock of a dashboard, which its field `clock` states, for a row that the program writes itself. |
+| `render` | It draws the dashboard inside an area. On the full screen, it draws one panel on the whole area. |
+| `dropped_panels` | It returns the number of panels that the renderer drops in an area. |
+| `handle_key` | It reads a key, and it returns `Consumed`. |
+| `handle_mouse` | It reads an event of the mouse, and it returns `Consumed`. |
+| `selected`, `select` | They read and set the selected panel. |
+| `set_focused`, `is_focused` | They set and read whether the dashboard has the focus of the person. A view with no focus uses no key. |
+| `group`, `set_group` | They read and set the group of a panel. |
+| `selection_has_groups`, `menu_is_open` | The first reports whether the panel that a key reaches states `group_by`. The second reports whether the menu of the groups is open. |
+| `sort`, `set_sort` | They read and set the column that a key of the sort chose for a panel. |
+| `reversed`, `set_reversed` | They read and set the reverse order of the rows of a panel. |
+| `selection_sorts` | It reports whether the keys of the sort reach the selected panel. |
+| `row_place`, `set_row_place` | They read and set the place of the rows of a panel. |
+
+The method `handle_key` uses these keys:
+
+- `Tab`, `Shift+Tab`, and `m`;
+- `Enter` on a panel that states `group_by`, and every key while the menu of
+  the groups is open;
+- `,`, `<`, `.`, `>`, `i`, and `I` on a table panel or a top panel whose keys
+  of the sort are on;
+- `PgUp`, `PgDn`, `Home`, and `End` on a table panel or a top panel.
+
+[The command line](command-line.md#the-keys-that-the-crate-thunderbox-dashboard-binds)
+states what each key does.
+
+### Rules of a program that holds a dashboard
+
+These rules apply to the async runtime:
 
 - The program gives `DashboardRuntime::new` a `Handle` of its own async runtime
   of tokio.
 - That async runtime must hold the timer of tokio. `#[tokio::main]` and
   `Runtime::new` each build such a runtime.
 - That async runtime must run a task on a thread other than the thread that
-  draws.
-  `Builder::new_multi_thread` builds such a runtime.
+  draws. `Builder::new_multi_thread` builds such a runtime. With a runtime of
+  one thread, every panel shows `loading…` for ever, and no error reaches the
+  screen.
+
+These rules apply to each wake. A wake is one pass of the loop of the program:
+
 - The program drives the refresh. It calls `DashboardRuntime::tick` from its own
   event loop, because thunderbox starts no timer of its own.
 - The program calls `tick` at least ten times each second. It can also wait
@@ -144,19 +188,37 @@ These rules bind a program that uses this crate:
   start of the year 1970 in UTC. It therefore starts on a whole second. Each
   other interval counts from the start of the runtime.
 - The program reports the area of the panels with
-  `DashboardRuntime::set_panel_area`.
+  `DashboardRuntime::set_panel_area`. It reports the marker with
+  `DashboardRuntime::set_marker`, which takes the answer of
+  `DashboardView::marker`. The program can call both methods on each wake,
+  because the runtime ignores a value that did not change.
+- The program changes the time range only after a key press. Each change starts
+  a new set of queries, which is the whole group of queries of one refresh. A
+  change on each wake stops each set before it answers.
+
+These rules apply to a dashboard and to its data:
+
 - The program starts its view with the marker of the dashboard file. It calls
   `DashboardView::with_marker` with `Dashboard::marker_in_effect`. A panel that
   states its own `marker` keeps it, and the runtime and the view both read that
   field.
+- A dashboard that declares no data source accepts any name of a data source. A
+  wrong name then appears as an error in each panel, and not as an error before
+  the program draws.
+- A receiver of `DashboardRuntime::subscribe` reports each new set of answers. A
+  receiver that outlives its runtime can report a refresh for ever. A program
+  that makes a new runtime must also take a new receiver.
+
+These rules apply to the keys and the mouse:
+
 - thunderbox consumes no key of these four groups: the time range, a variable,
   a row panel, and the full screen. The program passes such a key to
   `time_key`, `variable_key`, `row_key`, or `full_screen_key`. A program
   that wants another map ignores those functions.
 - The program passes each key to `full_screen_key` before it passes the key to
-  the view. On the full screen, that function takes `Tab` and `Shift+Tab`. The
-  program passes each new panel of the full screen to `DashboardView::select`,
-  so the selection follows the panel on the screen.
+  the view. The section
+  [Order of the functions that read a key](#order-of-the-functions-that-read-a-key)
+  states the whole order.
 - While `DashboardView::menu_is_open` returns `true`, the program passes each
   key to `DashboardView::handle_key` before it reads the key itself. The menu
   of the groups takes every key at that time. A program that skips this step
@@ -166,6 +228,50 @@ These rules bind a program that uses this crate:
   the event changed the screen, so the program draws a frame for that event
   alone. The program ends the capture before it restores the terminal, also
   after a panic. The example `full_embed` shows this way.
+
+[Two ways into another program](../explanation/two-ways-into-another-program.md)
+gives the reasons.
+[ADR 0016](../../contributor/adr/0016-a-program-that-holds-a-dashboard-holds-four-rules.md)
+records four of the rules with their measurements.
+
+### Order of the functions that read a key
+
+The keys `q` and `r` belong to the program. The program `thunderbox` reads a key
+in this order, and it stops at the first step that takes the key:
+
+1. The program reads `Ctrl+C`, and it stops.
+2. The dialog that confirms the stop takes each key while it shows.
+3. `DashboardView::handle_key` takes each key while the menu of the groups is
+   open.
+4. The program takes `q`, which opens the dialog, and `r`, which calls
+   `DashboardRuntime::refresh`.
+5. `full_screen_key` takes `z`. On the full screen, it also takes `Esc`, `Tab`,
+   and `Shift+Tab`.
+6. The program takes `Esc`, which opens the dialog.
+7. `time_key`, `variable_key`, and `row_key` read the key, in that order.
+8. `DashboardView::handle_key` reads each key that no earlier step takes.
+
+The function `full_screen_key` comes before the view, because the view would
+move the selection with `Tab` and `Shift+Tab`. Pass the answer of the function
+to the runtime, and pass a new panel to the view:
+
+```rust
+let snapshot = dash.snapshot();
+if let Some(full) = full_screen_key(key, view.selected(), dash.dashboard(), &snapshot) {
+    dash.set_full_screen(full);
+    if let Some(panel) = full {
+        view.select(panel);
+    }
+}
+```
+
+The selection then follows the panel on the screen. While the screen shows every
+panel, the function asks for nothing when the key is `Esc`. Your program can
+therefore stop on that key there. The example
+`crates/thunderbox-dashboard/examples/full_embed.rs` holds this step and the
+step of the menu of the groups.
+
+### Example of the second way
 
 This command runs a short example of this way:
 
@@ -213,17 +319,59 @@ cargo run -p thunderbox-dashboard --example full_embed
 A program that holds a dashboard can supply a data source of its own. It
 implements `DataSource`, and it adds the data source to a `Registry`.
 
+### Duties of a data source
+
+A data source has five duties:
+
+1. It gives each column a name that is different from the name of every other
+   column of the answer.
+2. It attaches one label to the column for each property that separates one
+   series from another. The host and the job are two examples.
+3. It ends every query in a limited time, and it returns an error when it cannot
+   answer. A data source that reads another machine states its longest time in
+   `SourceDescriptor::answer_limit`.
+4. It returns the moments of the time column in order, from the oldest to the
+   newest.
+5. It gives every column of one `Frame` the same number of rows.
+
+A data source applies no pattern of the field `legend`. The crate
+`thunderbox-dashboard` applies the pattern after the answer.
+[ADR 0012](../../contributor/adr/0012-the-five-duties-of-a-data-source.md)
+states the reason for each duty.
+
 ## Crates of the data sources
 
-| crate | items |
-|---|---|
-| `thunderbox-source-sysinfo` | `SysinfoSource`, `KIND`, which holds `"sysinfo"`, `UsageReader`, and `Usage`. |
-| `thunderbox-source-testdata` | `TestData`, and `KIND`, which holds `"testdata"`. |
-| `thunderbox-source-prometheus` | `Prometheus`, `Settings`, `KIND`, which holds `"prometheus"`, and `DEFAULT_URL`, which holds `"http://127.0.0.1:9090"`. |
+| crate | items | options |
+|---|---|---|
+| `thunderbox-source-sysinfo` | `SysinfoSource`, `KIND`, which holds `"sysinfo"`, `UsageReader`, and `Usage`. | [Options of sysinfo](data-sources/sysinfo.md#options) |
+| `thunderbox-source-testdata` | `TestData`, and `KIND`, which holds `"testdata"`. | [Options of testdata](data-sources/testdata.md#options) |
+| `thunderbox-source-prometheus` | `Prometheus`, `Settings`, `KIND`, which holds `"prometheus"`, and `DEFAULT_URL`, which holds `"http://127.0.0.1:9090"`. | [Options of prometheus](data-sources/prometheus.md#fields-and-the-options) |
 
 Each data source offers the function `from_declaration`. That function makes the
-data source from a `[source.NAME]` table of a dashboard. The page
-[The data sources](data-sources/README.md) lists the options of each kind.
+data source from a `[source.NAME]` table of a dashboard.
+
+### Types `UsageReader` and `Usage`
+
+A program that embeds the crate `thunderbox-source-sysinfo` can read the load
+average of the machine and the usage of its own process. The type `UsageReader`
+reads them with its method `read`, and the type `Usage` holds the numbers of one
+read:
+
+| field of `Usage` | what it holds |
+|---|---|
+| `load` | The load average for 1, 5, and 15 minutes. |
+| `cpu` | The share of the processor that the process used since the read before. A value of 100 is one whole core, as in the column `cpu` of the query `processes`. |
+| `memory` | The memory of the process in physical memory, in bytes. |
+
+- A number that the machine does not give is `NaN`.
+- `UsageReader::new` refreshes the process one time, so the first read reports
+  the share since that call.
+- Each read refreshes the process of the caller alone. It never lists the
+  processes of the machine.
+
+The program `thunderbox` uses these types for the load average of its
+[title bar](command-line.md#title-bar). It also uses them for the
+[footprint](command-line.md#footprint-of-the-program) of its status row.
 
 ## Pages that give the reason
 

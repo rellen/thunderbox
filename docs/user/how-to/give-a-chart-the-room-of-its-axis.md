@@ -18,24 +18,12 @@ Two fields remove them, and each field sets one axis:
   line, or it puts the axis inside the plot. It can also remove the line and
   the labels.
 
-The section [Write the time labels in the line](#write-the-time-labels-in-the-line)
-shows the first choice of the field `time_labels`. The section
-[Put the time axis inside the plot](#put-the-time-axis-inside-the-plot) shows
-the second choice. The section [Remove the time axis](#remove-the-time-axis)
-shows the third choice.
-
-One spike can also take the room of the plot, because the axis then reaches
-the spike. The field `max_percentile` gives that room to the other values
-again, and the section
-[Let the top of the axis follow a percentile](#let-the-top-of-the-axis-follow-a-percentile)
-shows it.
-
-The column of value labels keeps the width that the chart plans before the
-data arrives. A chart that cannot know its range plans the widest label of its
-unit, and that width can leave empty cells. The field `label_width` states the
-width, and the section
+The field `label_width` is for a chart that keeps its label column. It removes
+empty cells from that column, as the section
 [Give the label column a fixed width](#give-the-label-column-a-fixed-width)
-shows it.
+shows. One spike can also take the room of the plot. The section
+[Let the top of the axis follow a percentile](#let-the-top-of-the-axis-follow-a-percentile)
+names the guide for that problem.
 
 ## Add the field axis
 
@@ -50,11 +38,6 @@ shows it.
    below the plot, for every value of `axis`. Add the line
    `time_labels = "none"` to remove them.
 5. Run the program with your dashboard file.
-
-An older file can state `axis = "inside"` or `axis = "inside right"` and no
-`time_labels`. Earlier releases drew no time axis for such a file. The program
-now draws the time axis below the plot. Add `time_labels = "none"` to keep the
-old screen.
 
 The text `"inside with time"` still loads, as an old name for `"inside"`. The
 program writes `"inside"` when it writes a file back.
@@ -114,20 +97,14 @@ expr = "sine"
 
 ## What to expect
 
-- The top label is the largest value of the axis, and it stands in the first
-  row of the plot. The bottom label is the smallest value, and it stands in the
-  last row.
+- The top label is the largest value of the axis, and the bottom label is the
+  smallest value.
 - A label hides the cells of the chart below it. Select the form `"full"` when
   you need those cells.
 - A chart that is narrower than its widest label and 5 more cells draws no
   label.
-- A diverging chart writes the end of each side, and it writes no label on the
-  zero line. A diverging chart with no series above the zero line draws no top
-  label.
-- A chart with the axis `"inside"` and its time axis starts the first time
-  label at the first column of the plot.
-- A chart with its axis inside the plot takes no part in the rule
-  `align = "column"`. It gives no width to the stack, and it takes none.
+- The rule `align = "column"` does not reach such a chart. Select the form
+  `"full"` for each chart of a stack that must start at the same cell.
 
 The built-in dashboard of floc states `axis = "inside"` for its panel `network`. That
 panel also states `time_labels = "inside"`, so its time axis stands on its zero
@@ -214,20 +191,10 @@ expr = "sine"
 
 What to expect:
 
-- The line of the axis of time stands in the last row inside the border. The
-  plot gains the row of the labels.
-- The first label stands to the right of the corner, so the label column holds
-  the value labels alone. A held window writes a clock time such as
-  `14:00:00`, and below the line that label needs 7 cells of the column. In the
-  line, the plot keeps those cells.
-- The value `"full"` of `axis` keeps the corner of the two axes. One space
-  follows the corner, and then the first label. The value `"inside"` starts the
-  first label at the first column of the plot.
-- A space stands on each side of a label, so a minus sign never touches the
-  line.
-- A narrow chart shows fewer labels, and it never cuts a label. The middle
-  label leaves first, and then the last label.
-- The labels hold the same texts as the labels below the line.
+- The plot gains the row of the labels.
+- A held window writes a clock time such as `14:00:00`. In the line, that label
+  takes no cell of the label column, so the plot is wider.
+- A narrow chart shows fewer labels, and it never cuts a label.
 
 The built-in dashboard of floc states `time_labels = "in the line"` for its panels
 `cpu`, `user+system`, and `memory`.
@@ -254,6 +221,7 @@ refresh = "1s"
 
 [source.machine]
 kind = "sysinfo"
+history = "24h"
 
 [[panel]]
 title = "network"
@@ -289,106 +257,21 @@ A plot of 5 rows takes the shape of this sketch. The numbers are made up:
 What to expect:
 
 - A diverging chart writes the axis over the last row of its upper side, which
-  holds its zero line. A plot of 5 rows then shows 2 rows of each side.
-- Each other chart writes the axis over the last row of its plot. The fourth
-  chart of the picture above shows it.
-- The labels follow the rules of the labels in the line. A narrow chart shows
-  fewer labels, and it never cuts a label.
-- No value label of the axis `"inside"` stands in the row of the time axis. A
-  chart that does not diverge writes its bottom label in the row above the
-  axis.
-- The axis `"full"` writes the tee `├` where the line of the value axis meets
-  the time axis. Its label column holds the value labels alone, as with the
-  value `"none"`. A held window therefore gives the plot the cells that a
-  clock label below the line needs.
+  holds its zero line. Each other chart writes the axis over the last row of
+  its plot.
+- A strip panel writes the axis over the plot of its last chart.
 - A plot of 1 row draws no time axis. A diverging chart of 1 row or 2 rows
-  draws no time axis either, because the axis would hide a whole side.
-- A strip panel writes the axis over the plot of its last chart, and it gives
-  the axis no row.
+  draws no time axis either.
 
 The built-in dashboard of floc states `time_labels = "inside"` for its panel `network`.
 
 ## Let the top of the axis follow a percentile
 
-The top of the axis of values is the round number above the largest value in
-the window. One spike of a network can be a hundred times the usual rate. The
-usual rate then lies in the bottom row of the plot, and a reader sees a flat
-line. The field `max_percentile` puts the top at 1.2 times a percentile of
-the values. A percentile is the value below which that percent of the values
-lie. The top then grows at once when the percentile passes it, and it shrinks
-only when the percentile falls below half of it. The axis therefore changes
-rarely, and by small steps.
-
-1. Find the panel of the kind `timeseries` or `strip` in your dashboard file.
-2. Remove the field `max` of the panel, if the panel states one. The field
-   `max` also sets the top, and the program rejects the pair.
-3. Add the line `max_percentile = 90` to the panel. A larger number keeps more
-   values below the top. A smaller number gives more room to the usual values.
-4. Run the program with your dashboard file.
-
-This dashboard file draws the bytes that the network cards of the machine
-receive, two times. The left chart takes the top of the largest value. The
-right chart takes the top of the 90th percentile:
-
-```toml
-title = "network"
-refresh = "1s"
-
-[source.machine]
-kind = "sysinfo"
-
-[[panel]]
-title = "the largest value"
-kind = "timeseries"
-unit = "bytes/s"
-short = true
-grid = { x = 0, y = 0, w = 12, h = 8 }
-[[panel.target]]
-source = "machine"
-expr = "network.rx"
-
-[[panel]]
-title = "the 90th percentile"
-kind = "timeseries"
-unit = "bytes/s"
-short = true
-max_percentile = 90
-grid = { x = 12, y = 0, w = 12, h = 8 }
-[[panel.target]]
-source = "machine"
-expr = "network.rx"
-```
-
-![Two charts of one rate in a fixed window of two minutes. The chart the largest value ends its axis at 16Mi/s, and its spike reaches the top row. The chart the 90th percentile ends its axis at 8.3Mi/s. Its usual values fill the plot, its spike stops at the top, and the top cells of the spike are white.](../../media/max_percentile.gif)
-
-The picture draws two such panels over the data source testdata, in a window
-that stands still. The axis of the left chart ends at `16Mi/s`, the round number
-above the spike. The axis of the right chart ends at `8.3Mi/s`, which is 1.2
-times the 90th percentile with two significant digits. Look at the top of the
-right chart. The spike stops there, and the top cells of the spike are white.
-
-What to expect:
-
-- The first top of the right chart is 1.2 times the 90th percentile of the
-  values in the window. The program rounds it up to two significant digits of
-  the label, so a label reads `520Ki/s`, and not a round number. The labels
-  state that top.
-- The top grows at once when the percentile passes it. The top shrinks only
-  when the percentile falls below half of it. In each other frame, the top
-  stays.
-- A new time range, a new value of a variable, and a new dashboard file
-  start the top again at 1.2 times the percentile.
-- A value above the top draws at the top of the plot. The top cell of its
-  column takes the colour white, so a reader sees that the value passes the
-  top. Read the left chart for the size of such a value.
-- The field has no effect until the window holds enough values. The percentile
-  90 needs 10 values.
-- The field never raises the top. A chart keeps the top of a panel with no
-  field when that top is lower.
-- A diverging chart takes the percentile of each side by itself. The built-in
-  dashboard of floc states `max_percentile = 90` for its panel `network`.
-- A stacked chart takes the percentile of the sum of the stack.
-- The value `100` gives the axis of a panel that states no field.
+One spike can take the room of the plot, and the other values then lie in the
+bottom row. The field `max_percentile` sets the top of the axis by a percentile
+of the values. The guide
+[Repair a chart that one spike makes flat](repair-a-chart-that-one-spike-makes-flat.md)
+gives the steps.
 
 ## Remove the time axis
 
@@ -403,10 +286,6 @@ What to expect:
 
 - The chart draws no line and no label of the time axis. This holds for every
   value of `axis`.
-- The value `"full"` of `axis` with `time_labels = "none"` draws a value axis
-  and no time axis.
-- The label column holds the value labels alone. A held window therefore gives
-  the plot the cells that a clock label below the line needs.
 
 The first two charts of the section [Add the field axis](#add-the-field-axis)
 state `time_labels = "none"`.
@@ -443,14 +322,12 @@ Such a column can hold empty cells at the left of its labels. The field
 
 What to expect:
 
-- Each label of the axis of values stands in a column of exactly that width.
-  A strip panel gives the width to each of its charts.
 - A label that is wider than the column shows the symbol `—` in place of its
   number. Choose a width that holds the widest label that you expect.
 - With the time labels below the line, the column also holds the first time
   label less one cell. A clock time such as `14:00:00` then needs 7 cells.
-- The field `align = "column"` can give the chart a wider width, the widest
-  width of its stack.
+- The rule `align = "column"` can make the column wider, so that the charts of
+  a stack start at the same cell.
 
 The reference page of the panel lists the order of the rules in its section
 [The label column](../reference/panels/timeseries.md#the-label-column).
@@ -470,11 +347,5 @@ The reference page of the panel lists the order of the rules in its section
 - [Architecture decision record 0168](../../contributor/adr/0168-the-time-axis-can-stand-inside-the-plot-on-the-zero-line-of-a-diverging-chart.md)
   states why the project added the value `"inside"` of the field
   `time_labels`.
-- [The time series panel](../reference/panels/timeseries.md#top-at-a-percentile)
-  lists each rule of the field `max_percentile`.
 - [Architecture decision record 0161](../../contributor/adr/0161-the-label-column-of-a-chart-takes-a-width-that-is-planned-ahead.md)
   states why the label column takes a width that the chart plans ahead.
-- [Architecture decision record 0157](../../contributor/adr/0157-the-top-of-a-value-axis-can-follow-a-percentile-of-the-data.md)
-  states why the project added the field `max_percentile`.
-- [Architecture decision record 0167](../../contributor/adr/0167-the-end-of-an-axis-that-follows-a-percentile-grows-at-once-and-shrinks-late.md)
-  states why the top grows at once and shrinks late.

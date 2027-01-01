@@ -61,8 +61,8 @@ A dashboard places each panel on a grid of 24 columns. The renderer divides that
 grid onto the cells of the terminal, so each panel holds a width of its own. The
 runtime reads the width of each panel, and not the width of the whole screen.
 
-The default dashboard on a terminal of 110 cells shows the effect. The chart
-`cpu` holds 16 columns of the grid, which are 73 cells. It asks for 146 points.
+The built-in dashboard of floc shows the effect on a terminal of 110 cells. The
+chart `cpu` holds 16 columns of the grid, which are 73 cells. It asks for 146 points.
 The chart `user+system` beside it holds 8 columns, which are 37 cells. It asks
 for 74 points.
 

@@ -2,79 +2,8 @@
 
 This guide shows the rows that a table panel or a top panel cannot hold. A
 list of the processes often holds more rows than the panel shows. The panel
-then draws a scroll bar in its right border. The wheel of the mouse, the
-scroll bar, and four keys move the view.
-
-## Write a dashboard with more rows than the panels show
-
-Write this text into the file `rows.toml`. It reads the data source testdata,
-so it works on each machine:
-
-```toml
-title = "scroll"
-refresh = "1s"
-
-[time]
-from = "now-2m"
-to = "now"
-
-[source.test]
-kind = "testdata"
-
-[[panel]]
-title = "cores"
-kind = "table"
-unit = "percent"
-decimals = 1
-grid = { x = 0, y = 0, w = 12, h = 10 }
-
-[[panel.target]]
-source = "test"
-expr = "cpu.cores"
-legend = "core {{core}}"
-
-[[panel]]
-title = "processes"
-kind = "top"
-sort = "cpu"
-grid = { x = 12, y = 0, w = 12, h = 10 }
-
-[[panel.target]]
-source = "test"
-expr = "processes"
-```
-
-Run the program:
-
-```
-thunderbox rows.toml
-```
-
-The panel `cores` shows the newest rows of the last 2 minutes, and its top
-border counts the older rows above the view. The panel `processes` shows the
-busiest processes, and its bottom border counts the rows below the view.
-
-## Move the view with the mouse
-
-1. Put the pointer over the panel `cores`.
-2. Turn the wheel up by one step.
-
-The view moves up by 3 rows, and the bottom border now counts the newer rows
-below the view. The wheel moves the panel under the pointer, so you need not
-select it first.
-
-3. Click the button `▼` at the bottom of the right border of the panel
-   `processes`.
-
-The click selects the panel, and the view moves down by one row. A click on
-the track above or below the thumb moves the view by one page. A drag of the
-thumb moves the view with the pointer.
-
-![A terminal of 100 columns holds a table panel at the left and a top panel at the right. The wheel moves the rows of the table panel up, and its top border counts the rows above the view. A click on the button ▼ moves the top panel down by one row. The key PgDn shows its last page. The key End shows the newest rows of the table panel again.](../../media/scroll.gif)
-
-In the picture, the top border of each panel counts the rows above its view,
-and the bottom border counts the rows below it. The list of processes is
-invented, so the picture shows no data of a real machine.
+then draws a scroll bar in its right border. Four keys, the wheel of the mouse,
+and the scroll bar move the view.
 
 ## Move the view with the keys
 
@@ -85,19 +14,31 @@ invented, so the picture shows no data of a real machine.
 One page is the number of rows that the panel shows. The arrow keys still move
 the time range, and not the rows.
 
+## Move the view with the mouse
+
+1. Put the pointer over the panel.
+2. Turn the wheel. Each step moves the view by 3 rows.
+
+The wheel moves the panel under the pointer, so you need not select it first.
+The scroll bar also moves the view, and it selects the panel:
+
+- Click the button `▲` or `▼` to move the view by one row.
+- Click the track above or below the thumb to move the view by one page.
+- Drag the thumb to move the view with the pointer.
+
 ## Return to the newest rows
 
-A view that you moved keeps its place when new data arrives. The panel
-`cores` then keeps the time of its first row, so the rows that you read stay
-in the view.
+A view that you moved keeps its place when new data arrives.
 
-1. Select the panel `cores`.
-2. Press `End`.
+1. Press `Tab` until the cyan border reaches the panel.
+2. Press the key for the order of the panel:
+   - Press `End` on a table panel in the order of the data. The view then shows
+     the newest rows.
+   - Press `Home` on a top panel, or on a table panel in the order of a column.
+     The view then shows the first rows of that order.
 
-The view shows the newest rows again, and it follows each new answer. On a
-top panel, press `Home`. The view then shows the largest values again, and it
-follows each new answer. A move to those rows with the wheel or the bar does
-the same.
+The view now follows each new answer again. A move to those rows with the wheel
+or the scroll bar does the same.
 
 ## Leave the mouse to the terminal
 
@@ -106,11 +47,69 @@ terminal. Start the program with the option `--no-mouse` to leave the mouse to
 the terminal:
 
 ```
-thunderbox --no-mouse rows.toml
+thunderbox --no-mouse my-dashboard.toml
 ```
 
 The variable `THUNDERBOX_NO_MOUSE=1` does the same. The keys still move the
 view.
+
+## Try the keys and the mouse on test data
+
+1. Write this text into the file `rows.toml`. It reads the data source testdata,
+   so it works on each machine:
+
+   ```toml
+   title = "scroll"
+   refresh = "1s"
+
+   [time]
+   from = "now-2m"
+   to = "now"
+
+   [source.test]
+   kind = "testdata"
+
+   [[panel]]
+   title = "cores"
+   kind = "table"
+   unit = "percent"
+   decimals = 1
+   grid = { x = 0, y = 0, w = 12, h = 10 }
+
+   [[panel.target]]
+   source = "test"
+   expr = "cpu.cores"
+   legend = "core {{core}}"
+
+   [[panel]]
+   title = "processes"
+   kind = "top"
+   sort = "cpu"
+   grid = { x = 12, y = 0, w = 12, h = 10 }
+
+   [[panel.target]]
+   source = "test"
+   expr = "processes"
+   ```
+
+2. Run the program:
+
+   ```
+   thunderbox rows.toml
+   ```
+
+3. Put the pointer over the panel `cores`, and turn the wheel up by one step.
+   The bottom border now counts the newer rows below the view.
+4. Click the button `▼` at the bottom of the right border of the panel
+   `processes`. The view moves down by one row.
+
+![A terminal of 100 columns holds a table panel at the left and a top panel at the right. The wheel moves the rows of the table panel up, and its top border counts the rows above the view. A click on the button ▼ moves the top panel down by one row. The key PgDn shows its last page. The key End shows the newest rows of the table panel again.](../../media/scroll.gif)
+
+At the start, the panel `cores` shows the newest rows of the last 2 minutes. The
+panel `processes` shows the busiest processes. In the picture, the top border of
+each panel counts the rows above its view, and the bottom border counts the rows
+below it. The list of processes is invented, so the picture shows no data of a
+real machine.
 
 ## Pages for the facts and the reasons
 

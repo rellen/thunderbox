@@ -8,12 +8,11 @@ read the clock.
 ## Move the time range with the keys
 
 1. Press `Left` to move the time range back by half of its width.
-2. Press `-` to make the time range wider, to the next step.
-3. Press `+` or `=` to make the time range narrower, to the step before.
-4. Press `Right` to move the time range forward by half of its width.
-5. Press `0` to return to the time range that the dashboard file states.
-6. Press `f` to make a held window follow the clock behind the present moment.
-   Press `f` again to hold the window.
+2. Press `-` to make the time range wider, or press `+` to make it narrower.
+3. Press `0` to return to the time range that the dashboard file states.
+
+The key `Right` moves the time range forward by half of its width. The key `=`
+does what the key `+` does.
 
 The title bar in the first row names the range after each key. A live range
 reads `now-5m to now`, and a held range reads `14:00:00 to 14:02:00 UTC`. A
@@ -63,14 +62,11 @@ Follow these steps to watch an earlier window move on:
 The keys `Left`, `Right`, `-`, `+`, and `=` keep the mode that you chose. A move
 forward that reaches the present moment returns a live range in each mode.
 
-The default steps are 1m, 2m, 5m, 10m, 15m, 20m, 30m, 1h, 2h, 4h, 6h, 8h, 12h,
-1d, 2d, 3d, 5d, and 7d. After the last step, the key `-` doubles the width.
-Before the first step, the keys `+` and `=` halve it. The guide
+The keys `-`, `+`, and `=` move the width along a list of steps. The section
+[Steps of the width](../reference/time-ranges.md#steps-of-the-width) lists the
+default steps and the limits of the width. The guide
 [Choose the steps of the keys - and +](choose-the-steps-of-the-keys-minus-and-plus.md)
 gives other steps to a dashboard.
-
-The keys `-`, `+`, and `=` keep the width between 1 second and 3650 days. A key that
-cannot move an end leaves the time range as it was.
 
 ## Know which data source holds the past
 

@@ -9,7 +9,7 @@ first. The same keys work on each table panel and on each top panel.
 1. Run the program:
 
    ```
-   thunderbox
+   floc
    ```
 
 2. Press `Tab` until the cyan border reaches the panel `processes`. The status
@@ -20,6 +20,9 @@ The first `.` puts the rows in order by `cputime`, so the process that used the
 most CPU time comes first. The second `.` puts the rows in order by `MemB`, so
 the process that holds the most memory comes first. The
 header `MemB` then carries a line and the arrow `▼`.
+
+In a dashboard file of your own, the columns or the first order can differ.
+Press `.` until the arrow stands beside `MemB`.
 
 ![The panel processes over invented processes. The key Tab selects the panel, and the status row ends with ,.i sort. The key . moves the arrow from lazy to cputime and then to MemB. The key i turns the arrow of MemB to the other direction, and the key , moves it back to cputime and to lazy.](../../media/sort.gif)
 
@@ -51,6 +54,9 @@ process up to the top. The guide
 states that order. Press `,` one more time for the order by `cpu`, which is the
 share since the list before. The keys `<` and `>` do the same as `,`
 and `.`, so a key with the shift key also works.
+
+This count holds for floc. In a dashboard file of your own, press `,` until the
+arrow stands beside `lazy`.
 
 ## Read the order of each column
 
