@@ -143,9 +143,10 @@ fn sizes_to_write(format: &NumberFormat<'_>, low: f64, high: f64) -> Vec<f64> {
         // The size of one unit of this letter, in the unit of the data.
         let unit = letter / factor;
         let top = high / unit;
-        // The count of whole digits of the top end at this letter.
+        // The count of whole digits of the top end at this letter. The top of a
+        // count of bits can be infinite.
         let digits = if top >= 1.0 {
-            top.log10().floor() as i32 + 1
+            (top.log10().floor() as i32).saturating_add(1)
         } else {
             1
         };
@@ -201,6 +202,20 @@ mod tests {
             short: true,
             ..NumberFormat::default()
         }
+    }
+
+    #[test]
+    fn the_width_of_a_range_up_to_the_largest_number_holds_a_count_of_bits() {
+        let format = NumberFormat {
+            unit: Some("bytes"),
+            bits: true,
+            ..NumberFormat::default()
+        };
+        let width = plan_number_width(&format, Known::Range(0.0, f64::MAX));
+        assert!(
+            usize::from(width) >= cells_of(&format.text(1e300)),
+            "{width}"
+        );
     }
 
     #[test]
