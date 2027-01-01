@@ -28,32 +28,32 @@ replace = "    Ok(start == MAGIC)"
 [[mutant]]
 rule = "a folder is no store file"
 file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
-find = "    if !about.is_file() {"
+find = "    if !about.is_file {"
 replace = "    if false {"
 
 [[mutant]]
 rule = "an empty file gives no sample and no fault"
 file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
-find = "    if about.len() == 0 {"
+find = "    if about.length == 0 {"
 replace = "    if false {"
 
 [[mutant]]
 rule = "a fault of the system before the read is no path without a file"
 file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
-find = "Err(error) if error.kind() == io::ErrorKind::NotFound => {\n            return Ok(Found::Samples(Vec::new()));"
-replace = "Err(_) => {\n            return Ok(Found::Samples(Vec::new()));"
+find = "let Some(about) = disk.about(path)? else {"
+replace = "let Some(about) = disk.about(path).unwrap_or(None) else {"
 
 [[mutant]]
 rule = "a fault of the system during the read is no file of another program"
 file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
-find = "    if !file::starts_as_store(File::open(path)?)? {"
-replace = "    if !File::open(path).and_then(file::starts_as_store).unwrap_or(false) {"
+find = "    if !file::starts_as_store(disk.read(path, HEAD)?.as_slice())? {"
+replace = "    if !file::starts_as_store(disk.read(path, HEAD).unwrap_or_default().as_slice())? {"
 
 [[mutant]]
 rule = "a damaged file never replaces an older one"
 file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
-find = "            Ok(_) => {}\n            Err(error) if error.kind()"
-replace = "            Ok(_) => {\n                fs::rename(path, &bad)?;\n                return Ok(bad);\n            }\n            Err(error) if error.kind()"
+find = "        if disk.is_free(&bad)? {"
+replace = "        if true {"
 
 [[mutant]]
 rule = "the count of the damaged files has a limit"
@@ -64,14 +64,14 @@ replace = "const BAD: [&str; 6] = [\".bad\", \".bad.2\", \".bad.3\", \".bad.4\",
 [[mutant]]
 rule = "a panic of a write is a fault, and the thread lives on"
 file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
-find = "        let result = catch_unwind(AssertUnwindSafe(&save))\n            .unwrap_or_else(|_| Err(io::Error::other(\"The write of the file panicked.\")));"
+find = "        let result = catch_unwind(AssertUnwindSafe(&mut save))\n            .unwrap_or_else(|_| Err(io::Error::other(\"The write of the file panicked.\")));"
 replace = "        let result = save();"
 
 [[mutant]]
 rule = "the exit names the path and the reason of a run that saved nothing"
 file = "crates/thunderbox/src/store_file.rs"
-find = "                    line: line_of(&state, path),"
-replace = "                    line: None,"
+find = "                    lines: lines_of(&state, path),"
+replace = "                    lines: Vec::new(),"
 
 [[mutant]]
 rule = "the exit names the fault of the last write"
@@ -82,8 +82,8 @@ replace = "            if let Some(cause) = None::<String> {"
 [[mutant]]
 rule = "the exit writes no line for the lock of another program"
 file = "crates/thunderbox/src/store_file.rs"
-find = "        StoreFileState::Kept { moved: None, .. } | StoreFileState::Locked => None,\n"
-replace = "        StoreFileState::Kept { moved: None, .. } => None,\n        StoreFileState::Locked => Some(LOCKED.whole.to_string()),\n"
+find = "        StoreFileState::Locked => return Vec::new(),"
+replace = "        StoreFileState::Locked => LOCKED.whole.to_string(),"
 
 [[mutant]]
 rule = "the exit writes each line to the standard error"
@@ -100,11 +100,11 @@ replace = "            (_, Some(last)) if store.is_some_and(|note| note.short ==
 [[mutant]]
 rule = "a fault of the system during the read moves no file"
 file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
-find = "        Err(error) => return (StoreFileState::CannotRead(error.to_string()), None),"
-replace = "        Err(error) => {\n            let bad = beside(path, \".bad\");\n            let _ = fs::rename(path, &bad);\n            (Vec::new(), Some((file::Fault::Gzip(error.to_string()), bad)))\n        }"
+find = "        Err(error) => return Err(StoreFileState::CannotRead(error.to_string())),"
+replace = "        Err(error) => {\n            let _ = move_aside(&disk, path);\n            return Err(StoreFileState::CannotRead(error.to_string()));\n        }"
 
 [[mutant]]
 rule = "a store file that the program cannot move stays, and the run saves nothing"
 file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
-find = "                return (StoreFileState::CannotMove { fault, cause }, None);"
-replace = "                (Vec::new(), Some((fault, PathBuf::from(cause))))"
+find = "                return Err(StoreFileState::CannotMove { fault, cause });"
+replace = "                (None, Some((fault, PathBuf::from(cause))))"

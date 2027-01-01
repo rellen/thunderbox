@@ -1,0 +1,111 @@
+# The mutants of ADR 0233 in docs/contributor/adr. Each mutant takes one rule of
+# the import of an old store file out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0233-import.toml
+#
+# The command runs the tests of the files of the samples, and the state model.
+command = "cargo nextest run --no-fail-fast --retries 0 -p thunderbox-source-sysinfo --lib -E 'test(file::) or test(days::) or test(day_files::) or test(unsaved::) or test(keeper::) or test(logger::)'"
+
+[[mutant]]
+rule = "the store file goes only after the files of its days"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        let before = faults.len();\n"
+replace = "        let before = faults.len();\n        let _ = self.retire();\n"
+
+[[mutant]]
+rule = "the program compares the temporary file before the rename"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        if !days::are_same(&joined, &scan.samples) {"
+replace = "        if false {"
+expect = "missed"
+reason = "A disk that gives other bytes than the program wrote is the only way to this check. The disk of the tests gives the same bytes."
+
+[[mutant]]
+rule = "a day that takes no sample leaves the store file"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        if !is_complete {\n            return false;\n        }\n"
+replace = "        let _ = is_complete;\n"
+
+[[mutant]]
+rule = "a day that takes no sample gives a fault"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "            if let Err(error) = self.import_day(*day, samples, starts, faults) {\n                faults.push(DayFault::NotCopied {\n                    file: days::file_of(&self.path, *day),\n                    cause: error.to_string(),\n                });\n            }"
+replace = "            let _ = self.import_day(*day, samples, starts, faults);"
+
+[[mutant]]
+rule = "the names of the day files reach the disk before the store file goes"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        // goes.\n        self.disk.sync_folder(self.folder())?;\n"
+replace = "        // goes.\n"
+
+[[mutant]]
+rule = "the old store file does not return after a stop of the machine"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        // samples win over those of a day file.\n        self.disk.sync_folder(self.folder())\n"
+replace = "        // samples win over those of a day file.\n        Ok(())\n"
+
+[[mutant]]
+rule = "the import keeps the old store file under another name"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "            self.disk.rename(&self.path, &imported)?;"
+replace = "            self.disk.remove(&self.path)?;"
+
+[[mutant]]
+rule = "a second import keeps the first old file"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "if self.disk.is_free(&imported)? {"
+replace = "if true {"
+
+[[mutant]]
+rule = "the old store file goes after 8 days"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "> KEEP_IMPORTED_MS"
+replace = "> KEEP_IMPORTED_MS + DAY_MS"
+
+[[mutant]]
+rule = "the old store file stays for 8 days"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "> KEEP_IMPORTED_MS"
+replace = ">= KEEP_IMPORTED_MS"
+
+[[mutant]]
+rule = "the import joins the samples of the day file"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "days::join(&samples, &found.scan.samples)"
+replace = "days::join(&samples, &Joined::new())"
+
+[[mutant]]
+rule = "the import does not touch a damaged file with no copy"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        if has_no_copy {"
+replace = "        if false && has_no_copy {"
+
+[[mutant]]
+rule = "the import adds a hole after an earlier day"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        if starts {"
+replace = "        if false && starts {"
+
+[[mutant]]
+rule = "the import adds no hole after a sample of the same day"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "!follows && "
+replace = "!(follows && false) && "
+
+[[mutant]]
+rule = "the chart shows the samples of a store file that stays"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "        saved.samples = days::join(&old, &saved.samples);"
+replace = "        let _ = old;"
+
+[[mutant]]
+rule = "a rewritten file holds one chunk for each hour"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "const HOUR_MS: i64 = 3_600_000;"
+replace = "const HOUR_MS: i64 = DAY_MS;"
+
+[[mutant]]
+rule = "the samples that the day file holds already reach the disk before the store file goes"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "return self.disk.append(&days::file_of(&self.path, day))?.sync();"
+replace = "return Ok(());"

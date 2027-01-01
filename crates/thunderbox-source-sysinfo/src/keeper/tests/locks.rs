@@ -6,7 +6,7 @@ use super::*;
 
 /// Takes a shared lock on the request file, as a dashboard program that
 /// waits for a logger does.
-fn ask(path: &Path) -> LockFile {
+pub fn ask(path: &Path) -> LockFile {
     let file = lock_file(path, ".request").expect("The request file must open.");
     assert!(
         try_lock(&file, FlockOperation::NonBlockingLockShared).expect("The lock must work."),
@@ -306,11 +306,12 @@ fn a_dashboard_program_reads_the_file_that_the_logger_wrote_for_it() {
         opened,
         StoreFileState::Kept {
             restored: 0,
-            moved: None
+            moved: None,
+            days: Vec::new(),
         }
     );
     assert!(
-        !path.exists(),
+        day_files_of(&path).is_empty(),
         "The logger wrote no file before the request."
     );
     let logger = std::thread::spawn(move || {
@@ -328,7 +329,8 @@ fn a_dashboard_program_reads_the_file_that_the_logger_wrote_for_it() {
         opened,
         StoreFileState::Kept {
             restored: 2,
-            moved: None
+            moved: None,
+            days: Vec::new(),
         },
         "The dashboard program must read the samples that the logger saved for it."
     );

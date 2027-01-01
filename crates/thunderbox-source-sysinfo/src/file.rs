@@ -600,6 +600,17 @@ fn decompress_at_most(file: &[u8], limit: u64) -> Result<Vec<u8>, Fault> {
     Ok(inner)
 }
 
+/// A fault that stops the read of the first gzip stream of some bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FirstFault {
+    /// The bytes end before the end of the stream.
+    Cut,
+    /// The bytes are no gzip stream, or the stream is damaged.
+    Broken,
+    /// The bytes inside the stream are more than the limit.
+    TooLarge,
+}
+
 /// Reads the first gzip stream of `file` into `inner`, which is empty, and
 /// returns the count of the bytes of that stream in `file`.
 ///
@@ -608,15 +619,18 @@ fn decompress_at_most(file: &[u8], limit: u64) -> Result<Vec<u8>, Fault> {
 ///
 /// # Errors
 ///
-/// This function returns [`Fault::Gzip`] for a stream that is not gzip or that
-/// ends early, and [`Fault::TooLarge`] for more than `limit` bytes inside it.
-pub fn decompress_first(file: &[u8], limit: u64, inner: &mut Vec<u8>) -> Result<usize, Fault> {
+/// This function returns a [`FirstFault`] for a stream that is not gzip, that
+/// ends early, or that holds more than `limit` bytes inside it.
+pub fn decompress_first(file: &[u8], limit: u64, inner: &mut Vec<u8>) -> Result<usize, FirstFault> {
     let mut stream = bufread::GzDecoder::new(file).take(limit.saturating_add(1));
     stream
         .read_to_end(inner)
-        .map_err(|error| Fault::Gzip(error.to_string()))?;
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::UnexpectedEof => FirstFault::Cut,
+            _ => FirstFault::Broken,
+        })?;
     if inner.len() as u64 > limit {
-        return Err(Fault::TooLarge);
+        return Err(FirstFault::TooLarge);
     }
     let rest = stream.into_inner().into_inner();
     Ok(file.len() - rest.len())

@@ -43,8 +43,8 @@ a user. The options `--install-logger` and `--remove-logger` start `launchctl` o
 `systemctl`, which starts or stops the logger of floc. floc starts no other
 program.
 
-floc keeps the samples of this machine in a store file, and it reads that file
-at its start. The option `--log` runs floc as a logger. A logger draws
+floc keeps the samples of this machine in a store file, with one file for each day,
+and it reads them at its start. The option `--log` runs floc as a logger. A logger draws
 nothing, and it keeps those samples while no dashboard runs. No logger runs
 in the background until a person turns it on with the command
 `floc --install-logger`.

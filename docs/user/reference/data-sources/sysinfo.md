@@ -698,40 +698,80 @@ records the rules.
 
 ## Store file
 
-The program saves the store to one file, and it reads that file at the start.
-A restart of the program then keeps the samples. The store file is on by
-default.
+The program saves the samples to a disk, and it reads them at the start. A
+restart of the program then keeps the samples. The store file is on by default.
 
-- **When the program writes.** The program writes the whole store each 60
-  seconds, and one more time when it stops. It writes a temporary file in the
-  same folder first, and it then renames that file over the old file. A stop
-  of the process therefore loses 60 seconds of samples at most, and it never
-  leaves half a file.
-- **The write and the collector.** A thread of the program writes the file.
-  It stops the collector and each query for less than 0.1 milliseconds, while
-  it takes a snapshot of the store. The snapshot copies no sample. The thread
-  then encodes the snapshot and runs gzip, and the collector and each query
-  continue. A sample that arrives during the write goes into the next write.
-  A write of a full day of 56 series took about 1.6 seconds of one core on a
-  machine of 10 cores.
+The **store file** is the samples that the program keeps on the disk. They lie
+in one **day file** for each day of UTC. The name of a day file ends in its
+date.
+
+- **When the program writes.** The program adds the new samples to the day file
+  each 60 seconds, and one more time when it stops. It waits until they reach
+  the disk. A stop of the process or of the power therefore loses 60 seconds of
+  samples at most.
+- **A write that did not end.** A stop can leave a part of a write at the end of
+  a day file. The next program removes that part, and it keeps each earlier
+  sample.
+- **The write and the collector.** A thread of the program writes the files.
+  It stops the collector and each query only while it takes the new samples. A
+  sample that arrives during the write goes into the next write. A write of one
+  minute of 59 series took about 6 milliseconds on a machine of 10 cores.
+- **How many days stay.** The program keeps 8 day files: the present day and the
+  newest 7 before it. The count is a count of files. A machine that did not run
+  for a month therefore keeps its files. The option `history` does not change the
+  count. It states only how much of the files a dashboard shows.
+- **A clock that was wrong.** A file with a later date than today does not count
+  among the 8. The program keeps 8 of those files at most, and the latest go
+  first. New samples replace the saved samples of the same time, and the other
+  saved samples stay. While a program runs, a clock that moves back also hides the
+  later samples of its charts. The next start shows them again after the clock
+  reaches their time.
 - **Which stops write.** The keys `q` and `y`, the key Ctrl+C, and the
-  signals `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGTERM` all write the file. An
+  signals `SIGHUP`, `SIGINT`, `SIGQUIT`, and `SIGTERM` all write the samples. An
   error of the program after the start also writes it. A second stop signal
   ends the program at once, and that stop writes nothing. `SIGKILL` writes
   nothing either. Each of those two stops loses the samples after the last
   write of the interval.
-- **At the start.** The store drops each sample of the file that is older
-  than the option `history`, and each sample that is later than the time now.
-  It then adds a hole halfway between the last saved sample and the first new
-  sample. A chart therefore draws a gap for the time while the program did
+- **At the start.** The program reads the day files that hold the time of the
+  option `history`. The store takes no sample that is older, and none that is
+  later than the time now. The program then adds a hole between the last saved
+  sample and the first new sample. A chart therefore draws a gap for the time while the program did
   not run, and it draws no line across that time.
-- **The first frame waits for the read.** The program reads the file before
-  it draws the first frame. A file of a full day of 56 series took about 0.4
-  seconds to read on a machine of 10 cores. The time grows with the count of
-  samples in the file, so a file of 1 hour takes much less time.
+- **The first frame waits for the read.** The program reads the files before
+  it draws the first frame. The read of a history of 24 hours of 59 series took
+  about 0.5 seconds on a machine of 10 cores.
 - **A run with no terminal.** The program checks the terminal before it opens
   the file. A run that stops before the first frame therefore reads no file
   and makes no folder.
+- **A machine with very many series.** One day file holds 134 million samples at
+  most. That is one sample each second of 1,553 series for the whole day. The
+  program saves no more samples of a day that reaches the limit, and the status
+  row then reports the write. Such a machine has hundreds of cores or network
+  interfaces.
+
+[ADR 0232](../../../contributor/adr/0232-the-program-appends-the-new-samples-to-the-file-of-each-utc-day-and-keeps-eight-files.md)
+records the rules.
+
+### The store file of an older release
+
+An older release keeps its samples in one file, `sysinfo-HOST.bin.gz`. The first
+start of this release copies them into the day files. It compares the copy with the
+old file, and it then gives the old file the name `sysinfo-HOST.bin.gz.imported`.
+
+- The first start therefore takes longer. A full day of 59 series took about 1.4
+  seconds, and up to 411 MiB of memory for a short time.
+- The program deletes the file `.imported` after 8 days. To return to an older
+  release before that, stop each program and rename the file to
+  `sysinfo-HOST.bin.gz`. The older release then shows the samples from before the
+  update.
+- A logger or a dashboard of an older release can still run beside this release. Its
+  file comes again, and the next start of this release copies it.
+- The old file keeps its name while a day file cannot take its samples. A later
+  release can have written that day file, for example. A chart still shows the
+  samples of the old file, and the status row reports the fault.
+
+[ADR 0233](../../../contributor/adr/0233-the-start-copies-the-store-file-of-an-older-release-into-the-day-files.md)
+records the rules.
 
 ### Place of the store file
 
@@ -762,7 +802,8 @@ The name of the file in a folder is `sysinfo-HOST.bin.gz`. HOST is the host
 name of the machine. The program keeps each letter, each digit, `.`, `-`, and
 `_` of that name, and it writes `_` for each other byte. It keeps the first 64
 bytes. A machine with no host name takes the name `unknown`. A machine named
-`host-a` therefore writes `sysinfo-host-a.bin.gz`. A copy of a home folder on
+`host-a` therefore takes `sysinfo-host-a.bin.gz`. That name also starts the name
+of each day file, for example `sysinfo-host-a.bin.gz.2026-12-31`. A copy of a home folder on
 another machine then shows no samples of the first machine.
 
 Each of these rules also applies:
@@ -778,10 +819,12 @@ The folder holds these files for one machine:
 
 | file | what it holds |
 |---|---|
-| `sysinfo-HOST.bin.gz` | The store. |
+| `sysinfo-HOST.bin.gz.DATE` | A day file. It holds the samples of one day of UTC. DATE is that day, for example `2026-12-31`. |
+| `sysinfo-HOST.bin.gz` | The samples of an older release. The next start copies them into the day files. |
+| `sysinfo-HOST.bin.gz.imported` | The file of the row above, after the copy. The program deletes it after 8 days. |
 | `sysinfo-HOST.bin.gz.lock` | An empty file. The program that writes the store file holds a lock on it while it runs, and it never deletes it. |
-| `sysinfo-HOST.bin.gz.tmp` | The next store, while the program writes it. The rename removes it. |
-| `sysinfo-HOST.bin.gz.bad` | A store file that the program could not use. The program keeps the bytes, and it starts with no saved samples. The next such files take the names that end in `.bad.2`, `.bad.3`, `.bad.4`, and `.bad.5`. The program never writes over one of the five files, and it never deletes one. |
+| `sysinfo-HOST.bin.gz.tmp` | A day file, while the program writes it again after an import or after damage. The rename removes it. |
+| `sysinfo-HOST.bin.gz.bad` | A file of an older release that the program could not use, or a copy of a damaged day file. The program still shows each sample of the day files that it can read. The next such files take the names that end in `.bad.2`, `.bad.3`, `.bad.4`, and `.bad.5`. The program never writes over one of the five files, and it never deletes one. |
 | `sysinfo-HOST.bin.gz.logger` | An empty file. A logger holds a lock on it while it holds the store file. Only a logger makes this file. |
 | `sysinfo-HOST.bin.gz.request` | An empty file. A dashboard program holds a lock on it while it waits for the store file. A logger makes this file, and so does a dashboard program that finds the store file taken. |
 
@@ -805,9 +848,9 @@ program deletes a lock file. You can delete each one while no program runs.
   the names that does not state `store = false` takes the file. Each other
   declaration keeps its samples in memory alone. Each declaration still keeps
   its own `history`.
-- **Two dashboards with a different `history`.** Each run reads the file and
-  keeps the samples that its own history holds. A run with a short history
-  then writes a file that holds only its short history.
+- **Two dashboards with a different `history`.** Each run shows the samples that
+  its own history holds. Both add their samples to the same day files. A run with
+  a short history removes no sample from them.
 
 ### Logger
 
@@ -822,18 +865,16 @@ gives the steps, and [The command line](../command-line.md#logger) lists
 each line and each error of the logger.
 
 - **What it keeps.** The logger takes one sample each second, and it keeps
-  24 hours. Those are the values of the built-in dashboard of floc. It keeps
+  24 hours in its memory and 8 days on the disk. Those are the values of the built-in dashboard of floc. It keeps
   each signal of the store, with the temperature of each core and the two
   rates of each network interface. A dashboard keeps the last two sets only
   after a query asked for them.
 - **The first sample.** The logger takes its first sample 450 ms or more
   after its start. The share of the processor is then a true value, and not
   0.
-- **When it writes.** The logger writes the whole store each 5 minutes, one
+- **When it writes.** The logger writes its new samples each 60 seconds, one
   more time when it stops, and one time for a dashboard program that asks. A
-  stop of the power therefore loses 5 minutes of samples at most. A dashboard
-  writes each 60 seconds. The logger runs for the whole day. A write each 60
-  seconds of a file of a full day is about 6 GiB of writes each day.
+  stop of the power therefore loses 60 seconds of samples at most.
 - **A dashboard program takes the file.** A dashboard program that finds the
   store file taken asks for it, with a lock on the file
   `sysinfo-HOST.bin.gz.request`. The logger reads that lock four times each
@@ -872,18 +913,16 @@ each line and each error of the logger.
 - **Sleep.** The logger takes no sample while the machine sleeps. The store
   holds no hole for that time, as for a dashboard that runs across a sleep.
 
-The project measured these costs on a Mac with 10 cores, with a store file of
-a full day that held 59 series:
+The project measured the memory on a Mac with 10 cores, with a full day of 59
+series. It measured the writes with made-up values:
 
 | cost | value |
 |---|---|
-| processor time | 0.4 % of one core. One write of the store file takes 0.7 seconds of it. |
 | memory | 206 MiB to 238 MiB after the read of a full day. A logger with a store of 11 minutes took 11 MiB. |
-| writes to the disk | 288 writes of 4.3 MiB each day, which is 1.2 GiB. |
-| the start of floc | The first frame came after 1.1 to 1.4 seconds. It came after 0.4 seconds with no logger. |
+| writes to the disk | 1,440 writes each day, which are about 27 MiB. |
 
 [ADR 0219](../../../contributor/adr/0219-a-logger-keeps-the-store-file-of-sysinfo-while-no-dashboard-runs.md)
-records each rule and each measurement.
+records each rule of the logger.
 
 ### Faults of the store file
 
@@ -899,13 +938,14 @@ status row draws a short form of the sentence when the sentence does not fit.
 | No option and no variable names a place, and the program finds no default folder. The system is then not Linux or macOS, or the variable `HOME` is not set. | `The program finds no folder for the store file, so it saves no samples.` | `No samples saved: no folder.` |
 | The path names a file that is no store file, a folder, a pipe, or a device. | `The store path does not name a store file, so the program saves no samples.` The program changes nothing at the path. | `No samples saved: wrong path.` |
 | The system returns an error for the read of the file, for example because the account has no right to read it. | `The program cannot read the store file, so it saves no samples.` The file stays in its place, because it can be a good store file. | `No samples saved: read error.` |
-| The store file holds a newer version, the key of another machine, a wrong field, or a cut stream. | `The program cannot read the old store file, so it starts with no saved samples.` The program renames the file to the first free `.bad` name, and it writes a new store file. | `Old store file not read.` |
+| The file of an older release holds a newer version, the key of another machine, a wrong field, or a cut stream. | `The program cannot read the old store file, so some samples are missing.` The program renames the file to the first free `.bad` name. It still shows the samples of the day files. | `Old store file not read.` |
 | The store file holds a fault of the row above, and the program cannot rename it. Each of the five `.bad` names holds a file, or the system refuses the rename. | `The program cannot move the old store file, so it saves no samples.` The file stays in its place. Delete the `.bad` files that you do not need. | `No samples saved: old file.` |
-| A write returned an error, for example because the disk is full. | `The last write of the store file returned an error.` The program tries again at the next write, and the sentence leaves after a write that succeeds. | `Store file write error.` |
+| A part of a day file is damaged. | `A part of a day file is damaged, so some samples are missing.` The program copies the damaged file to the first free `.bad` name. It then keeps each sample that it can read in the day file. | `Part of a day file not read.` |
+| The program cannot copy the samples of an older release into a day file. | `The program cannot copy the old store file into the day files.` The old file stays, and a chart still shows its samples. The next start tries again. | `Old store file not copied.` |
+| A write returned an error, for example because the disk is full. A day file that a later release or another program wrote also takes no samples. | `The last write of the store file returned an error.` The program tries again at the next write, and the sentence leaves after a write that succeeds. The samples wait for one hour at most. | `Store file write error.` |
 
 A file is a store file when it is a gzip stream whose content starts with the
-magic number `TBXSTORE`. An empty file holds no fault. The program starts with
-no saved samples, and its first write replaces the empty file.
+magic number `TBXSTORE`. An empty file holds no fault and no sample.
 
 A store file with a declaration of `store = false` holds no fault, and the
 status row says nothing.
@@ -918,6 +958,8 @@ does not change.
 |---|---|
 | The run saved no samples because of a fault. | `The program saved no samples, because REASON` |
 | The program renamed the old store file. | `The program could not read the old store file PATH, so it moved that file to NEW. REASON` |
+| A day file was damaged. | `The program found damage in the day file FILE, and it kept each sample that it could read. It copied the damaged file to NEW.` or `The program found damage in the day file FILE, and it kept each sample that it could read. It could not write a copy of the damaged file.` |
+| The program could not copy the samples of an older release. | `The program could not copy the samples of the store file PATH into the day files, so that file stays. The fault is at FILE. REASON` |
 | The last write returned an error. | `The last write of the store file PATH returned an error, so the newest samples are lost. REASON` |
 
 The program writes no such line for `--no-store`. It also writes none when
@@ -928,8 +970,9 @@ records the rules.
 
 ### Format of the store file
 
-The file is a gzip stream. gzip is a common format of compression, and the
-command `gzip -d` reads it. The stream holds a record of columns with these
+A day file is a sequence of gzip streams, and each write adds one. gzip is a
+common format of compression, and the command `gzip -dc` reads the whole file. The
+file of an older release is one such stream. Each stream holds a record of columns with these
 parts, and each number is little-endian:
 
 1. the magic number `TBXSTORE` and the version 1;
@@ -942,22 +985,24 @@ parts, and each number is little-endian:
    equal the values of an earlier series names that series.
 
 The program writes each value with its exact bits, holes included. A copy of
-the file on a second machine of the same name gives the same samples.
+the files on a second machine of the same name gives the same samples.
 [ADR 0185](../../../contributor/adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md)
 states the layout byte by byte.
 
 ### Size of the store file
 
-One sample takes about 1.3 bytes in the file on a machine of 10 cores that
-runs macOS. The size depends on the count of the series and on how often a
-value changes.
+The size of a day file depends on the count of the series and on how often a
+value changes. It does not depend on the option `history`. The table gives the size
+for a collection of 1 second. The sizes come from a machine of 10 cores with made-up
+values and a part of 20 percent for the noise of a real machine.
 
-| history | collect | series | size of the file |
-|---|---|---|---|
-| 15 minutes | `"1s"` | 56 | about 64 KiB |
-| `"1h"`, the default | `"1s"` | 56 | about 260 KiB |
-| `"24h"` | `"1s"` | 33 | about 3.6 MiB |
-| `"24h"` | `"1s"` | 56 | about 6.0 MiB |
+| what | series | size |
+|---|---|---|
+| one day file of a full day | 59 | about 7 MB |
+| the 8 day files | 59 | about 56 MB |
+
+A dashboard with `history = "1h"` also keeps 8 day files. It adds only the samples of
+the time while it runs, so its files are smaller when it does not run all day.
 
 The three series of the load average add about 130 KiB to 140 KiB to the file
 of a full day. A made-up day gave 131,139 bytes for the values of macOS, and
@@ -1013,7 +1058,7 @@ full day, so a full day now takes about 78 MiB. Nobody measured the 59 series. T
 a start with no store file, so the memory of the program grows over that day.
 The footprint at the right end of the status row shows that memory. On that
 machine, the program held 14 MiB after a start with no store file. After a
-start with a store file of a full day, it held 90 MiB to 170 MiB. The read of
+start with a store file of a full day, it held 90 MiB to 200 MiB. The read of
 the file uses about 150 MiB for a short time, and the system does not always
 take that memory back at once.
 

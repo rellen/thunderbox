@@ -132,10 +132,12 @@ find = "        self.request.asked()\n"
 replace = "        false\n"
 
 [[mutant]]
-rule = "the logger writes the store file each 5 minutes"
+rule = "a logger writes at the interval that it takes"
 file = "crates/thunderbox-source-sysinfo/src/logger.rs"
-find = "pub const LOGGER_SAVE_INTERVAL: Duration = Duration::from_secs(300);"
-replace = "pub const LOGGER_SAVE_INTERVAL: Duration = Duration::from_secs(60);"
+find = "Self::start_every(path, key, SAVE_INTERVAL)"
+replace = "Self::start_every(path, key, SAVE_INTERVAL * 5)"
+expect = "missed"
+reason = "A test would wait one minute for the write. The last mutant of this file changes the constant."
 
 [[mutant]]
 rule = "the newest sample is the newest sample of the series cpu"
@@ -282,10 +284,10 @@ find = "    --log                Log the samples"
 replace = "    --logging            Log the samples"
 
 [[mutant]]
-rule = "HELP states the interval of the writes of the logger"
+rule = "HELP states the interval of the writes"
 file = "crates/thunderbox/src/lib.rs"
-find = "logger keeps 24 hours of samples. It writes the file each 5 minutes"
-replace = "logger keeps 24 hours of samples. It writes the file each 9 minutes"
+find = "writes the new samples each 60 seconds and at its stop, and it keeps"
+replace = "writes the new samples each 90 seconds and at its stop, and it keeps"
 
 [[mutant]]
 rule = "the page of the command line names the option --service-file"
@@ -294,3 +296,9 @@ find = "| `--service-file` | The program writes a file"
 replace = "| `--servicefile` | The program writes a file"
 expect = "missed"
 reason = "No test compares the options of the page with the help text. The tests of ADR 0217 compare the keys of the page, and they compare the options of the help text with the parser alone. A reader checks the rows of the options."
+
+[[mutant]]
+rule = "a program writes each 60 seconds"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "pub const SAVE_INTERVAL: Duration = Duration::from_secs(60);"
+replace = "pub const SAVE_INTERVAL: Duration = Duration::from_secs(61);"

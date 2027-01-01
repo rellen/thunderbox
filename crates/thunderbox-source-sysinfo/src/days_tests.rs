@@ -1,7 +1,6 @@
-//! The tests of the day files. ADR 0231 in `docs/contributor/adr` records the
-//! rules. The properties take a fixed seed, as ADR 0230 states.
-
-use std::os::unix::fs::PermissionsExt;
+//! The tests of the format of the day files. ADR 0231 and ADR 0232 in
+//! `docs/contributor/adr` record the rules. The properties take a fixed seed, as
+//! ADR 0230 states.
 
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -55,8 +54,13 @@ fn cpu(bytes: &[u8]) -> OneSeries {
 }
 
 fn cpu_within(bytes: &[u8], limits: Limits) -> OneSeries {
-    let mut joined = read_chunks(bytes, KEY, &TODAY, limits);
-    joined.remove("cpu").unwrap_or_default()
+    let mut scan = scan(bytes, KEY, &TODAY, Timestamp::MIN, limits);
+    scan.samples.remove("cpu").unwrap_or_default()
+}
+
+/// Scans the chunks with the usual limits.
+fn scan_all(bytes: &[u8]) -> Scan {
+    scan(bytes, KEY, &TODAY, Timestamp::MIN, Limits::default())
 }
 
 /// Returns the moment and the bits of each sample.
@@ -79,16 +83,49 @@ fn the_name_of_a_day_file_ends_in_the_date_of_the_utc_day() {
         (47_541, ".2100-03-01"),
     ] {
         assert_eq!(suffix(day), name);
+        let store = Path::new("/state/a");
+        assert_eq!(
+            day_of_name(store, OsStr::new(&format!("a{name}"))),
+            Some(day)
+        );
     }
     assert_eq!(START / DAY_MS, 20_818);
     assert_eq!(
-        file_of(Path::new("/state/a"), -1),
+        file_of(Path::new("/state/a"), day_of(-1)),
         PathBuf::from("/state/a.1969-12-31")
     );
     assert_eq!(
-        file_of(Path::new("/state/sysinfo-a.bin.gz"), START + DAY_MS - 1),
+        file_of(
+            Path::new("/state/sysinfo-a.bin.gz"),
+            day_of(START + DAY_MS - 1)
+        ),
         PathBuf::from("/state/sysinfo-a.bin.gz.2026-12-31")
     );
+}
+
+#[test]
+fn a_name_of_another_form_is_no_name_of_a_day_file() {
+    for name in [
+        "a",
+        "a.lock",
+        "a.2026-12-31.bad",
+        "a.2026-12-3",
+        "a.2026-12-32",
+        "a.2026-02-29",
+        "a.2026-00-10",
+        "a.2026-13-10",
+        "a.2026/12/31",
+        "a-2026-12-31",
+        "a.+026-12-31",
+        "b.2026-12-31",
+        "2026-12-31",
+    ] {
+        assert_eq!(
+            day_of_name(Path::new("/state/a"), OsStr::new(name)),
+            None,
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -99,12 +136,35 @@ fn the_chunks_of_a_file_give_their_samples_in_order() {
 }
 
 #[test]
-fn a_later_chunk_replaces_the_samples_that_are_not_before_it() {
-    // The clock moved back by 30 seconds, so the second chunk starts inside the
-    // first one.
+fn a_later_chunk_replaces_only_the_time_that_it_covers() {
+    // The clock moved back by 30 seconds for 10 seconds.
     let later: OneSeries = run(30, 10).iter().map(|(at, _)| (*at, -1.0)).collect();
     let bytes = [chunk(KEY, &run(0, 60)), chunk(KEY, &later)].concat();
-    assert_eq!(cpu(&bytes), [run(0, 30), later].concat());
+    assert_eq!(cpu(&bytes), [run(0, 30), later, run(40, 20)].concat());
+}
+
+#[test]
+fn a_hole_before_the_first_value_of_a_chunk_replaces_no_sample() {
+    // The hole marks the start of a run. The samples after it come from a clock
+    // that was ahead.
+    let first = [(START, f64::NAN), (START + 30_000, -1.0)];
+    let bytes = [chunk(KEY, &run(0, 60)), chunk(KEY, &first)].concat();
+    let mut expected = run(0, 60);
+    expected[30].1 = -1.0;
+    assert_eq!(cpu(&bytes), expected);
+    let between = [(START + 500, f64::NAN), (START + 30_000, -1.0)];
+    let bytes = [chunk(KEY, &run(0, 60)), chunk(KEY, &between)].concat();
+    expected.insert(1, (START + 500, f64::NAN));
+    assert_eq!(bits(&cpu(&bytes)), bits(&expected));
+}
+
+#[test]
+fn a_hole_and_a_value_of_one_moment_in_one_chunk_both_stay() {
+    let samples = [(START + 1000, f64::NAN), (START + 1000, 1.0)];
+    let before = [run(0, 1), run(2, 3)].concat();
+    let bytes = [chunk(KEY, &before), chunk(KEY, &samples)].concat();
+    let expected = [run(0, 1), samples.to_vec(), run(2, 3)].concat();
+    assert_eq!(bits(&cpu(&bytes)), bits(&expected));
 }
 
 #[test]
@@ -149,7 +209,9 @@ fn a_chunk_of_a_higher_version_leaves_the_file_with_no_sample() {
         [chunk(KEY, &run(0, 10)), newer_chunk()].concat(),
         [newer_chunk(), chunk(KEY, &run(0, 10))].concat(),
     ] {
-        assert!(read_chunks(&bytes, KEY, &TODAY, Limits::default()).is_empty());
+        let scan = scan_all(&bytes);
+        assert!(scan.samples.is_empty() && !scan.is_own);
+        assert_eq!(scan.stop, Some(Fault::Version(file::VERSION + 1)));
     }
 }
 
@@ -207,88 +269,127 @@ fn each_limit_counts_all_chunks_of_the_file() {
     assert_eq!(cpu_within(&bytes, of_bytes(length * 3 - 1)), run(0, 20));
 }
 
-/// Writes a day file for each day of `days`, with one sample 1 second after
-/// the start of the day. It then reads the samples from `from` to `to`, and it
-/// returns the moments of `cpu`.
-fn read_folder(test: &str, days: &[i64], from: Timestamp, to: Timestamp) -> Vec<Timestamp> {
-    let name = format!("thunderbox-days-{test}-{}", std::process::id());
-    let folder = std::env::temp_dir().join(name);
-    let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).unwrap();
-    let path = folder.join("store.bin.gz");
-    for day in days {
-        let at = START + day * DAY_MS + 1_000;
-        fs::write(file_of(&path, at), chunk(KEY, &[(at, 1.0)])).unwrap();
-    }
-    // A folder, damage, and a file of another program have the names of days.
-    fs::create_dir_all(file_of(&path, START - 3 * DAY_MS)).unwrap();
-    fs::write(
-        file_of(&path, START - 4 * DAY_MS),
-        &chunk(KEY, &run(0, 9))[..40],
-    )
-    .unwrap();
-    let text = file_of(&path, START - 5 * DAY_MS);
-    fs::write(&text, b"a page of text").unwrap();
-    // The system refuses the read of this file, except for the account root.
-    fs::set_permissions(&text, fs::Permissions::from_mode(0o000)).unwrap();
-    let series = read(&path, KEY, from, to);
-    let _ = fs::remove_dir_all(&folder);
-    let cpu = series.into_iter().find(|(name, _)| name == "cpu");
-    cpu.map_or_else(Vec::new, |(_, samples)| {
-        samples.iter().map(|(at, _)| *at).collect()
-    })
+/// Returns the parts of a scan that tell whether the file is whole.
+fn state_of(bytes: &[u8]) -> (bool, bool, usize) {
+    let scan = scan_all(bytes);
+    assert_eq!(scan.stop, None);
+    let end = scan.whole.last().map_or(0, |place| place.end);
+    (scan.is_damaged, scan.is_cut, end)
 }
 
 #[test]
-fn a_read_takes_each_sample_from_the_first_moment_to_the_present_moment() {
-    // The file of the day 1 has a date after the present day.
-    let days = [-7, -6, -2, -1, 0, 1];
-    let moments = |days: &[i64]| -> Vec<Timestamp> {
-        days.iter()
-            .map(|day| START + day * DAY_MS + 1_000)
-            .collect()
+fn a_scan_tells_a_cut_end_from_damage() {
+    let one = chunk(KEY, &run(0, 60));
+    let two = chunk(KEY, &run(60, 60));
+    let all = [&one[..], &two[..]].concat();
+    assert_eq!(state_of(&all), (false, false, all.len()));
+    assert_eq!(state_of(&[]), (false, false, 0));
+    for cut in 1..two.len() {
+        let end = one.len() + cut;
+        assert_eq!(
+            state_of(&all[..end]),
+            (false, true, one.len()),
+            "The file ends {cut} bytes after the first chunk."
+        );
+    }
+    // The first chunk is damaged, and the second one is whole.
+    let mut damaged = all.clone();
+    damaged[one.len() / 2] ^= 1;
+    assert_eq!(state_of(&damaged), (true, false, all.len()));
+    // A chunk that stops in the middle of the file is damage too.
+    let middle = [&one[..one.len() - 9], &two[..]].concat();
+    assert_eq!(state_of(&middle), (true, false, middle.len()));
+    // Bytes that no stop of a write leaves.
+    let zeros = [&one[..], &[0; 9]].concat();
+    assert_eq!(state_of(&zeros), (true, false, one.len()));
+    // A whole stream that holds no store.
+    let mut other = Vec::new();
+    file::compress(b"a page of text", &mut other).unwrap();
+    let other = [&one[..], &other[..]].concat();
+    assert_eq!(state_of(&other), (true, false, one.len()));
+}
+
+#[test]
+fn a_scan_keeps_the_place_of_a_chunk_that_it_does_not_read() {
+    let parts = [
+        chunk_of_version(0),
+        chunk("other-machine", &run(0, 10)),
+        chunk(KEY, &run(0, 10)),
+    ];
+    let scan = scan_all(&parts.concat());
+    assert!(!scan.is_damaged && !scan.is_cut && scan.is_own);
+    assert_eq!(scan.whole.len(), 3);
+    assert!(!scan_all(&parts[..2].concat()).is_own);
+}
+
+#[test]
+fn a_scan_gives_the_newest_sample_of_each_series_up_to_its_end() {
+    let hole = [(START + 20_000, f64::NAN)];
+    let newest = |bytes: &[u8], moments: &Range<Timestamp>| {
+        let scan = scan(bytes, KEY, moments, Timestamp::MAX, Limits::default());
+        assert!(scan.samples.values().all(Vec::is_empty));
+        scan.newest.get("cpu").copied()
     };
-    let now = START + 1_000;
+    let bytes = [chunk(KEY, &run(5, 10)), chunk(KEY, &run(0, 3))].concat();
+    assert_eq!(newest(&bytes, &TODAY), Some((START + 14_000, false)));
     assert_eq!(
-        read_folder("all", &days, START - 6 * DAY_MS, now),
-        moments(&[-6, -2, -1, 0]),
-        "A day that gives no sample must not cost another day."
+        newest(&bytes, &(START..START + 7_000)),
+        Some((START + 6_000, false))
     );
-    let yesterday = START - DAY_MS + 1_000;
-    assert_eq!(read_folder("at", &days, yesterday, now), moments(&[-1, 0]));
-    assert_eq!(
-        read_folder("after", &days, yesterday + 1, now),
-        moments(&[0])
-    );
-    assert_eq!(
-        read_folder("before", &days, yesterday, now - 1),
-        moments(&[-1]),
-        "A sample later than the present moment must not return."
-    );
+    let bytes = [bytes, chunk(KEY, &hole)].concat();
+    assert_eq!(newest(&bytes, &TODAY), Some((START + 20_000, true)));
+}
+
+#[test]
+fn the_chunks_of_a_rewrite_hold_one_hour_each_and_each_sample() {
+    // The samples of 3 hours, with a pair at one moment and a pause of one hour.
+    let mut samples = run(3_590, 20);
+    samples.push(samples[19]);
+    samples.extend(run(4 * 3_600, 2));
+    let joined = Joined::from([
+        ("cpu".to_string(), samples.clone()),
+        ("memory".to_string(), run(0, 2)),
+    ]);
+    let bytes = chunks_of(KEY, &joined).unwrap();
+    let scan = scan_all(&bytes);
+    assert!(are_same(&scan.samples, &joined));
+    assert_eq!(scan.whole.len(), 3, "The hours 0, 1, and 4 hold samples.");
+}
+
+#[test]
+fn two_sets_of_samples_are_the_same_only_with_the_same_names_moments_and_bits() {
+    let of = |name: &str, samples: &[(Timestamp, f64)]| {
+        Joined::from([(name.to_string(), samples.to_vec())])
+    };
+    let one = of("cpu", &[(1, f64::NAN), (2, 0.0)]);
+    assert!(are_same(&one, &one.clone()));
+    for other in [
+        of("memory", &[(1, f64::NAN), (2, 0.0)]),
+        of("cpu", &[(1, f64::NAN), (3, 0.0)]),
+        of("cpu", &[(1, f64::NAN), (2, -0.0)]),
+        of("cpu", &[(1, f64::NAN)]),
+        Joined::new(),
+    ] {
+        assert!(!are_same(&one, &other) && !are_same(&other, &one));
+    }
 }
 
 #[test]
 fn a_join_with_no_day_file_changes_no_sample() {
-    let store = vec![("cpu".to_string(), run(0, 10))];
-    assert_eq!(join(store.clone(), Vec::new()), store);
+    let store = Joined::from([("cpu".to_string(), run(0, 10))]);
+    assert_eq!(join(&store, &Joined::new()), store);
 }
 
 /// Joins one series of the store file with one series of the day files.
 fn join_cpu(store: &[(Timestamp, f64)], day: &[(Timestamp, f64)]) -> OneSeries {
-    let of = |samples: &[(Timestamp, f64)]| vec![("cpu".to_string(), samples.to_vec())];
-    let mut joined = join(of(store), of(day));
-    assert_eq!(joined.len(), 1, "The join must hold the series once.");
-    joined.remove(0).1
+    let of = |samples: &[(Timestamp, f64)]| Joined::from([("cpu".to_string(), samples.to_vec())]);
+    join(&of(store), &of(day)).remove("cpu").unwrap()
 }
 
 #[test]
 fn a_join_keeps_each_series_of_both_files() {
-    let store = vec![("a".to_string(), run(0, 2)), ("b".to_string(), run(0, 2))];
-    let days = vec![("b".to_string(), run(0, 2)), ("c".to_string(), run(0, 2))];
-    let names: Vec<String> = join(store, days)
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
+    let of = |names: [&str; 2]| Joined::from(names.map(|name| (name.to_string(), run(0, 2))));
+    let names: Vec<String> = join(&of(["a", "b"]), &of(["b", "c"])).into_keys().collect();
     assert_eq!(names, ["a", "b", "c"]);
 }
 

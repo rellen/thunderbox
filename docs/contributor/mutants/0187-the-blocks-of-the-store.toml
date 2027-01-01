@@ -18,12 +18,6 @@ find = ".map(|(name, samples)| (name.clone(), samples.clone()))"
 replace = ".map(|(name, samples)| (name.clone(), samples.iter().collect()))"
 
 [[mutant]]
-rule = "the write holds the lock of the store only to take the snapshot"
-file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
-find = "    let snapshot = shared\n        .store\n        .lock()\n        .unwrap_or_else(PoisonError::into_inner)\n        .history\n        .snapshot();"
-replace = "    let store = shared.store.lock().unwrap_or_else(PoisonError::into_inner);\n    let snapshot = store.history.snapshot();"
-
-[[mutant]]
 rule = "a block that the store copies has the room of one block"
 file = "crates/thunderbox-source-sysinfo/src/history.rs"
 find = "if Arc::get_mut(block).is_none() {"

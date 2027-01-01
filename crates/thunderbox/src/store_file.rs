@@ -1,11 +1,11 @@
 //! The place of the store file, and the part of the program that opens and
 //! closes it.
 //!
-//! The data source sysinfo keeps its samples in a store. The store file holds
-//! that store on a disk, so the samples stay after a restart. The data source
-//! writes and reads the file. This module decides where the file lives, and
-//! which declaration of the data source keeps it. ADR 0185 in
-//! `docs/contributor/adr` records the rules.
+//! The data source sysinfo keeps its samples in a store. It also keeps them on a
+//! disk, so they stay after a restart. The data source writes and reads one file
+//! for each UTC day beside the path of the store file. This module decides where
+//! that path is, and which declaration of the data source keeps the files. ADR
+//! 0185 in `docs/contributor/adr` records the rules.
 //!
 //! The place comes from the first of these levels that states one:
 //!
@@ -20,7 +20,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use thunderbox_source_sysinfo::{StoreFileState, SysinfoSource, store_file_name};
+use thunderbox_source_sysinfo::{DayFault, StoreFileState, SysinfoSource, store_file_name};
 
 /// The variable that gives the whole path of the store file.
 pub const STORE_FILE_VARIABLE: &str = "THUNDERBOX_STORE_FILE";
@@ -86,8 +86,21 @@ pub const CANNOT_MOVE: Note = Note {
 ///
 /// The data source moved that file to the same name with `.bad` at the end.
 pub const MOVED: Note = Note {
-    whole: "The program cannot read the old store file, so it starts with no saved samples.",
+    whole: "The program cannot read the old store file, so some samples are missing.",
     short: "Old store file not read.",
+};
+
+/// The note when a part of a day file is damaged.
+pub const DAY_DAMAGED: Note = Note {
+    whole: "A part of a day file is damaged, so some samples are missing.",
+    short: "Part of a day file not read.",
+};
+
+/// The note when the program cannot copy the samples of the old store file into
+/// the day files. The old store file then stays.
+pub const NOT_COPIED: Note = Note {
+    whole: "The program cannot copy the old store file into the day files.",
+    short: "Old store file not copied.",
 };
 
 /// The note when the last write returned an error.
@@ -213,8 +226,8 @@ pub struct Files {
     path: PathBuf,
     /// The note of the status row that the open gave.
     note: Option<Note>,
-    /// The line about the open that [`Files::close`] returns.
-    line: Option<String>,
+    /// The lines about the open that [`Files::close`] returns.
+    lines: Vec<String>,
 }
 
 impl Files {
@@ -230,7 +243,7 @@ impl Files {
             kept: None,
             path: PathBuf::new(),
             note: None,
-            line: None,
+            lines: Vec::new(),
         };
         let Some(machine) = machines.iter().find(|machine| machine.keeps_store_file()) else {
             return none;
@@ -239,11 +252,11 @@ impl Files {
             Place::Off => none,
             Place::NoFolder => Self {
                 note: Some(NO_FOLDER),
-                line: Some(
+                lines: vec![
                     "The program saved no samples, because it found no folder for the store \
                      file."
                         .to_string(),
-                ),
+                ],
                 ..none
             },
             Place::File(path) => {
@@ -254,7 +267,7 @@ impl Files {
                     kept,
                     path: path.clone(),
                     note: note_of(&state),
-                    line: line_of(&state, path),
+                    lines: lines_of(&state, path),
                 }
             }
         }
@@ -277,7 +290,7 @@ impl Files {
     /// the reason of one fault. The method returns no line for a run with no
     /// fault. ADR 0222 in `docs/contributor/adr` records the rule.
     pub fn close(&mut self) -> Vec<String> {
-        let mut lines: Vec<String> = self.line.take().into_iter().collect();
+        let mut lines = std::mem::take(&mut self.lines);
         if let Some(machine) = self.kept.take() {
             machine.close_store_file();
             if let Some(cause) = machine.store_file_fault() {
@@ -293,10 +306,16 @@ impl Files {
 }
 
 /// Returns the note of the status row for the state of an open.
+///
+/// The row has room for one sentence. A whole file that the program could not read
+/// comes before a part of one.
 fn note_of(state: &StoreFileState) -> Option<Note> {
     match state {
-        StoreFileState::Kept { moved: None, .. } => None,
         StoreFileState::Kept { moved: Some(_), .. } => Some(MOVED),
+        StoreFileState::Kept { days, .. } => days.first().map(|fault| match fault {
+            DayFault::Damaged { .. } => DAY_DAMAGED,
+            DayFault::NotCopied { .. } => NOT_COPIED,
+        }),
         StoreFileState::Locked => Some(LOCKED),
         StoreFileState::CannotWrite(_) => Some(CANNOT_WRITE),
         StoreFileState::NotStoreFile(_) => Some(NOT_STORE_FILE),
@@ -305,37 +324,65 @@ fn note_of(state: &StoreFileState) -> Option<Note> {
     }
 }
 
-/// Returns the line of the exit for the state of an open of `path`, or `None`
-/// for a state with no fault.
+/// Returns the sentences about one fault of a day file. `path` is the path of the
+/// store file.
+pub fn day_line(fault: &DayFault, path: &Path) -> String {
+    match fault {
+        DayFault::Damaged { file, copy } => {
+            let copy = match copy {
+                Some(copy) => format!("It copied the damaged file to {}.", copy.display()),
+                None => "It could not write a copy of the damaged file.".to_string(),
+            };
+            format!(
+                "The program found damage in the day file {}, and it kept each sample that it \
+                 could read. {copy}",
+                file.display()
+            )
+        }
+        DayFault::NotCopied { file, cause } => format!(
+            "The program could not copy the samples of the store file {} into the day files, \
+             so that file stays. The fault is at {}. {cause}",
+            path.display(),
+            file.display()
+        ),
+    }
+}
+
+/// Returns the lines of the exit for the state of an open of `path`. A state with
+/// no fault gives no line.
 ///
 /// The lock of another program is no fault. That program saves the samples of
 /// the same machine, so no sample is lost.
-fn line_of(state: &StoreFileState, path: &Path) -> Option<String> {
-    let path = path.display();
-    match state {
-        StoreFileState::Kept { moved: None, .. } | StoreFileState::Locked => None,
-        StoreFileState::Kept {
-            moved: Some((fault, bad)),
-            ..
-        } => Some(format!(
-            "The program could not read the old store file {path}, so it moved that file to \
-             {}. {fault}",
-            bad.display()
-        )),
-        StoreFileState::CannotWrite(cause) => Some(format!(
-            "The program saved no samples, because it cannot write the store file {path}. {cause}"
-        )),
-        StoreFileState::NotStoreFile(cause) => Some(format!(
-            "The program saved no samples, because {path} is not a store file. {cause}"
-        )),
-        StoreFileState::CannotRead(cause) => Some(format!(
-            "The program saved no samples, because it cannot read the store file {path}. {cause}"
-        )),
-        StoreFileState::CannotMove { fault, cause } => Some(format!(
+fn lines_of(state: &StoreFileState, path: &Path) -> Vec<String> {
+    let name = path.display();
+    let line = match state {
+        StoreFileState::Kept { moved, days, .. } => {
+            let moved = moved.iter().map(|(fault, bad)| {
+                format!(
+                    "The program could not read the old store file {name}, so it moved that \
+                     file to {}. {fault}",
+                    bad.display()
+                )
+            });
+            let days = days.iter().map(|fault| day_line(fault, path));
+            return moved.chain(days).collect();
+        }
+        StoreFileState::Locked => return Vec::new(),
+        StoreFileState::CannotWrite(cause) => format!(
+            "The program saved no samples, because it cannot write the store file {name}. {cause}"
+        ),
+        StoreFileState::NotStoreFile(cause) => {
+            format!("The program saved no samples, because {name} is not a store file. {cause}")
+        }
+        StoreFileState::CannotRead(cause) => format!(
+            "The program saved no samples, because it cannot read the store file {name}. {cause}"
+        ),
+        StoreFileState::CannotMove { fault, cause } => format!(
             "The program saved no samples, because it can neither read nor move the store file \
-             {path}. {fault} {cause}"
-        )),
-    }
+             {name}. {fault} {cause}"
+        ),
+    };
+    vec![line]
 }
 
 #[cfg(test)]
@@ -583,25 +630,27 @@ mod tests {
         let good = StoreFileState::Kept {
             restored: 3,
             moved: None,
+            days: Vec::new(),
         };
-        assert_eq!((note_of(&good), line_of(&good, path)), (None, None));
+        assert_eq!((note_of(&good), lines_of(&good, path)), (None, vec![]));
         let locked = StoreFileState::Locked;
         assert_eq!(
-            (note_of(&locked), line_of(&locked, path)),
-            (Some(LOCKED), None),
+            (note_of(&locked), lines_of(&locked, path)),
+            (Some(LOCKED), vec![]),
             "The other program saves the samples, so the exit writes no line."
         );
         let moved = StoreFileState::Kept {
             restored: 0,
             moved: Some((Magic, PathBuf::from("/srv/x.bad"))),
+            days: Vec::new(),
         };
         assert_eq!(note_of(&moved), Some(MOVED));
         assert_eq!(
-            line_of(&moved, path).as_deref(),
-            Some(
+            lines_of(&moved, path),
+            [
                 "The program could not read the old store file /srv/x, so it moved that file \
                  to /srv/x.bad. The file does not start with the magic number TBXSTORE."
-            )
+            ]
         );
         for (state, note, middle) in [
             (
@@ -631,12 +680,55 @@ mod tests {
         ] {
             assert_eq!(note_of(&state), Some(note));
             assert_eq!(
-                line_of(&state, path),
-                Some(format!(
+                lines_of(&state, path),
+                [format!(
                     "The program saved no samples, because {middle} No room."
-                ))
+                )]
             );
         }
+    }
+
+    #[test]
+    fn each_fault_of_a_day_file_gives_its_note_and_a_line_of_its_own() {
+        use thunderbox_source_sysinfo::StoreFileFault::Magic;
+        let path = Path::new("/srv/x");
+        let damaged = |copy: Option<&str>| DayFault::Damaged {
+            file: PathBuf::from("/srv/x.2026-12-31"),
+            copy: copy.map(PathBuf::from),
+        };
+        let stays = DayFault::NotCopied {
+            file: PathBuf::from("/srv/x.2026-12-30"),
+            cause: "No room.".to_string(),
+        };
+        let kept = |moved, days| StoreFileState::Kept {
+            restored: 3,
+            moved,
+            days,
+        };
+        let bad = "The program found damage in the day file /srv/x.2026-12-31, and it kept each \
+                   sample that it could read.";
+        let all = kept(
+            None,
+            vec![damaged(Some("/srv/x.bad")), damaged(None), stays.clone()],
+        );
+        assert_eq!(note_of(&all), Some(DAY_DAMAGED));
+        assert_eq!(
+            lines_of(&all, path),
+            [
+                format!("{bad} It copied the damaged file to /srv/x.bad."),
+                format!("{bad} It could not write a copy of the damaged file."),
+                "The program could not copy the samples of the store file /srv/x into the day \
+                 files, so that file stays. The fault is at /srv/x.2026-12-30. No room."
+                    .to_string(),
+            ]
+        );
+        assert_eq!(note_of(&kept(None, vec![stays])), Some(NOT_COPIED));
+        let both = kept(
+            Some((Magic, PathBuf::from("/srv/x.bad"))),
+            vec![damaged(None)],
+        );
+        assert_eq!(note_of(&both), Some(MOVED));
+        assert_eq!(lines_of(&both, path).len(), 2);
     }
 
     #[test]
@@ -649,6 +741,8 @@ mod tests {
             CANNOT_READ,
             CANNOT_MOVE,
             MOVED,
+            DAY_DAMAGED,
+            NOT_COPIED,
             WRITE_FAULT,
         ] {
             assert!(note.whole.chars().count() <= 80, "{note:?}");
@@ -712,12 +806,32 @@ mod tests {
         Arc::new(SysinfoSource::from_declaration(declaration).expect("The declaration must load."))
     }
 
+    /// Asks the data source for one sample. Its declaration states
+    /// `collect = "query"`, so the query takes the sample itself.
+    fn take_a_sample(machine: &SysinfoSource) {
+        use thunderbox_core::{Query, QueryRequest, TimeRange};
+        use thunderbox_source::DataSource;
+        let now = thunderbox_core::now_ms();
+        let query = Query {
+            source: "m".into(),
+            expr: "cpu".to_string(),
+        };
+        let request = QueryRequest::new(query, &TimeRange::default(), now, 10);
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(machine.query(request))
+            .expect("The query must answer.");
+    }
+
+    const BY_QUERY: &str = "kind = \"sysinfo\"\ncollect = \"query\"";
+
     #[test]
     fn the_first_data_source_that_keeps_a_store_takes_the_file() {
         let scratch = Scratch::new("first");
         let path = scratch.0.join(NAME);
         let off = declared("kind = \"sysinfo\"\nstore = false");
-        let first = declared("kind = \"sysinfo\"");
+        let first = declared(BY_QUERY);
         let second = declared("kind = \"sysinfo\"");
         let mut files = Files::open(
             &[Arc::clone(&off), Arc::clone(&first), Arc::clone(&second)],
@@ -732,11 +846,19 @@ mod tests {
                 .is_some_and(|kept| Arc::ptr_eq(kept, &first)),
             "The first data source that keeps a store must take the file."
         );
+        take_a_sample(&first);
         assert!(
             files.close().is_empty(),
             "A run with no fault must write no line."
         );
-        assert!(path.exists(), "The close must write the file.");
+        let names = std::fs::read_dir(&scratch.0).unwrap();
+        let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        assert!(
+            names
+                .into_iter()
+                .any(|name| name.starts_with(&format!("{NAME}.20"))),
+            "The close must write the file of the day."
+        );
         assert!(
             files.kept.is_none(),
             "The close must let the data source go."
@@ -760,14 +882,14 @@ mod tests {
     #[test]
     fn a_fault_of_a_write_gives_its_sentence_in_place_of_no_sentence() {
         let scratch = Scratch::new("fault");
-        let machine = declared("kind = \"sysinfo\"");
+        let machine = declared(BY_QUERY);
         let path = scratch.0.join(NAME);
         let mut files = Files::open(&[Arc::clone(&machine)], &Place::File(path.clone()), KEY);
         assert_eq!(files.note(), None, "A good open must write no sentence.");
-        // A folder at the place of the temporary file stops the last write.
-        let mut temp = path.clone().into_os_string();
-        temp.push(".tmp");
-        std::fs::create_dir_all(&temp).unwrap();
+        take_a_sample(&machine);
+        // A plain file at the place of the folder stops the last write.
+        std::fs::remove_dir_all(&scratch.0).unwrap();
+        std::fs::write(&scratch.0, b"").unwrap();
         machine.close_store_file();
         assert_eq!(files.note(), Some(WRITE_FAULT));
         let lines = files.close();
@@ -781,6 +903,7 @@ mod tests {
                 && lines[0].contains("os error"),
             "The line must hold the path and the reason. {lines:?}"
         );
+        std::fs::remove_file(&scratch.0).unwrap();
     }
 
     #[test]

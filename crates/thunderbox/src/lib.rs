@@ -188,25 +188,28 @@ Options:
     The options --store-file and --state-dir together return an error.
 
 Store file:
-    A dashboard that reads this machine keeps its samples in a store. The
-    program writes the store to a file each 60 seconds and at the exit, and
-    it reads the file at the start. A restart then keeps the samples. The
-    file name holds the host name of the machine. The default folder is
-    thunderbox in $XDG_STATE_HOME on Linux, or ~/.local/state/thunderbox
-    when XDG_STATE_HOME is not set. On macOS, the default folder is
-    ~/Library/Application Support/thunderbox. The programs thunderbox and
-    floc use the same folder and the same variables, so floc keeps the
-    samples that thunderbox saved.
+    A dashboard that reads this machine keeps its samples on the disk, in
+    one file for each UTC day. The program writes the new samples each 60
+    seconds and at the exit, and it reads the files at the start. A restart
+    then keeps the samples. The program keeps the files of 8 days. The name
+    of a file starts with the name of the store file and ends in the date.
+    The name of the store file holds the host name of the machine.
+
+    The default folder is thunderbox in $XDG_STATE_HOME on Linux, or
+    ~/.local/state/thunderbox when XDG_STATE_HOME is not set. On macOS, the
+    default folder is ~/Library/Application Support/thunderbox. The programs
+    thunderbox and floc use the same folder and the same variables, so floc
+    keeps the samples that thunderbox saved.
 
 Logger:
     The option --log starts a logger, which draws nothing. A logger
-    keeps the samples of this machine in the store file while no dashboard
-    runs. A dashboard that starts later then shows those samples. The
-    logger keeps 24 hours of samples. It writes the file each 5 minutes
-    and at its stop. A dashboard that starts takes the store file from the
-    logger, and the logger takes the file again after that dashboard
-    stops. The signal SIGTERM stops the logger, and the program then
-    returns 0.
+    keeps the samples of this machine on the disk while no dashboard runs.
+    A dashboard that starts later then shows those samples. The logger
+    writes the new samples each 60 seconds and at its stop, and it keeps
+    the files of 8 days, as a dashboard does. A dashboard that starts takes
+    the files from the logger, and the logger takes them again after that
+    dashboard stops. The signal SIGTERM stops the logger, and the program
+    then returns 0.
 
     The option --install-logger starts the logger now and at each login.
     It writes a service file, and it gives the file to launchd on macOS,

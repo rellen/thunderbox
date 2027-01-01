@@ -223,6 +223,16 @@ Each number for the seed gives other inputs. The command takes about one minute.
 nextest can stop such a long run at its limit of time, so the command uses
 `cargo test`.
 
+The state model tests the writes of the samples, the copy of an old store file, and
+the locks. Run it with other sequences after a change to one of them:
+
+```
+PROPTEST_RNG_SEED=1 PROPTEST_CASES=500000 cargo test --release -p thunderbox-source-sysinfo --lib no_sequence_of_actions
+```
+
+The command takes about 12 minutes. The usual run tests 512 sequences.
+[ADR 0232](adr/0232-the-program-appends-the-new-samples-to-the-file-of-each-utc-day-and-keeps-eight-files.md) records what the model tests and what it cannot prove.
+
 A failure prints the smallest input that the library found, and it writes no
 file. First decide whether the rule or the code is wrong. For a fault of the code,
 write a named test that holds that input, and repair the code.

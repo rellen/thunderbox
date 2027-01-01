@@ -1,23 +1,25 @@
-//! The reader of the day files, and the join of their samples with the store
+//! The format of the day files, and the join of their samples with the store
 //! file.
 //!
 //! A day file holds the samples of one UTC day. It stands beside the store file,
 //! and its name ends in the date of the day. Its content is a sequence of
 //! chunks. A chunk is one whole gzip stream in the format of the module `file`.
-//! ADR 0231 in `docs/contributor/adr` records the rules of this module.
+//! The module `day_files` reads and writes the files. ADR 0231 and ADR 0232 in
+//! `docs/contributor/adr` record the rules of this module.
 
-use std::collections::BTreeMap;
-use std::fs;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use thunderbox_core::Timestamp;
 
-use crate::file::{self, Fault, Limits, Series};
+use crate::file::{self, Fault, FirstFault, Limits, Series};
+use crate::history::{Samples, hole_between};
 use crate::keeper::beside;
 
 /// The length of a UTC day, in milliseconds.
-const DAY_MS: i64 = 86_400_000;
+pub const DAY_MS: i64 = 86_400_000;
 
 /// The first bytes of each chunk: the two bytes of gzip, the number 8 of the
 /// method, and the flags. The writer of the chunks sets no flag.
@@ -25,7 +27,7 @@ const DAY_MS: i64 = 86_400_000;
 /// The search after a damaged chunk looks for these bytes. They can also occur
 /// inside a chunk. The read at such a place then returns an error, and the
 /// search continues.
-const CHUNK_START: [u8; 4] = [0x1f, 0x8b, 8, 0];
+pub const CHUNK_START: [u8; 4] = [0x1f, 0x8b, 8, 0];
 
 /// Returns the end of the name of a day file, such as `.2026-12-31`.
 ///
@@ -47,48 +49,122 @@ fn suffix(day: i64) -> String {
     format!(".{year:04}-{month:02}-{date:02}")
 }
 
-/// Returns the path of the day file that holds the moment `at`.
-pub fn file_of(path: &Path, at: Timestamp) -> PathBuf {
-    beside(path, &suffix(at.div_euclid(DAY_MS)))
+/// Returns the day that holds the moment `at`, as the count of the days since
+/// 1970-01-01 in UTC.
+pub fn day_of(at: Timestamp) -> i64 {
+    at.div_euclid(DAY_MS)
+}
+
+/// Returns the path of the day file of the day `day`.
+pub fn file_of(path: &Path, day: i64) -> PathBuf {
+    beside(path, &suffix(day))
+}
+
+/// Returns the day of the day file with the name `name`, or `None` for each other
+/// name. The file stands beside the store file at `path`.
+pub fn day_of_name(path: &Path, name: &OsStr) -> Option<i64> {
+    let store = path.file_name()?.as_encoded_bytes();
+    let date = name.as_encoded_bytes().strip_prefix(store)?;
+    let number = |range: Range<usize>| -> Option<i64> {
+        let digits = date.get(range)?;
+        digits.iter().all(u8::is_ascii_digit).then(|| {
+            digits
+                .iter()
+                .fold(0, |sum, digit| sum * 10 + i64::from(digit - b'0'))
+        })
+    };
+    let (year, month, date_of_month) = (number(1..5)?, number(6..8)?, number(9..11)?);
+    // The years and the months count from March, as in `suffix`.
+    let (year, month) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let of_year = (153 * month + 2) / 5 + date_of_month - 1;
+    let day =
+        year * 365 + year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400) + of_year
+            - 719_468;
+    // This step rejects each other form, such as a date that no month holds.
+    (suffix(day).as_bytes() == date).then_some(day)
 }
 
 /// The samples of each series, by the name of the series. The moments of each
 /// series rise, and one moment can stand in it more than once.
-type Joined = BTreeMap<String, Vec<(Timestamp, f64)>>;
+pub type Joined = BTreeMap<String, Vec<(Timestamp, f64)>>;
 
 /// Adds the samples of one chunk to the samples of the chunks before it.
 ///
-/// The function drops each sample outside `moments`. For each series, the chunk
-/// replaces the older samples that are not before its first sample. Such samples
-/// come from a clock that moved back, or from a chunk that stands in the file
-/// twice. A sample inside the chunk also drops each later sample before it, as
-/// [`crate::history::History::push`] does.
-fn add_chunk(joined: &mut Joined, chunk: Vec<Series>, moments: &Range<Timestamp>) {
-    for (name, samples) in chunk {
-        let mut samples = samples
-            .into_iter()
-            .filter(|(at, _)| moments.contains(at))
-            .peekable();
-        let Some(&(first, _)) = samples.peek() else {
+/// The function drops each sample outside `moments`. A sample also drops each
+/// later sample before it in its chunk, as [`crate::history::History::push`]
+/// does.
+///
+/// For each series, the chunk replaces the older samples from its first value to
+/// its last sample. Such samples come from a clock that moved back, or from a
+/// chunk that stands in the file twice. The samples after the chunk stay, so a
+/// clock that is wrong for a short time hides only that time. A hole before the
+/// first value replaces nothing, because it only marks the start of a run.
+pub fn add_chunk(joined: &mut Joined, chunk: Vec<Series>, moments: &Range<Timestamp>) {
+    for (name, all) in chunk {
+        let mut samples: Vec<(Timestamp, f64)> = Vec::with_capacity(all.len());
+        for (at, value) in all {
+            if !moments.contains(&at) {
+                continue;
+            }
+            while samples.last().is_some_and(|(before, _)| *before > at) {
+                samples.pop();
+            }
+            samples.push((at, value));
+        }
+        let Some(&(first, _)) = samples.first() else {
             continue;
         };
         let held = joined.entry(name).or_default();
-        while held.last().is_some_and(|(at, _)| *at >= first) {
-            held.pop();
+        if held.last().is_none_or(|(last, _)| *last < first) {
+            held.append(&mut samples);
+            continue;
+        }
+        let holes = samples.iter().take_while(|(_, value)| value.is_nan());
+        let values = samples.split_off(holes.count());
+        samples.retain(|(at, _)| held.binary_search_by_key(at, |(own, _)| *own).is_err());
+        if let (Some(&(from, _)), Some(&(to, _))) = (values.first(), values.last()) {
+            let start = held.partition_point(|(at, _)| *at < from);
+            let end = held.partition_point(|(at, _)| *at <= to);
+            held.splice(start..end, values);
         }
         for (at, value) in samples {
-            while held.last().is_some_and(|(before, _)| *before > at) {
-                held.pop();
-            }
-            held.push((at, value));
+            let place = held.partition_point(|(own, _)| *own < at);
+            held.insert(place, (at, value));
         }
     }
 }
 
-/// Reads the chunks of one day file, and returns their samples.
+/// What the bytes of one day file hold.
+#[derive(Debug, Default)]
+pub struct Scan {
+    /// The samples of the chunks.
+    pub samples: Joined,
+    /// The newest sample of each series inside the moments of the scan.
+    /// The value tells whether it is a hole.
+    pub newest: BTreeMap<String, (Timestamp, bool)>,
+    /// The place of each whole chunk in the file. A chunk of another machine or
+    /// of a lower version is whole too.
+    pub whole: Vec<Range<usize>>,
+    /// `true` when a chunk holds the samples of this machine.
+    pub is_own: bool,
+    /// `true` when the file holds bytes that are no chunk, before its end.
+    pub is_damaged: bool,
+    /// `true` when the file ends inside a chunk.
+    pub is_cut: bool,
+    /// The fault that stopped the scan before the end of the file: a higher
+    /// version of the format, or a limit.
+    pub stop: Option<Fault>,
+}
+
+/// Reads the chunks of one day file.
 ///
-/// The function skips a damaged chunk and a chunk of another machine. It also skips
-/// a chunk that is not complete at the end of the file. After damage, it looks for
+/// The function takes the samples inside `moments` that are not before `from`.
+/// It skips a damaged chunk and a chunk of another machine. It also skips a
+/// chunk that is not complete at the end of the file. After damage, it looks for
 /// the next place that starts as a chunk does. `limits` applies to the sum of
 /// all chunks. The function stops at the chunk that passes a limit, and it
 /// returns the samples before that chunk.
@@ -96,10 +172,19 @@ fn add_chunk(joined: &mut Joined, chunk: Vec<Series>, moments: &Range<Timestamp>
 /// A file with a chunk of a higher version of the format gives no sample. A
 /// later release wrote that file, and only that release knows what the chunk
 /// says about the others.
-fn read_chunks(bytes: &[u8], key: &str, moments: &Range<Timestamp>, mut limits: Limits) -> Joined {
-    let mut joined = Joined::new();
+pub fn scan(
+    bytes: &[u8],
+    key: &str,
+    moments: &Range<Timestamp>,
+    from: Timestamp,
+    mut limits: Limits,
+) -> Scan {
+    let mut scan = Scan::default();
+    let wanted = moments.start.max(from)..moments.end;
     let mut inner = Vec::new();
-    let mut at = 0;
+    // The end of the last whole chunk, and the place of the next search.
+    let (mut end, mut at) = (0, 0);
+    let mut ends_early = false;
     while let Some(next) = bytes[at..]
         .windows(CHUNK_START.len())
         .position(|four| four == CHUNK_START)
@@ -108,57 +193,110 @@ fn read_chunks(bytes: &[u8], key: &str, moments: &Range<Timestamp>, mut limits: 
         inner.clear();
         let length = file::decompress_first(&bytes[at..], limits.bytes, &mut inner);
         limits.bytes = limits.bytes.saturating_sub(inner.len() as u64);
-        match length {
-            Ok(length) => at += length,
-            Err(Fault::TooLarge) => break,
+        let length = match length {
+            Ok(length) => length,
+            Err(FirstFault::TooLarge) => {
+                scan.stop = Some(Fault::TooLarge);
+                return scan;
+            }
             // The next place can be inside this damaged chunk.
-            Err(_) => {
+            Err(fault) => {
+                if at == end {
+                    ends_early = matches!(fault, FirstFault::Cut);
+                }
                 at += 1;
                 continue;
             }
-        }
+        };
+        scan.is_damaged |= at > end;
+        let place = at..at + length;
+        at = place.end;
+        end = place.end;
+        ends_early = false;
         match file::decode_at_most(&inner, key, limits.samples) {
             Ok(chunk) => {
                 let count: usize = chunk.iter().map(|(_, samples)| samples.len()).sum();
                 limits.samples -= count;
-                add_chunk(&mut joined, chunk, moments);
+                scan.is_own = true;
+                scan.whole.push(place);
+                for (name, samples) in &chunk {
+                    let inside = samples.iter().filter(|(at, _)| moments.contains(at));
+                    if let Some(&(at, value)) = inside.max_by_key(|(at, _)| *at)
+                        && scan.newest.get(name).is_none_or(|(held, _)| *held <= at)
+                    {
+                        scan.newest.insert(name.clone(), (at, value.is_nan()));
+                    }
+                }
+                add_chunk(&mut scan.samples, chunk, &wanted);
             }
-            Err(Fault::Version(version)) if version > file::VERSION => return Joined::new(),
-            Err(Fault::TooMany) => break,
-            Err(_) => {}
+            Err(Fault::Version(version)) if version > file::VERSION => {
+                return Scan {
+                    stop: Some(Fault::Version(version)),
+                    ..Scan::default()
+                };
+            }
+            Err(Fault::TooMany) => {
+                scan.stop = Some(Fault::TooMany);
+                return scan;
+            }
+            Err(Fault::Version(_) | Fault::Machine(_)) => scan.whole.push(place),
+            Err(_) => scan.is_damaged = true,
         }
     }
-    joined
+    let rest = &bytes[end..];
+    if !rest.is_empty() {
+        scan.is_cut = ends_early || CHUNK_START.starts_with(rest);
+        scan.is_damaged |= !scan.is_cut;
+    }
+    scan
 }
 
-/// Returns the samples from `from` to `to` of the day files beside the store
-/// file at `path`.
+/// The time that one chunk of a rewritten day file covers, in milliseconds.
 ///
-/// `to` is the present moment, so the function reads no file of a later date. A
-/// clock that was wrong can leave such a file. The function also drops each
-/// sample outside the day of the name of its file.
+/// Damage in one chunk then costs one hour and not the day.
+const HOUR_MS: i64 = 3_600_000;
+
+/// Returns the chunks that hold `samples`, with one chunk for each hour.
 ///
-/// The function changes no file. A day file that does not exist, that is no
-/// regular file, or that the system cannot read gives no sample. Each other day
-/// still gives its samples.
-pub fn read(path: &Path, key: &str, from: Timestamp, to: Timestamp) -> Vec<Series> {
-    let mut all = Joined::new();
-    for day in from.div_euclid(DAY_MS)..=to.div_euclid(DAY_MS) {
-        let start = day * DAY_MS;
-        let file = file_of(path, start);
-        // A read of a pipe could wait for ever.
-        if !fs::metadata(&file).is_ok_and(|about| about.is_file()) {
-            continue;
+/// # Errors
+///
+/// This function returns an error when the encode returns one.
+pub fn chunks_of(key: &str, samples: &Joined) -> std::io::Result<Vec<u8>> {
+    let hour = |at: Timestamp| at.div_euclid(HOUR_MS);
+    let mut rest: BTreeMap<&str, &[(Timestamp, f64)]> = samples
+        .iter()
+        .map(|(name, samples)| (name.as_str(), samples.as_slice()))
+        .collect();
+    let mut out = Vec::new();
+    while let Some(next) = rest
+        .values()
+        .filter_map(|samples| samples.first())
+        .map(|(at, _)| hour(*at))
+        .min()
+    {
+        let mut chunk: Vec<(&str, Samples)> = Vec::new();
+        for (name, samples) in &mut rest {
+            let count = samples.partition_point(|(at, _)| hour(*at) <= next);
+            let (taken, after) = samples.split_at(count);
+            *samples = after;
+            chunk.push((name, taken.iter().copied().collect()));
         }
-        let Ok(bytes) = fs::read(&file) else {
-            continue;
-        };
-        let moments = start.max(from)..(start + DAY_MS).min(to + 1);
-        for (name, mut samples) in read_chunks(&bytes, key, &moments, Limits::default()) {
-            all.entry(name).or_default().append(&mut samples);
-        }
+        let chunk: Vec<(&str, &Samples)> = chunk.iter().map(|(name, s)| (*name, s)).collect();
+        file::write(key, &chunk, &mut out)?;
     }
-    all.into_iter().collect()
+    Ok(out)
+}
+
+/// Returns `true` when both hold the same moments with the same bits.
+pub fn are_same(a: &Joined, b: &Joined) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|((name, a), (other, b))| {
+            name == other
+                && a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(a, b)| a.0 == b.0 && a.1.to_bits() == b.1.to_bits())
+        })
 }
 
 /// Joins the samples of the store file with the samples of the day files.
@@ -176,18 +314,16 @@ pub fn read(path: &Path, key: &str, from: Timestamp, to: Timestamp) -> Vec<Serie
 /// sample of the day file and the first sample of the store file. It adds none
 /// when the day file also holds that first moment, because the store file then
 /// continues the same samples.
-pub fn join(store: Vec<Series>, days: Vec<Series>) -> Vec<Series> {
-    let mut days: Joined = days.into_iter().collect();
-    let mut out = Vec::with_capacity(store.len().max(days.len()));
-    for (name, samples) in store {
-        let samples = match days.remove(&name) {
-            Some(held) => join_series(&samples, &held),
-            None => samples,
-        };
-        out.push((name, samples));
-    }
-    out.extend(days);
-    out
+pub fn join(store: &Joined, days: &Joined) -> Joined {
+    let names: BTreeSet<&String> = store.keys().chain(days.keys()).collect();
+    names
+        .into_iter()
+        .map(|name| {
+            let [of_store, of_days] =
+                [store, days].map(|file| file.get(name).map_or(&[][..], Vec::as_slice));
+            (name.clone(), join_series(of_store, of_days))
+        })
+        .collect()
 }
 
 /// Joins the samples of one series, as [`join`] states.
@@ -208,10 +344,7 @@ fn join_series(store: &[(Timestamp, f64)], day: &[(Timestamp, f64)]) -> Vec<(Tim
                 && !value.is_nan()
                 && !of_store[0].1.is_nan()
             {
-                let half = i64::try_from((i128::from(at) - i128::from(last)) / 2).unwrap_or(0);
-                if half > 0 {
-                    out.push((last + half, f64::NAN));
-                }
+                out.extend(hole_between(last, at).map(|hole| (hole, f64::NAN)));
             }
         }
         let holds_value = of_store.iter().any(|(_, value)| !value.is_nan());
