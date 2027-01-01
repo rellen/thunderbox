@@ -36,6 +36,11 @@ const PADDING: f64 = 0.05;
 /// that is not 0.
 const MARGIN: f64 = 0.01;
 
+/// The largest power of 2 that fits in a number, which is 2 to the power 1023.
+/// The search for a round number stops here, because the next round number is
+/// infinite.
+const LARGEST_ROUND: f64 = 8.988_465_674_311_58e307;
+
 /// The round numbers of one unit, and the factor from the data to the screen.
 struct Rule {
     /// The number that the data takes before the screen writes it. The factor
@@ -61,10 +66,14 @@ impl Rule {
     }
 
     /// Returns the smallest round number that is not below `value`, for a
-    /// `value` of 0 or more.
+    /// `value` of 0 or more. A `value` above [`LARGEST_ROUND`] gives the
+    /// largest finite number.
     fn up(&self, value: f64) -> f64 {
         if value <= 0.0 {
             return 0.0;
+        }
+        if value > LARGEST_ROUND {
+            return f64::MAX;
         }
         if self.binary && value >= 1.0 {
             let mut round = 2_f64.powf(value.log2().ceil());
@@ -85,11 +94,13 @@ impl Rule {
     }
 
     /// Returns the largest round number that is not above `value`, for a
-    /// `value` of 0 or more.
+    /// `value` of 0 or more. A `value` above [`LARGEST_ROUND`] gives the
+    /// round number of that limit.
     fn down(&self, value: f64) -> f64 {
         if value <= 0.0 {
             return 0.0;
         }
+        let value = value.min(LARGEST_ROUND);
         if self.binary && value >= 1.0 {
             let mut round = 2_f64.powf(value.log2().floor());
             while round * 2.0 <= value * (1.0 + TOLERANCE) {
@@ -132,10 +143,17 @@ impl Rule {
     }
 
     /// Returns the round number after `value`, which is a round number.
-    /// The result is 1 for a `value` of 0.
+    /// The result is 1 for a `value` of 0. The largest finite number has no
+    /// round number after it, so the result is that number.
     fn above(&self, value: f64) -> f64 {
         let next = self.up(value * 1.5);
-        if next > value { next } else { 1.0 }
+        if next > value {
+            next
+        } else if value > 0.0 {
+            value
+        } else {
+            1.0
+        }
     }
 }
 
@@ -421,6 +439,21 @@ mod tests {
         ] {
             assert_eq!(round_up(value, &decimal()), top, "The value is {value}.");
         }
+    }
+
+    #[test]
+    fn the_axis_of_the_largest_numbers_has_two_finite_ends() {
+        let largest = f64::MAX;
+        for format in [decimal(), bytes(Scale::Iec, false)] {
+            assert_eq!(axis_ends([0.0, largest], &format), [0.0, largest]);
+            assert_eq!(axis_ends([largest, largest], &format), [0.0, largest]);
+            let [bottom, top] = axis_ends([-largest, -largest], &format);
+            assert!(bottom == -largest && bottom < top && top < 0.0, "{top}");
+        }
+        // A count of bytes in bits writes 8 times the number, and 8 times this
+        // number is not finite.
+        let bits = bytes(Scale::Iec, true);
+        assert_eq!(axis_ends([0.0, largest], &bits), [0.0, largest / 8.0]);
     }
 
     #[test]
