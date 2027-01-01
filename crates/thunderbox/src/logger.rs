@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use thunderbox_core::{Timestamp, now_ms};
-use thunderbox_source_sysinfo::{LOGGER_SAVE_INTERVAL, Logger};
+use thunderbox_source_sysinfo::{Logger, SAVE_INTERVAL};
 
 use crate::store_file::{self, Place, STORE_FILE_VARIABLE, StoreArgs, System};
 use crate::{LOG_OPTION, STATE_DIR_OPTION, STORE_FILE_OPTION};
@@ -81,7 +81,7 @@ pub const SYSTEMD_MARK: &str = "This file tells systemd to run the logger of thu
 /// the program knows.
 pub const NO_MANAGER: &str = "The program writes a service file for macOS and for Linux only.";
 
-/// The line that the logger writes when it takes the store file.
+/// The start of the line that the logger writes when it takes the store file.
 const KEEPS: &str = "The logger keeps the samples of this machine in";
 
 /// The line that the logger writes when it gives the store file to a
@@ -165,7 +165,7 @@ struct Pace {
 const PACE: Pace = Pace {
     tick: TICK,
     stall: STALL_TICKS,
-    interval: LOGGER_SAVE_INTERVAL,
+    interval: SAVE_INTERVAL,
 };
 
 /// What the logger does at this moment.
@@ -259,7 +259,7 @@ fn log_until(
             State::Waits => match Logger::start_every(path, key, pace.interval) {
                 Ok(Some(logger)) => {
                     log(format!(
-                        "{KEEPS} {}. It read {} samples from that file.",
+                        "{KEEPS} the files of {}. It read {} samples from them.",
                         path.display(),
                         logger.restored()
                     ));
@@ -269,6 +269,9 @@ fn log_until(
                              that file to {}.",
                             bad.display()
                         ));
+                    }
+                    for fault in logger.day_faults() {
+                        log(store_file::day_line(fault, path));
                     }
                     (waits, start_fault) = (false, None);
                     watch = Watch::default();
@@ -771,17 +774,22 @@ mod tests {
     fn a_stop_signal_makes_the_logger_write_the_store_file_and_return_the_signal() {
         let scratch = Scratch::new("stop");
         let path = scratch.file();
-        let running = Running::start(&path);
-        running.wait_for(KEEPS, 1);
-        assert!(
-            !path.exists(),
-            "The logger writes the file each 5 minutes, so no file exists yet."
-        );
-        assert_eq!(running.stop(), Ok(15));
-        assert!(
-            path.exists(),
-            "The stop of the logger must write the store file."
-        );
+        // The first sample comes about one second after the start. A machine under
+        // load can need more time, so each try waits longer.
+        for seconds in [2, 4, 8, 16] {
+            let running = Running::start(&path);
+            running.wait_for(KEEPS, 1);
+            std::thread::sleep(Duration::from_secs(seconds));
+            assert!(
+                !holds_samples(&path),
+                "This logger writes only at its stop, so no file exists yet."
+            );
+            assert_eq!(running.stop(), Ok(15));
+            if holds_samples(&path) {
+                return;
+            }
+        }
+        panic!("The stop of the logger must write its samples.");
     }
 
     #[test]
@@ -829,48 +837,42 @@ mod tests {
         assert_eq!(running.stop(), Ok(15));
     }
 
-    /// Returns the path of the temporary file of the store file at `path`.
-    fn temporary_of(path: &Path) -> PathBuf {
-        let mut name = path.as_os_str().to_owned();
-        name.push(".tmp");
-        PathBuf::from(name)
+    /// Returns the day files of the present UTC day and of the next one.
+    fn day_files_of(path: &Path) -> [PathBuf; 2] {
+        [0, 86_400_000].map(|later| {
+            let date = &stamp(now_ms() + later)[..10];
+            let mut name = path.as_os_str().to_owned();
+            name.push(format!(".{date}"));
+            PathBuf::from(name)
+        })
     }
 
-    /// Makes a folder at the place of the temporary file, which stops each
-    /// write of the logger.
+    /// Returns `true` when a day file holds some bytes.
+    fn holds_samples(path: &Path) -> bool {
+        let mut files = day_files_of(path).into_iter();
+        files.any(|file| std::fs::metadata(file).is_ok_and(|about| about.len() > 0))
+    }
+
+    /// Puts a folder at the place of each day file that the logger can write, so
+    /// each write returns an error.
     ///
-    /// A write of the logger can hold a file at that place for a moment. The
-    /// system then refuses the folder, so the function tries again until the
-    /// rename of the write takes that file away.
+    /// The logger can make the file again between the two calls, so the function
+    /// tries again.
     fn stop_the_writes(path: &Path) {
         let begin = Instant::now();
-        while let Err(error) = std::fs::create_dir(temporary_of(path)) {
-            assert!(
-                error.kind() == std::io::ErrorKind::AlreadyExists && begin.elapsed() < LONG,
-                "The test cannot make the folder. {error}"
-            );
-            std::thread::sleep(FAST);
+        for file in day_files_of(path) {
+            let _ = std::fs::remove_file(&file);
+            while let Err(error) = std::fs::create_dir(&file) {
+                assert!(
+                    error.kind() == std::io::ErrorKind::AlreadyExists && begin.elapsed() < LONG,
+                    "The test cannot make the folder. {error}"
+                );
+                let _ = std::fs::remove_file(&file);
+            }
         }
     }
 
-    #[test]
-    fn the_folder_that_stops_the_writes_waits_for_the_file_of_a_write() {
-        let scratch = Scratch::new("temporary");
-        let path = scratch.file();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        // A file stands at the place, as it does during a write.
-        std::fs::write(temporary_of(&path), b"").unwrap();
-        let waits = {
-            let path = path.clone();
-            std::thread::spawn(move || stop_the_writes(&path))
-        };
-        std::thread::sleep(Duration::from_millis(50));
-        std::fs::rename(temporary_of(&path), &path).unwrap();
-        waits.join().expect("The function must wait for the file.");
-        assert!(temporary_of(&path).is_dir());
-    }
-
-    /// A folder at the place of the temporary file stops each write.
+    /// A folder at the place of the day file stops each write.
     #[test]
     fn a_write_that_returns_an_error_gives_one_line_and_the_next_good_write_gives_one() {
         const CANNOT: &str = "The logger cannot write the store file: ";
@@ -886,7 +888,9 @@ mod tests {
         running.wait_for(CANNOT, 1);
         // Some more writes return the same error in this time.
         std::thread::sleep(Duration::from_millis(200));
-        std::fs::remove_dir(temporary_of(&path)).unwrap();
+        for file in day_files_of(&path) {
+            std::fs::remove_dir(file).unwrap();
+        }
         running.wait_for(WROTE_AGAIN, 1);
         assert_eq!(
             running.count(CANNOT),
@@ -900,9 +904,15 @@ mod tests {
     fn a_last_write_that_returns_an_error_is_the_error_of_the_logger() {
         let scratch = Scratch::new("last-write");
         let path = scratch.file();
-        let running = Running::start(&path);
+        let pace = Pace {
+            interval: Duration::from_millis(20),
+            ..QUIET
+        };
+        let running = Running::start_with(&path, pace);
         running.wait_for(KEEPS, 1);
         stop_the_writes(&path);
+        // The samples of this write wait for the next one, which is the last.
+        running.wait_for("The logger cannot write the store file: ", 1);
         let error = running
             .stop()
             .expect_err("The logger must report the write.");
@@ -964,7 +974,7 @@ mod tests {
     /// sample. The collector takes one sample each second, and a read comes
     /// each 5 ms, so such a read comes.
     #[test]
-    fn a_logger_that_gets_no_new_sample_writes_the_store_file_and_returns_an_error() {
+    fn a_logger_that_gets_no_new_sample_returns_an_error_and_lets_the_locks_go() {
         let scratch = Scratch::new("stall");
         let path = scratch.file();
         // The stop after 10 seconds ends a loop that returns no error.
@@ -973,10 +983,6 @@ mod tests {
         let pace = Pace { stall: 1, ..QUIET };
         let result = log_until(&path, KEY, pace, &stopped, &mut |_| {});
         assert_eq!(result, Err(STALLED.to_string()));
-        assert!(
-            path.exists(),
-            "The logger must write the store file before it stops."
-        );
         let dashboard = SysinfoSource::new();
         assert!(
             matches!(
@@ -988,13 +994,15 @@ mod tests {
     }
 
     #[test]
-    fn the_help_text_states_the_interval_of_the_writes_of_the_logger() {
-        let minutes = thunderbox_source_sysinfo::LOGGER_SAVE_INTERVAL.as_secs() / 60;
-        assert!(
-            crate::HELP.contains(&format!("It writes the file each {minutes} minutes\n")),
-            "The section Logger of the help text must state the interval of {minutes} \
-             minutes."
-        );
+    fn the_help_text_states_the_interval_of_the_writes() {
+        let seconds = SAVE_INTERVAL.as_secs();
+        for text in [
+            format!("writes the new samples each {seconds} seconds and at the exit"),
+            format!("writes the new samples each {seconds} seconds and at its stop"),
+        ] {
+            let help = crate::HELP.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert!(help.contains(&text), "The help text must state: {text}");
+        }
     }
 
     fn folder_of(path: &str) -> Pinned {

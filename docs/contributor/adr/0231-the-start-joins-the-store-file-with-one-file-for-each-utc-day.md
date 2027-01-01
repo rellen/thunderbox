@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0232](0232-the-program-appends-the-new-samples-to-the-file-of-each-utc-day-and-keeps-eight-files.md) replaces the rule for a clock that moves back, and the rule that the start changes no day file. |
 | Recorded | 2027-01-01 |
 | Source | A request of the owner of the project, on 2026-12-31. |
 | Code | `crates/thunderbox-source-sysinfo/src/days.rs`; the type `Limits` and the functions `decode_at_most` and `decompress_first` of `crates/thunderbox-source-sysinfo/src/file.rs`; the function `open_with` of `crates/thunderbox-source-sysinfo/src/keeper.rs` |

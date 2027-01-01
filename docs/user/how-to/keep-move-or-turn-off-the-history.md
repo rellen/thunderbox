@@ -1,9 +1,10 @@
 # Keep, move, or turn off the history
 
 This guide controls the store file of the data source sysinfo. That data source
-reads this machine, and it keeps a store of samples. The program saves the
-store to a file each 60 seconds and when it stops. The next run reads the file,
-so a chart still shows the samples from before a restart.
+reads this machine, and it keeps a store of samples. The program saves the new
+samples each 60 seconds and when it stops. The next run reads them, so a chart still
+shows the samples from before a restart. The store file is one file for each day of
+UTC, and the program keeps the files of 8 days.
 
 The store file is on by default. It needs no step from you. The program
 `floc` shows this machine when you name no file, so the commands below run
@@ -17,8 +18,8 @@ states each rule of the file.
 
 The store keeps each sample for the time that the option `history` states. The
 default of the data source is 1 hour. The built-in dashboard of floc states 24 hours,
-which is the longest history, so it needs no step from you. The store file
-keeps the same time. Do the steps below for a dashboard file of your own.
+which is the longest history, so it needs no step from you. The files hold 8 days,
+and a dashboard shows 24 hours of them at most. Do the steps below for a dashboard file of your own.
 
 1. Write a dashboard file that declares the data source with a longer
    `history`:
@@ -48,8 +49,7 @@ keeps the same time. Do the steps below for a dashboard file of your own.
 4. Start the program again with the same file. The chart shows the samples of
    the first run. A gap stands for the time while the program did not run.
 
-A file of 24 hours takes about 4 MiB to 6 MiB on a disk, and more for values
-that change much from one sample to the next. A store of 24 hours takes about
+The file of a full day takes about 7 MB on a disk, and the 8 files take about 56 MB. A store of 24 hours takes about
 1.3 MiB of memory for each series, and the built-in dashboard of floc on a machine of
 10 cores keeps 59 series. The memory of the program therefore grows
 over the first day. The sections
@@ -59,13 +59,12 @@ give the sizes.
 
 ## Keep a shorter history
 
-A shorter history keeps less memory and a smaller file. The built-in dashboard of floc
-always keeps 24 hours, so a shorter history needs a dashboard file of your own.
+A shorter history keeps less memory. The built-in dashboard of floc always keeps
+24 hours, so a shorter history needs a dashboard file of your own.
 
-**A shorter history removes the older samples from the store file.** floc uses
-the same file, so its charts lose those samples too. To keep them, give the new
-dashboard a store file of its own, as the section [Move the file](#move-the-file)
-shows.
+**A shorter history does not make the files smaller.** The program keeps the files
+of 8 days for each value of `history`, and they take about 56 MB for 8 full days. To
+save nothing on the disk, [turn off the file](#turn-off-the-file).
 
 1. Copy the built-in dashboard of floc, the file `crates/thunderbox/src/floc.toml`
    of the repository, to a file such as `hour.toml`.
@@ -73,8 +72,8 @@ shows.
    `history = "1h"`.
 3. Run the program with that file, for example `thunderbox hour.toml`.
 
-The first start with the new file drops each saved sample that is older than
-1 hour. The next write of the store file then holds 1 hour.
+The dashboard then shows the last hour. The older samples stay in the files, and floc
+still shows them.
 
 ## Move the file
 
@@ -141,14 +140,13 @@ one declaration.
 2. Stop the logger, if you installed one, because a logger writes the file
    again. Run `floc --remove-logger`. Stop a logger of another tool, such as
    home-manager, with that tool.
-3. Delete the file `sysinfo-HOST.bin.gz` in the folder of the store file. HOST
-   is the host name of the machine. The section
+3. Delete each file whose name starts with `sysinfo-HOST.bin.gz` in the folder of the
+   store file. HOST is the host name of the machine. The files of 8 days have a date
+   at the end of their names. The section
    [Place of the store file](../reference/data-sources/sysinfo.md#place-of-the-store-file)
    states the folder.
 
-The next run starts with an empty store. The program keeps the file
-`sysinfo-HOST.bin.gz.lock`, which is empty. You can delete it too when no
-program runs. To log this machine again, run `floc --install-logger`.
+The next run starts with an empty store. To log this machine again, run `floc --install-logger`.
 
 ## Read the status row
 

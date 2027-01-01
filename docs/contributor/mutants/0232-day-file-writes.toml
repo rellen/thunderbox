@@ -1,0 +1,275 @@
+# The mutants of ADR 0232 in docs/contributor/adr. Each mutant takes one rule of
+# the writes of the day files out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0232-day-file-writes.toml
+#
+# The command runs the tests of the files of the samples, and the state model.
+command = "cargo nextest run --no-fail-fast --retries 0 -p thunderbox-source-sysinfo --lib -E 'test(file::) or test(days::) or test(day_files::) or test(unsaved::) or test(keeper::) or test(logger::)'"
+
+[[mutant]]
+rule = "a write cuts an incomplete chunk before it appends"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "                self.disk.cut(&file, end)"
+replace = "                Ok(())"
+
+[[mutant]]
+rule = "a write waits for its bytes"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        open.sync()?;\n"
+replace = ""
+
+[[mutant]]
+rule = "a write waits for the name of a new file"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        if held.is_none() || self.named != Some(day) {\n"
+replace = "        if false {\n"
+
+[[mutant]]
+rule = "the first write of a run waits for the name that an earlier program made"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        if held.is_none() || self.named != Some(day) {\n"
+replace = "        if held.is_none() {\n"
+
+[[mutant]]
+rule = "a write appends and does not replace"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "self.disk.append(&file)?"
+replace = "self.disk.create(&file)?"
+
+[[mutant]]
+rule = "a write reads the file again when its length changed"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = ".is_some_and(|about| about.length == length)"
+replace = ".is_some()"
+
+[[mutant]]
+rule = "an error makes the next write read the file again"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "self.tail.take().filter("
+replace = "self.tail.filter("
+expect = "missed"
+reason = "An error that leaves bytes in the file changes its length, and the next write then reads the file again. An error that leaves no byte needs no new read. The rule only makes the code easier to read."
+
+[[mutant]]
+rule = "a write that knows the end of the file does not read it"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        self.tail = Some((day, length + bytes.len() as u64));\n"
+replace = "        let _ = length;\n"
+
+[[mutant]]
+rule = "the samples of a write with an error wait"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "*tries += u32::from(part.day == day);"
+replace = "*tries += MAX_TRIES * u32::from(part.day == day);"
+
+[[mutant]]
+rule = "a sample waits for 60 writes and no more"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "*tries < MAX_TRIES"
+replace = "*tries <= MAX_TRIES"
+
+[[mutant]]
+rule = "a day with a good write keeps no sample in the queue"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "Ok(()) => self.waiting.retain(|(part, _)| part.day != day),"
+replace = "Ok(()) => {}"
+
+[[mutant]]
+rule = "a day with an error costs no other day"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "                    result = result.and(Err(error));"
+replace = "                    return Err(error);"
+
+[[mutant]]
+rule = "a write reports an error"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "                    result = result.and(Err(error));"
+replace = "                    drop(error);"
+
+[[mutant]]
+rule = "a file of another program stays"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        if scan.whole.is_empty()\n"
+replace = "        if false\n            && scan.whole.is_empty()\n"
+
+[[mutant]]
+rule = "a file with a higher version stays"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        if let Some(fault) = &scan.stop {"
+replace = "        if let Some(fault) = scan.stop.as_ref().filter(|_| false) {"
+
+[[mutant]]
+rule = "a damaged file gets a copy first"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        self.disk.rename(&self.write_temp(bytes)?, &copy)?;\n"
+replace = ""
+
+[[mutant]]
+rule = "the copy reaches the disk before the file changes"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        self.disk.rename(&self.write_temp(bytes)?, &copy)?;\n        self.disk.sync_folder(self.folder())?;\n"
+replace = "        self.disk.rename(&self.write_temp(bytes)?, &copy)?;\n"
+
+[[mutant]]
+rule = "a start reports damage"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "            faults.extend(found.fault);\n            for"
+replace = "            for"
+
+[[mutant]]
+rule = "a temporary file waits for its bytes"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        file.sync()?;\n"
+replace = ""
+
+[[mutant]]
+rule = "the program keeps 8 files"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "const KEPT_DAYS: usize = 8;"
+replace = "const KEPT_DAYS: usize = 7;"
+
+[[mutant]]
+rule = "the program keeps no more than 8 files"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "const KEPT_DAYS: usize = 8;"
+replace = "const KEPT_DAYS: usize = 9;"
+
+[[mutant]]
+rule = "a file of a later date does not count among the 8"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "days.partition_point(|day| *day <= today)"
+replace = "days.len()"
+
+[[mutant]]
+rule = "the latest of the later files go first"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "later.iter().skip(KEPT_DAYS)"
+replace = "later.iter().rev().skip(KEPT_DAYS)"
+
+[[mutant]]
+rule = "the program deletes only its own files"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "            if self.is_own(&file) {"
+replace = "            if true {"
+
+[[mutant]]
+rule = "the write that makes a file deletes the oldest one"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "        if is_new {\n            self.delete_old(now);\n        }\n"
+replace = "        let _ = (is_new, now);\n"
+
+[[mutant]]
+rule = "the start deletes the files that are too old"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "    files.delete_old(now);\n"
+replace = ""
+
+[[mutant]]
+rule = "a start reads no file of a later date"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "day_of(from).min(today)..=today"
+replace = "day_of(from).min(today)..=today + 1"
+expect = "missed"
+reason = "The moments of the scan end at the present moment, so such a file gives no sample. The rule only saves a read."
+
+[[mutant]]
+rule = "a chunk replaces the samples from its first value"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "held.partition_point(|(at, _)| *at < from)"
+replace = "held.partition_point(|(at, _)| *at <= from)"
+
+[[mutant]]
+rule = "a chunk replaces the samples up to its last one"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "held.partition_point(|(at, _)| *at <= to)"
+replace = "held.len()"
+
+[[mutant]]
+rule = "a hole before the first value replaces nothing"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "let holes = samples.iter().take_while(|(_, value)| value.is_nan());"
+replace = "let holes = samples.iter().take_while(|_| false);"
+
+[[mutant]]
+rule = "a hole takes no moment that holds a sample"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "        samples.retain(|(at, _)| held.binary_search_by_key(at, |(own, _)| *own).is_err());\n"
+replace = ""
+
+[[mutant]]
+rule = "a cut end is no damage"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "        scan.is_damaged |= !scan.is_cut;"
+replace = "        scan.is_damaged = true;"
+
+[[mutant]]
+rule = "bytes between two chunks are damage"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "        scan.is_damaged |= at > end;\n"
+replace = ""
+
+[[mutant]]
+rule = "a name has the exact form of a date"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "(suffix(day).as_bytes() == date).then_some(day)"
+replace = "Some(day)"
+
+[[mutant]]
+rule = "the queue starts a new part for a new day"
+file = "crates/thunderbox-source-sysinfo/src/unsaved.rs"
+find = "part.day == day && last"
+replace = "last"
+
+[[mutant]]
+rule = "the queue starts a new part for an earlier moment"
+file = "crates/thunderbox-source-sysinfo/src/unsaved.rs"
+find = "last.is_none_or(|(last, _)| last <= at)"
+replace = "last.is_none_or(|_| true)"
+
+[[mutant]]
+rule = "a run after an earlier day starts with a hole"
+file = "crates/thunderbox-source-sysinfo/src/unsaved.rs"
+find = "if self.has_older && start < at"
+replace = "if false && start < at"
+
+[[mutant]]
+rule = "the hole stands at the start of the day, and not on a sample"
+file = "crates/thunderbox-source-sysinfo/src/unsaved.rs"
+find = "self.has_older && start < at"
+replace = "self.has_older && start <= at"
+
+[[mutant]]
+rule = "the collector adds each sample to the queue"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = "                    unsaved.add(name, at, value);\n"
+replace = "                    let _ = (&unsaved, name, at, value);\n"
+
+[[mutant]]
+rule = "a hole separates two runs of one day"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "            Some(hole) => unsaved.add_hole(name, hole),"
+replace = "            Some(_) => unsaved.know(name),"
+
+[[mutant]]
+rule = "a run with no sample adds no second hole"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = ".filter(|_| !is_hole)"
+replace = ".filter(|_| true || !is_hole)"
+
+[[mutant]]
+rule = "the samples from before the open go into the files"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "            unsaved.add(name, at, value);\n"
+replace = "            let _ = (at, value);\n"
+
+[[mutant]]
+rule = "a write holds no lock of the store"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "    drop(store);\n    files.save(new.unwrap_or_default(), now)"
+replace = "    files.save(new.unwrap_or_default(), now)"
+
+[[mutant]]
+rule = "a second program does not write"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "        Err(rustix::io::Errno::WOULDBLOCK) => Ok(None),\n        Err(error) => Err(error.into()),\n    }\n}\n\n/// What a read"
+replace = "        Err(rustix::io::Errno::WOULDBLOCK) => Ok(Some(LockFile(lock))),\n        Err(error) => Err(error.into()),\n    }\n}\n\n/// What a read"

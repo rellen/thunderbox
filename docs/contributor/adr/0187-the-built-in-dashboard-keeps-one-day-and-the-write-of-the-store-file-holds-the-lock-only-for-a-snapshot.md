@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0232](0232-the-program-appends-the-new-samples-to-the-file-of-each-utc-day-and-keeps-eight-files.md) replaces the rule for the whole write. |
 | Recorded | 2026-12-17 |
 | Source | The owner of the project asked "can we change the default history to 1 day" on 2026-12-16. The owner then chose the built-in dashboard alone, and a write that holds the lock of the store only to copy the samples. |
 | Code | The table `[source.machine]` of `crates/thunderbox/src/default.toml`; the first change of `crates/thunderbox-dashboard/tests/app_scene.toml`; `Samples`, `BLOCK`, `History::snapshot`, `History::push`, `History::take_from`, and `History::range` in `crates/thunderbox-source-sysinfo/src/history.rs`; `write` and `encode_into` in `crates/thunderbox-source-sysinfo/src/file.rs`; `write_store` and `Paths::save` in `crates/thunderbox-source-sysinfo/src/keeper.rs` |

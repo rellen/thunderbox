@@ -40,9 +40,8 @@ type Sample = (Timestamp, f64);
 ///
 /// The samples sit in blocks of [`BLOCK`] samples. Each block is behind an
 /// `Arc`, which is a pointer that counts its owners. A clone of a series
-/// therefore copies no sample, and it shares each block. The writer of the
-/// store file takes such a clone under the lock of the store. It reads the
-/// samples after it lets the lock go.
+/// therefore copies no sample, and it shares each block. The open of the day
+/// files takes such a clone under the lock of the store.
 ///
 /// A series changes a block only while it is the one owner of that block. It
 /// copies a block that a clone shares before it adds a sample to it or
@@ -157,7 +156,7 @@ impl Samples {
     }
 
     /// Adds a sample at the end.
-    fn push_back(&mut self, sample: Sample) {
+    pub fn push_back(&mut self, sample: Sample) {
         if !self.blocks.back().is_some_and(|block| block.len() < BLOCK) {
             self.blocks.push_back(Arc::default());
         }
@@ -237,6 +236,13 @@ impl FromIterator<Sample> for Samples {
         }
         series
     }
+}
+
+/// Returns the moment halfway between two moments, for the hole that separates two
+/// runs of the program. It returns `None` when no moment lies between them.
+pub fn hole_between(last: Timestamp, next: Timestamp) -> Option<Timestamp> {
+    let half = i64::try_from((i128::from(next) - i128::from(last)) / 2).unwrap_or(0);
+    (half > 0).then(|| last.saturating_add(half))
 }
 
 /// Returns the block for a change, and copies it first when a clone shares
@@ -320,6 +326,11 @@ impl History {
         }
     }
 
+    /// Returns each series, with its name, in the order of the names.
+    pub fn series(&self) -> impl Iterator<Item = (&String, &Samples)> {
+        self.series.iter()
+    }
+
     /// Returns the history that the store keeps, in milliseconds.
     pub fn keep_ms(&self) -> i64 {
         self.keep_ms
@@ -367,9 +378,10 @@ impl History {
     /// Returns a clone of each series that holds a sample, with its name, in
     /// the order of the names.
     ///
-    /// The writer of the store file calls this method under the lock of the
-    /// store. A clone shares each block of its series, so the method copies no
-    /// sample. A later change of the store leaves each clone as it was.
+    /// The open of the day files calls this method under the lock of the store. It
+    /// then saves the samples that the store took before the open. A clone shares
+    /// each block of its series, so the method copies no sample. A later change of
+    /// the store leaves each clone as it was.
     pub fn snapshot(&self) -> Vec<(String, Samples)> {
         self.series
             .iter()
@@ -379,7 +391,8 @@ impl History {
     }
 
     /// Puts the samples of the store file before the samples of this store,
-    /// and returns the count of the saved samples that it kept.
+    /// and returns the count of the saved samples that it kept. The count holds
+    /// no hole, because the file holds the holes between two runs.
     ///
     /// `now` is the present moment of the wall clock. The method takes these
     /// steps for each saved series:
@@ -413,7 +426,7 @@ impl History {
             for (at, value) in samples {
                 if (oldest..=now).contains(&at) {
                     restored.push(&name, at, value);
-                    kept += 1;
+                    kept += usize::from(!value.is_nan());
                     last = Some(at);
                 }
             }
@@ -423,9 +436,8 @@ impl History {
                 .get(&name)
                 .and_then(Samples::front)
                 .map_or(now, |(at, _)| at);
-            let half = i64::try_from((i128::from(next) - i128::from(last)) / 2).unwrap_or(0);
-            if half > 0 {
-                restored.push(&name, last.saturating_add(half), f64::NAN);
+            if let Some(hole) = hole_between(last, next) {
+                restored.push(&name, hole, f64::NAN);
             }
         }
         let mut current = std::mem::replace(self, restored);

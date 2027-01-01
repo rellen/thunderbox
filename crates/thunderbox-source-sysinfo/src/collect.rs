@@ -13,6 +13,7 @@ use thunderbox_core::{Timestamp, now_ms};
 use crate::history::History;
 use crate::process::{ProcessList, ProcessSampler};
 use crate::sample::{Sampler, Totals};
+use crate::unsaved::Unsaved;
 
 /// The time between the wake of the collector and the moment of its grid, in
 /// milliseconds.
@@ -32,6 +33,9 @@ const GAP_MS: Timestamp = crate::MIN_SAMPLE_GAP.as_millis() as Timestamp;
 pub struct Store {
     /// The samples of each series.
     pub history: History,
+    /// The samples that the day files do not hold yet, or `None` while the data
+    /// source keeps no file.
+    pub unsaved: Option<Unsaved>,
     /// The totals of the newest sample. The answer of a query declares them as
     /// the top of an axis.
     pub totals: Totals,
@@ -53,6 +57,21 @@ pub struct GroupEnd {
 }
 
 impl Store {
+    /// Moves each sample of `staged` into the store, and leaves `staged` empty.
+    ///
+    /// The method also adds each sample to the queue of the keeper, while one
+    /// keeps a file.
+    pub fn take_from(&mut self, staged: &mut History) {
+        if let Some(unsaved) = &mut self.unsaved {
+            for (name, samples) in staged.series() {
+                for (at, value) in samples.iter() {
+                    unsaved.add(name, at, value);
+                }
+            }
+        }
+        self.history.take_from(staged);
+    }
+
     /// Returns the moment of the newest sample of a stack group that the
     /// queries of the moment `now` read.
     ///
@@ -109,6 +128,7 @@ impl Shared {
         Self {
             store: Mutex::new(Store {
                 history,
+                unsaved: None,
                 totals: Totals::default(),
                 ends: [None; crate::stack::GROUPS.len()],
             }),
@@ -155,7 +175,7 @@ impl Shared {
         // A query that panicked while it held the lock leaves the store as it
         // was. The collector therefore keeps the store and continues.
         let mut store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        store.history.take_from(staging);
+        store.take_from(staging);
         store.totals = sampler.totals();
     }
 

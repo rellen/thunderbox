@@ -99,7 +99,7 @@ It then writes the line `Another program writes the store file. The logger waits
    The logger writes one line, and it then waits:
 
    ```
-   2026-12-26 03:12:45 UTC The logger keeps the samples of this machine in /home/alex/.local/state/thunderbox/sysinfo-host-a.bin.gz. It read 0 samples from that file.
+   2026-12-26 03:12:45 UTC The logger keeps the samples of this machine in the files of /home/alex/.local/state/thunderbox/sysinfo-host-a.bin.gz. It read 0 samples from them.
    ```
 
 2. Wait for one minute or more.
@@ -266,12 +266,13 @@ gives the options and the variables of the store file.
 
 ## What a logger keeps
 
-- The logger takes one sample each second, and it keeps 24 hours. It keeps
+- The logger takes one sample each second, and it keeps the files of 8 days. A
+  dashboard shows the last 24 hours of them. The logger keeps
   each series of the store: the processor, each core, the load average, the
   memory, the swap, the temperature of each core, and each network interface.
   It keeps no list of the processes, because the store file holds none.
-- The logger writes the store file each 5 minutes and at its stop. A stop
-  of the power therefore loses 5 minutes of samples at most.
+- The logger writes its new samples each 60 seconds and at its stop. A stop
+  of the power therefore loses 60 seconds of samples at most.
 - One program writes the store file at a time. floc takes the file from the
   logger at its start, and the logger takes it again after floc stops.
   Each change loses 2 samples at most. A chart draws a gap of 1 to 3 seconds
@@ -279,15 +280,12 @@ gives the options and the variables of the store file.
 - The logger takes no sample while the machine sleeps.
 - A logger that gets no new sample for 60 seconds stops with the exit code
   1. The service manager then starts it again.
-- A dashboard file of your own that states a shorter `history` drops the
-  older samples when it writes the store file. The logger then starts again
-  from that shorter history.
+- A dashboard file of your own that states a shorter `history` removes no sample from
+  the files.
 - Each account of a machine has its own store file, so each account needs its
   own logger.
 
-On a Mac with 10 cores, a logger with a full day of samples took 0.4 % of
-one core and 206 MiB to 238 MiB of memory. It wrote 1.2 GiB to the disk each
-day, because each write holds the whole store file. With that logger, floc
-drew its first frame 0.7 to 1.0 seconds later.
+On a Mac with 10 cores, a logger with a full day of samples took 206 MiB to
+238 MiB of memory. The writes of one day take about 27 MiB at the disk.
 [The data source sysinfo](../reference/data-sources/sysinfo.md#logger)
 states each rule and each measurement.

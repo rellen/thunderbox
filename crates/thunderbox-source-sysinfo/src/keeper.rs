@@ -1,14 +1,14 @@
-//! The part that keeps the store file: the lock, the read at the start, and
-//! the thread that writes the file.
+//! The part that keeps the samples on a disk: the lock, the read at the start,
+//! and the thread that writes.
 //!
-//! ADR 0185 in `docs/contributor/adr` records the rules of this module, and ADR
-//! 0222 records the rules of a file that the module cannot use. The module
-//! `file` holds the format. The module `days` reads the day files beside the
-//! store file, as ADR 0231 states.
+//! An older release writes one store file. This release writes one file for each
+//! UTC day beside it. At the start, it copies the samples of a store file into those
+//! files. ADR 0232 and ADR 0233 in `docs/contributor/adr` record those
+//! rules. ADR 0222 records the rules of a store file that the module cannot use.
 
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{self, BufWriter, Write};
+use std::fs::{DirBuilder, File, OpenOptions};
+use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -18,18 +18,22 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use rustix::fs::{FlockOperation, flock};
-use thunderbox_core::now_ms;
+use thunderbox_core::{Timestamp, now_ms};
 
 use crate::collect::Shared;
-use crate::days;
+use crate::day_files::{DayFault, DayFiles};
+use crate::days::{self, Joined, day_of};
+use crate::disk::{Disk, SystemDisk};
 use crate::file;
-use crate::history::Samples;
+use crate::history::hole_between;
+use crate::unsaved::Unsaved;
 
-/// The time between two writes of the store file. A stop of the process that
-/// writes no file therefore loses one minute of samples at most.
+/// The time between two writes of a dashboard and of a logger. A stop of the
+/// process that writes no file therefore loses one minute of samples at most.
 pub const SAVE_INTERVAL: Duration = Duration::from_secs(60);
 
-/// The ends of the names that a damaged store file can take, in order.
+/// The ends of the names that a damaged store file and the copy of a damaged day
+/// file can take, in order.
 ///
 /// The count limits the room that damaged files take. ADR 0222 in
 /// `docs/contributor/adr` records the rule.
@@ -87,15 +91,18 @@ pub(crate) fn beside(path: &Path, suffix: &str) -> PathBuf {
 /// What an open of the store file found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreFileState {
-    /// The data source holds the lock. It read the file, and a thread writes
-    /// the file at each interval.
+    /// The data source holds the lock. It read the files, and a thread writes the
+    /// new samples at each interval.
     Kept {
-        /// The count of the samples of the file that the store kept.
+        /// The count of the samples of the files that the store kept. The count
+        /// holds no hole.
         restored: usize,
         /// The fault of a store file that the data source could not use, and
         /// the path that the data source moved that file to. The data source
         /// then starts with the samples of the day files alone.
         moved: Option<(file::Fault, PathBuf)>,
+        /// The faults of the day files. Each other day is good.
+        days: Vec<DayFault>,
     },
     /// Another program holds the lock of the file. The data source keeps no
     /// file.
@@ -119,19 +126,6 @@ pub enum StoreFileState {
         /// The text that names the cause of the move that did not work.
         cause: String,
     },
-}
-
-/// The paths of one store file, and the lock that the data source holds.
-#[derive(Debug)]
-struct Paths {
-    /// The store file.
-    file: PathBuf,
-    /// The temporary file that each write fills before the rename.
-    temp: PathBuf,
-    /// The key of this machine.
-    key: String,
-    /// The locks of the writer. The locks last as long as this value.
-    _lock: Held,
 }
 
 /// The open lock file, which holds the lock of the store file.
@@ -431,61 +425,30 @@ pub fn open_for_logger(
     open_with(shared, path, key, interval, fault, |_| Ok(Some(locks.0)))
 }
 
-impl Paths {
-    /// Writes the store into the temporary file, and then renames that file
-    /// over the store file.
-    ///
-    /// [`write_store`] states the part of the write that holds the lock of the
-    /// store.
-    ///
-    /// # Errors
-    ///
-    /// This method returns an error when a step of the write returns one.
-    fn save(&self, shared: &Shared) -> io::Result<()> {
-        let temp = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&self.temp)?;
-        write_store(shared, &self.key, BufWriter::new(&temp))?;
-        // The data reaches the disk before the rename. A stop of the machine
-        // then leaves the old file or the new file, and never a part.
-        temp.sync_all()?;
-        fs::rename(&self.temp, &self.file)
-    }
-}
-
-/// Writes the store file of the store of `shared` into `out`.
+/// Writes the new samples of the store of `shared` into the day files.
 ///
-/// The function holds the lock of the store only while it takes a snapshot
-/// with [`crate::history::History::snapshot`]. The snapshot shares the blocks
-/// of the store, so it copies no sample. The function then lets the lock go,
-/// and it encodes the snapshot and runs gzip with no lock. The collector and
-/// a query therefore wait for the snapshot alone. A sample that arrives
-/// during the write goes into the next write. ADR 0187 in
+/// The function holds the lock of the store only while it takes the queue of the
+/// new samples. The encode, gzip, and the wait for the disk hold no lock, so the
+/// collector and a query wait for none of them. ADR 0187 in
 /// `docs/contributor/adr` records the rule.
 ///
 /// # Errors
 ///
-/// This function returns an error when the writer returns one.
-fn write_store(shared: &Shared, key: &str, out: impl Write) -> io::Result<()> {
-    let snapshot = shared
-        .store
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .history
-        .snapshot();
-    let series: Vec<(&str, &Samples)> = snapshot
-        .iter()
-        .map(|(name, samples)| (name.as_str(), samples))
-        .collect();
-    file::write(key, &series, out)
+/// This function returns an error when the write of a day returns one.
+pub(crate) fn save(
+    shared: &Shared,
+    files: &mut DayFiles<impl Disk>,
+    now: Timestamp,
+) -> io::Result<()> {
+    let mut store = shared.store.lock().unwrap_or_else(PoisonError::into_inner);
+    let new = store.unsaved.as_mut().map(Unsaved::take);
+    drop(store);
+    files.save(new.unwrap_or_default(), now)
 }
 
-/// The thread that writes the store file.
+/// The thread that writes the day files.
 ///
-/// A drop of this value stops the thread. The thread writes the file one last
+/// A drop of this value stops the thread. The thread writes one last
 /// time, and the drop waits until it ends.
 #[derive(Debug)]
 pub struct Keeper {
@@ -517,16 +480,11 @@ pub type WriteFault = Arc<Mutex<Option<String>>>;
 /// 1. It makes the folder of the file, with the mode 0700, when the folder
 ///    does not exist.
 /// 2. It opens the lock file beside the store file, and it takes the lock.
-/// 3. It reads the store file. A file that does not exist gives no sample, and
-///    an empty file gives none either. The function moves a store file that it
-///    cannot use to a free name of [`BAD`]. For each other fault, it changes
-///    nothing at the path and returns no keeper.
-/// 4. It reads the day files of the history with [`days::read`], and it joins
-///    their samples with the samples of the store file. It puts the result into
-///    the store with [`crate::history::History::restore`]. The function changes
-///    no day file.
-/// 5. It starts the thread that writes the file each `interval`, and one last
-///    time when the [`Keeper`] drops.
+/// 3. It reads the store file of an older release, copies its samples into the
+///    day files, and reads the day files of the history. [`prepare`] states the
+///    rules.
+/// 4. It starts the thread that writes the new samples each `interval`, and one
+///    last time when the [`Keeper`] drops.
 ///
 /// The function returns the keeper only for [`StoreFileState::Kept`].
 ///
@@ -558,59 +516,132 @@ fn open_with(
         Ok(None) => return (StoreFileState::Locked, None),
         Err(error) => return (StoreFileState::CannotWrite(error.to_string()), None),
     };
-    // An early return leaves the path as it is, because only the thread of the
-    // keeper writes there.
-    let (saved, moved) = match read(path, key) {
-        Ok(Found::Samples(saved)) => (saved, None),
-        Ok(Found::Damaged(fault)) => match move_aside(path) {
-            Ok(bad) => (Vec::new(), Some((fault, bad))),
-            Err(error) => {
-                let cause = error.to_string();
-                return (StoreFileState::CannotMove { fault, cause }, None);
-            }
-        },
-        Ok(Found::NoStore(cause)) => {
-            return (StoreFileState::NotStoreFile(cause.to_string()), None);
-        }
-        Err(error) => return (StoreFileState::CannotRead(error.to_string()), None),
-    };
-    let now = now_ms();
-    let keep_ms = shared
-        .store
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .history
-        .keep_ms();
-    let saved = days::join(saved, days::read(path, key, now - keep_ms, now));
-    let restored = shared
-        .store
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .history
-        .restore(saved, now);
-    let paths = Paths {
-        file: path.to_path_buf(),
-        temp: beside(path, ".tmp"),
-        key: key.to_string(),
-        _lock: lock,
+    let opened = prepare(SystemDisk, shared, path, key, now_ms());
+    let (kept, mut files) = match opened {
+        Ok(opened) => opened,
+        Err(state) => return (state, None),
     };
     let (stop, wait) = mpsc::channel();
     let thread = {
         let shared = Arc::clone(shared);
         std::thread::Builder::new()
             .name("thunderbox-store-file".into())
-            .spawn(move || run(|| paths.save(&shared), &wait, interval, &fault))
+            .spawn(move || {
+                // The thread holds the lock until its last write.
+                let _lock = lock;
+                run(
+                    || save(&shared, &mut files, now_ms()),
+                    &wait,
+                    interval,
+                    &fault,
+                );
+                // No thread empties the queue from now on.
+                forget_unsaved(&shared);
+            })
     };
     match thread {
         Ok(thread) => (
-            StoreFileState::Kept { restored, moved },
+            kept,
             Some(Keeper {
                 stop: Some(stop),
                 thread: Some(thread),
             }),
         ),
-        Err(error) => (StoreFileState::CannotWrite(error.to_string()), None),
+        Err(error) => {
+            forget_unsaved(shared);
+            (StoreFileState::CannotWrite(error.to_string()), None)
+        }
     }
+}
+
+/// Lets the store of `shared` keep no queue of new samples.
+fn forget_unsaved(shared: &Shared) {
+    let mut store = shared.store.lock().unwrap_or_else(PoisonError::into_inner);
+    store.unsaved = None;
+}
+
+/// Reads the samples of the earlier runs into the store of `shared`, and returns
+/// the day files for the writes.
+///
+/// The caller holds the lock of the store file. `now` is the present moment of
+/// the wall clock. The function takes these steps:
+///
+/// 1. It reads the store file. A file that does not exist gives no sample, and an
+///    empty file gives none either. The function moves a store file that it cannot
+///    use to a free name of [`BAD`]. For each other fault, it changes nothing at
+///    the path and returns the state.
+/// 2. It copies the samples of the store file into the day files with
+///    [`DayFiles::import`].
+/// 3. It reads the day files of the history. It joins their samples with those of
+///    a store file that stayed in its place.
+/// 4. It puts the samples into the store with
+///    [`crate::history::History::restore`], and it starts the queue of the new
+///    samples.
+/// 5. It deletes the files that are too old.
+///
+/// # Errors
+///
+/// This function returns the state of an open that keeps no file.
+pub(crate) fn prepare<D: Disk>(
+    disk: D,
+    shared: &Shared,
+    path: &Path,
+    key: &str,
+    now: Timestamp,
+) -> Result<(StoreFileState, DayFiles<D>), StoreFileState> {
+    let (mut old, moved) = match read(&disk, path, key) {
+        Ok(Found::Samples(saved)) => (saved, None),
+        Ok(Found::Damaged(fault)) => match move_aside(&disk, path) {
+            Ok(bad) => (None, Some((fault, bad))),
+            Err(error) => {
+                let cause = error.to_string();
+                return Err(StoreFileState::CannotMove { fault, cause });
+            }
+        },
+        Ok(Found::NoStore(cause)) => return Err(StoreFileState::NotStoreFile(cause.to_string())),
+        Err(error) => return Err(StoreFileState::CannotRead(error.to_string())),
+    };
+    let mut files = DayFiles::new(disk, path, key);
+    let mut faults = Vec::new();
+    old = old.filter(|saved| !files.import(saved, &mut faults));
+    let lock = || shared.store.lock().unwrap_or_else(PoisonError::into_inner);
+    let keep_ms = lock().history.keep_ms();
+    let mut saved = files.read(now.saturating_sub(keep_ms), now, &mut faults);
+    if let Some(old) = old {
+        // The history alone counts here, so `restore` drops each other sample.
+        let old: Joined = old.into_iter().collect();
+        saved.samples = days::join(&old, &saved.samples);
+    }
+    let mut unsaved = Unsaved::new(files.has_older(day_of(now)));
+    let mut store = lock();
+    let taken = store.history.snapshot();
+    for (name, (last, is_hole)) in &saved.newest {
+        let first = taken.iter().find(|(own, _)| own == name);
+        let next = first
+            .and_then(|(_, samples)| samples.front())
+            .map_or(now, |(at, _)| at);
+        match hole_between(*last, next).filter(|_| !is_hole) {
+            Some(hole) => unsaved.add_hole(name, hole),
+            None => unsaved.know(name),
+        }
+    }
+    for (name, samples) in &taken {
+        for (at, value) in samples.iter() {
+            unsaved.add(name, at, value);
+        }
+    }
+    let restored = store
+        .history
+        .restore(saved.samples.into_iter().collect(), now);
+    store.unsaved = Some(unsaved);
+    drop(store);
+    files.delete_old(now);
+    let state = StoreFileState::Kept {
+        restored,
+        moved,
+        days: faults,
+    };
+    Ok((state, files))
 }
 
 /// Makes the folder of the store file, and takes the lock of the file.
@@ -635,14 +666,17 @@ fn take_lock(path: &Path) -> io::Result<Option<LockFile>> {
 
 /// What a read of the path of the store file found.
 enum Found {
-    /// The samples of the store file. A path with no file and an empty file
-    /// give no series.
-    Samples(Vec<file::Series>),
+    /// The samples of the store file, or `None` for a path with no file and for
+    /// an empty file.
+    Samples(Option<Vec<file::Series>>),
     /// A store file that this program cannot use.
     Damaged(file::Fault),
     /// Something that is no store file. The text names the cause.
     NoStore(&'static str),
 }
+
+/// The count of the bytes that decide whether a file is a store file.
+const HEAD: u64 = 4096;
 
 /// Reads the store file.
 ///
@@ -653,49 +687,52 @@ enum Found {
 ///
 /// This function returns an error when the system returns one, except for a file
 /// that does not exist.
-fn read(path: &Path, key: &str) -> io::Result<Found> {
-    let about = match fs::metadata(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(Found::Samples(Vec::new()));
-        }
-        about => about?,
+fn read(disk: &impl Disk, path: &Path, key: &str) -> io::Result<Found> {
+    let Some(about) = disk.about(path)? else {
+        return Ok(Found::Samples(None));
     };
-    if !about.is_file() {
+    if !about.is_file {
         return Ok(Found::NoStore(
             "The path names a folder, a pipe, or a device, and not a file.",
         ));
     }
-    // An empty file holds no byte that a write could destroy.
-    if about.len() == 0 {
-        return Ok(Found::Samples(Vec::new()));
+    // An empty file holds no sample.
+    if about.length == 0 {
+        return Ok(Found::Samples(None));
     }
-    if !file::starts_as_store(File::open(path)?)? {
+    if !file::starts_as_store(disk.read(path, HEAD)?.as_slice())? {
         return Ok(Found::NoStore(
             "The content of the file does not start as a store file does.",
         ));
     }
-    let bytes = fs::read(path)?;
+    let bytes = disk.read(path, u64::MAX)?;
     let samples = file::decompress(&bytes).and_then(|inner| file::decode(&inner, key));
-    Ok(samples.map_or_else(Found::Damaged, Found::Samples))
+    Ok(samples.map_or_else(Found::Damaged, |samples| Found::Samples(Some(samples))))
 }
 
-/// Moves the store file to the first name of [`BAD`] that holds no file, and
-/// returns the new path.
+/// Moves the store file to a name of [`free_bad_name`], and returns the new path.
 ///
 /// # Errors
 ///
 /// This function returns an error when the system refuses the move, and when
 /// each name holds a file. The store file then stays in its place.
-fn move_aside(path: &Path) -> io::Result<PathBuf> {
+fn move_aside(disk: &impl Disk, path: &Path) -> io::Result<PathBuf> {
+    let bad = free_bad_name(disk, path)?;
+    disk.rename(path, &bad)?;
+    Ok(bad)
+}
+
+/// Returns the first path of [`BAD`] beside the store file that names nothing.
+///
+/// # Errors
+///
+/// This function returns an error when each name holds a file, and when the system
+/// returns one.
+pub(crate) fn free_bad_name(disk: &impl Disk, path: &Path) -> io::Result<PathBuf> {
     for suffix in BAD {
         let bad = beside(path, suffix);
-        match fs::symlink_metadata(&bad) {
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                fs::rename(path, &bad)?;
-                return Ok(bad);
-            }
-            Err(error) => return Err(error),
+        if disk.is_free(&bad)? {
+            return Ok(bad);
         }
     }
     Err(io::Error::other(
@@ -709,16 +746,16 @@ fn move_aside(path: &Path) -> io::Result<PathBuf> {
 /// A panic of `save` counts as a write that returned an error. The thread then
 /// lives on, so the next write tries again.
 fn run(
-    save: impl Fn() -> io::Result<()>,
+    mut save: impl FnMut() -> io::Result<()>,
     stop: &Receiver<()>,
     interval: Duration,
     fault: &WriteFault,
 ) {
     loop {
         let last = !matches!(stop.recv_timeout(interval), Err(RecvTimeoutError::Timeout));
-        // A panic can leave a part of the temporary file alone, and the next
-        // write starts that file again.
-        let result = catch_unwind(AssertUnwindSafe(&save))
+        // A panic can leave a part of a chunk, and the next write reads the file
+        // again.
+        let result = catch_unwind(AssertUnwindSafe(&mut save))
             .unwrap_or_else(|_| Err(io::Error::other("The write of the file panicked.")));
         *fault.lock().unwrap_or_else(PoisonError::into_inner) =
             result.err().map(|error| error.to_string());
@@ -731,11 +768,16 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history::History;
+    use crate::history::{History, Samples};
+    use crate::test_disk::Machine;
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
     use std::time::Instant;
 
     mod locks;
+    mod model;
 
     const KEY: &str = "test-machine";
 
@@ -796,6 +838,37 @@ mod tests {
 
     const HOUR: Duration = Duration::from_secs(3600);
 
+    /// Returns the day files beside the store file, in order.
+    fn day_files_of(path: &Path) -> Vec<PathBuf> {
+        let folder = path.parent().unwrap();
+        let mut files: Vec<PathBuf> = fs::read_dir(folder)
+            .map(|entries| entries.map(|entry| entry.unwrap().path()).collect())
+            .unwrap_or_default();
+        files.retain(|file| days::day_of_name(path, file.file_name().unwrap()).is_some());
+        files.sort();
+        files
+    }
+
+    /// Writes the store file of an older release, with the samples of `shared`.
+    fn write_old(path: &Path, shared: &Shared) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let snapshot = shared.store.lock().unwrap().history.snapshot();
+        let series: Vec<(&str, &Samples)> = snapshot
+            .iter()
+            .map(|(name, samples)| (name.as_str(), samples))
+            .collect();
+        file::write(KEY, &series, File::create(path).unwrap()).unwrap();
+    }
+
+    /// Puts a folder at the place of each day file that a write can need, so each
+    /// write returns an error.
+    fn stop_the_writes(path: &Path) {
+        let today = day_of(now_ms());
+        for day in [today - 1, today, today + 1] {
+            fs::create_dir_all(days::file_of(path, day)).unwrap();
+        }
+    }
+
     #[test]
     fn the_key_keeps_the_plain_bytes_of_the_host_name() {
         assert_eq!(key_of(b"build-01.example_lan"), "build-01.example_lan");
@@ -824,12 +897,17 @@ mod tests {
             opened,
             StoreFileState::Kept {
                 restored: 0,
-                moved: None
+                moved: None,
+                days: Vec::new(),
             },
             "A folder that does not exist must give an empty file."
         );
         drop(keeper);
-        assert!(scratch.file().exists(), "The drop must write the file.");
+        assert!(!scratch.file().exists(), "Only an older release writes it.");
+        assert!(
+            !day_files_of(&scratch.file()).is_empty(),
+            "The drop must write the samples."
+        );
 
         let second = Arc::new(Shared::new(History::new()));
         let (opened, _keeper) = open_at(&second, &scratch.file(), HOUR);
@@ -837,7 +915,8 @@ mod tests {
             opened,
             StoreFileState::Kept {
                 restored: 2,
-                moved: None
+                moved: None,
+                days: Vec::new(),
             }
         );
         let samples = cpu_of(&second);
@@ -857,11 +936,12 @@ mod tests {
         let shared = shared_with(&[now_ms()]);
         let (_, keeper) = open_at(&shared, &scratch.file(), Duration::from_millis(20));
         let start = Instant::now();
-        while !scratch.file().exists() && start.elapsed() < Duration::from_secs(10) {
+        while day_files_of(&scratch.file()).is_empty() && start.elapsed() < Duration::from_secs(10)
+        {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(
-            scratch.file().exists(),
+            !day_files_of(&scratch.file()).is_empty(),
             "The thread must write the file before the drop."
         );
         drop(keeper);
@@ -938,12 +1018,8 @@ mod tests {
         let moved = fs::read(beside(&scratch.file(), ".bad")).ok();
         drop(keeper);
         assert!(
-            file::decode(
-                &file::decompress(&fs::read(scratch.file()).unwrap()).unwrap(),
-                KEY
-            )
-            .is_ok(),
-            "The next write must replace the file that the program could not read."
+            !scratch.file().exists() && !day_files_of(&scratch.file()).is_empty(),
+            "The program must still save its samples."
         );
         (opened, moved, shared)
     }
@@ -976,7 +1052,8 @@ mod tests {
                     opened,
                     StoreFileState::Kept {
                         restored: 0,
-                        moved: Some(_)
+                        moved: Some(_),
+                        ..
                     }
                 ),
                 "The case {name} must keep the file and move the old one. {opened:?}"
@@ -1004,7 +1081,7 @@ mod tests {
             let samples: Samples = [(*at, *at as f64)].into_iter().collect();
             let mut chunk = Vec::new();
             file::write(KEY, &[("cpu", &samples)], &mut chunk).unwrap();
-            let day = days::file_of(path, *at);
+            let day = days::file_of(path, day_of(*at));
             match files.iter_mut().find(|(file, _)| *file == day) {
                 Some((_, bytes)) => bytes.append(&mut chunk),
                 None => files.push((day, chunk)),
@@ -1031,45 +1108,132 @@ mod tests {
     }
 
     #[test]
-    fn an_open_joins_the_store_file_with_the_day_files_and_changes_no_day_file() {
+    fn an_open_copies_the_store_file_into_the_day_files_and_shows_both() {
         let scratch = Scratch::new("days");
         let path = scratch.file();
         let now = now_ms();
         // 20 hours ago, 10 hours ago, and now lie in two UTC days or in one.
         let hour = 3_600_000;
         let of_days = [now - 20 * hour, now - 10 * hour, now - 3_000];
-        let files = write_days(&path, &of_days);
-        let of_store = shared_with(&[now - 3_000, now - 2_000]);
-        write_store(&of_store, KEY, File::create(&path).unwrap()).unwrap();
-
-        let shared = empty_store(24);
-        let (opened, keeper) = open_at(&shared, &path, HOUR);
-        assert_eq!(
-            opened,
-            StoreFileState::Kept {
-                restored: 4,
-                moved: None
-            },
-            "A moment of both files must count once."
-        );
+        write_days(&path, &of_days);
+        write_old(&path, &shared_with(&[now - 3_000, now - 2_000]));
         let all = [of_days[0], of_days[1], now - 3_000, now - 2_000];
-        assert_eq!(moments_of(&shared), all);
-        drop(keeper);
-        for (file, bytes) in &files {
+        // The second open finds no store file, and the same samples.
+        for _ in 0..2 {
+            let shared = empty_store(24);
+            let (opened, keeper) = open_at(&shared, &path, HOUR);
             assert_eq!(
-                &fs::read(file).unwrap(),
-                bytes,
-                "A day file must not change."
+                opened,
+                StoreFileState::Kept {
+                    restored: 4,
+                    moved: None,
+                    days: Vec::new(),
+                },
+                "A moment of both files must count once."
             );
+            assert_eq!(moments_of(&shared), all);
+            drop(keeper);
+            assert!(!path.exists() && beside(&path, ".imported").exists());
         }
-        let saved = file::decompress(&fs::read(&path).unwrap()).unwrap();
-        let saved = file::decode(&saved, KEY).unwrap();
-        let in_file = saved[0].1.iter().filter(|(_, value)| !value.is_nan());
+    }
+
+    /// Returns the moments of `cpu` in the file of the day of `now`. A hole has
+    /// its sign changed.
+    fn in_file(machine: &Machine, now: Timestamp) -> Vec<Timestamp> {
+        let day = day_of(now);
+        let path = days::file_of(Path::new("/state/a"), day);
+        let bytes = machine.get(&path).unwrap_or_default();
+        let moments = day * days::DAY_MS..(day + 1) * days::DAY_MS;
+        let scan = days::scan(&bytes, KEY, &moments, 0, file::Limits::default());
+        let samples = scan.samples.get("cpu").into_iter().flatten();
+        let sign = |(at, value): &(i64, f64)| if value.is_nan() { -at } else { *at };
+        samples.map(sign).collect()
+    }
+
+    /// Noon of 2026-12-31 in UTC.
+    const NOON: Timestamp = 1_798_718_400_000;
+
+    /// Runs a program of this release from `now`, which takes the samples of
+    /// `cpu` and then stops. `before` holds the samples that it took before the
+    /// open.
+    fn run_once(machine: &Machine, now: Timestamp, before: &[i64], after: &[i64]) -> Arc<Shared> {
+        let shared = shared_with(before);
+        let path = Path::new("/state/a");
+        let (_, mut files) = prepare(machine.program(), &shared, path, KEY, now).unwrap();
+        let mut staging = History::new();
+        for at in after {
+            staging.push("cpu", *at, 1.0);
+            shared.store.lock().unwrap().take_from(&mut staging);
+        }
+        save(&shared, &mut files, now).unwrap();
+        shared
+    }
+
+    #[test]
+    fn a_hole_separates_the_samples_of_two_runs_in_the_file() {
+        let machine = Machine::default();
+        run_once(&machine, NOON, &[], &[NOON + 1_000]);
+        assert_eq!(in_file(&machine, NOON), [NOON + 1_000]);
+        // The second run takes its first sample after the open.
+        let second = NOON + 11_000;
+        run_once(&machine, second, &[], &[second + 1_000]);
+        let two = [NOON + 1_000, -(NOON + 6_000), second + 1_000];
+        assert_eq!(in_file(&machine, NOON), two);
+        // The third run takes its first sample before the open.
+        let third = NOON + 32_000;
+        run_once(&machine, third, &[third - 10_000], &[third]);
+        let three = [-(NOON + 17_000), third - 10_000, third];
+        assert_eq!(in_file(&machine, NOON), [&two[..], &three].concat());
+    }
+
+    #[test]
+    fn a_run_with_no_sample_adds_one_hole_at_most() {
+        let machine = Machine::default();
+        run_once(&machine, NOON, &[], &[NOON]);
+        for minute in 1..4 {
+            run_once(&machine, NOON + minute * 60_000, &[], &[]);
+        }
+        assert_eq!(in_file(&machine, NOON), [NOON, -(NOON + 30_000)]);
+    }
+
+    #[test]
+    fn a_run_on_a_later_day_starts_its_file_with_a_hole() {
+        let machine = Machine::default();
+        run_once(&machine, NOON, &[], &[NOON]);
+        let later = NOON + 3 * days::DAY_MS;
+        run_once(&machine, later, &[], &[later]);
         assert_eq!(
-            in_file.map(|(at, _)| *at).collect::<Vec<_>>(),
-            all,
-            "The program must still write the whole store into the store file."
+            in_file(&machine, later),
+            [-(later - days::DAY_MS / 2), later]
         );
+    }
+
+    #[test]
+    fn a_keeper_that_stopped_leaves_no_queue() {
+        let scratch = Scratch::new("queue");
+        let shared = shared_with(&[now_ms()]);
+        let has_queue = || shared.store.lock().unwrap().unsaved.is_some();
+        assert!(!has_queue(), "A store with no keeper needs no queue.");
+        let (_, keeper) = open_at(&shared, &scratch.file(), HOUR);
+        assert!(has_queue());
+        drop(keeper);
+        assert!(!has_queue(), "No thread empties the queue any more.");
+    }
+
+    #[test]
+    fn a_start_keeps_the_8_newest_day_files() {
+        let machine = Machine::default();
+        for day in 0..9 {
+            let at = NOON + day * days::DAY_MS;
+            let moments: Samples = [(at, 1.0)].into_iter().collect();
+            let mut bytes = Vec::new();
+            file::write(KEY, &[("cpu", &moments)], &mut bytes).unwrap();
+            machine.put(&days::file_of(Path::new("/state/a"), day_of(at)), &bytes);
+        }
+        run_once(&machine, NOON + 8 * days::DAY_MS, &[], &[]);
+        let oldest = days::file_of(Path::new("/state/a"), day_of(NOON));
+        assert_eq!(machine.get(&oldest), None);
+        assert_eq!(machine.paths().len(), 8);
     }
 
     #[test]
@@ -1096,7 +1260,8 @@ mod tests {
                 opened,
                 StoreFileState::Kept {
                     restored: 1,
-                    moved: Some(_)
+                    moved: Some(_),
+                    ..
                 }
             ),
             "{opened:?}"
@@ -1113,26 +1278,30 @@ mod tests {
         let now = now_ms();
         let moments = [now - 3_000, now - 2_000];
         let of_store = shared_with(&moments);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        write_store(&of_store, KEY, File::create(&path).unwrap()).unwrap();
+        write_old(&path, &of_store);
         let newer = file_of(KEY, |inner| inner[8] = 2);
         for at in moments {
-            fs::write(days::file_of(&path, at), &newer).unwrap();
+            fs::write(days::file_of(&path, day_of(at)), &newer).unwrap();
         }
         let before = names_beside(&scratch);
         let shared = empty_store(1);
         let (opened, keeper) = open_at(&shared, &path, HOUR);
-        assert_eq!(
-            opened,
-            StoreFileState::Kept {
-                restored: 2,
-                moved: None
-            }
+        assert!(
+            matches!(
+                &opened,
+                StoreFileState::Kept {
+                    restored: 2,
+                    moved: None,
+                    days,
+                } if matches!(days[0], DayFault::NotCopied { .. })
+            ),
+            "{opened:?}"
         );
         assert_eq!(moments_of(&shared), moments);
         drop(keeper);
         for at in moments {
-            assert_eq!(fs::read(days::file_of(&path, at)).unwrap(), newer);
+            let file = days::file_of(&path, day_of(at));
+            assert_eq!(fs::read(file).unwrap(), newer);
         }
         let mut after = names_beside(&scratch);
         after.retain(|name| !name.ends_with(".lock"));
@@ -1297,37 +1466,43 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_file_gives_no_sample_and_the_next_write_replaces_it() {
+    fn an_empty_file_gives_no_sample_and_stays() {
         let scratch = Scratch::new("empty");
         let (opened, keeper) = open_over(&scratch, b"");
         assert_eq!(
             opened,
             StoreFileState::Kept {
                 restored: 0,
-                moved: None
+                moved: None,
+                days: Vec::new(),
             }
         );
         drop(keeper);
-        assert!(fs::read(scratch.file()).unwrap().len() > 2);
+        assert_eq!(fs::read(scratch.file()).unwrap(), b"");
+        assert!(!day_files_of(&scratch.file()).is_empty());
         assert!(!beside(&scratch.file(), ".bad").exists());
     }
 
     #[test]
-    fn a_write_leaves_no_temporary_file_and_keeps_the_file_private() {
+    fn a_write_and_an_import_keep_the_files_private() {
         let scratch = Scratch::new("mode");
-        let shared = shared_with(&[now_ms()]);
-        let (_, keeper) = open_at(&shared, &scratch.file(), HOUR);
+        let (_, keeper) = open_at(&shared_with(&[]), &scratch.file(), HOUR);
+        drop(keeper);
+        // The import writes the file of 2 days ago, and a write makes the other.
+        let now = now_ms();
+        write_old(&scratch.file(), &shared_with(&[now - 2 * days::DAY_MS]));
+        let (_, keeper) = open_at(&shared_with(&[now]), &scratch.file(), HOUR);
         drop(keeper);
         assert!(
             !beside(&scratch.file(), ".tmp").exists(),
             "The rename must leave no temporary file."
         );
         let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(
-            mode(&scratch.file()),
-            0o600,
-            "Only the owner may read the file."
-        );
+        let files = day_files_of(&scratch.file());
+        assert_eq!(files.len(), 2);
+        for file in files {
+            assert_eq!(mode(&file), 0o600, "Only the owner may read the file.");
+        }
         assert_eq!(
             mode(scratch.file().parent().unwrap()),
             0o700,
@@ -1335,79 +1510,35 @@ mod tests {
         );
     }
 
-    /// A writer that checks the lock of the store at each write. At its first
-    /// write it adds a sample to the store, as the collector can do during a
-    /// write of the file.
-    struct Watcher<'a> {
-        shared: &'a Shared,
-        bytes: Vec<u8>,
-        writes: usize,
-        locked: usize,
-        added: bool,
-    }
-
-    impl Write for Watcher<'_> {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.writes += 1;
-            match self.shared.store.try_lock() {
-                Ok(mut store) if !self.added => {
-                    store.history.push("cpu", LATE, -1.0);
-                    self.added = true;
-                }
-                Ok(_) => {}
-                Err(_) => self.locked += 1,
-            }
-            self.bytes.extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    /// The moment of the sample that arrives during the write.
-    const LATE: i64 = 1_700_000_100_000;
-
     #[test]
-    fn the_write_holds_the_lock_of_the_store_only_to_take_the_snapshot() {
-        let moments: Vec<i64> = (0..3_000).map(|i| LATE - 3_000_000 + i * 1000).collect();
-        let shared = shared_with(&moments);
-        let before = cpu_of(&shared);
-        let mut watcher = Watcher {
-            shared: &shared,
-            bytes: Vec::new(),
-            writes: 0,
-            locked: 0,
-            added: false,
-        };
-        write_store(&shared, KEY, &mut watcher).unwrap();
-        assert!(
-            watcher.writes > 0,
-            "The write must give bytes to the writer."
-        );
+    fn the_write_holds_the_lock_of_the_store_only_to_take_the_new_samples() {
+        let machine = Machine::default();
+        let disk = machine.program();
+        let shared = shared_with(&[NOON]);
+        let path = Path::new("/state/a");
+        let (_, mut files) = prepare(disk.clone(), &shared, path, KEY, NOON).unwrap();
+        let steps = std::rc::Rc::new(std::cell::Cell::new(0));
+        disk.watch({
+            let (shared, steps) = (Arc::clone(&shared), std::rc::Rc::clone(&steps));
+            move || {
+                steps.set(steps.get() + 1);
+                let mut store = shared.store.try_lock().expect("The lock must be free.");
+                // The collector can add a sample at each step of a write.
+                let mut staging = History::new();
+                staging.push("cpu", NOON + steps.get() * 1_000, 1.0);
+                store.take_from(&mut staging);
+            }
+        });
+        save(&shared, &mut files, NOON).unwrap();
+        assert!(steps.get() > 3, "The write must take some steps.");
+        assert_eq!(in_file(&machine, NOON), [NOON]);
+        let count = steps.get();
+        save(&shared, &mut files, NOON).unwrap();
+        let moments: Vec<i64> = (0..=count).map(|step| NOON + step * 1_000).collect();
         assert_eq!(
-            watcher.locked, 0,
-            "The encode and gzip must run while the lock of the store is free."
-        );
-        assert!(
-            watcher.added,
-            "The test must add a sample during the write."
-        );
-
-        let saved = file::decode(&file::decompress(&watcher.bytes).unwrap(), KEY).unwrap();
-        let bits = |samples: &[(i64, f64)]| -> Vec<(i64, u64)> {
-            samples.iter().map(|(at, v)| (*at, v.to_bits())).collect()
-        };
-        assert_eq!(
-            bits(&saved[0].1),
-            bits(&before),
-            "The file must hold the store of the moment of the snapshot, with each bit."
-        );
-        assert_eq!(
-            cpu_of(&shared).last(),
-            Some(&(LATE, -1.0)),
-            "A sample that arrives during the write must stay in the store for the next write."
+            in_file(&machine, NOON),
+            moments,
+            "The next write must save each sample that arrived during the first."
         );
     }
 
@@ -1417,8 +1548,7 @@ mod tests {
         let shared = shared_with(&[now_ms()]);
         let fault = WriteFault::default();
         let (_, keeper) = open(&shared, &scratch.file(), KEY, HOUR, Arc::clone(&fault));
-        // A folder at the place of the temporary file stops the write.
-        fs::create_dir_all(beside(&scratch.file(), ".tmp")).unwrap();
+        stop_the_writes(&scratch.file());
         drop(keeper);
         assert!(
             fault.lock().unwrap().is_some(),

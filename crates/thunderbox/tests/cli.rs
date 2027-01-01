@@ -2517,21 +2517,35 @@ fn names_in(folder: &std::path::Path) -> Vec<String> {
     names
 }
 
-/// Returns `true` when the folder holds one store file, which starts with the
-/// two bytes of a gzip stream, and its lock file.
-fn holds_a_store_file(folder: &std::path::Path) -> bool {
+/// Returns the names of the day files of a folder. Such a name holds the name of
+/// the store file, a full stop, and a date of 10 characters.
+fn day_files_in(folder: &std::path::Path) -> Vec<String> {
+    let mut names = names_in(folder);
+    names.retain(|name| {
+        name.split_once(".bin.gz.")
+            .is_some_and(|(_, date)| date.len() == 10 && date.starts_with("20"))
+    });
+    names
+}
+
+/// Returns `true` when the folder holds the day files of this run and the lock
+/// file, and no other file. Each day file starts with the two bytes of a gzip
+/// stream. A run that passes midnight of UTC makes two day files.
+fn holds_the_day_files(folder: &std::path::Path) -> bool {
     let names = names_in(folder);
-    let Some(file) = names.iter().find(|name| name.ends_with(".bin.gz")) else {
-        return false;
+    let files = day_files_in(folder);
+    let is_gzip = |file: &String| {
+        let bytes = std::fs::read(folder.join(file)).unwrap_or_default();
+        bytes.starts_with(&[0x1f, 0x8b])
     };
-    let bytes = std::fs::read(folder.join(file)).unwrap_or_default();
-    names.len() == 2
-        && names.iter().any(|name| name == &format!("{file}.lock"))
-        && bytes.starts_with(&[0x1f, 0x8b])
+    (1..=2).contains(&files.len())
+        && files.iter().all(is_gzip)
+        && names.len() == files.len() + 1
+        && names.iter().any(|name| name.ends_with(".bin.gz.lock"))
 }
 
 #[test]
-fn the_key_q_writes_the_store_file_into_the_folder_of_the_variable() {
+fn the_key_q_writes_the_samples_into_the_folder_of_the_variable() {
     let folder = state_folder("quit");
     let path = write_dashboard("store-quit.toml", MACHINE_DASHBOARD);
     let folder_text = folder.to_string_lossy().into_owned();
@@ -2548,19 +2562,21 @@ fn the_key_q_writes_the_store_file_into_the_folder_of_the_variable() {
         screen.draws_more_than(0, LIMIT),
         "The program must draw a first frame."
     );
+    // The data source takes its first sample about one second after the start.
+    thread::sleep(Duration::from_secs(2));
     screen.stop();
     let _ = std::fs::remove_file(&path);
     let names = names_in(&folder);
-    let holds = holds_a_store_file(&folder);
+    let holds = holds_the_day_files(&folder);
     let _ = std::fs::remove_dir_all(&folder);
     assert!(
         holds,
-        "The stop must leave the store file and its lock file, and no temporary file. {names:?}"
+        "The stop must leave a day file and the lock file, and no temporary file. {names:?}"
     );
 }
 
 #[test]
-fn a_stop_signal_writes_the_store_file() {
+fn a_stop_signal_writes_the_samples() {
     let folder = state_folder("signal");
     let path = write_dashboard("store-signal.toml", MACHINE_DASHBOARD);
     let folder_text = folder.to_string_lossy().into_owned();
@@ -2577,14 +2593,16 @@ fn a_stop_signal_writes_the_store_file() {
         screen.draws_more_than(0, LIMIT),
         "The program must draw a first frame."
     );
+    // The data source takes its first sample about one second after the start.
+    thread::sleep(Duration::from_secs(2));
     screen.send(rustix::process::Signal::TERM);
     let (status, _) = screen.ends();
     let _ = std::fs::remove_file(&path);
     let names = names_in(&folder);
-    let holds = holds_a_store_file(&folder);
+    let holds = holds_the_day_files(&folder);
     let _ = std::fs::remove_dir_all(&folder);
     assert_eq!(status.code(), Some(143));
-    assert!(holds, "The signal must write the store file. {names:?}");
+    assert!(holds, "The signal must write the samples. {names:?}");
 }
 
 #[test]
@@ -2647,6 +2665,8 @@ fn text_after_the_restore(
         ],
     );
     screen.frames_after_start(Duration::from_millis(500));
+    // The data source takes its first sample about one second after the start.
+    thread::sleep(Duration::from_secs(2));
     let row = screen.rows(80, 24)[23].trim_end().to_string();
     before_stop();
     let bytes = screen.stop();
@@ -2686,11 +2706,11 @@ fn a_last_write_that_fails_writes_its_path_and_its_reason_at_the_exit() {
     let folder = state_folder("last-write");
     let file = folder.join("machine.bin.gz");
     let (_, after) = text_after_the_restore("last-write", &file, || {
-        // A folder at the place of the temporary file stops the write.
-        std::fs::create_dir_all(folder.join("machine.bin.gz.tmp"))
-            .expect("The test must be able to make a folder.");
+        // A plain file at the place of the folder stops the write.
+        std::fs::remove_dir_all(&folder).expect("The test must be able to delete a folder.");
+        std::fs::write(&folder, b"").expect("The test must be able to write a file.");
     });
-    let _ = std::fs::remove_dir_all(&folder);
+    let _ = std::fs::remove_file(&folder);
     assert!(
         after.contains("The last write of the store file")
             && after.contains(file.to_string_lossy().as_ref())
@@ -2868,7 +2888,7 @@ fn thunderbox_with_no_file_shows_no_data_of_this_machine() {
 /// variables `THUNDERBOX_NO_STORE` and `THUNDERBOX_STATE_DIR`. ADR 0203 in
 /// `docs/contributor/adr` records the decision of the owner of the project.
 #[test]
-fn floc_writes_the_store_file_into_the_folder_of_the_variable_of_thunderbox() {
+fn floc_writes_the_samples_into_the_folder_of_the_variable_of_thunderbox() {
     let folder = state_folder("floc");
     let folder_text = folder.to_string_lossy().into_owned();
     let mut command = floc();
@@ -2881,13 +2901,15 @@ fn floc_writes_the_store_file_into_the_folder_of_the_variable_of_thunderbox() {
         screen.draws_more_than(0, LIMIT),
         "The program must draw a first frame."
     );
+    // The data source takes its first sample about one second after the start.
+    thread::sleep(Duration::from_secs(2));
     screen.stop();
     let names = names_in(&folder);
-    let holds = holds_a_store_file(&folder);
+    let holds = holds_the_day_files(&folder);
     let _ = std::fs::remove_dir_all(&folder);
     assert!(
         holds,
-        "floc must write the store file into the folder of the variable. {names:?}"
+        "floc must write the samples into the folder of the variable. {names:?}"
     );
 }
 
@@ -3025,34 +3047,41 @@ impl Drop for Logging {
 }
 
 #[test]
-fn the_logger_writes_the_store_file_at_the_signal_term_and_returns_0() {
+fn the_logger_writes_the_samples_at_the_signal_term_and_returns_0() {
     let folder = state_folder("log-term");
-    let mut logging = Logging::start(&folder);
-    logging.wait_for(LOGGER_KEEPS, 1);
-    let before = names_in(&folder);
-    let status = logging.end();
-    let names = names_in(&folder);
-    let file = names.iter().find(|name| name.ends_with(".bin.gz"));
-    let bytes = file
-        .map(|file| std::fs::read(folder.join(file)).unwrap_or_default())
-        .unwrap_or_default();
+    let mut found = Vec::new();
+    // A logger takes its first sample about one second after its start. A machine
+    // under load can need more time, so each try waits longer.
+    for seconds in [2, 4, 8, 16] {
+        let mut logging = Logging::start(&folder);
+        logging.wait_for(LOGGER_KEEPS, 1);
+        thread::sleep(Duration::from_secs(seconds));
+        let before = day_files_in(&folder);
+        let status = logging.end();
+        found = names_in(&folder);
+        assert_eq!(
+            before,
+            Vec::<String>::new(),
+            "The logger writes each 60 seconds, so no file stands there before its stop."
+        );
+        assert_eq!(
+            status.code(),
+            Some(0),
+            "A service manager must read the stop by a signal as a correct stop."
+        );
+        if !day_files_in(&folder).is_empty() {
+            break;
+        }
+    }
+    let files = day_files_in(&folder);
     let _ = std::fs::remove_dir_all(&folder);
     assert!(
-        !before.iter().any(|name| name.ends_with(".bin.gz")),
-        "The logger writes the file each 5 minutes, so the start must write none. {before:?}"
-    );
-    assert_eq!(
-        status.code(),
-        Some(0),
-        "A service manager must read the stop by a signal as a correct stop."
+        !files.is_empty(),
+        "The signal must make the logger write its samples. {found:?}"
     );
     assert!(
-        bytes.starts_with(&[0x1f, 0x8b]),
-        "The signal must make the logger write the store file. {names:?}"
-    );
-    assert!(
-        !names.iter().any(|name| name.ends_with(".tmp")),
-        "The stop must leave no temporary file. {names:?}"
+        !found.iter().any(|name| name.ends_with(".tmp")),
+        "The stop must leave no temporary file. {found:?}"
     );
 }
 

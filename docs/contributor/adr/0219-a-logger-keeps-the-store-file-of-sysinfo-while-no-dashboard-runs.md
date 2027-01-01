@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted. [ADR 0226](0226-the-option-install-logger-gives-the-logger-to-the-service-manager.md) replaces the rule that the program installs no service. |
+| Status | Accepted. [ADR 0226](0226-the-option-install-logger-gives-the-logger-to-the-service-manager.md) replaces the rule that the program installs no service. [ADR 0232](0232-the-program-appends-the-new-samples-to-the-file-of-each-utc-day-and-keeps-eight-files.md) replaces the rule for the interval of the writes of the logger. |
 | Recorded | 2026-12-26 |
 | Source | A request of the owner of the project, on 2026-12-26. |
 | Code | `crates/thunderbox-source-sysinfo/src/logger.rs`; the function `room_of` of `crates/thunderbox-source-sysinfo/src/file.rs`; the functions `take_for_dashboard`, `take_for_logger`, and `logger_holds`, and the types `Held` and `Request` of `crates/thunderbox-source-sysinfo/src/keeper.rs`; `crates/thunderbox/src/logger.rs`; the function `parse_arguments` and the constant `HELP` of `crates/thunderbox/src/lib.rs` |

@@ -231,8 +231,9 @@ dashboard:
 ## Store file
 
 A dashboard that reads this machine saves the samples of the data source
-sysinfo to a store file. The program writes the file each 60 seconds and when
-it stops, and it reads the file at the start. A restart then keeps the samples.
+sysinfo to a store file. The program writes the new samples each 60 seconds and when
+it stops, and it reads them at the start. A restart then keeps the samples. The store
+file is one file for each day of UTC, and the program keeps the files of 8 days.
 The page of the data source
 [sysinfo](data-sources/sysinfo.md#store-file) states the rules of the file.
 
@@ -290,8 +291,10 @@ state. Each line starts with the date and the time of UTC, in the form
 
 | the line after the time | condition |
 |---|---|
-| `The logger keeps the samples of this machine in FILE. It read N samples from that file.` | The logger took the store file. It writes this line at its start, and each time after a dashboard program let the file go. |
+| `The logger keeps the samples of this machine in the files of FILE. It read N samples from them.` | The logger took the store file. It writes this line at its start, and each time after a dashboard program let the file go. |
 | `The logger cannot read the old store file: FAULT It moved that file to FILE.bad.` | The store file holds a fault. The section [Faults of the store file](data-sources/sysinfo.md#faults-of-the-store-file) lists the faults. |
+| `The program found damage in the day file FILE, and it kept each sample that it could read.` | A part of a day file is damaged. The line also names the copy of the damaged file. |
+| `The program could not copy the samples of the store file FILE into the day files, so that file stays.` | A day file cannot take the samples of an older release. The line also names the cause. The next start tries again. |
 | `Another program writes the store file. The logger waits.` | A dashboard program or a second logger holds the store file. The logger takes the file after that program stops. |
 | `A dashboard program asked for the store file. The logger wrote the file, and it waits.` | A dashboard program started. The logger takes the file again after that program stops. |
 | `A dashboard program asked for the store file. The logger cannot write the file: CAUSE` | The same, and the write returned an error. The dashboard program then reads the file of the last write that worked. |
@@ -896,7 +899,7 @@ stands at the right end of the row. The section
 | 1 | `1 panel holds an error.` or `N panels hold an error.` | One panel or more holds an error. |
 | 2 | `The terminal is too small for 1 panel.` or `The terminal is too small for N panels.` | The renderer drops one panel or more. The count holds no panel that a collapsed row panel hides. On the full screen, the count holds the panel of the full screen alone. The row then writes the first text only when the area of the panels is too small for that panel. |
 | 3 | `The variable "NAME" has no choice.` and the reason | The data source of a variable did not return the choices. The row names the first such variable. |
-| 4 | `Another program writes the store file, so this program saves no samples.`, `The program cannot write the store file, so it saves no samples.`, `The program finds no folder for the store file, so it saves no samples.`, `The store path does not name a store file, so the program saves no samples.`, `The program cannot read the store file, so it saves no samples.`, `The program cannot move the old store file, so it saves no samples.`, `The program cannot read the old store file, so it starts with no saved samples.`, or `The last write of the store file returned an error.` The row writes a short form, such as `No samples saved: file in use.`, when the sentence does not fit. | The dashboard reads this machine, and the store file of the data source sysinfo holds a fault. The section [Faults of the store file](data-sources/sysinfo.md#faults-of-the-store-file) states each condition and each short form. |
+| 4 | `Another program writes the store file, so this program saves no samples.`, `The program cannot write the store file, so it saves no samples.`, `The program finds no folder for the store file, so it saves no samples.`, `The store path does not name a store file, so the program saves no samples.`, `The program cannot read the store file, so it saves no samples.`, `The program cannot move the old store file, so it saves no samples.`, `The program cannot read the old store file, so some samples are missing.`, `A part of a day file is damaged, so some samples are missing.`, `The program cannot copy the old store file into the day files.`, or `The last write of the store file returned an error.` The row writes a short form, such as `No samples saved: file in use.`, when the sentence does not fit. | The dashboard reads this machine, and the store file of the data source sysinfo holds a fault. The section [Faults of the store file](data-sources/sysinfo.md#faults-of-the-store-file) states each condition and each short form. |
 | 5 | `The dashboard waits for an answer.` | A set of queries has waited for 1 second or more. |
 | 6 | `The panels hold START to END UTC. Press f to follow the clock behind, or 0 to return.` or `The panels show WIDTH that ended DISTANCE ago. Press f to hold, or 0 to return.` | The window ends before the present moment. A held range gets the first text, and a following range gets the second text. The text `The panels hold 14:00:00 to 14:02:00 UTC. Press f to follow the clock behind, or 0 to return.` is an example of the first, and `The panels show 5 minutes that ended 1 hour ago. Press f to hold, or 0 to return.` is an example of the second. The row writes the short form `Held 14:00:00 to 14:02:00. f follows, 0 returns.` of the first text, and the short form `f holds, 0 returns.` of the last sentence of the second text, when the complete text does not fit. A dashboard that states `clock = "local"` writes the first text in local time, with the offset from UTC in place of the letters `UTC`. The section [Held window on a local clock](#held-window-on-a-local-clock) states both forms. |
 | 7 | `The numbers are N seconds old.` | The answers on the screen come from a set of queries that started 5 seconds ago or more. |
@@ -1052,7 +1055,7 @@ The footprint holds three parts, in the order of this table:
 The memory includes the store of samples of the data source sysinfo. The
 built-in dashboard of floc keeps 24 hours of samples, so the memory grows over the
 first day after a start with no store file. A full day of 59 series takes
-about 78 MiB of store. A start with a store file of a full day fills the store
+about 78 MiB of store. A start with the samples of a full day fills the store
 at once.
 [The data source sysinfo](data-sources/sysinfo.md#memory-of-the-store) states
 the sizes. The value `mem  32Mi` of the example is the memory of a short run.

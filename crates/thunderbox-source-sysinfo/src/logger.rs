@@ -18,19 +18,11 @@ use std::time::Duration;
 use thunderbox_core::{Timestamp, now_ms};
 
 use crate::collect::{Collector, Plan, Shared};
+use crate::day_files::DayFault;
 use crate::file;
 use crate::history::{History, MAX_HISTORY_MS};
-use crate::keeper::{self, Keeper, Request, StoreFileState, WriteFault};
+use crate::keeper::{self, Keeper, Request, SAVE_INTERVAL, StoreFileState, WriteFault};
 use crate::sample::Sampler;
-
-/// The time between two writes of the store file by a logger.
-///
-/// Each write holds the whole store. A dashboard program writes each 60
-/// seconds, and a logger runs for the whole day, so it writes less often. A
-/// stop signal and the request of a dashboard program each write at once. Only
-/// a stop of the power loses the samples since the last write. ADR 0219 in
-/// `docs/contributor/adr` records the value.
-pub const LOGGER_SAVE_INTERVAL: Duration = Duration::from_secs(300);
 
 /// The time between two samples of a logger, in milliseconds.
 ///
@@ -72,6 +64,8 @@ pub struct Logger {
     /// The fault of a file that the logger could not read, and the path
     /// that the logger moved that file to.
     moved: Option<(file::Fault, PathBuf)>,
+    /// The faults of the day files.
+    days: Vec<DayFault>,
 }
 
 impl Logger {
@@ -89,14 +83,14 @@ impl Logger {
     /// an error for a file that is no store file, and for a file that it can
     /// neither read nor move. That file stays in its place.
     pub fn start(path: &Path, key: &str) -> io::Result<Option<Self>> {
-        Self::start_every(path, key, LOGGER_SAVE_INTERVAL)
+        Self::start_every(path, key, SAVE_INTERVAL)
     }
 
     /// Takes the store file as [`Logger::start`] does, and writes it each
     /// `interval`.
     ///
-    /// A test of a caller passes a short interval, so it does not wait 5
-    /// minutes for a write.
+    /// A test of a caller passes a short interval, so it does not wait one minute
+    /// for a write.
     ///
     /// # Errors
     ///
@@ -124,8 +118,12 @@ impl Logger {
         let fault = WriteFault::default();
         let (state, keeper) =
             keeper::open_for_logger(&shared, path, key, interval, Arc::clone(&fault), locks);
-        let (restored, moved) = match state {
-            StoreFileState::Kept { restored, moved } => (restored, moved),
+        let (restored, moved, days) = match state {
+            StoreFileState::Kept {
+                restored,
+                moved,
+                days,
+            } => (restored, moved, days),
             StoreFileState::Locked => return Ok(None),
             StoreFileState::CannotWrite(cause) => return Err(io::Error::other(cause)),
             // The keeper left the file in its place for each state below, so the
@@ -156,6 +154,7 @@ impl Logger {
             fault,
             restored,
             moved,
+            days,
         }))
     }
 
@@ -177,6 +176,11 @@ impl Logger {
     /// and the path that the logger moved that file to.
     pub fn moved(&self) -> Option<&(file::Fault, PathBuf)> {
         self.moved.as_ref()
+    }
+
+    /// Returns each fault of a day file that the start found.
+    pub fn day_faults(&self) -> &[DayFault] {
+        &self.days
     }
 
     /// Returns the text of the fault of the last write of the store file, or
@@ -233,6 +237,8 @@ fn fault_of(fault: &Mutex<Option<String>>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::day_files::DayFiles;
+    use crate::disk::SystemDisk;
     use crate::history::Samples;
     use rustix::fs::{FlockOperation, flock};
     use std::fs;
@@ -287,14 +293,14 @@ mod tests {
         }
     }
 
-    /// Returns the series of the store file at `path`.
-    fn series_of(path: &Path) -> Vec<file::Series> {
-        let bytes = fs::read(path).expect("The store file must exist.");
-        file::decode(
-            &file::decompress(&bytes).expect("The file must be gzip."),
-            KEY,
-        )
-        .expect("The file must hold the format.")
+    /// Returns the names of the series in the day files beside `path`.
+    fn names_in_the_files(path: &Path) -> Vec<String> {
+        // The collector reads the machine before the moment of a sample, so the last
+        // sample can be later than the clock.
+        let now = now_ms() + 1000;
+        let mut files = DayFiles::new(SystemDisk, path, KEY);
+        let saved = files.read(now - HOUR_MS, now, &mut Vec::new());
+        saved.samples.into_keys().collect()
     }
 
     #[test]
@@ -308,7 +314,7 @@ mod tests {
             "The collector must take a sample with no query."
         );
         assert_eq!(logger.stop(), None, "The last write must work.");
-        let names: Vec<String> = series_of(&path).into_iter().map(|(name, _)| name).collect();
+        let names = names_in_the_files(&path);
         for name in ["cpu", "cpu.core.0", "memory.bytes"] {
             assert!(
                 names.iter().any(|own| own == name),

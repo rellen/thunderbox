@@ -29,9 +29,10 @@
 //!   default is one hour, so a program that embeds this crate keeps a small
 //!   store unless it asks for more.
 //! - The store lives in memory. [`SysinfoSource::open_store_file`] reads the
-//!   samples of an earlier run from the store file, and a thread then writes
-//!   that file each 60 seconds. [`SysinfoSource::close_store_file`] writes it
-//!   one last time.
+//!   samples of an earlier run from the store file and from the day files beside
+//!   it. A thread then adds the new samples to the file of the present UTC day
+//!   each 60 seconds. [`SysinfoSource::close_store_file`] writes them one last
+//!   time.
 //! - A [`Logger`] fills the store and keeps the store file with no dashboard
 //!   and no data source. It gives the file to a dashboard program that asks for
 //!   it.
@@ -63,7 +64,9 @@
 mod collect;
 mod core_types;
 mod cpu_times;
+mod day_files;
 mod days;
+mod disk;
 mod file;
 mod history;
 mod keeper;
@@ -90,6 +93,9 @@ mod process_table;
 mod sample;
 mod stack;
 mod temperature;
+#[cfg(test)]
+mod test_disk;
+mod unsaved;
 mod usage;
 // Only macOS builds the counts in product code. The tests build them everywhere.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -112,11 +118,13 @@ pub const KIND: &str = "sysinfo";
 
 use crate::collect::{Collector, Plan, Shared};
 use crate::core_types::CoreType;
+pub use crate::day_files::DayFault;
 pub use crate::file::Fault as StoreFileFault;
 use crate::history::{DEFAULT_HISTORY_MS, History, MAX_HISTORY_MS, MIN_HISTORY_MS};
-use crate::keeper::{Keeper, SAVE_INTERVAL, WriteFault};
+pub use crate::keeper::SAVE_INTERVAL;
+use crate::keeper::{Keeper, WriteFault};
 pub use crate::keeper::{StoreFileState, file_name as store_file_name, machine_key};
-pub use crate::logger::{LOGGER_SAVE_INTERVAL, Logger};
+pub use crate::logger::Logger;
 use crate::process::{PROCESSES, ProcessSampler};
 use crate::sample::{Sampler, Signal, query_names};
 pub use crate::usage::{Usage, UsageReader};
@@ -1079,7 +1087,8 @@ mod tests {
             first.open_store_file(&path, TEST_KEY),
             StoreFileState::Kept {
                 restored: 0,
-                moved: None
+                moved: None,
+                ..
             }
         ));
         first.close_store_file();
@@ -1090,7 +1099,8 @@ mod tests {
             second.open_store_file(&path, TEST_KEY),
             StoreFileState::Kept {
                 restored: 601,
-                moved: None
+                moved: None,
+                days: Vec::new(),
             },
             "The second program must read each sample of the first."
         );
@@ -1130,10 +1140,11 @@ mod tests {
         crate::file::write(TEST_KEY, &refs, std::fs::File::create(path).unwrap()).unwrap();
     }
 
-    /// Reads the store file, and returns each series that it holds.
-    fn read_file(path: &Path) -> Vec<crate::file::Series> {
-        let bytes = std::fs::read(path).unwrap();
-        crate::file::decode(&crate::file::decompress(&bytes).unwrap(), TEST_KEY).unwrap()
+    /// Returns each series of the day files beside the store file.
+    fn read_days(path: &Path) -> crate::days::Joined {
+        let now = now_ms();
+        let mut files = crate::day_files::DayFiles::new(crate::disk::SystemDisk, path, TEST_KEY);
+        files.read(now - 3_600_000, now, &mut Vec::new()).samples
     }
 
     /// Returns each sample of one series of the store.
@@ -1164,7 +1175,8 @@ mod tests {
             bench.source.open_store_file(&path, TEST_KEY),
             StoreFileState::Kept {
                 restored: 1_200,
-                moved: None
+                moved: None,
+                days: Vec::new(),
             },
             "The new program must read each sample of the old file."
         );
@@ -1183,11 +1195,11 @@ mod tests {
             );
         }
         bench.source.close_store_file();
-        let names: Vec<String> = read_file(&path).into_iter().map(|(name, _)| name).collect();
+        let names: Vec<String> = read_days(&path).into_keys().collect();
         for name in LOADS {
             assert!(
                 names.contains(&name.to_string()),
-                "The next store file must hold {name}. {names:?}"
+                "The files must hold {name}. {names:?}"
             );
         }
     }
@@ -1214,7 +1226,8 @@ mod tests {
             source.open_store_file(&path, TEST_KEY),
             StoreFileState::Kept {
                 restored: 120,
-                moved: None
+                moved: None,
+                days: Vec::new(),
             },
             "A series with a name that no signal holds must not stop the read."
         );
@@ -1223,14 +1236,14 @@ mod tests {
             "No signal answers that name."
         );
         source.close_store_file();
-        let written = read_file(&path);
+        let written = read_days(&path);
         let later = written
-            .iter()
-            .find(|(name, _)| name == "later.signal")
-            .expect("The next store file must hold the series again.");
+            .get("later.signal")
+            .expect("The day files must hold the series.");
+        let values = later.iter().filter(|(_, value)| !value.is_nan());
         assert_eq!(
-            later.1[..60],
-            saved[..],
+            values.copied().collect::<Vec<_>>(),
+            saved,
             "The series must keep each sample."
         );
     }
@@ -1339,13 +1352,20 @@ mod tests {
             first.open_store_file(&path, TEST_KEY),
             StoreFileState::Kept { .. }
         ));
+        let mut staging = History::new();
+        staging.push("cpu", now_ms(), 50.0);
+        first.shared.store.lock().unwrap().take_from(&mut staging);
         let second = SysinfoSource::idle(History::new(), Schedule::Query);
         assert_eq!(
             second.open_store_file(&path, TEST_KEY),
             StoreFileState::Locked
         );
         drop(first);
-        assert!(path.exists(), "The drop must write the file one last time.");
+        assert_eq!(
+            read_days(&path)["cpu"].len(),
+            1,
+            "The drop must write the samples one last time."
+        );
         assert!(matches!(
             second.open_store_file(&path, TEST_KEY),
             StoreFileState::Kept { .. }
@@ -1359,10 +1379,13 @@ mod tests {
         let source = SysinfoSource::idle(History::new(), Schedule::Query);
         assert_eq!(source.store_file_fault(), None);
         source.open_store_file(&path, TEST_KEY);
-        // A folder at the place of the temporary file stops the write.
-        let mut temp = path.clone().into_os_string();
-        temp.push(".tmp");
-        std::fs::create_dir_all(&temp).unwrap();
+        let now = now_ms();
+        let mut staging = History::new();
+        staging.push("cpu", now, 50.0);
+        source.shared.store.lock().unwrap().take_from(&mut staging);
+        // A folder at the place of the day file stops the write.
+        let file = crate::days::file_of(&path, crate::days::day_of(now));
+        std::fs::create_dir_all(file).unwrap();
         source.close_store_file();
         assert!(
             source.store_file_fault().is_some(),
