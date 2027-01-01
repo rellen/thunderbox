@@ -100,6 +100,7 @@ fn table_at(first: usize) -> RowPlace {
     RowPlace::Held {
         first,
         time: Some(i64::try_from(first).expect("A small number.") * 1000),
+        same_time: 0,
     }
 }
 
@@ -228,7 +229,8 @@ fn the_keys_of_the_page_move_the_selected_panel() {
         view.row_place(1),
         RowPlace::Held {
             first: 7,
-            time: None
+            time: None,
+            same_time: 0,
         }
     );
     assert_eq!(view.handle_key(Key::Home, &dash, &snap), Consumed::Yes);
@@ -254,6 +256,7 @@ fn the_keys_of_the_page_reach_the_panel_of_the_full_screen() {
         RowPlace::Held {
             first: 3,
             time: None,
+            same_time: 0,
         },
     );
     assert_eq!(view.handle_key(Key::Home, &dash, &snap), Consumed::Yes);

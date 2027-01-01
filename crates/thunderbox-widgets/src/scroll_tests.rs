@@ -152,6 +152,7 @@ fn a_held_view_counts_the_rows_above_and_below_it() {
     let p = TablePanel::new("samples", PanelData::Frames(&f), &theme).row_place(RowPlace::Held {
         first: 5,
         time: None,
+        same_time: 0,
     });
     let buf = render(&p, 40, 9);
     assert_eq!(seconds(&buf), vec![5, 6, 7, 8, 9, 10]);
@@ -175,6 +176,7 @@ fn the_count_of_one_row_is_a_sentence_of_one_row() {
     let p = TablePanel::new("samples", PanelData::Frames(&f), &theme).row_place(RowPlace::Held {
         first: 1,
         time: None,
+        same_time: 0,
     });
     let buf = render(&p, 40, 9);
     assert!(
@@ -202,7 +204,8 @@ fn a_held_table_keeps_its_rows_when_the_oldest_rows_leave_the_data() {
         place,
         RowPlace::Held {
             first: 8,
-            time: Some(8_000)
+            time: Some(8_000),
+            same_time: 0,
         }
     );
     // Three refreshes later, the window lost the seconds 0 to 2 and gained
@@ -223,6 +226,58 @@ fn a_held_table_keeps_its_rows_when_the_oldest_rows_leave_the_data() {
     );
 }
 
+/// Returns one frame with a row for each time of `seconds`. The column `row`
+/// holds the number of the row, which starts at `from`.
+fn timed(from: i64, seconds: &[i64]) -> Vec<Frame> {
+    let rows = (from..).take(seconds.len()).map(|row| Some(row as f64));
+    vec![Frame::new(vec![
+        Field::time("time", seconds.iter().map(|s| s * 1000).collect()),
+        Field::f64("row", rows.collect()),
+    ])]
+}
+
+/// Moves the view of a table panel one time for each item of `moves`, and
+/// returns the place after the last move.
+fn moved(frames: &[Frame], moves: &[Scroll]) -> RowPlace {
+    let theme = Theme::default();
+    let area = Rect::new(0, 0, 40, 6);
+    moves.iter().fold(RowPlace::Follow, |place, step| {
+        TablePanel::new("rows", PanelData::Frames(frames), &theme)
+            .row_place(place)
+            .place_after(*step, area)
+            .expect("The panel holds rows.")
+    })
+}
+
+/// Returns the numbers of the rows that a table panel shows at this place.
+fn rows_at(frames: &[Frame], place: RowPlace) -> Vec<i64> {
+    let theme = Theme::default();
+    let panel = TablePanel::new("rows", PanelData::Frames(frames), &theme).row_place(place);
+    seconds(&render(&panel, 40, 6))
+}
+
+#[test]
+fn a_held_table_moves_down_through_the_rows_of_one_time() {
+    let f = timed(0, &[5; 12]);
+    let place = moved(&f, &[Scroll::First, Scroll::Down(1), Scroll::Down(1)]);
+    assert_eq!(rows_at(&f, place), vec![2, 3, 4]);
+}
+
+#[test]
+fn a_held_table_keeps_its_row_of_one_time_when_older_times_leave_the_data() {
+    let f = timed(0, &[1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3]);
+    let place = moved(&f, &[Scroll::First, Scroll::Down(5)]);
+    let after = timed(3, &[2, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4]);
+    assert_eq!(rows_at(&after, place), vec![5, 6, 7]);
+}
+
+#[test]
+fn a_held_table_moves_through_rows_whose_times_fall() {
+    let f = timed(0, &[12, 11, 10, 9, 8, 7, 6, 5]);
+    let place = moved(&f, &[Scroll::First, Scroll::Down(2)]);
+    assert_eq!(rows_at(&f, place), vec![2, 3, 4]);
+}
+
 #[test]
 fn a_held_top_panel_keeps_its_position_in_the_order() {
     let theme = Theme::default();
@@ -232,6 +287,7 @@ fn a_held_top_panel_keeps_its_position_in_the_order() {
         .row_place(RowPlace::Held {
             first: 2,
             time: None,
+            same_time: 0,
         });
     let buf = render(&p, 30, 6);
     assert!(line(&buf, 2).contains("p9"), "{}", line(&buf, 2));
@@ -259,6 +315,7 @@ fn a_held_sorted_table_panel_keeps_its_position_in_the_order() {
         .row_place(RowPlace::Held {
             first: 2,
             time: Some(0),
+            same_time: 0,
         });
     let buf = render(&p, 40, 9);
     assert_eq!(seconds(&buf), vec![17, 16, 15, 14, 13, 12]);
@@ -283,6 +340,7 @@ fn a_place_past_the_end_shows_the_last_page() {
         .row_place(RowPlace::Held {
             first: 40,
             time: None,
+            same_time: 0,
         });
     let buf = render(&p, 30, 6);
     assert!(line(&buf, 4).contains("p0"), "{}", line(&buf, 4));
@@ -299,14 +357,16 @@ fn the_keys_of_the_page_move_a_top_panel_by_the_rows_of_the_view() {
         p.place_after(Scroll::PageDown, area),
         Some(RowPlace::Held {
             first: 3,
-            time: None
+            time: None,
+            same_time: 0,
         })
     );
     assert_eq!(
         p.place_after(Scroll::Last, area),
         Some(RowPlace::Held {
             first: 9,
-            time: None
+            time: None,
+            same_time: 0,
         })
     );
     assert_eq!(p.place_after(Scroll::Up(3), area), Some(RowPlace::Follow));
@@ -353,7 +413,8 @@ fn a_drag_of_the_thumb_to_the_top_shows_the_first_rows() {
         p.place_after(Scroll::Thumb { row: 0, grab: 0 }, area),
         Some(RowPlace::Held {
             first: 0,
-            time: Some(0)
+            time: Some(0),
+            same_time: 0,
         })
     );
     assert_eq!(

@@ -39,12 +39,20 @@ pub enum RowPlace {
         /// The time of the first row of the view, in milliseconds since 1970.
         ///
         /// A table panel in the order of the data sets this value when a
-        /// frame that holds every row holds a time column. The panel then
-        /// shows the first row whose time is this time or later. The view
+        /// frame that holds every row holds a time column. The view then starts
+        /// at a row of this time, which `same_time` selects. When no row holds
+        /// this time, the view starts at the first row of a later time. The view
         /// therefore keeps its rows while the oldest rows leave the data. A top panel,
         /// a sorted order, and a table with no time column hold `None`, and
         /// they hold the position `first`.
         time: Option<i64>,
+        /// The number of rows of the time `time` that stand above the first row
+        /// of the view.
+        ///
+        /// Several rows can hold one time. This number keeps the place of the
+        /// view among them. When fewer rows hold the time, the view starts at
+        /// the last of them. The number is 0 when `time` is `None`.
+        same_time: usize,
     },
 }
 
@@ -147,13 +155,16 @@ pub(crate) fn first_row(
     match place {
         RowPlace::Follow if data_order => last,
         RowPlace::Follow => 0,
-        RowPlace::Held { first, time } => {
+        RowPlace::Held {
+            first,
+            time,
+            same_time,
+        } => {
             let at = match (data_order, time, times) {
-                // A row of that time or later. When every row is older, the
-                // view stands at the last page.
-                (true, Some(time), Some(times)) => {
-                    times.iter().position(|t| *t >= time).unwrap_or(last)
-                }
+                // A row of that time, or the first row of a later time. When
+                // every row is older, the view stands at the last page.
+                (true, Some(time), Some(times)) => row_of_time(times, time, same_time)
+                    .unwrap_or_else(|| times.iter().position(|t| *t >= time).unwrap_or(last)),
                 _ => first,
             };
             at.min(last)
@@ -161,13 +172,29 @@ pub(crate) fn first_row(
     }
 }
 
+/// Returns the position of the row of the time `time` that has `above` rows of
+/// the same time above it.
+///
+/// The function returns the last row of that time when fewer rows hold it, and
+/// `None` when no row holds it.
+fn row_of_time(times: &[i64], time: i64, above: usize) -> Option<usize> {
+    times
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| **t == time)
+        .map(|(row, _)| row)
+        .take(above.saturating_add(1))
+        .last()
+}
+
 /// Returns the place after one move of the view.
 ///
 /// The argument `bar` is the scroll bar of the panel, which a move of the
 /// thumb reads. A move that reaches the default place returns
 /// [`RowPlace::Follow`], so the view follows the data again. A move to any
-/// other place returns [`RowPlace::Held`], with the time of its first row for
-/// a table panel in the order of the data.
+/// other place returns [`RowPlace::Held`]. For a table panel in the order of the
+/// data, that place holds the time of its first row. It also holds the number of
+/// the rows of the same time above that row.
 pub(crate) fn place_after(
     extent: Extent,
     scroll: Scroll,
@@ -193,13 +220,18 @@ pub(crate) fn place_after(
     if target == home {
         return RowPlace::Follow;
     }
+    let time = if data_order {
+        times.and_then(|times| times.get(target).copied())
+    } else {
+        None
+    };
+    let same_time = times.zip(time).map_or(0, |(times, time)| {
+        times[..target].iter().filter(|t| **t == time).count()
+    });
     RowPlace::Held {
         first: target,
-        time: if data_order {
-            times.and_then(|times| times.get(target).copied())
-        } else {
-            None
-        },
+        time,
+        same_time,
     }
 }
 
@@ -337,6 +369,7 @@ mod tests {
         let held = RowPlace::Held {
             first: 8,
             time: None,
+            same_time: 0,
         };
         assert_eq!(first_row(held, 10, 4, false, None), 6);
         assert_eq!(first_row(held, 20, 4, false, None), 8);
@@ -347,6 +380,7 @@ mod tests {
         let held = RowPlace::Held {
             first: 2,
             time: Some(300),
+            same_time: 0,
         };
         // The oldest row left the data, so the row of the time 300 is now
         // the second row.
@@ -357,6 +391,17 @@ mod tests {
         assert_eq!(first_row(held, 6, 2, true, Some(&later)), 0);
         // A top panel holds the position.
         assert_eq!(first_row(held, 6, 2, false, Some(&times)), 2);
+    }
+
+    #[test]
+    fn a_held_table_stays_at_the_last_row_of_its_time_when_that_time_lost_rows() {
+        let held = RowPlace::Held {
+            first: 4,
+            time: Some(300),
+            same_time: 4,
+        };
+        let times = [300, 300, 400, 400, 400, 400];
+        assert_eq!(first_row(held, 6, 2, true, Some(&times)), 1);
     }
 
     #[test]
@@ -377,7 +422,8 @@ mod tests {
             held,
             RowPlace::Held {
                 first: 3,
-                time: Some(40)
+                time: Some(40),
+                same_time: 0,
             }
         );
         let page = place_after(extent(10, 4, 0), Scroll::PageDown, None, false, None);
@@ -385,7 +431,8 @@ mod tests {
             page,
             RowPlace::Held {
                 first: 4,
-                time: None
+                time: None,
+                same_time: 0,
             }
         );
         let up = place_after(extent(10, 4, 5), Scroll::PageUp, None, false, None);
@@ -393,7 +440,8 @@ mod tests {
             up,
             RowPlace::Held {
                 first: 1,
-                time: None
+                time: None,
+                same_time: 0,
             }
         );
     }

@@ -814,11 +814,14 @@ fn grid() -> impl Strategy<Value = GridDraft> {
 fn sheet() -> impl Strategy<Value = SheetDraft> {
     let header =
         || select(vec!["cpu", "time", "text", "value0{core=\"00\"}"]).prop_map(String::from);
+    let held = (
+        prop_oneof![any::<usize>(), 0..40_usize],
+        weighted(0.3, any::<i64>()),
+        prop_oneof![0..5_usize, any::<usize>()],
+    );
     let place = prop_oneof![
-        Just(RowPlace::Follow),
-        (any::<usize>(), weighted(0.5, any::<i64>()))
-            .prop_map(|(first, time)| RowPlace::Held { first, time }),
-        (0..40_usize, Just(None)).prop_map(|(first, time)| RowPlace::Held { first, time }),
+        1 => Just(RowPlace::Follow),
+        2 => held.prop_map(|(first, time, same_time)| RowPlace::Held { first, time, same_time }),
     ];
     (
         (
@@ -1265,13 +1268,14 @@ proptest! {
 
     // ADR 0194: a move changes the first row by its number of rows, and the view
     // never passes the first page or the last page. The counts name each row
-    // that the view does not show. Each row has a moment of its own, because a held
-    // view finds its first row by the moment.
+    // that the view does not show. Several rows can hold one moment, and the moments
+    // can rise or fall.
     #[test]
     fn a_move_of_the_rows_shows_the_rows_that_it_names(
         total in 1..60_usize,
         (w, h) in (30..50_u16, 4..14_u16),
-        with_time in any::<bool>(),
+        rows_of_a_moment in weighted(0.7, prop_oneof![Just(1), 2..9_i64, Just(99)]),
+        falls in any::<bool>(),
         moves in vec(prop_oneof![
             3 => (0..9_usize).prop_map(Scroll::Up),
             3 => (0..9_usize).prop_map(Scroll::Down),
@@ -1284,8 +1288,13 @@ proptest! {
     ) {
         let values = (0..total).map(|k| Some((total - k) as f64)).collect();
         let mut frame = plain_frame(&[values], &FieldConfig::default());
-        if !with_time {
-            frame.fields.remove(0);
+        match (rows_of_a_moment, &mut frame.fields[0].values) {
+            (Some(rows), Values::Time(times)) => {
+                for (row, time) in (0..).zip(times) {
+                    *time = if falls { -(row / rows) } else { row / rows };
+                }
+            }
+            _ => drop(frame.fields.remove(0)),
         }
         frame.fields.insert(0, Field {
             name: "row".into(),
@@ -1345,7 +1354,7 @@ proptest! {
             frames: vec![plain_frame(&[values], &FieldConfig::default())],
             ..Scene::default()
         };
-        scene.sheet.place = RowPlace::Held { first: first % total, time: None };
+        scene.sheet.place = RowPlace::Held { first: first % total, time: None, same_time: 0 };
         let area = Rect::new(0, 0, 12, h);
         let theme = scene.theme();
         let thumb = |scene: &Scene| -> Vec<u16> {
