@@ -269,18 +269,20 @@ fn a_new_dashboard_starts_the_end_from_the_first_rule() {
     );
 }
 
-/// A TOML file can state `nan` in a number field, and such a number never
-/// equals itself. The dashboard then differs from its own copy, and the view
-/// still keeps the ends.
+/// A TOML file can state `nan` in the `value` of a threshold, and such a number
+/// never equals itself. The dashboard then differs from its own copy, and the
+/// view still keeps the ends. A stat panel holds the threshold, because a time
+/// series panel reads none.
 #[test]
 fn a_number_that_is_not_a_number_in_the_file_keeps_the_ends() {
     let text = TWO_PANELS.replace(
         "title = \"other\"\nkind = \"timeseries\"\n",
-        "title = \"other\"\nkind = \"timeseries\"\nmin = nan\n",
+        "title = \"other\"\nkind = \"stat\"\n\
+         threshold = [{ value = nan, color = \"warning\" }]\n",
     );
     let dashboard = dashboard(&text);
     assert!(
-        dashboard.panels[0].min.is_some_and(f64::is_nan),
+        dashboard.panels[0].thresholds[0].value.is_nan(),
         "The file reader accepts nan."
     );
     assert_ne!(
