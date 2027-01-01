@@ -633,10 +633,11 @@ library and 9 tests of `tests/runtime.rs`. `cargo test` reported the 4, and
 `cargo test` also reports `0 failed` for a target that does not compile. Read
 the output for the words `could not compile` before you believe a count of zero.
 
-The property tests of the store file and of the layout take a fixed seed, so each
-run tests the same inputs. `docs/contributor/guide.md` gives the command for a
-longer run with other inputs. Run it after a change to `file.rs` or `grid.rs`. ADR
-0230 in `docs/contributor/adr` records the decision.
+The property tests are in the files with a name that ends in `_properties.rs`.
+They take a fixed seed, so each run tests the same inputs. `docs/contributor/guide.md` gives the command for a
+longer run with other inputs. Run it after a change to a part that
+such a file tests. ADR 0230 and ADR 0239 in `docs/contributor/adr` record the
+decisions.
 
 ### 4.3 The check that a test really holds a rule
 

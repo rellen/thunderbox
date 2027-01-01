@@ -325,6 +325,7 @@
   - [ADR 0232: The program appends the new samples to the file of each UTC day, and keeps eight files](contributor/adr/0232-the-program-appends-the-new-samples-to-the-file-of-each-utc-day-and-keeps-eight-files.md)
   - [ADR 0233: The start copies the store file of an older release into the day files](contributor/adr/0233-the-start-copies-the-store-file-of-an-older-release-into-the-day-files.md)
   - [ADR 0238: The index groups the guides, and one reference page owns each fact](contributor/adr/0238-the-index-groups-the-guides-and-one-page-owns-each-fact.md)
+  - [ADR 0239: The panels, the parser, and the time take property tests, and extreme numbers have limits](contributor/adr/0239-the-panels-the-parser-and-the-time-take-property-tests-and-extreme-numbers-have-limits.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)
