@@ -1,0 +1,61 @@
+# The mutants that only the properties of the panels catch. ADR 0239 in
+# docs/contributor/adr records the properties. Each other test of the crate
+# passes with each of these mutants.
+#
+# Run the file with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0239-panels.toml
+
+command = "cargo nextest run --no-fail-fast --retries 0 -p thunderbox-widgets --lib -E 'test(panel_properties)'"
+
+[[mutant]]
+rule = "the area of a stat panel ends at the buffer"
+file = "crates/thunderbox-widgets/src/stat.rs"
+find = """
+states this rule for each panel.
+        let area = area.intersection(buf.area);"""
+replace = """
+states this rule for each panel.
+        let area = Rect { width: area.width, ..area.intersection(buf.area) };"""
+
+[[mutant]]
+rule = "the area of a table panel and of a top panel ends at the buffer"
+file = "crates/thunderbox-widgets/src/sheet_panel.rs"
+find = "        let area = area.intersection(buf.area);"
+replace = "        let area = Rect { width: area.width, ..area.intersection(buf.area) };"
+
+[[mutant]]
+rule = "the area of a row panel ends at the buffer"
+file = "crates/thunderbox-widgets/src/row.rs"
+find = "        let area = area.intersection(buf.area);"
+replace = "        let area = Rect { width: area.width, ..area.intersection(buf.area) };"
+
+[[mutant]]
+rule = "the area of a time series panel ends at the buffer"
+file = "crates/thunderbox-widgets/src/timeseries.rs"
+find = "        let area = area.intersection(buf.area);"
+replace = "        let area = Rect { width: area.width, ..area.intersection(buf.area) };"
+
+[[mutant]]
+rule = "the area of a strip panel ends at the buffer"
+file = "crates/thunderbox-widgets/src/strip.rs"
+find = "let area = area.intersection(buf.area);"
+replace = "let area = Rect { width: area.width, ..area.intersection(buf.area) };"
+
+[[mutant]]
+rule = "a value that is not finite is a hole of a table"
+file = "crates/thunderbox-widgets/src/table.rs"
+find = "Values::F64(values) => match values.get(row).copied().flatten().filter(|v| v.is_finite()) {"
+replace = "Values::F64(values) => match values.get(row).copied().flatten() {"
+
+[[mutant]]
+rule = "a value part of a grid takes the last finite number"
+file = "crates/thunderbox-widgets/src/grid.rs"
+find = ".find_map(|value| value.filter(|v| v.is_finite()))"
+replace = ".find_map(|value| value.filter(|v| !v.is_nan()))"
+
+[[mutant]]
+rule = "the note of a row panel leaves room for the title"
+file = "crates/thunderbox-widgets/src/row.rs"
+find = "hidden_text(self.hidden, width.saturating_sub(used + 2))"
+replace = "hidden_text(self.hidden, width.saturating_sub(used))"

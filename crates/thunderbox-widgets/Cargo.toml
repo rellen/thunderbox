@@ -16,6 +16,7 @@ ratatui-core = { workspace = true }
 ratatui-widgets = { workspace = true }
 
 [dev-dependencies]
+proptest = { workspace = true }
 ratatui = { workspace = true }
 
 [lints]
