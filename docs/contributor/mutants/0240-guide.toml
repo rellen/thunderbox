@@ -1,0 +1,49 @@
+# The mutants of ADR 0240 in docs/contributor/adr that make the guide differ from
+# the example. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0240-guide.toml
+#
+# The command runs the one test that compares the guide with the example.
+command = "cargo nextest run --no-fail-fast --retries 0 -p thunderbox-dashboard --example own_source -E 'test(the_code_of_the_guide)'"
+
+[[mutant]]
+rule = "the first block equals the data source"
+file = "docs/user/how-to/write-a-data-source-of-your-own.md"
+find = '''   const SENSORS: [&str; 2] = ["north", "south"];'''
+replace = '''   const SENSORS: [&str; 2] = ["north", "east"];'''
+
+[[mutant]]
+rule = "a new line of the data source reaches the guide"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''/// The data source.
+'''
+replace = '''/// The data source of the greenhouse.
+'''
+
+[[mutant]]
+rule = "the line of the registry stands in the example"
+file = "docs/user/how-to/write-a-data-source-of-your-own.md"
+find = '''   let sources = Registry::new().with("greenhouse", Arc::new(Greenhouse));'''
+replace = '''   let sources = Registry::new().with("garden", Arc::new(Greenhouse));'''
+
+[[mutant]]
+rule = "the lines of the module stand in the example"
+file = "docs/user/how-to/write-a-data-source-of-your-own.md"
+find = '''   use greenhouse::Greenhouse;
+   ```'''
+replace = '''   use greenhouse::Source;
+   ```'''
+
+[[mutant]]
+rule = "the dashboard of the guide is the dashboard of the example"
+file = "crates/thunderbox-dashboard/examples/own_source/main.rs"
+find = '''refresh = "10s"'''
+replace = '''refresh = "5s"'''
+
+[[mutant]]
+rule = "the test reads each block"
+file = "docs/user/how-to/write-a-data-source-of-your-own.md"
+find = '''   ```rust
+   mod greenhouse;'''
+replace = '''   ```text
+   mod greenhouse;'''

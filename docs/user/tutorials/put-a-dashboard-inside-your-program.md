@@ -374,7 +374,7 @@ which key reaches that function.
 - Read [Two ways into another program](../explanation/two-ways-into-another-program.md)
   to choose between the two ways.
 - Read [The crates](../reference/crates.md) for the crates that a program uses.
-- Read [Crate `thunderbox-source`](../reference/crates.md#crate-thunderbox-source)
-  to supply a data source of your own.
+- Follow [Write a data source of your own](../how-to/write-a-data-source-of-your-own.md)
+  to show your own data in this program.
 - Read [The command line](../reference/command-line.md) for the keys of the
   program `thunderbox`.

@@ -1,0 +1,90 @@
+# The mutants of ADR 0240 in docs/contributor/adr. Each mutant takes one rule out
+# of the data source of the example. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0240-own-source.toml
+#
+# The tests stand in the example own_source of the crate thunderbox-dashboard. The
+# command runs that example alone. A mutant of greenhouse.rs also makes the guide
+# differ from the example, so the command skips the test that compares them. The
+# mutants of the guide are in the file 0240-guide.toml.
+command = "cargo nextest run --no-fail-fast --retries 0 -p thunderbox-dashboard --example own_source -E 'not test(the_code_of_the_guide)'"
+
+[[mutant]]
+rule = "an unknown query gives an error"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''            "humidity" => "percent",
+'''
+replace = '''            "humidity" | "pressure" => "percent",
+'''
+
+[[mutant]]
+rule = "the error names the known queries"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''is not temperature or humidity.'''
+replace = '''is not known.'''
+
+[[mutant]]
+rule = "the grid reduces the points, and the peak stays"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''        points = grid.reduce_to_largest(&points);'''
+replace = '''        let _ = grid;'''
+
+[[mutant]]
+rule = "the answer never holds more points than the limit"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''    points.drain(..points.len().saturating_sub(limit));
+'''
+replace = ''''''
+
+[[mutant]]
+rule = "the newest points stay"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''points.drain(..points.len().saturating_sub(limit));'''
+replace = '''points.truncate(limit);'''
+
+[[mutant]]
+rule = "each column of the answer has a name of its own"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''Field::time(format!("{sensor} time"), times)'''
+replace = '''Field::time("time", times)'''
+
+[[mutant]]
+rule = "each series holds the label of its sensor"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''
+        .with_label("sensor", sensor)'''
+replace = ''''''
+
+[[mutant]]
+rule = "each series states a short name"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''            display_name: Some(sensor.into()),
+'''
+replace = ''''''
+
+[[mutant]]
+rule = "each series states its unit"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''            unit: Some(unit.into()),
+'''
+replace = '''            unit: Some(unit.to_uppercase()),
+'''
+
+[[mutant]]
+rule = "the one number comes from every sample"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''    series.reduced = req.reduce.and_then('''
+replace = '''    let _ = req.reduce.and_then('''
+
+[[mutant]]
+rule = "a sample before the window stays out"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''        .filter(|at| *at >= from)
+'''
+replace = ''''''
+
+[[mutant]]
+rule = "a read does not use the thread of the async runtime"
+file = "crates/thunderbox-dashboard/examples/own_source/greenhouse.rs"
+find = '''tokio::task::spawn_blocking(move || {'''
+replace = '''(|answer| std::future::ready(Ok::<_, Error>(answer)))({'''

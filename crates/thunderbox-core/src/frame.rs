@@ -13,7 +13,8 @@ use crate::{Error, Reduce, Result, Scale, Timestamp};
 /// [`Frame::time_series`]. A panel never states the data source.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
-    /// The name of the result set. A legend can show this name.
+    /// The name of the result set. A table panel that shows several frames
+    /// writes this name in front of each column name. No legend shows it.
     pub name: Option<String>,
     /// The name of the target that this frame answers.
     ///

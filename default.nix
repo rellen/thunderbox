@@ -40,6 +40,10 @@ rustPlatform.buildRustPackage {
   # The tests of `crates/thunderbox/src/help_tests.rs` compare the help text with
   # the page `docs/user/reference/command-line.md`. The set therefore holds that
   # one page of `docs`, and a change to it starts a new build.
+  #
+  # A test of the example `own_source` of `crates/thunderbox-dashboard` compares
+  # its code with the page `docs/user/how-to/write-a-data-source-of-your-own.md`.
+  # The set holds that page too.
   src = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.unions [
@@ -47,6 +51,7 @@ rustPlatform.buildRustPackage {
       ./Cargo.lock
       ./crates
       ./dashboards
+      ./docs/user/how-to/write-a-data-source-of-your-own.md
       ./docs/user/reference/command-line.md
       ./scripts/measure.py
     ];

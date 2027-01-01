@@ -42,6 +42,10 @@ The program holds `sysinfo` and `testdata` in every build. It holds `prometheus`
 only when the build holds the feature `prometheus`. That feature is on by
 default.
 
+The programs `thunderbox` and `floc` load no data source from outside. The guide
+[Write a data source of your own](../../how-to/write-a-data-source-of-your-own.md)
+shows your own data in a program of your own.
+
 A table that names another kind gives this error. The program writes it under
 the line `The program cannot make the data sources of the dashboard.`
 
@@ -70,7 +74,9 @@ is a part of a cell that the glyph can fill alone. Braille and octant hold 2
 sub-cells across one cell. Half block, block, line, and heavy line hold 1. A
 stacked chart draws with braille in place of line and heavy line.
 
-Each data source of this project returns that number of points or fewer.
+The data sources `prometheus` and `testdata` return that number of points or
+fewer. The data source `sysinfo` can return one point more, because both ends of
+the window belong to the window.
 
 ### The longest wait
 

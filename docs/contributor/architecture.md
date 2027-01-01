@@ -2021,6 +2021,7 @@ documents of each feature that exists.
 | more than one data source | [how-to](../user/how-to/show-two-data-sources-on-one-dashboard.md) | 0034 |
 | one panel inside another program | [tutorial](../user/tutorials/put-a-panel-inside-your-program.md), [reference](../user/reference/crates.md) | 0004, 0015, 0070 |
 | a dashboard inside another program | [tutorial](../user/tutorials/put-a-dashboard-inside-your-program.md), [explanation](../user/explanation/two-ways-into-another-program.md) | 0015, 0016 |
+| a data source of your own inside another program | [how-to](../user/how-to/write-a-data-source-of-your-own.md), [reference](../user/reference/crates.md#crate-thunderbox-source) | 0005, 0011, 0012, 0240 |
 | the Nix flake | [how-to](../user/how-to/install-thunderbox.md), [reference](../user/reference/nix-flake.md) | 0055, 0056 |
 | the pins of two whole frames, which hold each cell that the panels draw | [guide](guide.md#check-a-change) | 0215 |
 | the logger, which keeps the store file of sysinfo while no dashboard runs, the options `--log`, `--service-file`, `--install-logger`, and `--remove-logger`, and the three lock files that give the store file to a dashboard | [how-to](../user/how-to/log-this-machine-while-no-dashboard-runs.md), [logger](../user/reference/data-sources/sysinfo.md#logger), [command line](../user/reference/command-line.md#logger) | 0219, 0220, 0226 |
