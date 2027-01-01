@@ -1436,3 +1436,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "time_properties.rs"]
+mod properties;

@@ -1,0 +1,63 @@
+# The mutants of ADR 0239 in docs/contributor/adr for the time range and for the
+# text of a duration. Each mutant takes one rule of time.rs out of the code. The
+# property tests report each one, and no other test of the workspace did so when
+# the project added them. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0239-time.toml
+#
+# The command runs the property tests of the time range alone.
+command = "cargo nextest run --no-fail-fast --retries 0 -p thunderbox-core --lib -E 'test(time::properties)'"
+
+[[mutant]]
+rule = "validate returns an error for an offset that does not fit"
+file = "crates/thunderbox-core/src/time.rs"
+find = "Self::Offset(d) => now.checked_add(d),"
+replace = "Self::Offset(d) => Some(now.saturating_add(d)),"
+
+[[mutant]]
+rule = "to_absolute puts the two ends in order"
+file = "crates/thunderbox-core/src/time.rs"
+find = "            from: RelativeTime::Absolute(window.from),\n            to: RelativeTime::Absolute(window.to),"
+replace = "            from: RelativeTime::Absolute(self.from.resolve(now)),\n            to: RelativeTime::Absolute(self.to.resolve(now)),"
+
+[[mutant]]
+rule = "a range that ends at an offset of zero is live"
+file = "crates/thunderbox-core/src/time.rs"
+find = "RelativeTime::Offset(d) => d >= 0,"
+replace = "RelativeTime::Offset(d) => d > 0,"
+
+[[mutant]]
+rule = "a window that stops less than one move before the present moment becomes live"
+file = "crates/thunderbox-core/src/time.rs"
+find = "now.saturating_sub(to) < by_ms"
+replace = "now.saturating_sub(to) < by_ms / 2"
+
+[[mutant]]
+rule = "the distance to the present moment does not overflow"
+file = "crates/thunderbox-core/src/time.rs"
+find = "now.saturating_sub(to) < by_ms"
+replace = "now.wrapping_sub(to) < by_ms"
+
+[[mutant]]
+rule = "a move back always holds the window"
+file = "crates/thunderbox-core/src/time.rs"
+find = "if by_ms > 0 && now"
+replace = "if now"
+
+[[mutant]]
+rule = "a unit has no space before it"
+file = "crates/thunderbox-core/src/time.rs"
+find = ".find(|(name, _)| *name == unit)"
+replace = ".find(|(name, _)| *name == unit.trim_start())"
+
+[[mutant]]
+rule = "a unit in capital letters returns an error"
+file = "crates/thunderbox-core/src/time.rs"
+find = ".find(|(name, _)| *name == unit)"
+replace = ".find(|(name, _)| name.eq_ignore_ascii_case(unit))"
+
+[[mutant]]
+rule = "the text of a negative count starts with a minus sign"
+file = "crates/thunderbox-core/src/time.rs"
+find = "let sign = if ms < 0 { \"-\" } else { \"\" };"
+replace = "let sign = if ms < -1 { \"-\" } else { \"\" };"
