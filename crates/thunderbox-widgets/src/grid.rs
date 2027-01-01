@@ -1354,7 +1354,7 @@ impl Widget for &GridPanel<'_> {
             cells::plan(&cells::Request {
                 area: geometry.area,
                 count: join.keys.len(),
-                min_width: needed_width(&texts.slots, charts) + 2 * geometry.margin,
+                min_width: needed_width(&texts.slots, charts).saturating_add(2 * geometry.margin),
                 height: geometry.place_height,
                 gap: geometry.column_gap,
                 row_gap: geometry.row_gap,
@@ -1528,6 +1528,31 @@ mod tests {
         let mut buf = Buffer::empty(area);
         panel.render(area, &mut buf);
         buf
+    }
+
+    #[test]
+    fn a_part_of_the_largest_width_fits_in_no_cell_with_a_frame() {
+        let frames = cores_frames(2);
+        let theme = Theme::default();
+        let parts = [GridPart::Label {
+            pattern: "C{{core}}",
+            width: Some(u16::MAX),
+            flex: None,
+            min_width: None,
+        }];
+        let panel = GridPanel::new("Cores", PanelData::Frames(&frames), &theme)
+            .by("core")
+            .parts(&parts)
+            .border(GridBorder {
+                cells: true,
+                ..GridBorder::default()
+            });
+        let buf = draw(&panel, 40, 8);
+        assert!(
+            rows(&buf)[1].contains("2 cells do not fit."),
+            "{:?}",
+            rows(&buf)
+        );
     }
 
     /// Returns the rows of the buffer as text.
