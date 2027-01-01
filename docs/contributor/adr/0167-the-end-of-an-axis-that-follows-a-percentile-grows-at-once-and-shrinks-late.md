@@ -129,8 +129,10 @@ The owner compared the rules and chose form 5b for a chart that states
     from step 1. The panel of the full screen is not one of these facts, and
     a refresh of the same range keeps the ends.
 
-    The file reader accepts `nan` in a number field, and such a number never
-    equals itself. `==` then finds a dashboard different from its own copy.
+    The file reader accepts `nan` in the `value` of a threshold, and such a
+    number never equals itself. The fields `min` and `max` cannot hold `nan`,
+    because the reader rejects an end that is not finite (ADR 0239).
+    `==` then finds a dashboard different from its own copy.
     `Owner::holds` therefore compares the texts of `Debug` of the two
     dashboards when `==` finds a difference. Each such text writes `nan` as
     `NaN`, so a dashboard with `nan` keeps its ends. A dashboard with no such

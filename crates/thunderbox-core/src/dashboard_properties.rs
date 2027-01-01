@@ -10,6 +10,7 @@
 //! from the comment of a type. The module [`cases`] makes the files.
 
 use proptest::collection::vec;
+use proptest::option::weighted;
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
 use proptest::test_runner::{RngSeed, contextualize_config};
@@ -542,9 +543,9 @@ const RANGES: [&str; 4] = [
     "kind = 'timeseries'\nMIN\nMAX",
     "kind = 'table'\ngradient = true\nMIN\nMAX",
     "kind = 'grid'\nby = 'a'\ntarget = [{ name = 'a', source = 'a', expr = 'a' }]\n\
-     part = [{ kind = 'value', target = 'a', MIN, MAX }]",
+     [[panel.part]]\nkind = 'value'\ntarget = 'a'\nMIN\nMAX",
     "kind = 'strip'\ntarget = [{ name = 'a', source = 'a', expr = 'a' }]\nMIN\n\
-     chart = [{ title = '', targets = ['a'], MAX }]",
+     [[panel.chart]]\ntitle = ''\ntargets = ['a']\nMAX",
 ];
 
 /// Each field that a chart of a strip panel can take from its panel.
@@ -814,15 +815,23 @@ proptest! {
         prop_assert_eq!(error.is_none(), (low..=high).contains(&number), "{} {:?}", number, error);
     }
 
-    /// The parser accepts a `min` and a `max` exactly when the `min` is smaller
-    /// than the `max`.
+    /// The parser accepts a `min` and a `max` exactly when each of them is a
+    /// finite number and the `min` is smaller than the `max`. One of the two can
+    /// be absent.
     #[test]
-    fn a_min_is_smaller_than_its_max(text in select(RANGES.to_vec()), min in number(), max in number()) {
-        let text = text
-            .replace("MIN", &format!("min = {}", Value::from(min)))
-            .replace("MAX", &format!("max = {}", Value::from(max)));
+    fn a_min_is_smaller_than_its_max(
+        text in select(RANGES.to_vec()),
+        min in weighted(0.8, number()),
+        max in weighted(0.8, number()),
+    ) {
+        let line = |field: &str, end: Option<f64>| {
+            end.map_or_else(String::new, |end| format!("{field} = {}", Value::from(end)))
+        };
+        let text = text.replace("MIN", &line("min", min)).replace("MAX", &line("max", max));
         let error = error_of(&one_panel(&text, ""));
-        prop_assert_eq!(error.is_none(), min < max, "{} {} {:?}", min, max, error);
+        let finite = min.into_iter().chain(max).all(f64::is_finite);
+        let rises = min.zip(max).is_none_or(|(min, max)| min < max);
+        prop_assert_eq!(error.is_none(), finite && rises, "{:?} {:?} {:?}", min, max, error);
     }
 
     /// A panel stays inside the columns of the grid, and no panel stands on the

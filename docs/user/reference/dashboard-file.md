@@ -636,6 +636,8 @@ These rules apply to the fields of a panel:
   `[[panel.threshold]]` on the grid panel itself.
 - The program rejects a `min` that is not smaller than the `max` of the same
   panel, on every kind of panel.
+- Each `min` and each `max` of a panel, a part, or a chart must be a finite
+  number, so the program rejects `inf` and `nan`.
 - The program rejects `unit`, `decimals`, `scale`, `short`, `bits`, `min`, and
   `max` on a row panel, because a row panel shows no data. This check comes
   before each other check of the fields of the panel. A row panel that states
@@ -1077,6 +1079,7 @@ table `[time]`. Both texts name the same moment.
 | A panel that is not a top panel or a strip panel states `short`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field short, and its unit is UNIT. Only a count of bytes has a short form` |
 | A panel that is not a top panel or a strip panel states `bits`, and its unit is `percent`, `seconds`, `celsius`, or `duration`. | `panel "NAME" states the field bits, and its unit is UNIT. Only a count of bytes has a form in bits` |
 | A panel states a `min` that is not smaller than its `max`. | `panel "NAME" has min MIN and max MAX; min must be smaller than max` |
+| A panel states a `min` or a `max` that is infinite or `nan`. | `panel "NAME" has max inf; max must be a finite number`, and the same sentence for `min` |
 
 #### Faults of a gradient
 
@@ -1152,6 +1155,7 @@ table `[time]`. Both texts name the same moment.
 | A chart part, a bar part, or a value part states no `target`. | `part N of panel "NAME" is a KIND and states no target. A KIND needs the name of a target of the panel` |
 | A chart part, a bar part, or a value part states a `target` that no target of the panel names. | `part N of panel "NAME" names the target "TARGET", and no target of the panel has that name.` and a sentence that lists the names |
 | A chart part, a bar part, or a value part states a `min` that is not smaller than its `max`. | `part N of panel "NAME" has min MIN and max MAX; min must be smaller than max` |
+| A chart part, a bar part, or a value part states a `min` or a `max` that is infinite or `nan`. | `part N of panel "NAME" has max inf; max must be a finite number`, and the same sentence for `min` |
 | A chart part, a bar part, or a value part states a gradient and a threshold. | `part N of panel "NAME" states a gradient and a threshold. One of the two decides the colour of a number` |
 | A chart part, a bar part, or a value part states a gradient that the check of a panel rejects. | `part N of panel "NAME" states` and the fault, as the group [Faults of a gradient](#faults-of-a-gradient) states it |
 | A label part, a chart part, or a bar part states `unit_color = true`. | `part N of panel "NAME" is a KIND and states the field unit_color. A KIND does not read that field`, as the row for a part that states a key that its kind does not read |
@@ -1173,6 +1177,7 @@ table `[time]`. Both texts name the same moment.
 | A chart states a unit that no rule knows. | `chart N of panel "NAME" states the unit "UNIT", and no rule knows that unit. The known units are percent, bytes, bytes/s, seconds, celsius, duration.` |
 | A chart states `scale`, `short`, or `bits`, and the unit of the chart is not a count of bytes. | `chart N of panel "NAME" states the field FIELD, and its unit is UNIT. Only a count of bytes has a NOUN`, where NOUN is `scale`, `short form`, or `form in bits` |
 | A chart has a `min` that is not smaller than its `max`. | `chart N of panel "NAME" has min MIN and max MAX; min must be smaller than max` |
+| A chart has a `min` or a `max` that is infinite or `nan`. | `chart N of panel "NAME" has max inf; max must be a finite number`, and the same sentence for `min` |
 | A chart states a `max_percentile` that is not more than 0, or that is more than 100. | `chart N of panel "NAME" states max_percentile = VALUE. The value must be more than 0 and not more than 100` |
 | A chart has a `max` and a `max_percentile`. The chart states each of them, or the panel states one or both. | `chart N of panel "NAME" has a max and a max_percentile. Only one of the two can set the top of the axis of values` |
 | A chart states a gradient that the program rejects. | `chart N of panel "NAME" states ` and the fault of the gradient, as for a panel |

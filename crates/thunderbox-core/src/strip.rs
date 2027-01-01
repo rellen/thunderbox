@@ -364,13 +364,7 @@ fn check_chart(place: &str, chart: &StripChart, panel: &Panel, names: &[&str]) -
             }
         }
     }
-    if let (Some(min), Some(max)) = (fields.min, fields.max)
-        && !crate::dashboard::is_range(min, max)
-    {
-        return Err(Error::Dashboard(format!(
-            "{place} has min {min} and max {max}; min must be smaller than max"
-        )));
-    }
+    crate::dashboard::check_range(place, fields.min, fields.max)?;
     // A time series panel holds the same two checks of the field
     // max_percentile (ADR 0157 in docs/contributor/adr). The check of the
     // range reads the field of the chart, because the panel checks its own

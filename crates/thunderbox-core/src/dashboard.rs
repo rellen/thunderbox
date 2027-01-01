@@ -301,14 +301,7 @@ impl Dashboard {
                     }
                 }
             }
-            if let (Some(min), Some(max)) = (panel.min, panel.max)
-                && !is_range(min, max)
-            {
-                return Err(Error::Dashboard(format!(
-                    "panel {:?} has min {min} and max {max}; min must be smaller than max",
-                    panel.title
-                )));
-            }
+            check_range(&format!("panel {:?}", panel.title), panel.min, panel.max)?;
             Self::validate_ranges(panel)?;
             if let Some(sort) = &panel.sort {
                 if panel.kind != PanelKind::Top {
@@ -1263,13 +1256,7 @@ impl Dashboard {
                      that name. {known}"
                 )));
             }
-            if let (Some(min), Some(max)) = (part.min, part.max)
-                && !is_range(min, max)
-            {
-                return Err(Error::Dashboard(format!(
-                    "{place} has min {min} and max {max}; min must be smaller than max"
-                )));
-            }
+            check_range(&place, part.min, part.max)?;
             if let Some(gradient) = &part.gradient {
                 if let Err(fault) = gradient.check() {
                     return Err(Error::Dashboard(format!("{place} states {fault}")));
@@ -2414,12 +2401,35 @@ impl Panel {
     }
 }
 
-/// Returns `true` when `min` is smaller than `max`.
+/// Checks the fields `min` and `max` of a panel, a part, or a chart. The text
+/// `place` names it in the error.
 ///
-/// A number that is not a number (`nan`) is smaller than no number, so a range
-/// with such an end returns `false`.
-pub(crate) fn is_range(min: f64, max: f64) -> bool {
-    min < max
+/// # Errors
+///
+/// This function returns an error in each of these conditions:
+///
+/// - both ends are present, and `min` is not smaller than `max`;
+/// - an end is infinite, or it is not a number (`nan`).
+pub(crate) fn check_range(place: &str, min: Option<f64>, max: Option<f64>) -> Result<()> {
+    if let (Some(min), Some(max)) = (min, max) {
+        // No number is smaller than `nan`, and `nan` is smaller than no number.
+        let rises = min < max;
+        if !rises {
+            return Err(Error::Dashboard(format!(
+                "{place} has min {min} and max {max}; min must be smaller than max"
+            )));
+        }
+    }
+    for (field, end) in [("min", min), ("max", max)] {
+        if let Some(end) = end
+            && !end.is_finite()
+        {
+            return Err(Error::Dashboard(format!(
+                "{place} has {field} {end}; {field} must be a finite number"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Returns `true` when a value of the field `max_percentile` is more than 0
@@ -3507,6 +3517,52 @@ grid = { x = 0, y = 0, w = 4, h = 4 }
                     .to_string();
                 let start = format!("The dashboard is not correct. {place} has min ");
                 assert!(err.starts_with(&start), "{err}");
+            }
+        }
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_min_or_a_max_that_is_not_finite() {
+        let target = "target = [{ name = 'a', source = 'a', expr = 'a' }]";
+        for (end, field, number) in [
+            ("min = nan", "min", "NaN"),
+            ("max = nan", "max", "NaN"),
+            ("min = -inf", "min", "-inf"),
+            ("max = inf", "max", "inf"),
+            ("min = 1, max = inf", "max", "inf"),
+        ] {
+            let lines = end.replace(", ", "\n");
+            for (place, fields) in [
+                ("panel \"load\"", format!("kind = 'gauge'\n{lines}")),
+                (
+                    "part 1 of panel \"load\"",
+                    format!(
+                        "kind = 'grid'\nby = 'core'\n{target}\n\
+                         part = [{{ kind = 'bar', target = 'a', {end} }}]"
+                    ),
+                ),
+                (
+                    "chart 1 of panel \"load\"",
+                    format!(
+                        "kind = 'strip'\n{target}\n\
+                         chart = [{{ title = 'a', targets = ['a'], {end} }}]"
+                    ),
+                ),
+            ] {
+                let text = format!(
+                    "title = 'a'\n[[panel]]\ntitle = 'load'\n\
+                     grid = {{ x = 0, y = 0, w = 8, h = 4 }}\n{fields}"
+                );
+                let err = Dashboard::from_toml(&text)
+                    .expect_err("An end must be finite.")
+                    .to_string();
+                assert_eq!(
+                    err,
+                    format!(
+                        "The dashboard is not correct. {place} has {field} {number}; \
+                         {field} must be a finite number"
+                    )
+                );
             }
         }
     }
