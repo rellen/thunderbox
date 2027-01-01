@@ -269,7 +269,17 @@ impl TimeGrid {
     /// Both ends of the window belong to it. The first step holds `from`, and
     /// the last step holds `to`. The range is empty when `to` is before `from`.
     pub fn steps_of_window(&self, from: Timestamp, to: Timestamp) -> RangeInclusive<i64> {
-        self.step_of(from)..=self.step_of(to)
+        let first = self.step_of(from);
+        // Two moments of one step have the same number, so the end of an empty
+        // range is the number before it. The subtraction cannot overflow. Only the
+        // moment `i64::MIN` can lie in the step `i64::MIN`, and no moment is before
+        // it.
+        let last = if to < from {
+            first - 1
+        } else {
+            self.step_of(to)
+        };
+        first..=last
     }
 
     /// Returns the count of the steps that a window covers.
@@ -665,6 +675,15 @@ mod tests {
         assert_eq!(grid.count_steps(10, 9), 0);
         assert!(grid.steps_of_window(10_000, 5).is_empty());
         assert_eq!(grid.count_steps(i64::MAX, i64::MIN), 0);
+    }
+
+    #[test]
+    fn a_window_that_ends_before_it_starts_inside_one_step_covers_no_step() {
+        // Both moments lie in step 0.
+        assert!(cpu().steps_of_window(5, 4).is_empty());
+        assert!(cpu().steps_of_window(i64::MAX, i64::MAX - 1).is_empty());
+        let narrow = TimeGrid::exact(1, 1).unwrap();
+        assert!(narrow.steps_of_window(i64::MIN + 1, i64::MIN).is_empty());
     }
 
     #[test]
