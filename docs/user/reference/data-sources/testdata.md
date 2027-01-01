@@ -27,7 +27,7 @@ The data source has two properties:
 | option | type | default | what it states |
 |---|---|---|---|
 | `seed` | whole number, 0 or more | `195939070` | A number that selects one set of signals. Two data sources that have a different seed make a different signal. |
-| `series` | whole number, 0 or more | `1` | The number of series that one query returns. The data source raises 0 to 1. |
+| `series` | whole number from 0 to 1000 | `1` | The number of series that one query returns. The data source raises 0 to 1. |
 | `efficiency_cores` | whole number, 0 or more | none | The count of the efficiency cores of the queries `cpu.cores` and `temperature.cores`. These cores come first, and each other core is a performance core. With no option, the cores have no known type. |
 
 - The data source ignores the field `url`.
@@ -35,6 +35,8 @@ The data source has two properties:
   `The dashboard is not correct. a testdata source has no option "NAME"; it takes seed, series, and efficiency_cores`.
 - A value that is not a whole number of 0 or more gives the error
   `The dashboard is not correct. the NAME of a testdata source must be a whole number that is 0 or more`.
+- A `series` above 1000 gives the error
+  `The dashboard is not correct. the series of a testdata source must be 1000 or less`.
 - The program writes each of these errors under the line
   `The program cannot make the data sources of the dashboard.`
 
