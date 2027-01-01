@@ -36,6 +36,27 @@ const PADDING: f64 = 0.05;
 /// that is not 0.
 const MARGIN: f64 = 0.01;
 
+/// The largest number, above 0 or below 0, that a chart of ratatui takes as an
+/// end of its axis of values.
+///
+/// ratatui multiplies the height of the axis by the count of the rows of dots.
+/// A product that is not finite gives a dot the row 2 to the power 64. The draw
+/// of a line to that row does not end.
+pub(crate) const LARGEST_END: f64 = 1e300;
+
+/// Returns the ends of an axis of values, moved inside [`LARGEST_END`].
+///
+/// A chart whose two ends lie outside that limit on one side takes 0 as its
+/// other end, so its axis keeps a height.
+pub(crate) fn drawable_ends(ends: [f64; 2]) -> [f64; 2] {
+    let [bottom, top] = ends.map(|end| end.clamp(-LARGEST_END, LARGEST_END));
+    if bottom < top {
+        [bottom, top]
+    } else {
+        [bottom.min(0.0), top.max(0.0)]
+    }
+}
+
 /// The largest power of 2 that fits in a number, which is 2 to the power 1023.
 /// The search for a round number stops here, because the next round number is
 /// infinite.

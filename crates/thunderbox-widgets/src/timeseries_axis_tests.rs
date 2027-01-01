@@ -68,6 +68,20 @@ fn short_iec() -> PanelOptions<'static> {
 }
 
 #[test]
+fn a_chart_of_the_largest_numbers_ends_its_draw() {
+    let theme = Theme::default();
+    for values in [[0.0, f64::MAX], [f64::MIN, f64::MAX], [f64::MAX, f64::MAX]] {
+        let f = frame("", &values);
+        let p = TimeSeriesPanel::new("p", PanelData::Frames(&f), &theme);
+        // ratatui multiplies the height of the axis by the count of the dots. A
+        // product that is not finite gives a line of 2 to the power 64 dots.
+        let [bottom, top] = p.plot().expect("The panel holds data.").0.y_bounds;
+        assert!(bottom < top && ((top - bottom) * 1e6).is_finite(), "{top}");
+        assert!(!value_labels(&draw(&p, 30, 8)).is_empty());
+    }
+}
+
+#[test]
 fn a_chart_with_no_limit_takes_the_next_round_number_as_the_top_of_its_axis() {
     let labels = labels_of("percent", 63.0, PanelOptions::default());
     assert_eq!(
