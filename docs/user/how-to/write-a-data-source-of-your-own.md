@@ -9,6 +9,8 @@ of your own therefore holds your data source, and it embeds the crate
 [Add the data source to thunderbox itself](#add-the-data-source-to-thunderbox-itself)
 names the other way.
 
+![A chart shows the temperature of two sensors, and a stat panel shows the humidity of both. The border above them belongs to the program.](../../media/own_source.gif)
+
 The example reads the log of a made-up greenhouse. The sensors `north` and `south`
 each give one sample for each minute. You replace one function to read your own
 data.
