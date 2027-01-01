@@ -167,7 +167,7 @@ impl Samples {
     }
 
     /// Removes the newest sample.
-    fn pop_back(&mut self) {
+    pub fn pop_back(&mut self) {
         if self.len == 0 {
             return;
         }
@@ -225,6 +225,18 @@ impl Samples {
     #[cfg(test)]
     fn capacity(&self) -> usize {
         self.blocks.iter().map(|block| block.capacity()).sum()
+    }
+}
+
+impl IntoIterator for Samples {
+    type Item = Sample;
+    type IntoIter = Box<dyn Iterator<Item = Sample>>;
+
+    /// Returns each sample, from the oldest to the newest. The iterator frees each
+    /// block after its last sample, unless a clone shares the block.
+    fn into_iter(self) -> Self::IntoIter {
+        let blocks = self.blocks.into_iter();
+        Box::new(blocks.flat_map(Arc::unwrap_or_clone).skip(self.skip))
     }
 }
 
@@ -344,6 +356,17 @@ impl History {
     pub fn push(&mut self, name: &str, at: Timestamp, value: f64) {
         let (keep_ms, max_samples) = (self.keep_ms, self.max_samples);
         let series = self.series.entry(name.to_string()).or_default();
+        Self::push_into(series, keep_ms, max_samples, at, value);
+    }
+
+    /// Adds a sample to `series`, with the rules of [`History::push`].
+    fn push_into(
+        series: &mut Samples,
+        keep_ms: i64,
+        max_samples: usize,
+        at: Timestamp,
+        value: f64,
+    ) {
         // The rule of time drops each sample that is later than the new
         // sample, because its age is below 0. The series is in the order of
         // time, so each such sample sits at the back.
@@ -415,7 +438,7 @@ impl History {
     /// ADR 0185 in `docs/contributor/adr` records the rule.
     pub fn restore(
         &mut self,
-        saved: Vec<(String, Vec<(Timestamp, f64)>)>,
+        saved: impl IntoIterator<Item = (String, impl IntoIterator<Item = Sample>)>,
         now: Timestamp,
     ) -> usize {
         let mut restored = History::with_duration(self.keep_ms);
@@ -423,14 +446,16 @@ impl History {
         let mut kept = 0;
         for (name, samples) in saved {
             let mut last = None;
+            let mut series = Samples::default();
             for (at, value) in samples {
                 if (oldest..=now).contains(&at) {
-                    restored.push(&name, at, value);
+                    Self::push_into(&mut series, self.keep_ms, self.max_samples, at, value);
                     kept += usize::from(!value.is_nan());
                     last = Some(at);
                 }
             }
             let Some(last) = last else { continue };
+            restored.series.insert(name.clone(), series);
             let next = self
                 .series
                 .get(&name)
@@ -707,6 +732,20 @@ mod tests {
             .iter()
             .map(|(at, _)| *at)
             .collect()
+    }
+
+    #[test]
+    fn a_series_that_moves_gives_the_samples_that_it_still_holds() {
+        let count = 2 * BLOCK as i64 + 10;
+        for dropped in [0, 5, BLOCK as i64 + 7] {
+            let mut series: Samples = (0..count).map(|at| (at, at as f64)).collect();
+            for _ in 0..dropped {
+                series.pop_front();
+            }
+            let shared = series.clone();
+            assert!(series.into_iter().eq(shared.iter()));
+            assert_eq!(shared.front(), Some((dropped, dropped as f64)));
+        }
     }
 
     #[test]

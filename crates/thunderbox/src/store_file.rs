@@ -276,11 +276,14 @@ impl Files {
     /// Returns the note that the status row writes about the store file, or
     /// `None` when nothing is out of the ordinary.
     pub fn note(&self) -> Option<Note> {
-        let fault = self
-            .kept
-            .as_ref()
-            .is_some_and(|machine| machine.store_file_fault().is_some());
-        if fault { Some(WRITE_FAULT) } else { self.note }
+        let Some(machine) = &self.kept else {
+            return self.note;
+        };
+        if machine.store_file_fault().is_some() {
+            return Some(WRITE_FAULT);
+        }
+        let of_writes = || machine.day_faults_of_writes().first().map(note_of_day);
+        self.note.or_else(of_writes)
     }
 
     /// Writes the store file one last time, and lets the lock go.
@@ -293,6 +296,8 @@ impl Files {
         let mut lines = std::mem::take(&mut self.lines);
         if let Some(machine) = self.kept.take() {
             machine.close_store_file();
+            let days = machine.day_faults_of_writes();
+            lines.extend(days.iter().map(|fault| day_line(fault, &self.path)));
             if let Some(cause) = machine.store_file_fault() {
                 lines.push(format!(
                     "The last write of the store file {} returned an error, so the newest \
@@ -312,15 +317,20 @@ impl Files {
 fn note_of(state: &StoreFileState) -> Option<Note> {
     match state {
         StoreFileState::Kept { moved: Some(_), .. } => Some(MOVED),
-        StoreFileState::Kept { days, .. } => days.first().map(|fault| match fault {
-            DayFault::Damaged { .. } => DAY_DAMAGED,
-            DayFault::NotCopied { .. } => NOT_COPIED,
-        }),
+        StoreFileState::Kept { days, .. } => days.first().map(note_of_day),
         StoreFileState::Locked => Some(LOCKED),
         StoreFileState::CannotWrite(_) => Some(CANNOT_WRITE),
         StoreFileState::NotStoreFile(_) => Some(NOT_STORE_FILE),
         StoreFileState::CannotRead(_) => Some(CANNOT_READ),
         StoreFileState::CannotMove { .. } => Some(CANNOT_MOVE),
+    }
+}
+
+/// Returns the note of the status row for one fault of a day file.
+fn note_of_day(fault: &DayFault) -> Note {
+    match fault {
+        DayFault::Damaged { .. } => DAY_DAMAGED,
+        DayFault::NotCopied { .. } => NOT_COPIED,
     }
 }
 
@@ -904,6 +914,82 @@ mod tests {
             "The line must hold the path and the reason. {lines:?}"
         );
         std::fs::remove_file(&scratch.0).unwrap();
+    }
+
+    /// Returns the paths of the day files in the folder of `path`.
+    fn day_files(path: &Path) -> Vec<PathBuf> {
+        let folder = std::fs::read_dir(path.parent().unwrap()).unwrap();
+        let start = format!("{NAME}.2");
+        folder
+            .map(|entry| entry.unwrap().path())
+            .filter(|file| {
+                let name = file.file_name().unwrap().to_string_lossy();
+                name.starts_with(&start)
+            })
+            .collect()
+    }
+
+    /// Puts bytes that are no chunk before the chunks of each day file.
+    fn damage(path: &Path) {
+        let written = day_files(path);
+        assert!(!written.is_empty(), "The first run must write a file.");
+        for file in &written {
+            let whole = std::fs::read(file).unwrap();
+            let bytes = [&b"damage"[..], &whole].concat();
+            std::fs::write(file, bytes).unwrap();
+        }
+    }
+
+    #[test]
+    fn damage_that_a_write_finds_gives_the_sentence_and_the_line_of_a_damaged_day_file() {
+        let scratch = Scratch::new("damage-of-a-write");
+        let machine = declared(BY_QUERY);
+        let path = scratch.0.join(NAME);
+        let place = Place::File(path.clone());
+        let mut files = Files::open(&[Arc::clone(&machine)], &place, KEY);
+        take_a_sample(&machine);
+        files.close();
+        // A second run opens a whole file. The file then gets damage.
+        let machine = declared(BY_QUERY);
+        let mut files = Files::open(&[Arc::clone(&machine)], &place, KEY);
+        assert_eq!(files.note(), None, "The file has no damage yet.");
+        damage(&path);
+        take_a_sample(&machine);
+        machine.close_store_file();
+        assert_eq!(files.note(), Some(DAY_DAMAGED));
+        let lines = files.close();
+        assert!(
+            lines.len() == 1
+                && lines[0].starts_with("The program found damage in the day file ")
+                && lines[0].contains("It copied the damaged file to "),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn the_sentence_of_the_open_stays_when_a_write_finds_damage() {
+        let scratch = Scratch::new("two-faults");
+        let machine = declared(BY_QUERY);
+        let path = scratch.0.join(NAME);
+        let place = Place::File(path.clone());
+        let mut files = Files::open(&[Arc::clone(&machine)], &place, KEY);
+        take_a_sample(&machine);
+        files.close();
+        // The old store file has no end, so the open moves it.
+        let whole = std::fs::read(&day_files(&path)[0]).unwrap();
+        std::fs::write(&path, &whole[..whole.len() - 4]).unwrap();
+        let machine = declared(BY_QUERY);
+        let mut files = Files::open(&[Arc::clone(&machine)], &place, KEY);
+        assert_eq!(files.note(), Some(MOVED));
+        damage(&path);
+        take_a_sample(&machine);
+        machine.close_store_file();
+        assert_eq!(
+            files.note(),
+            Some(MOVED),
+            "The row has room for one sentence."
+        );
+        assert_eq!(files.close().len(), 2, "The exit must name both faults.");
     }
 
     #[test]

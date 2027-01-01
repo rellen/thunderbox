@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Proposed |
+| Status | Superseded by [ADR 0234](0234-a-logger-holds-only-the-samples-that-no-write-saved.md) |
 | Recorded | 2026-12-26 |
 | Source | The design of the logger of [ADR 0219](0219-a-logger-keeps-the-store-file-of-sysinfo-while-no-dashboard-runs.md), on 2026-12-26. |
 | Code | `Logger` in `crates/thunderbox-source-sysinfo/src/logger.rs` holds the present behaviour. No code holds a log. |

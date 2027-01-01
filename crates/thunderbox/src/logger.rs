@@ -207,12 +207,18 @@ fn log_until(
     let mut waits = false;
     let mut start_fault: Option<String> = None;
     let mut write_fault: Option<String> = None;
+    // The count of the lines about the damage that the writes of this logger found.
+    let mut damage = 0;
     let mut watch = Watch::default();
     loop {
         if let Some(signal) = stopped() {
             // The stop writes the file one last time.
             let fault = match state {
-                State::Logs(logger) => logger.stop(),
+                State::Logs(mut logger) => {
+                    let fault = logger.stop();
+                    log_damage(&logger, path, &mut damage, log);
+                    fault
+                }
                 State::Waits => None,
             };
             if let Some(fault) = fault {
@@ -225,9 +231,10 @@ fn log_until(
             return Ok(signal);
         }
         state = match state {
-            State::Logs(logger) if logger.asked() => {
+            State::Logs(mut logger) if logger.asked() => {
                 // The stop writes the file, and it then lets the locks go.
                 let fault = logger.stop();
+                log_damage(&logger, path, &mut damage, log);
                 log(match fault {
                     None => GAVE.to_string(),
                     Some(fault) => format!(
@@ -239,11 +246,14 @@ fn log_until(
                 write_fault = None;
                 State::Waits
             }
-            State::Logs(logger) => {
+            State::Logs(mut logger) => {
                 if watch.stalled(logger.newest(), pace.stall) {
-                    // The drop of the logger writes the store file.
+                    // The stop writes the samples one last time.
+                    logger.stop();
+                    log_damage(&logger, path, &mut damage, log);
                     return Err(STALLED.to_string());
                 }
+                log_damage(&logger, path, &mut damage, log);
                 let fault = logger.write_fault();
                 if fault != write_fault {
                     log(match &fault {
@@ -258,11 +268,7 @@ fn log_until(
             }
             State::Waits => match Logger::start_every(path, key, pace.interval) {
                 Ok(Some(logger)) => {
-                    log(format!(
-                        "{KEEPS} the files of {}. It read {} samples from them.",
-                        path.display(),
-                        logger.restored()
-                    ));
+                    log(format!("{KEEPS} the files of {}.", path.display()));
                     if let Some((fault, bad)) = logger.moved() {
                         log(format!(
                             "The logger cannot read the old store file: {fault} It moved \
@@ -274,6 +280,7 @@ fn log_until(
                         log(store_file::day_line(fault, path));
                     }
                     (waits, start_fault) = (false, None);
+                    damage = 0;
                     watch = Watch::default();
                     State::Logs(logger)
                 }
@@ -303,6 +310,16 @@ fn log_until(
         first = false;
         std::thread::sleep(pace.tick);
     }
+}
+
+/// Logs each fault of a day file that a write of `logger` found and that has no
+/// line yet. `logged` counts the faults that have one.
+fn log_damage(logger: &Logger, path: &Path, logged: &mut usize, log: &mut dyn FnMut(String)) {
+    let faults = logger.day_faults_of_writes();
+    for fault in faults.iter().skip(*logged) {
+        log(store_file::day_line(fault, path));
+    }
+    *logged = faults.len();
 }
 
 /// Runs the logger of the option `--log` until a stop signal comes.
@@ -898,6 +915,87 @@ mod tests {
             "A fault that stays must give one line."
         );
         assert_eq!(running.stop(), Ok(15));
+    }
+
+    /// Puts bytes that are no chunk before the chunks of each day file.
+    fn damage_the_files(path: &Path) {
+        for file in day_files_of(path) {
+            if let Ok(whole) = std::fs::read(&file) {
+                let bytes = [&b"damage"[..], &whole].concat();
+                std::fs::write(&file, bytes).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn damage_that_a_write_finds_gives_one_line_in_the_log() {
+        const DAMAGE: &str = "The program found damage in the day file ";
+        let scratch = Scratch::new("damage");
+        let path = scratch.file();
+        let pace = Pace {
+            interval: Duration::from_millis(300),
+            ..QUIET
+        };
+        let running = Running::start_with(&path, pace);
+        running.wait_for(KEEPS, 1);
+        let begin = Instant::now();
+        while !holds_samples(&path) {
+            assert!(begin.elapsed() < LONG, "The logger must write a file.");
+            std::thread::sleep(FAST);
+        }
+        assert_eq!(running.count(DAMAGE), 0);
+        damage_the_files(&path);
+        running.wait_for(DAMAGE, 1);
+        // Some more writes run in this time, and the file is whole again.
+        std::thread::sleep(Duration::from_secs(2));
+        assert_eq!(running.count(DAMAGE), 1, "One fault must give one line.");
+        assert_eq!(running.stop(), Ok(15));
+    }
+
+    #[test]
+    fn damage_that_the_last_write_finds_gives_a_line_before_the_stop() {
+        const DAMAGE: &str = "The program found damage in the day file ";
+        let scratch = Scratch::new("last-damage");
+        let path = scratch.file();
+        for seconds in [2, 4, 8, 16] {
+            // Each run writes only at its stop. The first one makes the file.
+            let running = Running::start(&path);
+            running.wait_for(KEEPS, 1);
+            std::thread::sleep(Duration::from_secs(seconds));
+            damage_the_files(&path);
+            let lines = Arc::clone(&running.lines);
+            assert_eq!(running.stop(), Ok(15));
+            let lines = lines.lock().unwrap();
+            if lines.iter().any(|line| line.starts_with(DAMAGE)) {
+                return;
+            }
+        }
+        panic!("The damage of the last write must give a line.");
+    }
+
+    #[test]
+    fn damage_that_the_write_for_a_dashboard_finds_gives_a_line() {
+        const DAMAGE: &str = "The program found damage in the day file ";
+        let scratch = Scratch::new("handoff-damage");
+        let path = scratch.file();
+        for seconds in [2, 4, 8, 16] {
+            // The first run makes the file, at its stop.
+            let running = Running::start(&path);
+            running.wait_for(KEEPS, 1);
+            std::thread::sleep(Duration::from_secs(seconds));
+            damage_the_files(&path);
+            let dashboard = SysinfoSource::new();
+            let opened = dashboard.open_store_file(&path, KEY);
+            assert!(matches!(opened, StoreFileState::Kept { .. }), "{opened:?}");
+            running.wait_for(GAVE, 1);
+            let count = running.count(DAMAGE);
+            dashboard.close_store_file();
+            assert_eq!(running.stop(), Ok(15));
+            if count == 1 {
+                return;
+            }
+        }
+        panic!("The damage of the write for a dashboard must give a line.");
     }
 
     #[test]

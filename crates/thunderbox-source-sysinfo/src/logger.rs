@@ -1,7 +1,11 @@
-//! The logger, which fills the store and keeps the store file while no
-//! dashboard reads this machine.
+//! The logger, which takes the samples and writes the day files while no dashboard
+//! reads this machine.
 //!
-//! A dashboard fills the store through its queries. The first query of a
+//! A logger answers no query, so it holds no history. It holds only the newest
+//! sample of each series and the samples that no write saved yet. ADR 0234 in
+//! `docs/contributor/adr` records the rule.
+//!
+//! A dashboard starts its collector through its queries. The first query of a
 //! signal starts the collector, and a query of a temperature or of a network
 //! interface turns those series on. A logger has no query, so it takes
 //! those three steps itself. It holds no data source and no list of the
@@ -11,8 +15,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
-use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use thunderbox_core::{Timestamp, now_ms};
@@ -20,8 +24,10 @@ use thunderbox_core::{Timestamp, now_ms};
 use crate::collect::{Collector, Plan, Shared};
 use crate::day_files::DayFault;
 use crate::file;
-use crate::history::{History, MAX_HISTORY_MS};
-use crate::keeper::{self, Keeper, Request, SAVE_INTERVAL, StoreFileState, WriteFault};
+use crate::history::History;
+use crate::keeper::{
+    self, Keeper, Request, SAVE_INTERVAL, SharedReport, StoreFileState, lock_report,
+};
 use crate::sample::Sampler;
 
 /// The time between two samples of a logger, in milliseconds.
@@ -29,6 +35,12 @@ use crate::sample::Sampler;
 /// The value is the default of the option `collect`, which the built-in
 /// dashboard of floc takes.
 const SAMPLE_INTERVAL_MS: Timestamp = 1000;
+
+/// The history of the store of a logger, in milliseconds.
+///
+/// A store with this history keeps one sample of each series. The logger reads the
+/// moment of that sample to know that its collector works.
+pub(crate) const HISTORY_MS: i64 = 0;
 
 /// The time that the collector adds before its first sample, in
 /// milliseconds.
@@ -43,13 +55,13 @@ const WARM_MS: Timestamp = 200;
 
 /// A logger that holds the store file and fills it.
 ///
-/// The logger keeps 24 hours of samples, which is the longest history. It
-/// takes one sample each second, with the temperature of each core and the
+/// The logger takes one sample each second, with the temperature of each core and the
 /// series of each network interface. A drop of this value stops the collector,
 /// writes the store file one last time, and lets the locks go.
 #[derive(Debug)]
 pub struct Logger {
-    /// The store.
+    /// The store, which holds the newest sample of each series, and the queue of
+    /// the samples that no write saved yet.
     shared: Arc<Shared>,
     /// The thread that takes the samples.
     collector: Option<Collector>,
@@ -57,19 +69,21 @@ pub struct Logger {
     keeper: Option<Keeper>,
     /// The file through which a dashboard program asks for the store file.
     request: Request,
-    /// The text of the fault of the last write.
-    fault: WriteFault,
-    /// The count of the samples of the file that the store kept.
-    restored: usize,
+    /// What the writes reported.
+    report: SharedReport,
     /// The fault of a file that the logger could not read, and the path
     /// that the logger moved that file to.
     moved: Option<(file::Fault, PathBuf)>,
-    /// The faults of the day files.
+    /// The faults of the day files that the start found.
     days: Vec<DayFault>,
 }
 
 impl Logger {
-    /// Takes the store file at `path`, reads it, and starts to log.
+    /// Takes the store file at `path`, and starts to log.
+    ///
+    /// The function copies a store file of an older release into the day files. It
+    /// then reads the file of the present day, and it holds one chunk of that file at
+    /// a time. That read finds damage and the newest sample of each series.
     ///
     /// `key` is the key of this machine, which [`crate::machine_key`]
     /// returns. The function returns `Ok(None)` while another program writes
@@ -110,20 +124,16 @@ impl Logger {
         let Some((locks, request)) = keeper::take_for_logger(path)? else {
             return Ok(None);
         };
-        let shared = Arc::new(Shared::new(History::with_duration(MAX_HISTORY_MS)));
+        let shared = Arc::new(Shared::new(History::with_duration(HISTORY_MS)));
         // No query asks a logger for a temperature or for an interface, so
         // the logger sets both flags before the first sample.
         shared.sensors.store(true, Ordering::Relaxed);
         shared.interfaces.store(true, Ordering::Relaxed);
-        let fault = WriteFault::default();
+        let report = SharedReport::default();
         let (state, keeper) =
-            keeper::open_for_logger(&shared, path, key, interval, Arc::clone(&fault), locks);
-        let (restored, moved, days) = match state {
-            StoreFileState::Kept {
-                restored,
-                moved,
-                days,
-            } => (restored, moved, days),
+            keeper::open_for_logger(&shared, path, key, interval, Arc::clone(&report), locks);
+        let (moved, days) = match state {
+            StoreFileState::Kept { moved, days, .. } => (moved, days),
             StoreFileState::Locked => return Ok(None),
             StoreFileState::CannotWrite(cause) => return Err(io::Error::other(cause)),
             // The keeper left the file in its place for each state below, so the
@@ -151,8 +161,7 @@ impl Logger {
             collector: Some(collector),
             keeper,
             request,
-            fault,
-            restored,
+            report,
             moved,
             days,
         }))
@@ -164,12 +173,6 @@ impl Logger {
     /// dashboard program let the file go.
     pub fn asked(&self) -> bool {
         self.request.asked()
-    }
-
-    /// Returns the count of the samples of the store file that the store
-    /// kept at the start.
-    pub fn restored(&self) -> usize {
-        self.restored
     }
 
     /// Returns the fault of a store file that the logger could not read,
@@ -186,7 +189,14 @@ impl Logger {
     /// Returns the text of the fault of the last write of the store file, or
     /// `None` when the last write worked or no write ran.
     pub fn write_fault(&self) -> Option<String> {
-        fault_of(&self.fault)
+        lock_report(&self.report).fault.clone()
+    }
+
+    /// Returns the damage of the day files that the writes found. The method
+    /// [`Logger::day_faults`] returns the damage that the start found, and this
+    /// method does not return it again.
+    pub fn day_faults_of_writes(&self) -> Vec<DayFault> {
+        lock_report(&self.report).days.clone()
     }
 
     /// Returns the moment of the newest sample of the store, or `None` for a
@@ -205,13 +215,15 @@ impl Logger {
     }
 
     /// Stops the logger, and returns the text of the fault of the last
-    /// write, or `None` when that write worked.
+    /// write, or `None` when that write worked. The method
+    /// [`Logger::day_faults_of_writes`] then also returns the damage that the last
+    /// write found.
     ///
     /// The method stops the collector, writes the store file one last time,
     /// and lets the locks go.
-    pub fn stop(mut self) -> Option<String> {
+    pub fn stop(&mut self) -> Option<String> {
         self.end();
-        fault_of(&self.fault)
+        lock_report(&self.report).fault.clone()
     }
 
     /// Stops the collector, and then the thread that writes the file.
@@ -227,11 +239,6 @@ impl Drop for Logger {
     fn drop(&mut self) {
         self.end();
     }
-}
-
-/// Returns the text that a write fault holds at this moment.
-fn fault_of(fault: &Mutex<Option<String>>) -> Option<String> {
-    fault.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
 #[cfg(test)]
@@ -307,7 +314,7 @@ mod tests {
     fn a_logger_takes_samples_with_no_query_and_its_stop_writes_them() {
         let scratch = Scratch::new("samples");
         let path = scratch.file();
-        let logger = started(&path);
+        let mut logger = started(&path);
         wait_for_a_sample(&logger);
         assert!(
             logger.newest().is_some(),
@@ -365,7 +372,53 @@ mod tests {
     }
 
     #[test]
-    fn a_logger_reads_the_last_24_hours_of_the_file() {
+    fn a_logger_holds_the_newest_sample_alone_and_its_file_holds_each_sample() {
+        let scratch = Scratch::new("small");
+        let path = scratch.file();
+        let pause = Duration::from_millis(20);
+        let mut logger = Logger::start_with(&path, KEY, pause, FAST_MS)
+            .expect("The logger must be able to make the folder.")
+            .expect("A logger must take a free file.");
+        wait_for_a_sample(&logger);
+        let start = Instant::now();
+        let mut seen = Vec::new();
+        while seen.len() < 4 && start.elapsed() < LONG {
+            seen.extend(logger.newest());
+            seen.dedup();
+            std::thread::sleep(pause);
+        }
+        // The next write takes the samples out of the queue.
+        let mut waiting = usize::MAX;
+        while waiting > 0 && start.elapsed() < LONG {
+            std::thread::sleep(pause);
+            let store = logger.shared.store.lock().unwrap();
+            waiting = store
+                .unsaved
+                .as_ref()
+                .map_or(0, |unsaved| unsaved.count("cpu"));
+        }
+        assert_eq!(waiting, 0, "A write must empty the queue.");
+        let held = {
+            let store = logger.shared.store.lock().unwrap();
+            store
+                .history
+                .range("cpu", i64::MIN, i64::MAX, u32::MAX)
+                .len()
+        };
+        assert_eq!(held, 1, "The store must hold the newest sample alone.");
+        assert_eq!(logger.stop(), None);
+        let now = now_ms() + 1000;
+        let mut files = DayFiles::new(SystemDisk, &path, KEY);
+        let saved = files.read(now - HOUR_MS, now, &mut Vec::new());
+        let written: Vec<Timestamp> = saved.samples["cpu"].iter().map(|(at, _)| at).collect();
+        assert!(
+            seen.len() >= 4 && seen.iter().all(|at| written.contains(at)),
+            "The file must hold each sample of the run. {seen:?} {written:?}"
+        );
+    }
+
+    #[test]
+    fn a_logger_copies_the_store_file_of_an_older_release_into_the_day_files() {
         let scratch = Scratch::new("day");
         let path = scratch.file();
         let now = now_ms();
@@ -380,11 +433,17 @@ mod tests {
         file::write(KEY, &[("cpu", &samples)], fs::File::create(&path).unwrap()).unwrap();
         let logger = started(&path);
         assert_eq!(
-            logger.restored(),
-            2,
-            "The logger must keep each sample of the last 24 hours, and no older sample."
+            logger.day_faults(),
+            [],
+            "The logger must copy each day of the old file."
         );
         assert!(logger.moved().is_none(), "The file is correct.");
+        drop(logger);
+        let mut files = DayFiles::new(SystemDisk, &path, KEY);
+        let saved = files.read(now - 26 * HOUR_MS, now - 1_000, &mut Vec::new());
+        let values = saved.samples["cpu"].iter().map(|(_, value)| value);
+        let values: Vec<f64> = values.filter(|value| !value.is_nan()).collect();
+        assert_eq!(values, [1.0, 2.0, 3.0]);
     }
 
     #[test]
@@ -453,6 +512,5 @@ mod tests {
             logger.moved().is_some(),
             "The logger must report the file that it moved."
         );
-        assert_eq!(logger.restored(), 0);
     }
 }

@@ -639,6 +639,13 @@ longer run with other inputs. Run it after a change to a part that
 such a file tests. ADR 0230 and ADR 0239 in `docs/contributor/adr` record the
 decisions.
 
+The state model of the store file also takes a fixed seed. It is the test
+`no_sequence_of_actions_loses_a_saved_sample` in `keeper/tests/model.rs` of the
+crate `thunderbox-source-sysinfo`. `docs/contributor/guide.md` gives the command
+for its long run. Run it after a change to `day_files.rs`, `days.rs`,
+`unsaved.rs`, `history.rs`, or `keeper.rs` of that crate. ADR 0232 in
+`docs/contributor/adr` records the decision.
+
 ### 4.3 The check that a test really holds a rule
 
 A test that passes states nothing by itself. A test that fails when the rule

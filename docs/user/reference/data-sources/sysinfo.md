@@ -856,16 +856,16 @@ program deletes a lock file. You can delete each one while no program runs.
 
 A logger is the program `floc` or `thunderbox` with the option `--log`.
 It keeps the store file while no dashboard runs, so a dashboard that starts
-later shows the samples of that time. It holds the store and the collector of
-this data source. It holds no dashboard, no query, and no list of the
-processes. Nothing starts a logger until a person runs that option, or the
+later shows the samples of that time. It holds no dashboard, no query, and no
+list of the processes. Nothing starts a logger until a person runs that option, or the
 option `--install-logger`. The guide
 [Log this machine while no dashboard runs](../../how-to/log-this-machine-while-no-dashboard-runs.md)
 gives the steps, and [The command line](../command-line.md#logger) lists
 each line and each error of the logger.
 
 - **What it keeps.** The logger takes one sample each second, and it keeps
-  24 hours in its memory and 8 days on the disk. Those are the values of the built-in dashboard of floc. It keeps
+  8 days on the disk. Its memory holds only the samples that it did not write
+  yet. When a write returns an error, they wait for one hour at most. The logger keeps
   each signal of the store, with the temperature of each core and the two
   rates of each network interface. A dashboard keeps the last two sets only
   after a query asked for them.
@@ -882,9 +882,9 @@ each line and each error of the logger.
   The dashboard program then reads the file, and it writes the file as it
   does with no logger.
 - **The logger takes the file again.** While a dashboard program holds the
-  store file, the logger holds no store and takes no sample. It tries the
+  store file, the logger takes no sample. It tries the
   lock four times each second. After the dashboard program stops, the
-  logger reads the file, and it logs again.
+  logger reads the file of the present day, and it logs again.
 - **How long a dashboard waits.** The start of a dashboard waits up to 0.25
   seconds, and then for one write of the file. A dashboard program that gets
   no file within 5 seconds runs with no store file, and its status row reads
@@ -896,8 +896,8 @@ each line and each error of the logger.
   changes.
 - **Two dashboard programs.** A second dashboard program does not wait. It
   runs with no store file at once, as it does with no logger.
-- **Two loggers.** A second logger of one store file waits, and it holds
-  no store. It logs after the first one stops.
+- **Two loggers.** A second logger of one store file waits, and it takes
+  no sample. It logs after the first one stops.
 - **An older release.** A release of floc from before the logger does not
   ask for the file. While a logger runs, it shows the sentence above, and
   it saves no samples. It damages nothing. Stop the logger, or install the
@@ -913,16 +913,18 @@ each line and each error of the logger.
 - **Sleep.** The logger takes no sample while the machine sleeps. The store
   holds no hole for that time, as for a dashboard that runs across a sleep.
 
-The project measured the memory on a Mac with 10 cores, with a full day of 59
-series. It measured the writes with made-up values:
+The project measured both costs with made-up values of 59 series, on a Mac with 10
+cores:
 
 | cost | value |
 |---|---|
-| memory | 206 MiB to 238 MiB after the read of a full day. A logger with a store of 11 minutes took 11 MiB. |
+| memory | 9 MiB after a full day, without the thread that takes the samples. A whole logger took 3.4 MiB after two minutes. |
 | writes to the disk | 1,440 writes each day, which are about 27 MiB. |
 
 [ADR 0219](../../../contributor/adr/0219-a-logger-keeps-the-store-file-of-sysinfo-while-no-dashboard-runs.md)
-records each rule of the logger.
+records each rule of the logger, and
+[ADR 0234](../../../contributor/adr/0234-a-logger-holds-only-the-samples-that-no-write-saved.md)
+records what it holds in its memory.
 
 ### Faults of the store file
 
@@ -940,7 +942,7 @@ status row draws a short form of the sentence when the sentence does not fit.
 | The system returns an error for the read of the file, for example because the account has no right to read it. | `The program cannot read the store file, so it saves no samples.` The file stays in its place, because it can be a good store file. | `No samples saved: read error.` |
 | The file of an older release holds a newer version, the key of another machine, a wrong field, or a cut stream. | `The program cannot read the old store file, so some samples are missing.` The program renames the file to the first free `.bad` name. It still shows the samples of the day files. | `Old store file not read.` |
 | The store file holds a fault of the row above, and the program cannot rename it. Each of the five `.bad` names holds a file, or the system refuses the rename. | `The program cannot move the old store file, so it saves no samples.` The file stays in its place. Delete the `.bad` files that you do not need. | `No samples saved: old file.` |
-| A part of a day file is damaged. | `A part of a day file is damaged, so some samples are missing.` The program copies the damaged file to the first free `.bad` name. It then keeps each sample that it can read in the day file. | `Part of a day file not read.` |
+| A part of a day file is damaged. The start or a write finds the damage. | `A part of a day file is damaged, so some samples are missing.` The program copies the damaged file to the first free `.bad` name. It then keeps each sample that it can read in the day file. | `Part of a day file not read.` |
 | The program cannot copy the samples of an older release into a day file. | `The program cannot copy the old store file into the day files.` The old file stays, and a chart still shows its samples. The next start tries again. | `Old store file not copied.` |
 | A write returned an error, for example because the disk is full. A day file that a later release or another program wrote also takes no samples. | `The last write of the store file returned an error.` The program tries again at the next write, and the sentence leaves after a write that succeeds. The samples wait for one hour at most. | `Store file write error.` |
 

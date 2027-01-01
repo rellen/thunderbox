@@ -23,6 +23,7 @@ use crate::days::{DAY_MS, day_of, day_of_name};
 use crate::disk::DiskFile;
 use crate::file::Limits;
 use crate::history::{MAX_HISTORY_MS, Samples};
+use crate::logger::HISTORY_MS;
 use crate::test_disk::{Kind, Machine, MemoryDisk, Plan};
 
 /// Noon of 2026-12-31 in UTC.
@@ -339,7 +340,38 @@ impl World {
         let Some(files) = &mut run.files else {
             return self.write_old(stop);
         };
+        let has_damage = |day: i64| {
+            let bytes = self.machine.get(&days::file_of(&self.path, day))?;
+            let moments = day * DAY_MS..(day + 1) * DAY_MS;
+            Some(days::scan(&bytes, KEY, &moments, 0, Limits::default()).is_damaged)
+        };
+        let before = self.damaged.iter().copied();
+        let before: Vec<i64> = before
+            .filter(|day| has_damage(*day) == Some(true))
+            .collect();
         let result = save(&run.shared, files, now);
+        let mut repaired = BTreeSet::new();
+        let mut found = BTreeSet::new();
+        for fault in files.take_faults() {
+            let DayFault::Damaged { file, copy } = &fault else {
+                return Err(TestCaseError::fail("A write copies no store file."));
+            };
+            let day = day_of_name(&self.path, file.file_name().unwrap()).unwrap();
+            prop_assert!(self.damaged.contains(&day), "Nobody made {:?}.", fault);
+            found.insert(day);
+            if copy.is_some() {
+                repaired.insert(day);
+            }
+        }
+        if !run.disk.is_dead() {
+            for day in before {
+                prop_assert!(
+                    has_damage(day) != Some(false) || found.contains(&day),
+                    "The write hid the damage of the day {}.",
+                    day
+                );
+            }
+        }
         let met = run.disk.met_the_plan();
         let is_dead = run.disk.is_dead();
         let blocked = |day: i64| self.foreign.contains_key(&day) || self.damaged.contains(&day);
@@ -367,6 +399,7 @@ impl World {
                 }
             }
         }
+        self.damaged.retain(|day| !repaired.contains(day));
         // After an error of the disk, the model does not know which days the program
         // saved. The next write without an error saves each part that waits.
         run.pending = rest;
@@ -447,7 +480,12 @@ impl World {
             self.asks = None;
         }
         let disk = self.machine.program();
-        let history = History::with_duration(MAX_HISTORY_MS);
+        let keep_ms = if is_logger && !is_old {
+            HISTORY_MS
+        } else {
+            MAX_HISTORY_MS
+        };
+        let history = History::with_duration(keep_ms);
         let shared = Arc::new(Shared::new(history));
         let mut run = Run {
             disk: disk.clone(),
@@ -533,7 +571,7 @@ impl World {
             return Ok(());
         }
         let store = shared.store.lock().unwrap();
-        let recent = self.now - MAX_HISTORY_MS..=self.now;
+        let recent = self.now - keep_ms..=self.now;
         for (key, value) in self.required() {
             if recent.contains(&key.1) {
                 let found = store.history.range(SERIES[key.0], key.1, key.1, u32::MAX);
@@ -618,7 +656,9 @@ impl World {
         for (day, bytes) in &files {
             let moments = day * DAY_MS..(day + 1) * DAY_MS;
             let scan = days::scan(bytes, KEY, &moments, moments.start, Limits::default());
-            for (key, value) in values_of(scan.samples.into_iter().collect()) {
+            let series = scan.samples.into_iter();
+            let series = series.map(|(name, own)| (name, own.iter().collect()));
+            for (key, value) in values_of(series.collect()) {
                 held.entry(key).or_default().push(value);
             }
         }

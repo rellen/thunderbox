@@ -114,12 +114,6 @@ find = "        shared.interfaces.store(true, Ordering::Relaxed);"
 replace = "        shared.interfaces.store(false, Ordering::Relaxed);"
 
 [[mutant]]
-rule = "the logger keeps 24 hours"
-file = "crates/thunderbox-source-sysinfo/src/logger.rs"
-find = "History::with_duration(MAX_HISTORY_MS)"
-replace = "History::new()"
-
-[[mutant]]
 rule = "the first sample waits for the time that the share of the processor needs"
 file = "crates/thunderbox-source-sysinfo/src/logger.rs"
 find = "            now_ms() + WARM_MS,"
@@ -148,8 +142,8 @@ replace = "            .newest(\"cpu.none\")"
 [[mutant]]
 rule = "the logger gives the store file to a dashboard program that asks"
 file = "crates/thunderbox/src/logger.rs"
-find = "            State::Logs(logger) if logger.asked() => {"
-replace = "            State::Logs(logger) if logger.asked() && false => {"
+find = "            State::Logs(mut logger) if logger.asked() => {"
+replace = "            State::Logs(mut logger) if logger.asked() && false => {"
 
 [[mutant]]
 rule = "a fault of the first start is an error"
@@ -184,8 +178,8 @@ replace = "pub const STALL_TICKS: u32 = 2400;"
 [[mutant]]
 rule = "a last write that returns an error is the error of the logger"
 file = "crates/thunderbox/src/logger.rs"
-find = "                State::Logs(logger) => logger.stop(),\n                State::Waits => None,"
-replace = "                State::Logs(_) | State::Waits => None::<String>,"
+find = "                    log_damage(&logger, path, &mut damage, log);\n                    fault\n"
+replace = "                    log_damage(&logger, path, &mut damage, log);\n                    fault.filter(|_| false)\n"
 
 [[mutant]]
 rule = "a write fault that stays gives one line"

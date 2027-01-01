@@ -95,6 +95,13 @@ impl Unsaved {
     pub fn take(&mut self) -> Vec<Part> {
         std::mem::take(&mut self.parts)
     }
+
+    /// Returns the count of the samples of one series that wait for a write.
+    #[cfg(test)]
+    pub fn count(&self, name: &str) -> usize {
+        let series = self.parts.iter().filter_map(|part| part.series.get(name));
+        series.map(Samples::len).sum()
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,120 @@
+# The mutants of ADR 0234 in docs/contributor/adr. Each mutant takes one rule of
+# the small logger, of the reader by chunks, or of the damage that a write finds
+# out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0234-small-logger.toml
+command = "cargo nextest run -p thunderbox-source-sysinfo -p thunderbox"
+
+[[mutant]]
+rule = "a logger holds the newest sample of each series alone"
+file = "crates/thunderbox-source-sysinfo/src/logger.rs"
+find = "pub(crate) const HISTORY_MS: i64 = 0;"
+replace = "pub(crate) const HISTORY_MS: i64 = crate::history::MAX_HISTORY_MS;"
+
+[[mutant]]
+rule = "a write takes the samples out of the queue"
+file = "crates/thunderbox-source-sysinfo/src/unsaved.rs"
+find = "        std::mem::take(&mut self.parts)\n"
+replace = "        self.parts.clone()\n"
+
+[[mutant]]
+rule = "a write without an error drops its samples"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "                Ok(()) => self.waiting.retain(|(part, _)| part.day != day),"
+replace = "                Ok(()) => {}"
+
+[[mutant]]
+rule = "the samples of a write with an error wait for a limited count of writes"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "                    self.waiting.retain(|(_, tries)| *tries < MAX_TRIES);\n"
+replace = ""
+
+[[mutant]]
+rule = "a write reports the damage that it finds"
+file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
+find = "                self.faults.extend(found.fault);\n"
+replace = ""
+
+[[mutant]]
+rule = "the thread of the writes gives the damage to its owner"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "                            report.days.push(fault);"
+replace = "                            drop(fault);"
+
+[[mutant]]
+rule = "damage that the open reported gives no second report"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "!known.contains(&fault) && "
+replace = ""
+
+[[mutant]]
+rule = "damage that stays in the file gives one report"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = " && !report.days.contains(&fault)"
+replace = ""
+
+[[mutant]]
+rule = "the status row shows the damage that a write found"
+file = "crates/thunderbox/src/store_file.rs"
+find = "        self.note.or_else(of_writes)"
+replace = "        self.note.or_else(|| of_writes().filter(|_| false))"
+
+[[mutant]]
+rule = "the sentence of the open stays when a write finds damage"
+file = "crates/thunderbox/src/store_file.rs"
+find = "        self.note.or_else(of_writes)"
+replace = "        of_writes().or(self.note)"
+
+[[mutant]]
+rule = "the exit names the damage that a write found"
+file = "crates/thunderbox/src/store_file.rs"
+find = "            lines.extend(days.iter().map(|fault| day_line(fault, &self.path)));\n"
+replace = "            drop(days);\n"
+
+[[mutant]]
+rule = "the log of the logger names the damage that a write found one time"
+file = "crates/thunderbox/src/logger.rs"
+find = "    *logged = faults.len();"
+replace = "    *logged = 0;"
+
+[[mutant]]
+rule = "the logger logs the damage while it runs"
+file = "crates/thunderbox/src/logger.rs"
+find = "                log_damage(&logger, path, &mut damage, log);\n                let fault = logger.write_fault();"
+replace = "                let fault = logger.write_fault();"
+
+[[mutant]]
+rule = "the stop of the logger logs the damage of its last write"
+file = "crates/thunderbox/src/logger.rs"
+find = "                    log_damage(&logger, path, &mut damage, log);\n                    fault\n"
+replace = "                    fault\n"
+
+[[mutant]]
+rule = "the log of the logger names the damage that the write for a dashboard found"
+file = "crates/thunderbox/src/logger.rs"
+find = "                log_damage(&logger, path, &mut damage, log);\n                log(match fault {"
+replace = "                log(match fault {"
+
+[[mutant]]
+rule = "a chunk keeps the older samples after its last sample"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "            held.push(last);\n"
+replace = ""
+
+[[mutant]]
+rule = "a file holds the samples only when no sample of the file is another one"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "own.next().is_some_and(|own| is_equal(own, sample))"
+replace = "own.next().is_some()"
+
+[[mutant]]
+rule = "a file holds the samples only when it holds each of them"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "    is_same && rest.into_values().all(|mut own| own.next().is_none())"
+replace = "    is_same"
+
+[[mutant]]
+rule = "a series that moves gives no sample that it dropped"
+file = "crates/thunderbox-source-sysinfo/src/history.rs"
+find = ".skip(self.skip))"
+replace = ")"

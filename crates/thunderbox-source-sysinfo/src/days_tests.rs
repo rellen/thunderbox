@@ -54,8 +54,10 @@ fn cpu(bytes: &[u8]) -> OneSeries {
 }
 
 fn cpu_within(bytes: &[u8], limits: Limits) -> OneSeries {
-    let mut scan = scan(bytes, KEY, &TODAY, Timestamp::MIN, limits);
-    scan.samples.remove("cpu").unwrap_or_default()
+    let scan = scan(bytes, KEY, &TODAY, Timestamp::MIN, limits);
+    scan.samples
+        .get("cpu")
+        .map_or(Vec::new(), |own| own.iter().collect())
 }
 
 /// Scans the chunks with the usual limits.
@@ -327,7 +329,7 @@ fn a_scan_gives_the_newest_sample_of_each_series_up_to_its_end() {
     let hole = [(START + 20_000, f64::NAN)];
     let newest = |bytes: &[u8], moments: &Range<Timestamp>| {
         let scan = scan(bytes, KEY, moments, Timestamp::MAX, Limits::default());
-        assert!(scan.samples.values().all(Vec::is_empty));
+        assert!(scan.samples.values().all(Samples::is_empty));
         scan.newest.get("cpu").copied()
     };
     let bytes = [chunk(KEY, &run(5, 10)), chunk(KEY, &run(0, 3))].concat();
@@ -347,8 +349,8 @@ fn the_chunks_of_a_rewrite_hold_one_hour_each_and_each_sample() {
     samples.push(samples[19]);
     samples.extend(run(4 * 3_600, 2));
     let joined = Joined::from([
-        ("cpu".to_string(), samples.clone()),
-        ("memory".to_string(), run(0, 2)),
+        ("cpu".to_string(), samples.iter().copied().collect()),
+        ("memory".to_string(), run(0, 2).into_iter().collect()),
     ]);
     let bytes = chunks_of(KEY, &joined).unwrap();
     let scan = scan_all(&bytes);
@@ -359,7 +361,7 @@ fn the_chunks_of_a_rewrite_hold_one_hour_each_and_each_sample() {
 #[test]
 fn two_sets_of_samples_are_the_same_only_with_the_same_names_moments_and_bits() {
     let of = |name: &str, samples: &[(Timestamp, f64)]| {
-        Joined::from([(name.to_string(), samples.to_vec())])
+        Joined::from([(name.to_string(), samples.iter().copied().collect())])
     };
     let one = of("cpu", &[(1, f64::NAN), (2, 0.0)]);
     assert!(are_same(&one, &one.clone()));
@@ -376,19 +378,23 @@ fn two_sets_of_samples_are_the_same_only_with_the_same_names_moments_and_bits() 
 
 #[test]
 fn a_join_with_no_day_file_changes_no_sample() {
-    let store = Joined::from([("cpu".to_string(), run(0, 10))]);
-    assert_eq!(join(&store, &Joined::new()), store);
+    let store = Joined::from([("cpu".to_string(), run(0, 10).into_iter().collect())]);
+    assert!(are_same(&join(&store, &Joined::new()), &store));
 }
 
 /// Joins one series of the store file with one series of the day files.
 fn join_cpu(store: &[(Timestamp, f64)], day: &[(Timestamp, f64)]) -> OneSeries {
-    let of = |samples: &[(Timestamp, f64)]| Joined::from([("cpu".to_string(), samples.to_vec())]);
-    join(&of(store), &of(day)).remove("cpu").unwrap()
+    let of = |samples: &[(Timestamp, f64)]| {
+        Joined::from([("cpu".to_string(), samples.iter().copied().collect())])
+    };
+    join(&of(store), &of(day))["cpu"].iter().collect()
 }
 
 #[test]
 fn a_join_keeps_each_series_of_both_files() {
-    let of = |names: [&str; 2]| Joined::from(names.map(|name| (name.to_string(), run(0, 2))));
+    let of = |names: [&str; 2]| {
+        Joined::from(names.map(|name| (name.to_string(), run(0, 2).into_iter().collect())))
+    };
     let names: Vec<String> = join(&of(["a", "b"]), &of(["b", "c"])).into_keys().collect();
     assert_eq!(names, ["a", "b", "c"]);
 }
@@ -534,4 +540,35 @@ proptest! {
         prop_assert!(joined.is_sorted_by(|a, b| a.0 < b.0));
         prop_assert!(joined.iter().filter(|(_, v)| v.is_nan()).count() <= 1);
     }
+}
+
+#[test]
+fn a_file_holds_a_set_of_samples_only_with_the_same_moments_and_bits() {
+    let of = |samples: &[(Timestamp, f64)]| {
+        let samples: Samples = samples.iter().copied().collect();
+        Joined::from([
+            ("cpu".to_string(), samples.clone()),
+            ("memory".to_string(), samples),
+        ])
+    };
+    let samples = [(START, f64::NAN), (START + 1, 0.0), (START + 2, 2.0)];
+    let bytes = [chunk(KEY, &samples[..2]), chunk(KEY, &samples[2..])].concat();
+    assert!(holds(&bytes, KEY, &of(&samples)));
+    for other in [
+        &samples[..2],
+        &samples[1..],
+        &[samples[0], (START + 1, -0.0), samples[2]],
+        &[samples[0], (START + 9, 0.0), samples[2]],
+        &[samples[0], samples[1], samples[2], (START + 3, 1.0)],
+    ] {
+        assert!(!holds(&bytes, KEY, &of(other)), "{other:?}");
+    }
+    let mut more = of(&samples);
+    more.insert("other".to_string(), Samples::default());
+    assert!(
+        holds(&bytes, KEY, &more),
+        "An empty series holds no sample."
+    );
+    more.remove("memory");
+    assert!(!holds(&bytes, KEY, &more));
 }

@@ -291,9 +291,9 @@ state. Each line starts with the date and the time of UTC, in the form
 
 | the line after the time | condition |
 |---|---|
-| `The logger keeps the samples of this machine in the files of FILE. It read N samples from them.` | The logger took the store file. It writes this line at its start, and each time after a dashboard program let the file go. |
+| `The logger keeps the samples of this machine in the files of FILE.` | The logger took the store file. It writes this line at its start, and each time after a dashboard program let the file go. |
 | `The logger cannot read the old store file: FAULT It moved that file to FILE.bad.` | The store file holds a fault. The section [Faults of the store file](data-sources/sysinfo.md#faults-of-the-store-file) lists the faults. |
-| `The program found damage in the day file FILE, and it kept each sample that it could read.` | A part of a day file is damaged. The line also names the copy of the damaged file. |
+| `The program found damage in the day file FILE, and it kept each sample that it could read.` | A part of a day file is damaged. The start of the logger or a write finds the damage. The line also names the copy of the damaged file. |
 | `The program could not copy the samples of the store file FILE into the day files, so that file stays.` | A day file cannot take the samples of an older release. The line also names the cause. The next start tries again. |
 | `Another program writes the store file. The logger waits.` | A dashboard program or a second logger holds the store file. The logger takes the file after that program stops. |
 | `A dashboard program asked for the store file. The logger wrote the file, and it waits.` | A dashboard program started. The logger takes the file again after that program stops. |

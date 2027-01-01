@@ -3107,7 +3107,7 @@ fn a_dashboard_takes_the_store_file_from_the_logger_and_the_logger_takes_it_agai
     let taken_early = logging.lines_with(LOGGER_KEEPS).len();
     screen.stop();
     logging.wait_for(LOGGER_KEEPS, 2);
-    let again = logging.lines_with(LOGGER_KEEPS)[1].clone();
+    let saved = day_files_in(&folder);
     let status = logging.end();
     let _ = std::fs::remove_dir_all(&folder);
 
@@ -3119,15 +3119,9 @@ fn a_dashboard_takes_the_store_file_from_the_logger_and_the_logger_takes_it_agai
         taken_early, 1,
         "The logger must not take the store file while the dashboard runs."
     );
-    let read: usize = again
-        .split("It read ")
-        .nth(1)
-        .and_then(|rest| rest.split(' ').next())
-        .and_then(|count| count.parse().ok())
-        .unwrap_or_else(|| panic!("The line must hold the count of the samples. {again}"));
     assert!(
-        read > 0,
-        "The logger must read the samples that the dashboard saved. {again}"
+        !saved.is_empty(),
+        "A day file must hold the samples from before the second start of the logger."
     );
     assert_eq!(status.code(), Some(0));
 }

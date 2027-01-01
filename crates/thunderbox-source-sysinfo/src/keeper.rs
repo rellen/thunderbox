@@ -13,7 +13,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -419,10 +419,10 @@ pub fn open_for_logger(
     path: &Path,
     key: &str,
     interval: Duration,
-    fault: WriteFault,
+    report: SharedReport,
     locks: LoggerLocks,
 ) -> (StoreFileState, Option<Keeper>) {
-    open_with(shared, path, key, interval, fault, |_| Ok(Some(locks.0)))
+    open_with(shared, path, key, interval, report, |_| Ok(Some(locks.0)))
 }
 
 /// Writes the new samples of the store of `shared` into the day files.
@@ -469,9 +469,25 @@ impl Drop for Keeper {
     }
 }
 
-/// The text of the last fault of a write, or `None` after a write that
-/// worked.
-pub type WriteFault = Arc<Mutex<Option<String>>>;
+/// What the writes of a keeper reported.
+#[derive(Debug, Default)]
+pub struct Report {
+    /// The text of the fault of the last write, or `None` after a write that
+    /// worked.
+    pub fault: Option<String>,
+    /// The damage of the day files that the writes found. It holds no damage that
+    /// the open reported.
+    pub days: Vec<DayFault>,
+}
+
+/// The report of the writes, which the thread of the keeper changes and its owner
+/// reads.
+pub type SharedReport = Arc<Mutex<Report>>;
+
+/// Locks a report. A thread that panicked leaves the report as it was.
+pub fn lock_report(report: &Mutex<Report>) -> MutexGuard<'_, Report> {
+    report.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Opens the store file at `path` for the store of `shared`.
 ///
@@ -495,10 +511,10 @@ pub fn open(
     path: &Path,
     key: &str,
     interval: Duration,
-    fault: WriteFault,
+    report: SharedReport,
 ) -> (StoreFileState, Option<Keeper>) {
     let locks = |path: &Path| take_for_dashboard(path, HANDOFF_LIMIT);
-    open_with(shared, path, key, interval, fault, locks)
+    open_with(shared, path, key, interval, report, locks)
 }
 
 /// Opens the store file as [`open`] does, with the locks that `locks`
@@ -508,7 +524,7 @@ fn open_with(
     path: &Path,
     key: &str,
     interval: Duration,
-    fault: WriteFault,
+    report: SharedReport,
     locks: impl FnOnce(&Path) -> io::Result<Option<Held>>,
 ) -> (StoreFileState, Option<Keeper>) {
     let lock = match locks(path) {
@@ -522,6 +538,10 @@ fn open_with(
         Err(state) => return (state, None),
     };
     let (stop, wait) = mpsc::channel();
+    let known = match &kept {
+        StoreFileState::Kept { days, .. } => days.clone(),
+        _ => Vec::new(),
+    };
     let thread = {
         let shared = Arc::clone(shared);
         std::thread::Builder::new()
@@ -529,12 +549,19 @@ fn open_with(
             .spawn(move || {
                 // The thread holds the lock until its last write.
                 let _lock = lock;
-                run(
-                    || save(&shared, &mut files, now_ms()),
-                    &wait,
-                    interval,
-                    &fault,
-                );
+                let write = || {
+                    let result = save(&shared, &mut files, now_ms());
+                    let mut report = lock_report(&report);
+                    for fault in files.take_faults() {
+                        // Damage that the program could not copy stays in the file,
+                        // so a later write can find it again.
+                        if !known.contains(&fault) && !report.days.contains(&fault) {
+                            report.days.push(fault);
+                        }
+                    }
+                    result
+                };
+                run(write, &wait, interval, &report);
                 // No thread empties the queue from now on.
                 forget_unsaved(&shared);
             })
@@ -589,7 +616,7 @@ pub(crate) fn prepare<D: Disk>(
     key: &str,
     now: Timestamp,
 ) -> Result<(StoreFileState, DayFiles<D>), StoreFileState> {
-    let (mut old, moved) = match read(&disk, path, key) {
+    let (old, moved) = match read(&disk, path, key) {
         Ok(Found::Samples(saved)) => (saved, None),
         Ok(Found::Damaged(fault)) => match move_aside(&disk, path) {
             Ok(bad) => (None, Some((fault, bad))),
@@ -603,13 +630,19 @@ pub(crate) fn prepare<D: Disk>(
     };
     let mut files = DayFiles::new(disk, path, key);
     let mut faults = Vec::new();
-    old = old.filter(|saved| !files.import(saved, &mut faults));
+    // The conversion frees each vector as soon as it took its samples.
+    let old = old.map(|saved| {
+        let series = saved.into_iter();
+        series
+            .map(|(name, samples)| (name, samples.into_iter().collect()))
+            .collect::<Joined>()
+    });
+    let old = old.filter(|saved| !files.import(saved, &mut faults));
     let lock = || shared.store.lock().unwrap_or_else(PoisonError::into_inner);
     let keep_ms = lock().history.keep_ms();
     let mut saved = files.read(now.saturating_sub(keep_ms), now, &mut faults);
     if let Some(old) = old {
         // The history alone counts here, so `restore` drops each other sample.
-        let old: Joined = old.into_iter().collect();
         saved.samples = days::join(&old, &saved.samples);
     }
     let mut unsaved = Unsaved::new(files.has_older(day_of(now)));
@@ -630,9 +663,7 @@ pub(crate) fn prepare<D: Disk>(
             unsaved.add(name, at, value);
         }
     }
-    let restored = store
-        .history
-        .restore(saved.samples.into_iter().collect(), now);
+    let restored = store.history.restore(saved.samples, now);
     store.unsaved = Some(unsaved);
     drop(store);
     files.delete_old(now);
@@ -749,7 +780,7 @@ fn run(
     mut save: impl FnMut() -> io::Result<()>,
     stop: &Receiver<()>,
     interval: Duration,
-    fault: &WriteFault,
+    report: &SharedReport,
 ) {
     loop {
         let last = !matches!(stop.recv_timeout(interval), Err(RecvTimeoutError::Timeout));
@@ -757,8 +788,7 @@ fn run(
         // again.
         let result = catch_unwind(AssertUnwindSafe(&mut save))
             .unwrap_or_else(|_| Err(io::Error::other("The write of the file panicked.")));
-        *fault.lock().unwrap_or_else(PoisonError::into_inner) =
-            result.err().map(|error| error.to_string());
+        lock_report(report).fault = result.err().map(|error| error.to_string());
         if last {
             return;
         }
@@ -833,7 +863,7 @@ mod tests {
         path: &Path,
         interval: Duration,
     ) -> (StoreFileState, Option<Keeper>) {
-        open(shared, path, KEY, interval, WriteFault::default())
+        open(shared, path, KEY, interval, SharedReport::default())
     }
 
     const HOUR: Duration = Duration::from_secs(3600);
@@ -1145,8 +1175,8 @@ mod tests {
         let bytes = machine.get(&path).unwrap_or_default();
         let moments = day * days::DAY_MS..(day + 1) * days::DAY_MS;
         let scan = days::scan(&bytes, KEY, &moments, 0, file::Limits::default());
-        let samples = scan.samples.get("cpu").into_iter().flatten();
-        let sign = |(at, value): &(i64, f64)| if value.is_nan() { -at } else { *at };
+        let samples = scan.samples.get("cpu").into_iter().flat_map(Samples::iter);
+        let sign = |(at, value): (i64, f64)| if value.is_nan() { -at } else { at };
         samples.map(sign).collect()
     }
 
@@ -1436,6 +1466,53 @@ mod tests {
         );
     }
 
+    /// The names for a copy are not free, so the damage stays in the file, and each
+    /// read of the file finds it again.
+    #[test]
+    fn damage_that_stays_in_a_day_file_gives_one_report() {
+        for is_known in [true, false] {
+            let scratch = Scratch::new(if is_known { "known" } else { "new" });
+            let path = scratch.file();
+            let now = now_ms();
+            let (file, whole) = write_days(&path, &[now]).remove(0);
+            for suffix in [".bad", ".bad.2", ".bad.3", ".bad.4", ".bad.5"] {
+                fs::write(beside(&path, suffix), suffix).unwrap();
+            }
+            if is_known {
+                fs::write(&file, [&b"damage"[..], &whole].concat()).unwrap();
+            }
+            let fault = DayFault::Damaged {
+                file: file.clone(),
+                copy: None,
+            };
+            let shared = shared_with(&[]);
+            let report = SharedReport::default();
+            let interval = Duration::from_millis(20);
+            let (opened, keeper) = open(&shared, &path, KEY, interval, Arc::clone(&report));
+            let StoreFileState::Kept { days, .. } = opened else {
+                panic!("The open must keep the file. {opened:?}");
+            };
+            assert_eq!(days.contains(&fault), is_known);
+            for step in 1..=2 {
+                // Another length makes the next write read the file again.
+                let mut bytes = fs::read(&file).unwrap();
+                bytes.extend(b"damage");
+                fs::write(&file, &bytes).unwrap();
+                let mut store = shared.store.lock().unwrap();
+                store.unsaved.as_mut().unwrap().add("cpu", now + step, 1.0);
+                drop(store);
+                let start = Instant::now();
+                while fs::metadata(&file).unwrap().len() == bytes.len() as u64 {
+                    assert!(start.elapsed() < Duration::from_secs(10), "No write came.");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            drop(keeper);
+            let expected = if is_known { vec![] } else { vec![fault] };
+            assert_eq!(lock_report(&report).days, expected);
+        }
+    }
+
     #[test]
     fn a_damaged_store_file_stays_when_each_name_for_it_holds_a_file() {
         let scratch = Scratch::new("full");
@@ -1546,19 +1623,19 @@ mod tests {
     fn a_write_that_fails_reports_its_fault() {
         let scratch = Scratch::new("fault");
         let shared = shared_with(&[now_ms()]);
-        let fault = WriteFault::default();
-        let (_, keeper) = open(&shared, &scratch.file(), KEY, HOUR, Arc::clone(&fault));
+        let report = SharedReport::default();
+        let (_, keeper) = open(&shared, &scratch.file(), KEY, HOUR, Arc::clone(&report));
         stop_the_writes(&scratch.file());
         drop(keeper);
         assert!(
-            fault.lock().unwrap().is_some(),
+            lock_report(&report).fault.is_some(),
             "A write that fails must leave the text of its fault."
         );
     }
 
     #[test]
     fn a_panic_of_a_write_is_a_fault_and_the_next_write_tries_again() {
-        let fault = WriteFault::default();
+        let report = SharedReport::default();
         let writes = std::cell::Cell::new(0);
         let (stop, wait) = mpsc::channel();
         let stop = std::cell::RefCell::new(Some(stop));
@@ -1567,7 +1644,7 @@ mod tests {
             match writes.get() {
                 1 => panic!("The first write of the test panics."),
                 2 => assert_eq!(
-                    fault.lock().unwrap().as_deref(),
+                    lock_report(&report).fault.as_deref(),
                     Some("The write of the file panicked."),
                     "The panic must leave its text."
                 ),
@@ -1579,10 +1656,10 @@ mod tests {
             }
             Ok(())
         };
-        run(save, &wait, Duration::from_millis(1), &fault);
+        run(save, &wait, Duration::from_millis(1), &report);
         assert_eq!(writes.get(), 3, "A panic must not end the writes.");
         assert_eq!(
-            *fault.lock().unwrap(),
+            lock_report(&report).fault,
             None,
             "A write that works must remove the fault."
         );

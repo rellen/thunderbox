@@ -90,7 +90,10 @@ pub fn day_of_name(path: &Path, name: &OsStr) -> Option<i64> {
 
 /// The samples of each series, by the name of the series. The moments of each
 /// series rise, and one moment can stand in it more than once.
-pub type Joined = BTreeMap<String, Vec<(Timestamp, f64)>>;
+///
+/// The blocks of [`Samples`] take no more room than the samples need. A vector
+/// that grows takes up to two times that room.
+pub type Joined = BTreeMap<String, Samples>;
 
 /// Adds the samples of one chunk to the samples of the chunks before it.
 ///
@@ -118,11 +121,14 @@ pub fn add_chunk(joined: &mut Joined, chunk: Vec<Series>, moments: &Range<Timest
         let Some(&(first, _)) = samples.first() else {
             continue;
         };
-        let held = joined.entry(name).or_default();
-        if held.last().is_none_or(|(last, _)| *last < first) {
-            held.append(&mut samples);
-            continue;
+        let series = joined.entry(name).or_default();
+        // Only the samples from the first moment of the chunk can change.
+        let mut held: Vec<(Timestamp, f64)> = Vec::new();
+        while let Some(last) = series.back().filter(|(last, _)| *last >= first) {
+            held.push(last);
+            series.pop_back();
         }
+        held.reverse();
         let holes = samples.iter().take_while(|(_, value)| value.is_nan());
         let values = samples.split_off(holes.count());
         samples.retain(|(at, _)| held.binary_search_by_key(at, |(own, _)| *own).is_err());
@@ -134,6 +140,9 @@ pub fn add_chunk(joined: &mut Joined, chunk: Vec<Series>, moments: &Range<Timest
         for (at, value) in samples {
             let place = held.partition_point(|(own, _)| *own < at);
             held.insert(place, (at, value));
+        }
+        for sample in held {
+            series.push_back(sample);
         }
     }
 }
@@ -160,14 +169,11 @@ pub struct Scan {
     pub stop: Option<Fault>,
 }
 
-/// Reads the chunks of one day file.
+/// Reads the chunks of one day file, and joins their samples.
 ///
 /// The function takes the samples inside `moments` that are not before `from`.
-/// It skips a damaged chunk and a chunk of another machine. It also skips a
-/// chunk that is not complete at the end of the file. After damage, it looks for
-/// the next place that starts as a chunk does. `limits` applies to the sum of
-/// all chunks. The function stops at the chunk that passes a limit, and it
-/// returns the samples before that chunk.
+/// [`scan_chunks`] states how it reads the chunks, and [`add_chunk`] states how it
+/// joins them.
 ///
 /// A file with a chunk of a higher version of the format gives no sample. A
 /// later release wrote that file, and only that release knows what the chunk
@@ -177,10 +183,62 @@ pub fn scan(
     key: &str,
     moments: &Range<Timestamp>,
     from: Timestamp,
+    limits: Limits,
+) -> Scan {
+    let wanted = moments.start.max(from)..moments.end;
+    let mut samples = Joined::new();
+    let mut scan = scan_chunks(bytes, key, moments, limits, |chunk| {
+        add_chunk(&mut samples, chunk, &wanted);
+    });
+    if !matches!(scan.stop, Some(Fault::Version(_))) {
+        scan.samples = samples;
+    }
+    scan
+}
+
+/// Returns `true` when a file holds the samples of `joined`, with the same bits
+/// and in the same order.
+///
+/// The function compares one chunk at a time, so it holds no second copy of the
+/// samples.
+pub fn holds(bytes: &[u8], key: &str, joined: &Joined) -> bool {
+    let rest = joined.iter().map(|(name, own)| (name.as_str(), own.iter()));
+    let mut rest: BTreeMap<&str, _> = rest.collect();
+    let mut is_same = true;
+    let all = Timestamp::MIN..Timestamp::MAX;
+    scan_chunks(bytes, key, &all, Limits::default(), |chunk| {
+        for (name, samples) in chunk {
+            is_same &= rest.get_mut(name.as_str()).is_some_and(|own| {
+                let mut samples = samples.into_iter();
+                samples.all(|sample| own.next().is_some_and(|own| is_equal(own, sample)))
+            });
+        }
+    });
+    is_same && rest.into_values().all(|mut own| own.next().is_none())
+}
+
+/// Returns `true` for two samples with the same moment and the same bits.
+fn is_equal(a: (Timestamp, f64), b: (Timestamp, f64)) -> bool {
+    a.0 == b.0 && a.1.to_bits() == b.1.to_bits()
+}
+
+/// Reads the chunks of one day file, and gives each one to `take`. It holds one
+/// chunk at a time.
+///
+/// The result holds no sample. Its newest samples are those inside `moments`.
+/// The function skips a damaged chunk and a chunk of another machine. It also skips a
+/// chunk that is not complete at the end of the file. After damage, it looks for
+/// the next place that starts as a chunk does. `limits` applies to the sum of
+/// all chunks. The function stops at the chunk that passes a limit, and at a
+/// chunk of a higher version of the format.
+fn scan_chunks(
+    bytes: &[u8],
+    key: &str,
+    moments: &Range<Timestamp>,
     mut limits: Limits,
+    mut take: impl FnMut(Vec<Series>),
 ) -> Scan {
     let mut scan = Scan::default();
-    let wanted = moments.start.max(from)..moments.end;
     let mut inner = Vec::new();
     // The end of the last whole chunk, and the place of the next search.
     let (mut end, mut at) = (0, 0);
@@ -227,7 +285,7 @@ pub fn scan(
                         scan.newest.insert(name.clone(), (at, value.is_nan()));
                     }
                 }
-                add_chunk(&mut scan.samples, chunk, &wanted);
+                take(chunk);
             }
             Err(Fault::Version(version)) if version > file::VERSION => {
                 return Scan {
@@ -263,23 +321,21 @@ const HOUR_MS: i64 = 3_600_000;
 /// This function returns an error when the encode returns one.
 pub fn chunks_of(key: &str, samples: &Joined) -> std::io::Result<Vec<u8>> {
     let hour = |at: Timestamp| at.div_euclid(HOUR_MS);
-    let mut rest: BTreeMap<&str, &[(Timestamp, f64)]> = samples
-        .iter()
-        .map(|(name, samples)| (name.as_str(), samples.as_slice()))
+    let rest = samples.iter();
+    let mut rest: BTreeMap<&str, _> = rest
+        .map(|(name, samples)| (name.as_str(), samples.iter().peekable()))
         .collect();
     let mut out = Vec::new();
     while let Some(next) = rest
-        .values()
-        .filter_map(|samples| samples.first())
+        .values_mut()
+        .filter_map(|samples| samples.peek())
         .map(|(at, _)| hour(*at))
         .min()
     {
         let mut chunk: Vec<(&str, Samples)> = Vec::new();
         for (name, samples) in &mut rest {
-            let count = samples.partition_point(|(at, _)| hour(*at) <= next);
-            let (taken, after) = samples.split_at(count);
-            *samples = after;
-            chunk.push((name, taken.iter().copied().collect()));
+            let of_hour = std::iter::from_fn(|| samples.next_if(|(at, _)| hour(*at) <= next));
+            chunk.push((name, of_hour.collect()));
         }
         let chunk: Vec<(&str, &Samples)> = chunk.iter().map(|(name, s)| (*name, s)).collect();
         file::write(key, &chunk, &mut out)?;
@@ -293,9 +349,7 @@ pub fn are_same(a: &Joined, b: &Joined) -> bool {
         && a.iter().zip(b).all(|((name, a), (other, b))| {
             name == other
                 && a.len() == b.len()
-                && a.iter()
-                    .zip(b)
-                    .all(|(a, b)| a.0 == b.0 && a.1.to_bits() == b.1.to_bits())
+                && a.iter().zip(b.iter()).all(|(a, b)| is_equal(a, b))
         })
 }
 
@@ -319,9 +373,16 @@ pub fn join(store: &Joined, days: &Joined) -> Joined {
     names
         .into_iter()
         .map(|name| {
-            let [of_store, of_days] =
-                [store, days].map(|file| file.get(name).map_or(&[][..], Vec::as_slice));
-            (name.clone(), join_series(of_store, of_days))
+            let joined = match (store.get(name), days.get(name)) {
+                (Some(of_store), Some(of_days)) => {
+                    let [of_store, of_days] =
+                        [of_store, of_days].map(|own| own.iter().collect::<Vec<_>>());
+                    join_series(&of_store, &of_days).into_iter().collect()
+                }
+                // A clone of a series copies no sample.
+                (own, other) => own.or(other).cloned().unwrap_or_default(),
+            };
+            (name.clone(), joined)
         })
         .collect()
 }
