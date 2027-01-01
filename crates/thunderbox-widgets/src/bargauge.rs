@@ -983,6 +983,15 @@ mod tests {
     }
 
     #[test]
+    fn a_name_of_japanese_text_stays_whole_when_the_row_has_room() {
+        let f = frames(&[("日本語", 20.0), ("cpu", 30.0)]);
+        let theme = Theme::default();
+        let p = BarGaugePanel::new("load", PanelData::Frames(&f), &theme);
+        let line = row(&render(&p, 40, 6), 1).replace(' ', "");
+        assert!(line.contains("日本語"), "{line}");
+    }
+
+    #[test]
     fn a_name_of_japanese_text_starts_every_bar_in_the_same_column() {
         let f = frames(&[("日本語ですね", 20.0), ("abcdef", 30.0)]);
         let theme = Theme::default();
