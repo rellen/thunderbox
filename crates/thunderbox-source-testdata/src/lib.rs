@@ -447,6 +447,12 @@ fn count(key: &str, value: &toml::Value) -> Result<i64> {
     })
 }
 
+/// The largest number of series of one answer.
+///
+/// Each series takes memory and time, so a limit keeps a dashboard file from
+/// the use of all the memory.
+const MAX_SERIES: usize = 1_000;
+
 /// A data source that makes test data.
 #[derive(Debug, Clone)]
 pub struct TestData {
@@ -484,9 +490,10 @@ impl TestData {
 
     /// Sets the number of series and returns the data source.
     ///
-    /// The method raises a value of 0 to 1.
+    /// The method raises a value of 0 to 1, and it lowers a value above 1,000 to
+    /// 1,000.
     pub fn with_series(mut self, series: usize) -> Self {
-        self.series = series.max(1);
+        self.series = series.clamp(1, MAX_SERIES);
         self
     }
 
@@ -525,13 +532,22 @@ impl TestData {
     /// This function returns an error in each of these conditions:
     ///
     /// - the declaration holds an option that is not in the list above;
-    /// - a value is not a whole number that is 0 or more.
+    /// - a value is not a whole number that is 0 or more;
+    /// - the value of `series` is more than 1,000.
     pub fn from_declaration(declaration: &SourceDecl) -> Result<Self> {
         let mut source = Self::new();
         for (key, value) in &declaration.options {
             match key.as_str() {
                 "seed" => source = source.with_seed(count(key, value)? as u64),
-                "series" => source = source.with_series(count(key, value)? as usize),
+                "series" => {
+                    let series = count(key, value)?;
+                    if series > MAX_SERIES as i64 {
+                        return Err(Error::Dashboard(format!(
+                            "the {key} of a testdata source must be {MAX_SERIES} or less"
+                        )));
+                    }
+                    source = source.with_series(series as usize);
+                }
                 "efficiency_cores" => {
                     source = source.with_efficiency_cores(count(key, value)? as usize);
                 }
@@ -2041,6 +2057,27 @@ mod tests {
     fn from_declaration_returns_an_error_for_a_value_that_is_not_a_number() {
         let declaration: SourceDecl = toml::from_str("kind = \"testdata\"\nseed = \"x\"").unwrap();
         assert!(TestData::from_declaration(&declaration).is_err());
+    }
+
+    #[test]
+    fn from_declaration_returns_an_error_for_a_count_of_series_above_the_limit() {
+        let read = |series: i64| {
+            let text = format!("kind = \"testdata\"\nseries = {series}");
+            TestData::from_declaration(&toml::from_str(&text).unwrap())
+        };
+        assert_eq!(read(1_000).unwrap().series, 1_000);
+        for series in [1_001, i64::MAX] {
+            let error = read(series).map(|source| source.series).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                "The dashboard is not correct. the series of a testdata source must be 1000 or less"
+            );
+        }
+    }
+
+    #[test]
+    fn with_series_lowers_a_count_above_the_limit() {
+        assert_eq!(TestData::new().with_series(usize::MAX).series, 1_000);
     }
 
     #[test]

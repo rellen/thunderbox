@@ -44,14 +44,20 @@ fn settings() -> ProptestConfig {
 }
 
 /// Returns the data sources of a dashboard. A source with an option that
-/// `testdata` does not know takes the default options.
+/// `testdata` does not accept takes the default options. A source gives at most
+/// 16 series, because each series of the limit of 1,000 takes time.
 fn sources(dashboard: &Dashboard) -> Registry {
     ["test", "other"]
         .into_iter()
         .fold(Registry::new(), |registry, name| {
             let declared = dashboard.sources.get(name);
             let source = declared.and_then(|source| TestData::from_declaration(source).ok());
-            registry.with(name, Arc::new(source.unwrap_or_default()))
+            let series = declared.and_then(|source| source.options.get("series")?.as_integer());
+            let mut source = source.unwrap_or_default();
+            if series.is_some_and(|series| series > 16) {
+                source = source.with_series(16);
+            }
+            registry.with(name, Arc::new(source))
         })
 }
 
@@ -89,8 +95,6 @@ fn draw(dashboard: Dashboard, size: Size) -> Arc<Snapshot> {
 ///   rows of dots, and the product is then not finite.
 /// - A width of a part near 65535 leaves no room for the frame of a cell. The
 ///   sum of the two does not fit in its type.
-/// - The option `series` of `testdata` has no largest value, so a large count
-///   uses all the memory.
 fn holds_a_huge_number(file: &toml::Table) -> bool {
     let mut file = file.clone();
     cases::paths(&file).iter().any(|path| {
@@ -99,7 +103,6 @@ fn holds_a_huge_number(file: &toml::Table) -> bool {
         let count = value.as_ref().and_then(|value| value.as_integer());
         match cases::key_of(path) {
             "width" | "min_width" => count.is_some_and(|count| count > 60_000),
-            "series" => count.is_some_and(|count| count > 16),
             _ => number.is_some_and(|number| number.is_finite() && number.abs() > 1.0e300),
         }
     })
