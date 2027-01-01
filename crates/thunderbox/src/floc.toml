@@ -238,9 +238,8 @@ unit = "percent"
 # number of at most three digits, as 9Ki/s, 920Ki/s, and 1Mi/s. The labels of
 # the axis keep their decimal places. The data source declares no largest
 # rate, so each value takes the 7 cells of 999Ki/s, the widest text of that
-# form. A terminal of 110 columns then shows ■▼ and ■▲ with the values, and
-# the key z shows the names with the values. ADR 0166 and ADR 0173 in
-# docs/contributor/adr record the rules.
+# form. A terminal of 80 columns then shows ■in and ■out with the values. ADR
+# 0166 and ADR 0173 in docs/contributor/adr record the rules.
 #
 # The panel states group_by = "interface", so it draws one group of series at
 # a time. The targets network.rx and network.tx give the sum of every

@@ -17,6 +17,16 @@ monitor of the system does.
 
 ## Run it
 
+Each `cargo` command of this section runs in a copy of this repository. Run these
+two commands to get a copy:
+
+```
+git clone https://github.com/rellen/thunderbox
+cd thunderbox
+```
+
+This command shows your machine:
+
 ```
 cargo run -p thunderbox --bin floc
 ```
@@ -71,11 +81,28 @@ nix run github:rellen/thunderbox
 nix run github:rellen/thunderbox#floc
 ```
 
+[Install thunderbox](docs/user/how-to/install-thunderbox.md) gives the steps to
+install both programs with Cargo or with Nix.
+
 Press `Tab` to select the next panel. Press `q` and then `y` to stop the
 program. The key `q` opens a dialog that asks you to confirm. Press `z` to show
 the selected panel on the whole screen, and press `Esc` to show every panel
 again.
 [The command line](docs/user/reference/command-line.md) lists every key.
+
+## Put thunderbox inside your program
+
+A program that draws on the terminal can hold a thunderbox panel or a whole
+dashboard.
+[Two ways into another program](docs/user/explanation/two-ways-into-another-program.md)
+helps you to choose. These pages show how to do it:
+
+- [Put a panel inside your program](docs/user/tutorials/put-a-panel-inside-your-program.md)
+  draws the data of your program in one panel.
+- [Put a dashboard inside your program](docs/user/tutorials/put-a-dashboard-inside-your-program.md)
+  runs a whole dashboard, which reads its data sources.
+- [Crates](docs/user/reference/crates.md) lists the types and the rules of each
+  way.
 
 ## The documentation
 

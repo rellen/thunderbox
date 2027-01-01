@@ -215,8 +215,10 @@ any unit.
 An identifier ignores all three fields, as it ignores the unit.
 
 A top panel applies the unit and the decimal places of the panel to the column
-that puts the rows in order. It applies `scale`, `short`, and `bits` to every
-column, because only a column of bytes reads them.
+that the field `sort` names. For a panel that states no `sort` field, that column
+is the first column of numbers that is not an identifier. A key of the sort does
+not move these settings to another column. The panel applies `scale`, `short`, and `bits` to every column,
+because only a column of bytes reads them.
 
 ### Letters of the scale
 
@@ -265,32 +267,17 @@ rule.
 
 ## Width of a label of an axis
 
-A time series panel gives the labels of its axis of values one width. The width
-depends on the unit and on the form of the number, as the width of a table
-column does. The page
-[The time series panel](panels/timeseries.md#the-label-column) holds the
-widths. A `percent` takes 4 cells, a `celsius` 5, and `seconds` and a number
-with no unit take 6. A `duration` takes 9 cells, as `999:59:59` and
-`99999999h` do. A count of bytes takes 7 to 12 cells by its scale, its
-form, and its unit. A panel that states `decimals` takes 3 whole digits and the stated
-places. A `duration` ignores `decimals`, so it keeps 9 cells.
+The section [The label column](panels/timeseries.md#the-label-column) of the time
+series panel states the width of the labels of an axis for each unit.
 
 ## Input unit
 
 The input unit of a target is the unit that the tool behind the query reports.
-One tool can report memory in `KiB`, and another tool can report a rate in `MB/s`.
-The field `input` of a target states the input unit. The runtime then
-multiplies each number of the answer, so that the number holds bytes. The panel
-chooses the letter of the scale, as it does for any other count of bytes.
-
-A tool can also report bits. One byte holds 8 bits, so the factor of a bit
-unit is the number of bytes in one of that unit. A panel shows the number of
-bytes that the conversion gives. The field `bits` makes the panel write that
-number in bits again, as the section [Bytes in bits](#bytes-in-bits) states.
-
-The field `input` names the input unit, and it does not name the unit that a
-person reads. The field `unit` of a panel is a different field. The page
-[Dashboard file](dashboard-file.md#table-paneltarget) lists both.
+The field `input` of a target states it, and the runtime then multiplies each
+number of the answer, so that the number holds bytes. The field `unit` of a panel
+is a different field. The guide
+[Convert an input unit into bytes](../how-to/convert-an-input-unit-into-bytes.md)
+gives whole dashboard files.
 
 | `input` | the factor | the unit of the column after the conversion |
 |---|---|---|
@@ -313,6 +300,10 @@ person reads. The field `unit` of a panel is a different field. The page
 | `Gibit` | 134217728 | `bytes` |
 | `Tibit` | 137438953472 | `bytes` |
 
+One byte holds 8 bits, so the factor of a bit unit is the number of bytes in one
+of that unit. The field `bits` of a panel writes the number in bits again, as the
+section [Bytes in bits](#bytes-in-bits) states.
+
 Each text of the first column can also end in `/s`, as in `MB/s`, `KiB/s`, and `Mbit/s`.
 The factor stays the same. The column then holds the unit `bytes/s`.
 
@@ -327,43 +318,6 @@ error lists the known texts, and the table of errors on the page
 | 12 | `MB/s` | 12000000 `bytes/s` | `11.4MiB/s`, or `11.4Mi/s` with `short = true` |
 | 2 | `GiB` | 2147483648 `bytes` | `2GiB` |
 | 100 | `Mbit/s` | 12500000 `bytes/s` | `11.9MiB/s`, or `95.4Mibit/s` with `bits = true`, or `100Mbit/s` with `bits = true` and `scale = "si"` |
-
-The example below is a whole dashboard file. It needs a Prometheus server at
-the stated address, because the data sources `sysinfo` and `testdata` state
-their own units. The server holds two metrics. One metric counts memory in `KiB`,
-and the other metric counts a rate in `MB/s`. Without the server, each panel shows
-an error:
-
-```toml
-title = "tools that report their own unit"
-
-[source.prom]
-kind = "prometheus"
-url = "http://127.0.0.1:9090"
-
-[[panel]]
-title = "cache"
-kind = "timeseries"
-grid = { x = 0, y = 0, w = 12, h = 8 }
-
-[[panel.target]]
-source = "prom"
-expr = "legacy_cache_used_kib"
-legend = "cache"
-input = "KiB"
-
-[[panel]]
-title = "disk writes"
-kind = "timeseries"
-short = true
-grid = { x = 12, y = 0, w = 12, h = 8 }
-
-[[panel.target]]
-source = "prom"
-expr = "legacy_disk_written_mb_per_second"
-legend = "disk"
-input = "MB/s"
-```
 
 The runtime applies the factor in this way:
 
@@ -549,11 +503,11 @@ The panels apply the colour of a threshold in these places:
 | kind | the part that takes the colour | the usual colour |
 |---|---|---|
 | `stat` | The digits of the number and its small chart. | the colour of the series |
-| `gauge` | The bar. | the colour of the series |
+| `gauge` | The bar, and the digits of the number on the empty part of the bar. | the colour of the series |
 | `bargauge` | The bar. | the colour of the series |
 | `table` | The digits of each number. | grey |
-| `top` | The digits of each number of the column that the field `sort` names, and of each column that `ranges` names. | grey |
-| `grid` | The whole small chart of a part, and the digits of a value part. | the colour of the series of the theme for a chart, and the colour of ordinary text for a value |
+| `top` | The digits of each number of the column that the field `sort` names, and of each column that the field `threshold_columns` names. | grey |
+| `grid` | Each character of a chart part, by its own value. The bar of a bar part. The digits of a value part. | the colour of the series of the theme for a chart and for a bar, and the colour of ordinary text for a value |
 
 The panels `timeseries`, `strip`, and `row` read no threshold, and the program
 rejects a `[[panel.threshold]]` table on each of them. The unit of a number takes
@@ -568,8 +522,9 @@ adds thresholds to a panel.
 
 A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` can state
 the field `gradient`. The part of the panel that takes the colour of a
-threshold then takes the colour of the gradient at the value. The table above
-lists that part for each kind.
+threshold then takes the colour of the gradient at the value. The table of the
+section [Thresholds](#thresholds) lists that part for each kind. The rules below
+state the exceptions.
 
 - The gradient divides a range of values. The fields `min` and `max` of the
   panel give the range. A panel that states neither takes the range that the
@@ -637,26 +592,9 @@ The field `unit_color` changes that rule. It has two values:
   chart of a tile does not change.
 - A number with no unit has no part to colour. The symbol `—` is not a unit,
   and it keeps its style.
-- A gauge draws its number on the bar, and it decides the colour of each cell of
-  the number by itself:
-  - A cell on the filled part of the bar takes a dark or a light foreground, by
-    the colour of the bar. It keeps the colour of the bar as its background.
-    The digits and the unit both take that foreground, and the field
-    `unit_color` changes nothing there. The fields `bar_text_dark` and
-    `bar_text_light` of the theme state the two colours. Their defaults are
-    black and white.
-  - The program chooses the foreground by the relative luminance of the bar, as
-    WCAG 2.1 defines it. A bar with a luminance above 0.179 takes dark text.
-    A bar with a lower luminance takes light text. A named colour and an
-    indexed colour take the RGB value of the default palette of the program
-    `xterm`. The colour `DarkGray` takes light text, and the colour `Reset`
-    takes light text.
-  - A digit on the empty part takes the colour of the bar.
-  - A unit on the empty part takes the colour of plain text when the field is
-    `false`. It takes the colour of the bar when the field is `true`.
-  - A number can stand over the end of the filled part. The digits can then
-    take the dark or light foreground while the unit takes the colour of plain
-    text.
+- A gauge draws its number on the bar, and the number can take a dark or a light
+  colour there. The section [Bar](panels/gauge.md#bar) of the gauge panel states
+  the rule of each cell.
 - The value `false` is not an error on any panel. The program returns an error
   for the value `true` on a panel that colours no number. The page
   [Dashboard file](dashboard-file.md) lists the errors.
@@ -669,12 +607,7 @@ A program that embeds a panel sets the field `unit_color` of `PanelOptions` to
 The guide [Colour a number by its value](../how-to/colour-a-number-by-its-value.md#colour-the-unit-too)
 shows how to set the field. The decision record
 [ADR 0129](../../contributor/adr/0129-the-unit-of-a-number-takes-the-colour-of-plain-text-and-a-panel-can-colour-it.md)
-states why the default is `false`. The decision record
-[ADR 0134](../../contributor/adr/0134-the-number-of-a-gauge-is-dark-where-it-stands-on-the-filled-part-of-the-bar.md)
-states why the number of a gauge has its own foreground on the filled part of
-the bar. The decision record
-[ADR 0145](../../contributor/adr/0145-the-text-on-a-gauge-bar-is-dark-or-light-by-the-colour-of-the-bar.md)
-states how the program chooses a dark or a light foreground.
+states why the default is `false`.
 
 ## Symbol for a value that a panel cannot show
 
@@ -715,4 +648,5 @@ finite, so they never draw the symbol.
 - [Architecture decision record 0189](../../contributor/adr/0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md)
   states why the unit `duration` exists, and why the column `cputime` holds
   seconds.
-- [The panels](panels/README.md) lists the fields that each kind reads.
+- [The dashboard file](dashboard-file.md#table-panel) names the kinds that read
+  each field.

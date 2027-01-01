@@ -30,29 +30,6 @@ field `marker` keeps it. The section "Start with a glyph that the file states"
 gives that field. A stacked chart draws with the glyph `braille` in place of the
 glyphs `line` and `heavy line`.
 
-## Read the bars of a small chart
-
-A small chart is the chart of a stat panel or of a grid panel. The chart of a grid
-panel is one row high, and three glyphs draw bars in it:
-
-| glyph | bars, from the smallest number to the largest number |
-|---|---|
-| `block` | `▄` and `█` |
-| `line` and `heavy line` | `▁`, `▂`, `▃`, `▄`, `▅`, `▆`, `▇`, and `█` |
-
-The other glyphs draw dots or half blocks in that chart. The chart of a stat
-panel always draws bars. The glyph `block` gives it the two bars of the table, and
-each other glyph gives it the eight bars.
-
-Each number draws a bar, and the smallest number draws the first bar of its row
-of the table. A cell with no bar therefore holds no data. A light shade, `░`,
-stands in the place of a hole in the data.
-
-![A grid panel at the left draws three small charts, and a stat panel at the right draws one number above a small chart. The charts first draw with the glyph block, so each cell of the grid holds a half block or a full block. The key m then selects the glyph line, and the same charts draw with eight heights of bars. The smallest number of each chart still draws a bar.](../../media/small_bars.gif)
-
-1. Press `m` until the small charts draw the eight bars, if you want to read the
-   height of each number.
-
 ## Repair a chart that draws boxes
 
 A chart that draws a box in place of each point uses a font that does not hold
@@ -62,9 +39,18 @@ the characters of the glyph.
 
 Every font holds the characters of those two glyphs. Most fonts also hold the
 box drawing characters of the glyphs `line` and `heavy line`.
-A small chart draws those last two glyphs with eight bars, and a font can lack
-some of those bars. The glyph `block` draws a small chart with `▄` and `█` alone,
+A small chart is the chart of a stat panel or of a grid panel. It draws those last
+two glyphs with eight bars, and a font can lack some of those bars. The glyph `block` draws a small chart with `▄` and `█` alone,
 which every font holds.
+
+## Read the bars of a small chart
+
+1. Press `m` until the small charts draw the eight bars from `▁` to `█`.
+
+The height of each bar then shows its number. The smallest number also draws a
+bar, so a cell with no bar holds no data. The section
+[Bars of a small chart](../reference/dashboard-file.md#bars-of-a-small-chart) lists the bars of
+each glyph.
 
 ## Draw a line and no fill
 
@@ -121,21 +107,12 @@ panel whose charts all stack their series.
 
 ## Set the glyph in your own program
 
-A program that holds thunderbox selects the glyph itself:
+The reference of the crates states how a program selects the glyph:
 
-- A program that draws a whole dashboard calls
-  `DashboardView::new().with_marker(dashboard.marker_in_effect())`, so that it
-  starts with the glyph of the file. It also passes `view.marker()` to
-  `DashboardRuntime::set_marker` on each pass of its loop. The runtime and the
-  view read the field `marker` of each panel themselves.
-- A program that draws one panel calls `.marker(Marker::Block)` on a
-  `TimeSeriesPanel` or a `StatPanel`. A `TimeSeriesPanel` that stacks its series
-  draws with braille in place of a line glyph. Such a program calls
-  `marker.for_chart(true)` before it counts the points that it asks for.
-
-The type `Marker` is `thunderbox_core::Marker`. The crate `thunderbox-widgets`
-exports it again as `thunderbox_widgets::Marker`, and the crate
-`thunderbox-dashboard` offers it as `thunderbox_dashboard::widgets::Marker`.
+- A program that draws one panel reads
+  [First way: `thunderbox-widgets`](../reference/crates.md#first-way-thunderbox-widgets).
+- A program that holds a whole dashboard reads
+  [Rules of a program that holds a dashboard](../reference/crates.md#rules-of-a-program-that-holds-a-dashboard).
 
 ## Pages for the facts and the reasons
 

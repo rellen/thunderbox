@@ -19,6 +19,17 @@ bars.
 | `"third"` | One third of the height of the row. | the sextant U+1FB0B | 13 |
 | `"line"` | A heavy line, which is thinner than a third of the row. | the line `━` | 1.1 |
 
+## Choose a value for your terminal
+
+- A sextant needs a font and a terminal that know Unicode 13. An octant needs
+  Unicode 16.
+- A terminal that does not know a character draws a box in place of it. Select
+  the value `"third"` or the value `"line"` on such a terminal.
+- The value `"line"` is the safest value. Every font that holds the Unicode
+  block U+2500 to U+257F draws it.
+
+## Compare the four values
+
 This dashboard file reads the test data, so it needs no server. Each of the
 four panels states one value:
 
@@ -88,48 +99,14 @@ legend = "{{series}}"
 
 ![Four bar gauge panels draw the same four series. The panel full fills the whole height of each row, and its bars touch. The panels half, third, and line draw thinner bars in the middle of each row, with space between two rows. The bar of the panel half has half the height of a row. The bar of the panel third has one third. The bar of the panel line is the thinnest.](../../media/half_bars.gif)
 
-Look at the panels half, third, and line. Each bar is a thin line in the middle of its row, and the rows do not touch. The panel half draws the thickest bar, and the panel line draws the thinnest.
-
-## Know what a thin bar looks like
-
-- Each thin form ends a bar on one half of a cell. A full bar ends on one
-  eighth of a cell.
-- The form `half` draws that end with the octant U+1FBE6. The form `third`
-  draws it with the sextant U+1FB03. The form `line` draws it with the
-  character `╸`.
-- The panel rounds the length of a thin bar to the nearest half cell. A value
-  that rounds to no half cell draws no bar, as it does in a full bar.
-- The whole character of the form also draws the part of the range that the
-  bar does not reach. It takes the muted style, so a reader sees the bar and
-  the range apart.
-- The bar keeps its colour. The colour comes from a threshold, from a
-  gradient, or from the series.
-
-## Choose a value for your terminal
-
-- A sextant needs a font and a terminal that know Unicode 13. An octant needs
-  Unicode 16.
-- A terminal that does not know a character draws a box in place of it. Select
-  the value `"third"` or the value `"line"` on such a terminal.
-- The value `"line"` is the safest value. Every font that holds the Unicode
-  block U+2500 to U+257F draws it.
-
-## Keep the full bar
-
-A panel that states no `bar`, and a panel that states `bar = "full"`, draw the
-full bar.
-
-## Know the limits
-
-- Only a bar gauge panel reads the field `bar`. The program rejects the field
-  on a panel of another kind.
-- The gauge panel keeps its form. A gauge is one large meter, and a thin line
-  in a tall area reads as a rule and not as a meter.
+Look at the panels `half`, `third`, and `line`. Each bar is a thin line in the
+middle of its row, and the rows do not touch. The panel `half` draws the
+thickest of the three bars, and the panel `line` draws the thinnest.
 
 ## Pages for the facts and the reasons
 
-- [Bar gauge panel](../reference/panels/bargauge.md) states what a row holds
-  and what a bar ends on.
+- [Bar gauge panel](../reference/panels/bargauge.md#height-of-a-bar) states the
+  characters of each form and what a bar ends on.
 - [The dashboard file](../reference/dashboard-file.md) lists the field `bar`
   and the fault that the program rejects.
 - [Architecture decision record 0115](../../contributor/adr/0115-a-bar-gauge-can-draw-thin-bars-in-the-middle-of-its-row.md)

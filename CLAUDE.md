@@ -1142,12 +1142,12 @@ page of `docs/user` that shows the same picture.
 
 ### The pages that show each picture
 
-Each picture of `docs/media` appears in one page of `docs/user`, and
-`docs/contributor/pictures.md` names that page. `README.md` shows
-`docs/media/demo.gif` as well. A new picture of a scene keeps its file name, so
-each of those pages draws the new picture immediately. Read every sentence of
-each page that stands beside that picture. Correct each sentence that the new
-picture does not match.
+Each picture of `docs/media` appears in one page or more of `docs/user`, and
+`docs/contributor/pictures.md` names each page. `README.md` and `docs/index.md`
+show `docs/media/demo.gif` as well. Search `docs` and `README.md` for the name of
+the file. A new picture of a scene keeps its file name, so each of those pages
+draws the new picture immediately. Read every sentence of each page that stands
+beside that picture. Correct each sentence that the new picture does not match.
 
 No check compares a picture against the program. The workflow in
 `.github/workflows/checks.yml` never runs the script, so a picture that no
@@ -1259,10 +1259,13 @@ Follow these steps:
 1. Search `docs/user` for each name that the change touches: each field, each
    key, each kind, each query. Correct each page that states the old fact.
 2. Write each new page that the table above asks for. Add a row for it to
-   `docs/user/README.md`. The command `cargo xtask site generate` then adds the
-   page to the sidebar of the site.
+   `docs/user/README.md`, in the group that fits. The command
+   `cargo xtask site generate` then adds the page to the sidebar of the site.
 3. Load each dashboard file that a page holds. A file that does not load is a
    fault of the page.
+
+One page owns each fact, and every other page links to it. State a new fact in
+its owner page alone. ADR 0238 in `docs/contributor/adr` records the decision.
 
 ### 8.2 The contributor documentation
 

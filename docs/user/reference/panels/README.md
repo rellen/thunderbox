@@ -19,50 +19,9 @@ that table.
 
 ## Fields that each kind reads
 
-A cross shows that the kind reads the field. Every kind reads `title`, `kind`,
-and `grid`.
-
-| field | `timeseries` | `stat` | `gauge` | `bargauge` | `table` | `top` | `grid` | `strip` | `row` |
-|---|---|---|---|---|---|---|---|---|---|
-| `unit` | x | x | x | x | x | x | | x | |
-| `decimals` | x | x | x | x | x | x | | x | |
-| `scale` | x | x | x | x | x | x | | x | |
-| `short` | x | x | x | x | x | x | | x | |
-| `bits` | x | x | x | x | x | x | | x | |
-| `min` | x | x | x | x | | | | x | |
-| `max` | x | x | x | x | | | | x | |
-| `reduce` | | x | x | x | | | | | |
-| `sort` | | | | | | x | | | |
-| `sortable` | | | | | x | x | | | |
-| `by` | | | | | | | x | | |
-| `order` | | | | | | | x | | |
-| `columns` | | | | | | | x | | |
-| `rows` | | | | | | | x | | |
-| `collapsed` | | | | | | | | | x |
-| `[[panel.threshold]]` | | x | x | x | x | x | | | |
-| `unit_color` | | x | x | x | x | x | | | |
-| `[[panel.part]]` | | | | | | | x | | |
-| `[[panel.chart]]` | | | | | | | | x | |
-| `empty_chart` | | | | | | | | x | |
-| `[[panel.target]]` | x | x | x | x | x | x | x | x | |
-
-A grid panel reads the fields `unit`, `decimals`, `scale`, `short`, `bits`,
-`min`, `max`, `unit_color`, and the thresholds in its parts. It reads none of them on the
-panel itself. The program rejects these fields on a grid panel.
-
-The program rejects `[[panel.threshold]]` on a time series panel, on a strip
-panel, and on a row panel. Those panels colour no number by a threshold.
-
-The program rejects the fields `unit`, `decimals`, `scale`, `short`, `bits`,
-`min`, and `max` on a row panel, because a row panel shows no data. It rejects
-the field `reduce` on each kind except `stat`, `gauge`, and `bargauge`, because
-the other kinds reduce no column to one number. A grid panel returns the error
-of a grid panel for each of these fields.
-
-A strip panel reads the fields `unit`, `decimals`, `scale`, `short`, `bits`,
-`min`, and `max` as the defaults of its charts. A chart can state each of them
-too. The page [Strip panel](strip.md) lists the fields of a chart, and the
-fields that the whole panel states.
+The column "the kinds that read it" of the tables of
+[the dashboard file](../dashboard-file.md#table-panel) names the kinds that read
+each field. The page of each kind states what the panel does with each field.
 
 ## Rules that every panel shares
 
@@ -73,8 +32,8 @@ The rules in this section apply to every kind except `row`. The page
 
 - Each panel draws a border with round corners. The title stands in the top
   edge of the border. The title is bold. A title is a heading.
-- The field `title_padding` of the dashboard puts a space, a corner, a square corner, or your own text
-  on each side of the title. The page
+- The field `title_padding` of the dashboard puts a space, a corner, a square
+  corner, or your own text on each side of the title. The page
   [The dashboard file](../dashboard-file.md#field-title_padding) states the
   forms. A row panel has no border, so the field does not reach it.
 - The border of the selected panel is cyan. The border of every other panel is
@@ -125,9 +84,10 @@ keeps its colour of this list. The page
 [Time series panel](timeseries.md#diverging-chart) states that rule.
 
 A panel of the kind `stat`, `gauge`, `bargauge`, `table`, or `top` can state a
-gradient too. The digits of each number then take the colour of the gradient at
-its value, and the panel reads no threshold. The unit of a number takes the
-colour of plain text, unless the panel states `unit_color`. The page
+gradient too. The part that a threshold colours then takes the colour of the
+gradient. The digits of a bar gauge take that colour too. The panel then reads
+no threshold. The unit of a number takes the colour of plain text, unless the
+panel states `unit_color`. The page
 [Numbers and units](../numbers-and-units.md#gradient-of-a-number) states that
 rule.
 
@@ -155,7 +115,8 @@ not fit.
 
 A table panel and a top panel write no complete sentence about the columns that
 they drop. They write the short form `+N` at the right of the header row. The
-columns then share the rest of the width in equal parts.
+section [Width of the columns](table.md#width-of-the-columns) states the width of
+the columns that remain.
 
 A panel cuts the short form when the free cells hold less. A full stop then
 marks the cut.

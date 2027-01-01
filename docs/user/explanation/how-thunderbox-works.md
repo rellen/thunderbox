@@ -27,20 +27,20 @@ The sysinfo data source is the one special case. The machine reports its state
 at one moment, and it keeps no past. That data source therefore keeps a store
 of samples in memory while the program runs. The program saves that store to a
 file each minute and when it stops, and it reads the file at the next start. A
-restart therefore keeps the samples, and a chart draws a gap for the time while
-the program did not run. A person can turn the file off.
+restart therefore keeps the samples, and a chart draws a gap for the time when no
+dashboard and no logger ran. A person can turn the file off.
 [The time range and the window](the-time-range-and-the-window.md) explains what
 that store means for a chart.
 
 The package holds two programs, and the same code runs both. Each program
-draws a default dashboard when a person names no file:
+draws a built-in dashboard when a person names no file:
 
 - The program `floc` draws a dashboard over the sysinfo data source, so it
   shows this machine.
 - The program `thunderbox` draws a dashboard over the testdata data source,
   so it shows each type of panel and no data of this machine.
 
-Each default dashboard is an ordinary dashboard, and the same code draws every
+Each built-in dashboard is an ordinary dashboard, and the same code draws every
 dashboard.
 [ADR 0010](../../contributor/adr/0010-the-program-that-runs-alone-is-a-dashboard-over-sysinfo.md)
 states that decision, and
@@ -162,8 +162,9 @@ explains it.
 ## A refresh keeps each answer
 
 A refresh does not clear the panels. Each panel keeps the answer that it holds
-until the new answer arrives. The default dashboard refreshes each 2 seconds.
-A panel that cleared on each refresh would show `loading…` many times a minute.
+until the new answer arrives. The built-in dashboard of floc refreshes each
+2 seconds. A panel that cleared on each refresh would show `loading…` many times
+a minute.
 [ADR 0018](../../contributor/adr/0018-a-refresh-keeps-the-answer-of-each-panel.md)
 states that decision.
 
@@ -177,44 +178,19 @@ named them. The range "the last five minutes" names a new window on each
 refresh. The runtime still keeps the answers of such a range. It compares the
 range itself, and not the window that the range names.
 
-The title bar in the first row shows the facts that a person needs at each
-moment: the title of the dashboard, the time range that the panels show, the
-refresh rate, and the time now. A dashboard that reads this machine also shows
-the load average of the machine in the title bar. The time now changes once
-each second, so the program draws at least one frame each second. A dashboard
-that refreshes each second starts each refresh at that same moment. The
-program then holds the frame for up to 100 milliseconds, until the answer
-arrives. The time now and the numbers therefore change in one frame, and such
-a dashboard draws about one frame each second. The default dashboard refreshes
-each 2 seconds. It still draws about one frame each second, because the time
-now changes each second, and its numbers change in every second frame. A line
-can go through the title bar, as the border goes through the top line of a panel. The
-line follows the padding of the panel titles, unless the field `title_bar_line`
-of the dashboard file selects another form.
+The [title bar](../reference/command-line.md#title-bar) shows the facts that a
+person needs at each moment, such as the time range and the time now.
 
-The status row tells a person what the runtime does. It writes
-`The dashboard waits for an answer.` when a set of queries waits for longer than
-one second. It also states the age of the numbers when that age reaches five
-seconds. A data source that answers immediately therefore changes no text.
+The [status row](../reference/command-line.md#status-row) tells a person what the
+runtime does. It writes `The dashboard waits for an answer.` when a set of queries
+waits for one second or more. It also states the age of the numbers when that age
+reaches five seconds. A data source that answers immediately therefore changes no
+text.
 
-The status row of a dashboard that reads this machine also shows the footprint
-of the program at its right end. The footprint is the share of the processor
-and the memory that the program itself takes. The label `thunderbox footprint:`
-or `floc footprint:` starts it, because the two numbers describe the program,
-and not the dashboard.
-Each number is a whole number of at most three digits. Each number keeps its
-width, so the footprint does not move when a number changes.
-The other texts of the row take their room first. A narrow row shows the short
-form, which is the footprint with no label. A row that is narrower still shows
-no footprint. The load average and the footprint change at most one time each
-second, so they add one frame each second at most.
-
-The memory of the footprint includes the store of samples of the data source
-sysinfo. The built-in dashboard of floc keeps 24 hours of samples, so its footprint
-grows over the first day of samples. A store file of a full day fills the store
-at the start.
-[The data source sysinfo](../reference/data-sources/sysinfo.md#memory-of-the-store)
-states the sizes.
+For a dashboard that reads this machine, the status row also shows the
+[footprint](../reference/command-line.md#footprint-of-the-program) of the program.
+The footprint is the share of the processor and the memory that the program itself
+takes.
 
 ## A slow query or a query that returns an error changes one panel
 

@@ -16,7 +16,7 @@ and links to the ADR that holds the detail.
 
 ## A time range and a window
 
-A time range names the period that every panel shows. The default dashboard
+A time range names the period that every panel shows. Each built-in dashboard
 states the range from `now-2m` to `now`. That text names no fixed moment. It
 names a period that follows the clock. A saved dashboard therefore shows "the
 last two minutes" on every day that a person opens it.
@@ -32,13 +32,43 @@ the past. The end of the window and the present moment are then two different
 moments. A chart needs both of them, and so does the sysinfo data source. The
 sections below explain why.
 
+## Three modes of a range: live, held, and following
+
+A time range is in one of three modes:
+
+- A live range ends at the present moment. Its end is `now`, or an offset of 0
+  or more. The window moves with the clock, and the right edge of every chart
+  is the present moment.
+- A held range has a fixed moment at each end. Its window stands still.
+- A following range follows the clock, but it ends before the present moment.
+  Each end is an offset before the present moment, such as `now-10m`. The
+  window moves with the clock and keeps the same distance from it.
+
+A held window that a person moves stays held. A following window that a person
+moves keeps its mode. The keys `-` and `+` keep the mode as well.
+
+The key `f` changes the mode between a held range and a following range. A person who holds a
+window sees the same moments on each refresh. After the key `f`, the same
+window follows the clock. The person then sees a period of the same width move
+on, and the distance back to it stays the same. The key `f` again holds
+the window at the moments that it names at that time. A live range already
+follows the clock, so the key `f` does nothing there. The key `0` returns the
+range of the dashboard from every mode.
+
+A move forward that reaches the present moment returns a live range in each
+mode. The status row states the mode. A held window writes its two moments. A
+following window writes its width and its distance, and the sentence stays the
+same on each refresh because the distance stays the same.
+[ADR 0093](../../contributor/adr/0093-a-person-can-follow-the-clock-behind-the-present.md)
+states the decision.
+
 ## A window that stands still
 
 The keys of the time range move the range back and forward. They also make the
 range wider or narrower. A move back from a live range fixes a moment at each
 end of the range. The window then stands still, and every panel shows the same
 period on each refresh. A person who studies the past needs a picture that does
-not move. The section on the three modes of a range states the other case.
+not move.
 
 A move forward that reaches the present moment returns a range that follows the
 clock again. That range keeps the width that the person chose. No data source of
@@ -68,42 +98,11 @@ The program `thunderbox` binds every key of the time range itself. The layer of
 the dashboard, which another program can hold, consumes none of them. That
 layer offers the function `time_key`, which maps a key to a new range. The
 program decides which key reaches that function.
-[ADR 0035](../../contributor/adr/0035-the-program-binds-each-key-of-the-time-range.md)
-states the decision, and
+[ADR 0093](../../contributor/adr/0093-a-person-can-follow-the-clock-behind-the-present.md)
+states the decision, and it supersedes
+[ADR 0035](../../contributor/adr/0035-the-program-binds-each-key-of-the-time-range.md).
 [Two ways into another program](two-ways-into-another-program.md) explains the
 reasons.
-
-## Three modes of a range: live, held, and following
-
-A time range is in one of three modes:
-
-- A live range ends at the present moment. Its end is `now`, or an offset of 0
-  or more. The window moves with the clock, and the right edge of every chart
-  is the present moment.
-- A held range has a fixed moment at each end. Its window stands still.
-- A following range follows the clock, but it ends before the present moment.
-  Each end is an offset before the present moment, such as `now-10m`. The
-  window moves with the clock and keeps the same distance from it.
-
-A move back from a live range holds the window. A person who studies an event
-needs the picture to stand still. A held window that a person moves stays held.
-A following window that a person moves keeps its mode. The keys `-` and `+`
-keep the mode as well.
-
-The key `f` changes the mode between a held range and a following range. A person who holds a
-window sees the same moments on each refresh. After the key `f`, the same
-window follows the clock. The person then sees a period of the same width move
-on, and the distance back to it stays the same. The key `f` again holds
-the window at the moments that it names at that time. A live range already
-follows the clock, so the key `f` does nothing there. The key `0` returns the
-range of the dashboard from every mode.
-
-A move forward that reaches the present moment returns a live range in each
-mode. The status row states the mode. A held window writes its two moments. A
-following window writes its width and its distance, and the sentence stays the
-same on each refresh because the distance stays the same.
-[ADR 0093](../../contributor/adr/0093-a-person-can-follow-the-clock-behind-the-present.md)
-states the decision.
 
 ## A live window states distances, and a held window states clock times
 
@@ -140,6 +139,8 @@ the data changed, and it did not. A held window therefore labels its axis with
 the time of each place, as `14:00:00`. The time is in Coordinated Universal Time
 (UTC). A window that is one day wide or wider writes the date as well, as
 `01-02 14:02`. The labels then stand still with the trace.
+[ADR 0091](../../contributor/adr/0091-a-held-window-labels-its-time-axis-with-clock-times.md)
+states that rule.
 
 A person who studies an event often knows its local time. A dashboard file can
 therefore state `clock = "local"`. Each time of day of that dashboard is then a
@@ -150,9 +151,6 @@ local time from UTC belongs to each moment, so a moment of last summer shows the
 offset of last summer.
 [ADR 0137](../../contributor/adr/0137-a-dashboard-can-show-its-clock-times-in-local-time.md)
 states those rules.
-
-[ADR 0091](../../contributor/adr/0091-a-held-window-labels-its-time-axis-with-clock-times.md)
-states that rule.
 
 ## The axis covers the window, and not only the data
 
@@ -187,7 +185,7 @@ the newest sample of the same series. A series that gets no new sample
 therefore keeps its last samples until it gets a new sample, or until the
 program stops. The program saves the store to a file, and the next run reads
 that file. The next run keeps each saved sample that is not older than the
-history. It draws a gap for the time while the program did not run. A run
+history. It draws a gap for the time when no dashboard and no logger ran. A run
 with the option `--no-store` keeps the store in memory alone, and a restart of
 that run empties it.
 [Keep, move, or turn off the history](../how-to/keep-move-or-turn-off-the-history.md)

@@ -22,6 +22,33 @@ expr = "cpu.cores"
 legend = "core {{core}}"
 ```
 
+## Fields that the panel reads
+
+| field | what the panel does with it |
+|---|---|
+| `unit` | The panel writes each number in this unit. |
+| `decimals` | The panel writes each number with this number of decimal places. |
+| `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
+| `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
+| `bits` | The panel writes a count of bytes in bits when the value is `true`. |
+| `left` | The panel keeps the columns of these headers at the left. |
+| `widths` | The panel gives the columns of these headers a fixed number of cells. |
+| `sortable` | The keys of the sort select the columns of these headers alone. An empty list turns the keys off. |
+| `[[panel.threshold]]` | The panel colours each number with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
+| `gradient` | The panel colours each number with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
+| `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
+| `min` | The lower end of the range of the gradient, for each column that `ranges` does not name. |
+| `max` | The upper end of the range of the gradient, for each column that `ranges` does not name. |
+| `ranges` | The range of the gradient for each column of these headers, as in `ranges = { MemB = [0, 4000000000] }`. |
+| `[[panel.target]]` | The panel shows the columns of the answer of each target. |
+
+The program rejects the field `reduce` on the panel, because the panel reduces
+no column to one number. It rejects the field `sort` on a table panel. The keys
+of the sort give the order of a table panel. It rejects the fields `min`,
+`max`, and `ranges` on a panel that states no gradient. It rejects a name of
+`ranges` that is empty, and a number of a range that is not finite. It also
+rejects a range whose first number is not smaller than its second number.
+
 ## Data that the panel needs
 
 A data source answers a query with frames. A frame is a table of columns, and
@@ -75,7 +102,8 @@ nothing.
 - A column of text puts its text in the order from A to Z. The order compares the
   Unicode code points of the two texts, one character at a time. A capital
   letter of English therefore comes before each small letter: `Zed` comes
-  before `apple`. A column of `true` and `false` puts `false` first.
+  before `apple`. A letter outside the English alphabet, such as `Ä`, comes
+  after both. A column of `true` and `false` puts `false` first.
 - The key `i` reverses the direction of the column that gives the order. The
   smallest number, the oldest time, or the text from Z to A then comes first.
   A new column of the sort starts in its own direction again.
@@ -355,33 +383,6 @@ The panel gives the width in these steps:
   takes the whole width.
 - A panel that is too narrow for the first column draws the border and the
   title alone. A flex column needs 4 cells.
-
-## Fields that the panel reads
-
-| field | what the panel does with it |
-|---|---|
-| `unit` | The panel writes each number in this unit. |
-| `decimals` | The panel writes each number with this number of decimal places. |
-| `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
-| `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
-| `bits` | The panel writes a count of bytes in bits when the value is `true`. |
-| `left` | The panel keeps the columns of these headers at the left. |
-| `widths` | The panel gives the columns of these headers a fixed number of cells. |
-| `sortable` | The keys of the sort select the columns of these headers alone. An empty list turns the keys off. |
-| `[[panel.threshold]]` | The panel colours each number with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
-| `gradient` | The panel colours each number with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
-| `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
-| `min` | The lower end of the range of the gradient, for each column that `ranges` does not name. |
-| `max` | The upper end of the range of the gradient, for each column that `ranges` does not name. |
-| `ranges` | The range of the gradient for each column of these headers, as in `ranges = { MemB = [0, 4000000000] }`. |
-| `[[panel.target]]` | The panel shows the columns of the answer of each target. |
-
-The program rejects the field `reduce` on the panel, because the panel reduces
-no column to one number. It rejects the field `sort` on a table panel. The keys
-of the sort give the order of a table panel. It rejects the fields `min`,
-`max`, and `ranges` on a panel that states no gradient. It rejects a name of
-`ranges` that is empty, and a number of a range that is not finite. It also
-rejects a range whose first number is not smaller than its second number.
 
 ## Texts that the panel can draw
 

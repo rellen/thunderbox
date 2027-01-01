@@ -1,9 +1,14 @@
 # Read a dashboard on a small terminal
 
-This guide explains the panels that thunderbox drops on a small terminal, and it
-gives the steps that return them. thunderbox draws no panel that is less than 3
-cells wide or less than 3 cells high. It drops such a panel, and it asks the data
-source of that panel for nothing.
+This guide holds two tasks for a terminal that is too small for a dashboard:
+
+- [Return a dropped panel](#return-a-dropped-panel).
+- [Calculate the height that a panel needs](#calculate-the-height-that-a-panel-needs),
+  and its width.
+
+thunderbox draws no panel that is less than 3 cells wide or less than 3 cells
+high. It drops such a panel, and it asks the data source of that panel for
+nothing.
 
 ## Find the panels that thunderbox dropped
 
@@ -17,11 +22,6 @@ at its place.
 
 In the picture, the two empty rows below the title bar are the place of the
 first panel, and the status row counts that panel.
-
-The title bar is the first row of the terminal. It has the lowest rank, so it
-leaves before a panel does. The bar takes its row only when the panels keep
-each panel that they hold without it. A bar that draws a line needs more
-cells. Its texts therefore leave sooner than the texts of a bar with no line.
 
 ## Return a dropped panel
 
@@ -42,25 +42,12 @@ Do one of these steps:
 
 ## Answer the dialog on a small terminal
 
-The key `q` opens a dialog that asks whether to stop the program. The dialog
-needs an area of the panels of 35 by 4 cells. A smaller area cannot hold it,
-and the status row then shows the question in place of its other texts. A
-terminal of 34 columns shows this row:
-
-```
-Quit thunderbox? y quit  n stay
-```
-
-1. Press `y` to stop the program, or press `n` to keep it open.
-
-The status row writes the complete sentences
-`Do you want to quit thunderbox? Press y to quit, or n to stay.` when they fit.
-The program floc writes `floc` in place of `thunderbox` in both forms.
-A terminal of fewer than 4 rows holds no status row. For a dashboard that
-declares a variable, the limit is 5 rows. The question then takes the last row
-of the terminal, over the panels.
-[The command line](../reference/command-line.md#dialog-that-confirms-the-stop)
-lists every key of the dialog.
+The key `q` opens a dialog that asks whether to stop the program. When the area
+of the panels cannot hold the dialog, the status row shows the question, for
+example as `Quit thunderbox? y quit  n stay`. Press `y` to stop the program, or
+press `n` to keep it open. The section
+[Dialog that confirms the stop](../reference/command-line.md#dialog-that-confirms-the-stop)
+states each size and each key.
 
 ## Calculate the height that a panel needs
 
@@ -96,13 +83,6 @@ counts that part:
 - A table panel or a top panel writes `+2` at the right of its header row.
 - A top panel also writes `74 rows are below.` in its bottom border, or `↓74`
   in a small space. The wheel and the keys `PgUp` and `PgDn` show those rows.
-
-The status row also drops the list of the keys first when a sentence needs the
-room. A dashboard that reads this machine shows the footprint of the program at
-the right end of the status row. The row shows the whole footprint when it holds
-every other text of that width and the whole footprint. Otherwise it shows the
-short form, `cpu  17%  mem  32Mi`, when that form fits. A row that holds neither
-form shows no footprint.
 
 ## Pages for the facts and the reasons
 

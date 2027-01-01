@@ -91,57 +91,28 @@ One field selects the clock of every time of day of the dashboard:
 A label of a chart and a cell of a table hold the time alone. The title bar and
 the status row name the offset.
 
-## Know where the program reads the time zone
+## Show the time of another zone
 
-The program reads the time zone of the machine one time, when it first draws a
-local time. It reads these places in this order:
+1. Run the program with the name of the zone in the environment variable `TZ`:
 
-1. The environment variable `TZ`, when the machine sets it.
-2. The file `/etc/localtime`, which Linux and macOS both hold.
-3. No zone. The program then shows UTC, and the title bar writes the offset
-   `+00:00`.
+   ```
+   TZ=Europe/Paris thunderbox dashboard.toml
+   ```
 
-The variable `TZ` holds the name of a zone, as `Europe/Paris` does. This command
-runs the program one time in that zone:
+2. Read the offset at the right end of the title bar. A name that no zone has
+   gives UTC, and the title bar then writes the offset `+00:00`.
 
-```
-TZ=Europe/Paris thunderbox dashboard.toml
-```
-
-- The program reads the file of a named zone from the machine. It searches
-  the directories `/usr/share/zoneinfo`, `/share/zoneinfo`, and `/etc/zoneinfo`.
-- The variable can also hold the rules of a zone themselves, in the form that
-  the C library reads. The text `AAA-10BBB,M10.1.0,M4.1.0/3` is an example. It
-  names a standard time that is 10 hours ahead of UTC, and a daylight saving
-  time from October to April. The program then needs no file.
-- A variable `TZ` that names no zone gives UTC, and the program then does not
-  read the file `/etc/localtime`. The title bar writes the offset `+00:00`.
+The section
+[Time zone of a local clock](../reference/time-ranges.md#time-zone-of-a-local-clock)
+states where the program reads the zone, and the other forms of the variable.
 
 ## Know the limits of the field
 
-- The offset belongs to each moment. Daylight saving time is a rule that moves
-  the clock of a place forward for the summer. A place with that rule holds two
-  offsets in one year, and a moment of July shows the offset of July.
-  A window that holds a change of the offset writes both offsets, as in
-  `02:30:00 +11:00 to 02:30:00 +10:00`.
-- A change of the offset reaches the screen while the program runs. The program
-  needs no restart for the start or the end of daylight saving time.
 - The program reads the zone one time. Start the program again after you give
-  the machine another time zone.
-- A terminal of fewer than 5 rows holds no title bar. The sentence of the
-  status row still names the offset of a held window.
-- The labels that state a distance from the present moment, as `-5m`, do not
-  change.
-- Press `f` to make a held window follow the clock behind. The title bar then
-  names each end as a distance from the present moment, as
-  `now-6m to now-2m`. That text holds no time of day, so it is the same on
-  each clock.
-- The field changes the text on the screen alone. A moment in the table
-  `[time]` of a dashboard file stays a count of milliseconds after the Unix
-  epoch.
-- A program that holds a dashboard gets the same field. The method
-  `DashboardView::with_zone` of the crate `thunderbox-dashboard` gives the view
-  another zone.
+  the machine another time zone. Daylight saving time moves the clock of a place
+  forward for the summer. Its start and its end need no restart.
+- The field changes the text on the screen alone. Write each fixed moment of the
+  table `[time]` as a count of milliseconds after the Unix epoch on each clock.
 
 ## Pages for the facts and the reasons
 

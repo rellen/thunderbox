@@ -5,6 +5,11 @@ its legend, beside a bar, or above a number. The name comes from a pattern,
 which reads the labels of the series. A label is a pair of a name and a value
 that a data source attaches to a series.
 
+Two more sections hold tasks for a time series panel with little room:
+
+- [Show the names in the top border](#show-the-names-in-the-top-border).
+- [Give each name a shorter form](#give-each-name-a-shorter-form).
+
 ## Write a pattern
 
 1. Find the label that separates one series from another. The table below
@@ -75,6 +80,7 @@ refresh = "1s"
 
 [source.machine]
 kind = "sysinfo"
+history = "24h"
 
 [[panel]]
 title = "network"
@@ -100,19 +106,17 @@ The top border of the panel then ends with a text such as
 `■in   1.2Mi/s ■out    40Ki/s╮`. Each mark `■` has the colour of its series, and
 each number is the newest value of that series.
 
-- Each value takes 9 cells, the width of `999.9Mi/s`. The data source states
-  no largest rate, so the panel plans the widest text of the format. A value
-  that is shorter takes spaces at its left, so the marks and the names never
-  move when a value changes.
-- The line `legend_decimals = 0` in the table `[[panel]]` writes each value as
-  a whole number of at most three digits, as `9Ki/s`. Each value then takes the
-  7 cells of `999Ki/s`. The labels of the axis keep their decimal places. The
-  page [Time series panel](../reference/panels/timeseries.md#whole-numbers-in-the-legend)
-  states the rules.
-- The legend never cuts the title of the panel.
-- A border that is too narrow for the values shows the names alone, as in
-  `■in ■out`. A border that is too narrow for the names shows no legend.
-- The line `legend = "none"` in the table `[[panel]]` removes the legend.
+- A border that is too narrow for the values shows the names alone, and then it
+  shows no legend. Make the panel wider, or give each name a shorter form, as the
+  next section shows.
+- To make each value narrower, add the line `legend_decimals = 0` to the table
+  `[[panel]]`. The legend then writes whole numbers, such as `9Ki/s`. The labels
+  of the axis keep their decimal places.
+- To remove the legend, write the line `legend = "none"` in the table
+  `[[panel]]`.
+
+The section [Field `legend`](../reference/panels/timeseries.md#field-legend)
+states each rule.
 
 ## Give each name a shorter form
 
@@ -140,20 +144,13 @@ values or the names.
 
 3. Run the program with your dashboard file.
 
-The legend now takes the first of these forms that fits the border:
+The legend now takes the first form that fits the border. It tries the forms
+with the values first, such as `■▼   1.2Mi/s ■▲    40Ki/s`. It then tries the
+forms with no values, such as `■▼ ■▲`.
 
-1. `■in   1.2Mi/s ■out    40Ki/s`, the names and the values;
-2. `■▼   1.2Mi/s ■▲    40Ki/s`, the shorter forms and the values;
-3. `■in ■out`, the names alone;
-4. `■▼ ■▲`, the shorter forms alone;
-5. no legend.
-
-- A list can hold more than two forms, as `["system", "sys", "s"]`.
-- Each form can be a pattern, as `["core {{core}}", "C{{core}}"]`.
-- The targets of one panel can state lists of different lengths. A target
-  whose list is shorter keeps its last form.
-- The header of each chart of a strip panel takes the shorter forms in the
-  same order.
+A list can hold more than two forms, as `["system", "sys", "s"]`, and each form
+can be a pattern. The section
+[Shorter names](../reference/legend-patterns.md#shorter-names) states each rule.
 
 ## Pages for the facts and the reasons
 

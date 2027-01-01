@@ -62,6 +62,11 @@ give the sizes.
 A shorter history keeps less memory and a smaller file. The built-in dashboard of floc
 always keeps 24 hours, so a shorter history needs a dashboard file of your own.
 
+**A shorter history removes the older samples from the store file.** floc uses
+the same file, so its charts lose those samples too. To keep them, give the new
+dashboard a store file of its own, as the section [Move the file](#move-the-file)
+shows.
+
 1. Copy the built-in dashboard of floc, the file `crates/thunderbox/src/floc.toml`
    of the repository, to a file such as `hour.toml`.
 2. Change the line `history = "24h"` under `[source.machine]` to
@@ -133,13 +138,17 @@ one declaration.
 ## Remove the history
 
 1. Stop each program that shows a dashboard of this machine.
-2. Delete the file `sysinfo-HOST.bin.gz` in the folder of the store file. HOST
-   is the host name of the machine.
+2. Stop the logger, if you installed one, because a logger writes the file
+   again. Run `floc --remove-logger`. Stop a logger of another tool, such as
+   home-manager, with that tool.
+3. Delete the file `sysinfo-HOST.bin.gz` in the folder of the store file. HOST
+   is the host name of the machine. The section
+   [Place of the store file](../reference/data-sources/sysinfo.md#place-of-the-store-file)
+   states the folder.
 
 The next run starts with an empty store. The program keeps the file
 `sysinfo-HOST.bin.gz.lock`, which is empty. You can delete it too when no
-program runs. Stop a logger first, because a logger writes the file
-again. The command `floc --remove-logger` stops a logger that you installed.
+program runs. To log this machine again, run `floc --install-logger`.
 
 ## Read the status row
 

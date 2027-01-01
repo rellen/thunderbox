@@ -72,24 +72,9 @@ the whole area is under 3 cells high or 3 cells wide.
 
 ## Bind the keys in your own program
 
-A program that holds a thunderbox dashboard binds the keys itself. The function
-`full_screen_key` of the crate `thunderbox-dashboard` holds the rule of the keys
-`z`, `Esc`, `Tab`, and `Shift+Tab`. Pass each key to it before the view. Pass
-its answer to the runtime, and pass a new panel to the view:
-
-```rust
-let snapshot = dash.snapshot();
-if let Some(full) = full_screen_key(key, view.selected(), dash.dashboard(), &snapshot) {
-    dash.set_full_screen(full);
-    if let Some(panel) = full {
-        view.select(panel);
-    }
-}
-```
-
-The example `crates/thunderbox-dashboard/examples/full_embed.rs` holds this
-step. The function asks for nothing in the dashboard when the key is `Esc`, so
-your program can stop on that key there.
+The section
+[Order of the functions that read a key](../reference/crates.md#order-of-the-functions-that-read-a-key)
+states how a program that holds a dashboard binds the keys of the full screen.
 
 ## Pages for the facts and the reasons
 

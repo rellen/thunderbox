@@ -30,6 +30,41 @@ The guide
 [Show the busiest processes](../../how-to/show-the-busiest-processes.md) adds
 this panel to a dashboard.
 
+## Fields that the panel reads
+
+| field | what the panel does with it |
+|---|---|
+| `sort` | The panel puts the rows in order by the column of this header. |
+| `lift` | The panel moves the busy rows up to the top with these two limits, while the column that gives the order states `lift_by`. |
+| `sortable` | The keys of the sort select the columns of these headers alone. An empty list turns the keys off. |
+| `threshold_columns` | The thresholds of the panel also colour the columns of these headers. |
+| `left` | The panel keeps the columns of these headers at the left. |
+| `widths` | The panel gives the columns of these headers a fixed number of cells. |
+| `unit` | The panel writes the column of the dashboard in this unit. The section [Configuration of the columns](#configuration-of-the-columns) states which column is the column of the dashboard. |
+| `decimals` | The panel writes the column of the dashboard with this number of decimal places. |
+| `scale` | The panel writes each column of bytes on this scale. |
+| `short` | The panel writes each column of bytes with no letter `B` when the value is `true`. |
+| `bits` | The panel writes each column of bytes in bits when the value is `true`. |
+| `[[panel.threshold]]` | The panel colours each number of the column of the dashboard with the colour of the threshold that it reaches. The bound counts bits when the panel states `bits = true`. |
+| `gradient` | The panel colours each number of the column of the dashboard, and of each column that `ranges` names, with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
+| `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
+| `min` | The lower end of the range of the gradient on the column of the dashboard. |
+| `max` | The upper end of the range of the gradient on the column of the dashboard. |
+| `ranges` | The panel colours each column of these headers with the gradient, and with the range of its entry, as in `ranges = { MemB = [0, 4000000000] }`. |
+| `[[panel.target]]` | The panel puts the rows of the answer of each target into the list. |
+
+The program rejects the field `reduce` on the panel, because the panel reduces
+no column to one number. It rejects the fields `sort` and `lift`, and a list
+`threshold_columns` that holds a name, on a panel of every other kind. It
+rejects an empty name of `threshold_columns`. It rejects a limit of `lift` that
+is negative or that is not finite. It rejects the fields `left`, `widths`, and
+`sortable` on a panel of every kind except `table` and `top`. It also rejects a
+name of `sortable` that is empty. It rejects the field `ranges` on a panel
+of every kind except `table` and `top`. It rejects the fields `min`, `max`,
+and `ranges` on a top panel that states no gradient. It rejects a name of
+`ranges` that is empty, and a number of a range that is not finite. It also
+rejects a range whose first number is not smaller than its second number.
+
 ## Data that the panel needs
 
 A data source answers a query with frames. A frame is a table of columns, and
@@ -60,11 +95,10 @@ each column holds one value for each row.
   identifier is a column of numbers, so the field `sort = "pid"` puts the
   largest number first too.
 - A time column puts the newest time first.
-- A column of text puts its text in the order from A to Z. The order compares the
-  Unicode code points of the two texts, one character at a time. A capital
-  letter of English therefore comes before each small letter: `Zed` comes
-  before `apple`. A letter outside the English alphabet, such as `Ä`, comes
-  after both. A column of `true` and `false` puts `false` first.
+- A column of text puts its text in the order from A to Z. The section
+  [Keys of the sort](table.md#keys-of-the-sort) of the table panel states the
+  place of a capital letter and of a letter such as `Ä`. A column of `true` and
+  `false` puts `false` first.
 - Two rows that hold the same value keep the order of the data. Such rows
   therefore stay in their places on each refresh.
 - A row that holds no value in that column comes last.
@@ -160,46 +194,25 @@ records the rule, and it credits btop.
 
 ## Keys of the sort
 
-The keys move the order to another column while the program runs. They act on
-the selected panel, which the key `Tab` selects, and on the panel that the key
-`z` shows on the whole screen. With any other panel selected, the keys do
-nothing.
+The keys move the order to another column while the program runs. The key `,` or
+`<` selects the sortable column at the left. The key `.` or `>` selects the
+sortable column at the right. The key `i` or `I` reverses the order. The keys
+follow the rules of the [table panel](table.md#keys-of-the-sort), which also
+state the field `sortable` and the arrow beside a header. A top panel differs
+from a table panel in these rules:
 
-| key | what the key does |
-|---|---|
-| `,` or `<` | Put the rows in order by the sortable column at the left of the column that gives the order now. |
-| `.` or `>` | Put the rows in order by the sortable column at the right of the column that gives the order now. |
-| `i` or `I` | Put the rows in the reverse order of the column that gives the order. Press the key again for the order of the column. |
-
-- Each column takes its own direction, as the section
-  [Order of the rows](#order-of-the-rows) states. The key `i` reverses that
-  direction: the smallest number, the oldest time, or the text from Z to A
-  comes first. A row with no value still comes last.
-- The arrow beside the header points the other way in the reverse order.
-- A new column of the sort starts in its own direction again.
+- A top panel has no order of the data. After the last sortable column, the
+  key `.` selects the first sortable column. Before the first, the key `,`
+  selects the last.
 - A reversed order lifts no row, as in btop. The section
   [Lift of the lazy order](#lift-of-the-lazy-order) states the lift.
-- After the last sortable column, the key `.` selects the first sortable
-  column. Before the first, the key `,` selects the last.
-- Every column is sortable by default. The field `sortable` names the columns
-  that the keys select, by their headers, as in `sortable = ["cpu", "MemB"]`.
-  The keys follow the order of the columns on the screen, and not the order of
-  the list. A name that no header shows has no effect.
-- The field `sortable = []` turns the keys off for the panel.
-- The header of each sortable column keeps one cell for the arrow. The cell
-  stays empty while the column gives no order, so no header moves when the
-  order moves. The cell stands after a header at the left of its column, and
-  before a header at the right of its column. The header of the column that
-  `sort` names keeps the cell too.
-- The program keeps the order of each panel in memory. The key `0` and the key
-  `r` keep it. The program never writes the order to the dashboard file, so a
-  new start of the program shows the order of the file again.
+- The header of the column that gives the order keeps one cell for the arrow,
+  also when the field `sortable` does not name that column.
+- A new start of the program shows the order of the file again.
 - The settings of the panel stay with the column that `sort` names. A panel
-  that states no `sort` field keeps them with its first column of numbers. The section
-  [Configuration of the columns](#configuration-of-the-columns) states them.
-- The status row shows the hint `,.i sort` while the selected panel takes the
-  keys. The page [The command line](../command-line.md#status-row) states where
-  the hint fits.
+  that states no `sort` field keeps them with its first column of numbers that
+  is not an identifier. The section [Configuration of the columns](#configuration-of-the-columns) states
+  them.
 - A new order returns the view to the first rows. The key `i` does the same.
 
 [Architecture decision record 0188](../../../contributor/adr/0188-the-keys-of-the-sort-put-the-rows-of-a-table-panel-or-a-top-panel-in-order-by-another-column.md)
@@ -209,19 +222,10 @@ records the key `i`.
 ## Rows that do not fit
 
 A panel that holds more rows than it shows draws a scroll bar in its right
-border. The borders count the rows outside the view. The scroll bar, the
-counts, and the actions of the wheel and the keys are the same as on the
-[table panel](table.md#rows-that-do-not-fit):
-
-- The button `▲` stands at the top of the right border, and the button `▼`
-  stands at the bottom. The thumb `█` stands on the track `░` between them.
-- The top border counts the rows above the view: `1 row is above.`,
-  `N rows are above.`, or `↑N`. The bottom border counts the rows below the
-  view: `1 row is below.`, `N rows are below.`, or `↓N`.
-- A step of the wheel over the panel moves the view by 3 rows. A click on a
-  button moves it by one row, and a click on the track moves it by one page.
-- `PgUp` and `PgDn` move the view of the selected panel by one page. `Home`
-  shows the first rows, and `End` shows the last rows.
+border. The borders count the rows outside the view. The wheel, the scroll bar,
+and the keys `PgUp`, `PgDn`, `Home`, and `End` move the view. The
+[table panel](table.md#rows-that-do-not-fit) states the parts of the bar, the
+counts, and each action.
 
 The panel keeps the place of the view with these rules:
 
@@ -242,7 +246,8 @@ The panel keeps the place of the view with these rules:
 
 - In this section, the column of the dashboard is the column that the field
   `sort` names. For a panel that states no `sort` field, it is the first
-  column of numbers. A key of the sort moves the order to another column. The
+  column of numbers that is not an identifier. A key of the sort moves the order
+  to another column. The
   settings of this section stay with the column of the dashboard, and a key
   moves no colour.
 - The fields `unit` and `decimals` and the thresholds of the panel apply to the
@@ -331,31 +336,13 @@ records the rules.
 
 ## Cells and the columns
 
-The panel shares the layout of the [table panel](table.md):
+The panel writes its cells by the rules of the [table panel](table.md#cells).
+It gives each column its width by the rules of the section
+[Width of the columns](table.md#width-of-the-columns). The section
+[Place of the numbers](table.md#place-of-the-numbers) states the field `left`.
+Two frames can give one column of a top panel. The panel then takes the hints
+`width` and `flex` from the first frame that holds the header.
 
-- The panel writes each cell in the same form as the table panel. A cell of a
-  time column therefore reads the clock of the dashboard, as the table panel
-  does.
-- A number stands at the right of its column, and so does an identifier. Every
-  other value stands at the left.
-- The field `left` keeps chosen columns at the left, header and cells, even
-  when they hold numbers. The field holds a list of headers, as in
-  `left = ["pid"]`. A name that matches no header has no effect. The panel
-  still never cuts a number in such a column.
-- A number that does not fit its column loses decimal places, one at each step,
-  until it fits. The number `12.3M` in a column of 4 cells shows `12M`. The
-  panel shows `—` when the number with no decimal place still does not fit. The
-  number `855MiB` in a column of 4 cells shows `—`. An identifier never loses a
-  decimal place.
-- A cell shows `—` for a hole in the data, and for a value that is not finite.
-- A column can take a fixed number of cells. The hint `width` of the data source
-  states it, and the field `widths` of the panel replaces it. The panel takes
-  the first field of a header, as it does for every other hint. The columns that
-  state no width share the rest of the width inside the border in the ratio of
-  their weights. A column that states no weight has the weight 1. The hint
-  `flex` of the data source states a weight.
-  The text of a cell never changes the width of a column. The section "Width of
-  the columns" of the [table panel](table.md) states the rule.
 - The field `widths` is a table from the text of a header to a number of cells.
   The example below gives the column `pid` 8 cells and the column `cpu` 5 cells.
   The example is a part of a dashboard file, and it does not load alone.
@@ -391,44 +378,9 @@ The panel shares the layout of the [table panel](table.md):
 
 - The panel drops the columns at the right that have no room. The note `+N` at
   the right of the header row counts them.
-- The panel can drop the column that gives the order in a narrow panel.
+- A narrow panel can drop the column that gives the order.
   [Architecture decision record 0063](../../../contributor/adr/0063-a-narrow-top-panel-drops-the-sort-column.md)
   records that fault.
-
-## Fields that the panel reads
-
-| field | what the panel does with it |
-|---|---|
-| `sort` | The panel puts the rows in order by the column of this header. |
-| `lift` | The panel moves the busy rows up to the top with these two limits, while the column that gives the order states `lift_by`. |
-| `sortable` | The keys of the sort select the columns of these headers alone. An empty list turns the keys off. |
-| `threshold_columns` | The thresholds of the panel also colour the columns of these headers. |
-| `left` | The panel keeps the columns of these headers at the left. |
-| `widths` | The panel gives the columns of these headers a fixed number of cells. |
-| `unit` | The panel writes the column of the dashboard in this unit. |
-| `decimals` | The panel writes the column of the dashboard with this number of decimal places. |
-| `scale` | The panel writes each column of bytes on this scale. |
-| `short` | The panel writes each column of bytes with no letter `B` when the value is `true`. |
-| `bits` | The panel writes each column of bytes in bits when the value is `true`. |
-| `[[panel.threshold]]` | The panel colours each number of the column of the dashboard with the colour of the threshold that it reaches. The bound counts bits when the panel states `bits = true`. |
-| `gradient` | The panel colours each number of the column of the dashboard, and of each column that `ranges` names, with the colour of the gradient at that number. The program rejects a panel that states a gradient and a threshold. |
-| `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
-| `min` | The lower end of the range of the gradient on the column of the dashboard. |
-| `max` | The upper end of the range of the gradient on the column of the dashboard. |
-| `ranges` | The panel colours each column of these headers with the gradient, and with the range of its entry, as in `ranges = { MemB = [0, 4000000000] }`. |
-| `[[panel.target]]` | The panel puts the rows of the answer of each target into the list. |
-
-The program rejects the field `reduce` on the panel, because the panel reduces
-no column to one number. It rejects the fields `sort` and `lift`, and a list
-`threshold_columns` that holds a name, on a panel of every other kind. It
-rejects an empty name of `threshold_columns`. It rejects a limit of `lift` that
-is negative or that is not finite. It rejects the fields `left`, `widths`, and
-`sortable` on a panel of every kind except `table` and `top`. It also rejects a
-name of `sortable` that is empty. It rejects the field `ranges` on a panel
-of every kind except `table` and `top`. It rejects the fields `min`, `max`,
-and `ranges` on a top panel that states no gradient. It rejects a name of
-`ranges` that is empty, and a number of a range that is not finite. It also
-rejects a range whose first number is not smaller than its second number.
 
 ## Texts that the panel can draw
 

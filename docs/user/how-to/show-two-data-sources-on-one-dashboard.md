@@ -11,6 +11,7 @@ data of both. The example reads this machine and a Prometheus server.
    ```toml
    [source.machine]
    kind = "sysinfo"
+   history = "24h"
 
    [source.prom]
    kind = "prometheus"
@@ -39,7 +40,7 @@ data of both. The example reads this machine and a Prometheus server.
 
    [[panel.target]]
    source = "prom"
-   expr = "process_resident_memory_bytes"
+   expr = "go_memstats_sys_bytes"
    ```
 
 3. Run the program with your dashboard file.
@@ -50,26 +51,33 @@ continues to draw.
 
 ## Show both data sources in one panel
 
-1. Declare a third data source, of the kind `testdata`:
+One panel has one unit, so both queries must return numbers of that unit. The
+query of this example returns the share of one core that the server itself uses,
+in percent. The query `cpu` returns the share of all the cores of this machine.
+
+1. Add a panel that holds one target for each data source:
 
    ```toml
-   [source.test]
-   kind = "testdata"
-   ```
+   [[panel]]
+   title = "processor"
+   kind = "timeseries"
+   unit = "percent"
+   grid = { x = 0, y = 8, w = 24, h = 8 }
 
-2. Give one panel a target for each data source:
-
-   ```toml
    [[panel.target]]
    source = "machine"
    expr = "cpu"
    legend = "this machine"
 
    [[panel.target]]
-   source = "test"
-   expr = "sine"
-   legend = "test data"
+   source = "prom"
+   expr = '100 * sum(rate(process_cpu_seconds_total{job="prometheus"}[1m]))'
+   legend = "the server"
    ```
+
+2. Change `prometheus` in the query to the name of the job, if your server
+   collects its own metrics under another name.
+3. Run the program with your dashboard file.
 
 The panel draws the series of both targets. When the data source of one target
 returns an error, the whole panel shows that error.

@@ -86,6 +86,10 @@ messages. These faults are the common ones:
 
 ## Try the logger in a terminal
 
+Follow these steps before you install the logger, or after you run
+`floc --remove-logger`. While another logger runs, the logger of step 1 waits.
+It then writes the line `Another program writes the store file. The logger waits.`
+
 1. Run the logger:
 
    ```

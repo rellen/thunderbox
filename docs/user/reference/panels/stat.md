@@ -24,6 +24,23 @@ source = "machine"
 expr = "cpu"
 ```
 
+## Fields that the panel reads
+
+| field | what the panel does with it |
+|---|---|
+| `unit` | The panel writes each number in this unit. |
+| `decimals` | The panel writes each number with this number of decimal places. |
+| `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
+| `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
+| `bits` | The panel writes a count of bytes in bits when the value is `true`. |
+| `min` | The panel puts this value at the bottom of the small chart. The value counts bits when the panel states `bits = true`. |
+| `max` | The panel puts this value at the top of the small chart. The value counts bits when the panel states `bits = true`. |
+| `reduce` | The panel reduces each series to one number with this step. |
+| `[[panel.threshold]]` | The panel colours each number and its small chart with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
+| `gradient` | The panel colours each number and its small chart with the colour of the gradient at the number. The program rejects a panel that states a gradient and a threshold. |
+| `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
+| `[[panel.target]]` | The panel shows one tile for each series of the answer of each target. |
+
 ## Data that the panel needs
 
 A data source answers a query with frames. A frame is a table of columns, and
@@ -124,23 +141,6 @@ reads no threshold.
 - The panel can hold too few tiles for every series. The last row then holds a
   note that counts the series that the panel drops. The note needs a panel of 2
   rows or more inside the border.
-
-## Fields that the panel reads
-
-| field | what the panel does with it |
-|---|---|
-| `unit` | The panel writes each number in this unit. |
-| `decimals` | The panel writes each number with this number of decimal places. |
-| `scale` | The panel writes a count of bytes on this scale. The value is `"iec"` or `"si"`. |
-| `short` | The panel writes a count of bytes with no letter `B` when the value is `true`. |
-| `bits` | The panel writes a count of bytes in bits when the value is `true`. |
-| `min` | The panel puts this value at the bottom of the small chart. The value counts bits when the panel states `bits = true`. |
-| `max` | The panel puts this value at the top of the small chart. The value counts bits when the panel states `bits = true`. |
-| `reduce` | The panel reduces each series to one number with this step. |
-| `[[panel.threshold]]` | The panel colours each number and its small chart with the colour of the threshold that the number reaches. The bound counts bits when the panel states `bits = true`. |
-| `gradient` | The panel colours each number and its small chart with the colour of the gradient at the number. The program rejects a panel that states a gradient and a threshold. |
-| `unit_color` | The unit of each number takes the colour of the number when the value is `true`. A panel that states no value draws the unit in the colour of plain text. The section [Colour of the unit](../numbers-and-units.md#colour-of-the-unit) states the rule. |
-| `[[panel.target]]` | The panel shows one tile for each series of the answer of each target. |
 
 ## Texts that the panel can draw
 

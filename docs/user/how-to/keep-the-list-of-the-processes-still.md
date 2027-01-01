@@ -14,6 +14,7 @@ dashboard file.
    ```toml
    [source.machine]
    kind = "sysinfo"
+   history = "24h"
    ```
 
 2. Add a panel of the kind `top` that asks for the query `processes`, with the

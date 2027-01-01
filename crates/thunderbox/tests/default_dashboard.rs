@@ -2039,8 +2039,9 @@ fn top_border<'a>(screen: &'a [String], title: &str) -> &'a str {
 /// only `■in ■out` fits. A terminal of 44 columns gives it 22 cells and
 /// `■▼ ■▲`. A terminal of 66 columns gives it 33 cells. The legend then holds
 /// `▼` and `▲` with the values. A terminal of 80 columns gives it 40 cells.
-/// The legend then holds `in` and `out` with the values. The tutorial `watch-this-machine.md` and ADR 0165 in
-/// `docs/contributor/adr` state these facts.
+/// The legend then holds `in` and `out` with the values. The tutorial
+/// `watch-this-machine.md` states the fact of 80 columns. ADR 0165 in
+/// `docs/contributor/adr` records the rule.
 #[tokio::test]
 async fn each_legend_in_a_border_takes_a_shorter_level_of_names_on_a_narrow_terminal() {
     let theme = || thunderbox_widgets::Theme {

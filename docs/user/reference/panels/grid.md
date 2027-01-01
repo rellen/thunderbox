@@ -65,6 +65,23 @@ The guide
 [Show one row of small charts for each core](../../how-to/show-one-row-of-small-charts-for-each-core.md)
 adds this panel to a dashboard.
 
+## Fields that the panel reads
+
+| field | what the panel does with it |
+|---|---|
+| `by` | The name of the label that makes the cells. The panel needs it. |
+| `order` | `"rows"` or `"columns"`. The default is `"rows"`. |
+| `columns` | The limits of the count of columns: a number, or a table with `min` and `max`. |
+| `rows` | The limits of the count of rows: a number, or a table with `min` and `max`. |
+| `border` | The lines between the cells, a frame, and a box round each cell: a table of the keys `columns`, `rows`, `join`, `outer`, and `cells`. The default draws none of them. |
+| `[[panel.part]]` | The parts of a cell. The panel needs one part or more. |
+| `[[panel.target]]` | The queries. A target that a part names needs the field `name`. |
+
+A grid reads the fields `unit`, `decimals`, `scale`, `short`, `bits`, `min`,
+`max`, and the thresholds in its parts only. The program rejects these fields on
+the panel itself. It also rejects `reduce` and `[[panel.threshold]]` there. No
+part reads `reduce`, because a value part always shows the last number.
+
 ## Data that the panel needs
 
 - Each target of the panel needs a `name`. A part reads the series of the target
@@ -128,9 +145,9 @@ The program rejects a key that the kind of the part does not read.
   these three markers.
 - Each cell that holds a number draws a character, with each marker. The
   smallest number draws the smallest bar or the lowest dots. So does a number
-  below `min`. A blank cell therefore holds no data. The guide
-  [Change the glyph of a chart](../../how-to/change-the-glyph-of-a-chart.md#read-the-bars-of-a-small-chart)
-  shows the bars.
+  below `min`. A blank cell therefore holds no data. The section
+  [Bars of a small chart](../dashboard-file.md#bars-of-a-small-chart) lists the
+  bars.
 - A chart keeps its shape while the window moves when the points stand on a
   grid of time and the range is fixed. The data sources `sysinfo` and `testdata`
   put their points on such a grid. A part needs `min` and `max` for this still
@@ -182,18 +199,6 @@ The program rejects a key that the kind of the part does not read.
 - A cell that is too narrow drops its bars with its charts, as the section
   [The panel at a small size](#the-panel-at-a-small-size) states.
 
-The built-in dashboard, which floc shows now, once held a grid `cores` with a label, a bar, and a
-value.
-[ADR 0179](../../../contributor/adr/0179-the-built-in-dashboard-shows-no-bar-of-each-core.md)
-removed that panel. Its cells filled a column from the top before they started
-the next column, and the panel took up to three columns. A machine of 10 cores
-in a panel of 6 rows showed `C0` to `C4` in the first column and `C5` to `C9` in
-the second column. The bar of the panel stated `min_width = 0`, so the bar could
-leave room to the other parts. A machine of 16 cores then showed every core in
-3 columns on a terminal of 110 by 32 cells. Each cell was 10 cells wide, so a
-bar would be 1 cell wide. The bar left, and each cell showed the label and the
-number only. A machine of 8 cores kept its bars of 8 cells.
-
 ### Value
 
 - The value is the last number of the series that is not a hole. The text
@@ -239,7 +244,6 @@ key has three forms: `true`, `false`, or a table with the keys `colors`,
 - A part states a gradient or a threshold, and not both. The program rejects a
   part that states both.
 - A label cannot state a gradient. The program rejects the key on a label.
-- A part that states no gradient draws as before.
 - The rule of a short chart of 2 rows or more of the time series panel does not
   reach this chart. A chart of this panel has one row, and each character takes
   the colour of its own value.
@@ -258,7 +262,7 @@ both. The keys `width` and `flex` take a whole number of 1 or more. The key
 | `width = N` | Exactly N cells. |
 | `flex = N` | A share of the cells that remain. The cells that remain are the cells that the fixed parts and the gaps leave. A part with `flex = 2` takes twice the share of a part with `flex = 1`. |
 | neither key, a label | The width of the widest text of the labels of the grid. |
-| neither key, a value | The width of its unit: 4, 5, or 6 cells. |
+| neither key, a value | The width of its unit: 4, 5, 6, or 9 cells. The section [Value](#value) gives the width of each unit. |
 | neither key, a chart or a bar | `flex = 1`. |
 | `min_width = N` with a flex | The share of the flex, but not less than N cells. The key `min_width = 0` lets the part take no cell. |
 
@@ -376,7 +380,7 @@ temperature is a flat line. It then leaves its room to the chart of the load.
 - The order `"columns"` balances its columns when every cell fits. The panel
   uses the fewest rows that hold every cell in the chosen count of columns. A
   stated smallest count of `rows` still holds. When some cells do not fit, the
-  panel uses every row, as it did before. [ADR 0132](../../../contributor/adr/0132-a-grid-in-column-order-balances-its-columns-and-the-bars-of-the-built-in-panel-cores-can-leave.md)
+  panel uses every row. [ADR 0132](../../../contributor/adr/0132-a-grid-in-column-order-balances-its-columns-and-the-bars-of-the-built-in-panel-cores-can-leave.md)
   states this rule.
 - Take 10 cells in a panel of 6 rows. The order `"columns"` gives 2 columns of
   5 cells, which are `C0` to `C4` and `C5` to `C9`. Take 16 cells in a panel of
@@ -624,7 +628,7 @@ data of this project. The title of each panel names its keys.
   gap. A line between two rows takes 1 more row for each gap. A box takes 3 rows
   for each cell. A frame takes 2 cells and 2 rows. The panel takes the fewest
   columns that show every cell with these gaps. A panel can therefore show fewer
-  cells than it showed with no border. The note then counts the cells that do
+  cells than the same panel with no border. The note then counts the cells that do
   not fit.
 - The limits `columns` and `rows`, the order, the drop of the charts in a narrow
   cell, and the note keep their rules.
@@ -632,23 +636,6 @@ data of this project. The title of each panel names its keys.
 
 The built-in dashboard of floc states `border = { columns = true }` for the panel
 `core charts`. That panel is the only grid of the built-in dashboard of floc.
-
-## Fields that the panel reads
-
-| field | what the panel does with it |
-|---|---|
-| `by` | The name of the label that makes the cells. The panel needs it. |
-| `order` | `"rows"` or `"columns"`. The default is `"rows"`. |
-| `columns` | The limits of the count of columns: a number, or a table with `min` and `max`. |
-| `rows` | The limits of the count of rows: a number, or a table with `min` and `max`. |
-| `border` | The lines between the cells, a frame, and a box round each cell: a table of the keys `columns`, `rows`, `join`, `outer`, and `cells`. The default draws none of them. |
-| `[[panel.part]]` | The parts of a cell. The panel needs one part or more. |
-| `[[panel.target]]` | The queries. A target that a part names needs the field `name`. |
-
-A grid reads the fields `unit`, `decimals`, `scale`, `short`, `bits`, `min`,
-`max`, and the thresholds in its parts only. The program rejects these fields on
-the panel itself. It also rejects `reduce` and `[[panel.threshold]]` there. No
-part reads `reduce`, because a value part always shows the last number.
 
 ## Texts that the panel can draw
 

@@ -1,9 +1,8 @@
 # Read a Prometheus server
 
-In this tutorial, you connect a dashboard to a Prometheus server. The dashboard
-shows the memory of the server, and the number of addresses that answer the
-server. Then you make the time range wider, and you see older values that the
-server keeps.
+In this tutorial, you start a Prometheus server, and you connect a dashboard to
+it. The dashboard shows the memory of the server, and the number of addresses
+that answer the server. Then you make the time range wider.
 
 ## What you need
 
@@ -12,17 +11,40 @@ This tutorial needs these things:
 - the copy of thunderbox from [Watch this machine](watch-this-machine.md);
 - a text editor;
 - the program `curl`;
-- a Prometheus server that answers at `http://127.0.0.1:9090`.
+- a second terminal for the Prometheus server.
 
 A Prometheus server collects measurements, and it gives each measurement a name.
-Prometheus calls such a named measurement a metric. Start the server with the
-configuration file that its release holds. That file tells the server to collect
-its own metrics every 15 seconds. This tutorial reads those metrics, so it needs
-no other program.
+Prometheus calls such a named measurement a metric. The release of Prometheus
+holds a configuration file. That file tells the server to collect its own metrics
+every 15 seconds. This tutorial reads those metrics, so it needs no other
+program.
 
-Do every step in the folder `thunderbox`.
+Do step 1 in the second terminal. Do every other step in the folder `thunderbox`.
 
-## Step 1: Check that the server answers
+## Step 1: Start a Prometheus server
+
+Go to step 2 when a Prometheus server already answers at
+`http://127.0.0.1:9090`.
+
+1. Open <https://prometheus.io/download/>, and download the release of
+   `prometheus` for your operating system and your processor.
+2. In the second terminal, go to the folder that holds the file.
+3. Run these commands to unpack the file and to start the server:
+
+   ```
+   tar xvfz prometheus-*.tar.gz
+   cd prometheus-*/
+   ./prometheus --config.file=prometheus.yml
+   ```
+
+The server writes its log in this terminal, and it answers at
+`http://127.0.0.1:9090`. Keep this terminal open until the end of the tutorial.
+
+macOS can stop a program that a browser downloaded. Run
+`xattr -dr com.apple.quarantine .` in the unpacked folder when macOS stops the
+server. Then run the last command again.
+
+## Step 2: Check that the server answers
 
 1. Run this command:
 
@@ -31,9 +53,10 @@ Do every step in the folder `thunderbox`.
    ```
 
 The answer starts with `{"status":"success"`. When the command writes an
-error, start the server, and run the command again.
+error, look at the terminal of step 1. The server must still run there. Then run
+the command again.
 
-## Step 2: Draw the memory of the server
+## Step 3: Draw the memory of the server
 
 1. Make a file with the name `server.toml` in the folder `thunderbox`.
 2. Write this text into the file:
@@ -59,7 +82,7 @@ error, start the server, and run the command again.
 
    [[panel.target]]
    source = "prom"
-   expr = "process_resident_memory_bytes"
+   expr = "go_memstats_sys_bytes"
    ```
 
 3. Save the file.
@@ -70,8 +93,9 @@ error, start the server, and run the command again.
    ```
 
 A chart fills the left two thirds of the terminal. It draws the memory that the
-server holds, for the last 30 minutes. The line of a server that started less
-than 30 minutes ago fills the right part of the chart alone.
+server took from the operating system, for the last 30 minutes. The line of a
+server that started less than 30 minutes ago fills the right part of the chart
+alone.
 
 The file tells thunderbox these things:
 
@@ -92,7 +116,7 @@ when you see that error.
 
 5. Press `q` and then `y` to stop the program.
 
-## Step 3: Count the addresses that answer
+## Step 4: Count the addresses that answer
 
 1. Add this text at the end of the file:
 
@@ -107,32 +131,35 @@ when you see that error.
    expr = "up"
    ```
 
-2. Save the file, and run the command of step 2 again.
+2. Save the file, and run the command of step 3 again.
 
 A stat panel now stands to the right of the chart, and it shows the number `1`.
 The server holds the metric `up` for each address that it collects from. The
 value is 1 when that address answered the last collection. The server collects
 from its own address alone, so the panel shows one number.
 
-## Step 4: Make the time range wider
+## Step 5: Make the time range wider
 
 1. Press `-`.
 
-The time range is now 1 hour wide, and the axis of time starts at `-60m`. The
-chart shows the values that the server keeps for that hour.
+The time range is now 1 hour wide, and the left end of the axis of time reads
+`-60m`. The line of a new server fills only the right end of the chart, because
+the server holds no older values.
 
 2. Press `0`.
 
 The time range returns to the 30 minutes that the file states.
 
 3. Press `q` and then `y` to stop the program.
+4. Press `Ctrl+C` in the second terminal to stop the server of step 1.
 
 ## What you did
 
+- You started a Prometheus server.
 - You declared a Prometheus data source, and you gave it the address of a
   server.
 - You asked the server for two metrics with PromQL.
-- You made the time range wider, and the server answered with older values.
+- You made the time range wider, and the chart asked the server for one hour.
 
 ## Next step
 

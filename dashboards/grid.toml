@@ -21,6 +21,7 @@ refresh = "1s"
 
 [source.machine]
 kind = "sysinfo"
+history = "24h"
 
 [[panel]]
 title = "core charts"

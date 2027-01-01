@@ -35,10 +35,10 @@ value that reaches the bound takes that colour.
 
 The value takes the colour of the largest bound that it reaches. The colour
 `warning` is yellow, and the colour `critical` is red. A value that reaches no
-bound keeps its usual colour. A stat panel, a gauge panel, and a bar gauge
-panel draw the digits of that value in the colour of its series. A table panel
-and a top panel draw them in grey. The unit of the value takes the colour of
-plain text, unless the panel states `unit_color = true`.
+bound keeps its usual colour. The unit of the value takes the colour of
+plain text, unless the panel states `unit_color = true`. The section
+[Thresholds](../reference/numbers-and-units.md#thresholds) lists the usual
+colour of each kind of panel.
 
 ## Select a panel that shows the colour
 
@@ -50,6 +50,9 @@ These kinds of panel colour a value:
 - `table`, which colours each cell;
 - `top`, which colours the column that its field `sort` names, and each
   column that its field `threshold_columns` names.
+
+A chart part, a bar part, or a value part of a grid panel also colours a value.
+Write the table as `[[panel.part.threshold]]`, below the keys of that part.
 
 A panel of the kind `timeseries` or `strip` draws no colour of a threshold,
 and the program rejects a threshold on it. The guide
@@ -69,5 +72,5 @@ a gradient to a panel.
 
 - [Numbers and units](../reference/numbers-and-units.md) states the rule of the
   thresholds, and the colours that the theme knows.
-- [The panels](../reference/panels/README.md) states the fields that each kind
-  of panel reads.
+- [The dashboard file](../reference/dashboard-file.md#table-panel) states the
+  kinds of panel that read each field.

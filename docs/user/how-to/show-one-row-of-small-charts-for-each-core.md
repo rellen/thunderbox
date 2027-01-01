@@ -24,6 +24,7 @@ shows it with no file. The built-in panel differs in three ways:
 
    [source.machine]
    kind = "sysinfo"
+   history = "24h"
 
    [[panel]]
    title = "core charts"
@@ -97,7 +98,15 @@ order:
 
 ![The panel core charts holds ten cells in two columns. Each cell shows the name of a core, a chart and the load in percent, and a chart and the temperature in degrees Celsius. The digits of each number are green, yellow, or red, and its unit is grey. Each chart changes colour along its length, because each character takes the colour of its own value.](../../media/grid.gif)
 
-Look at one cell of the picture. Each cell holds the five parts in the order of the list above. A chart shows green, yellow, and red where its own values reach those bands. The digits of the number beside it show the colour of the newest value. The unit takes the colour of plain text. Add `unit_color = true` to the part `value` to give the unit the colour of the digits. The picture shows the test data of this project, so its numbers are not the numbers of your machine. The grid takes two columns, because ten cells do not fit in the seven rows of the panel.
+Look at one cell of the picture. Each cell holds the five parts in the order of
+the list above. A chart shows green, yellow, and red where its own values reach
+those bands. The digits of the number beside it show the colour of the newest
+value. The unit takes the colour of plain text. Add `unit_color = true` to the
+part `value` to give the unit the colour of the digits.
+
+The picture shows the test data of this project, so its numbers are not the
+numbers of your machine. The grid takes two columns, because ten cells do not
+fit in the seven rows of the panel.
 
 ## How the panel joins the two queries
 
@@ -161,29 +170,20 @@ state both keys. The page
 [Colour a number by its value](colour-a-number-by-its-value.md) states the
 rules of a gradient.
 
-## Choose the count of columns
-
-The panel takes the fewest columns that show every core. Each cell is then as
-wide as the panel allows. The panel adds a column only when the rows cannot hold every cell.
-A line or a box takes room. A panel with a `border` can therefore need more
-columns, or it can draw a note for the cells that do not fit.
-A panel of 4 rows inside the border and 8 cores gives 2 columns. A panel of 2
-rows and 8 cores gives 4 columns.
-
 ## Fill the panel by columns
 
 1. Change the field `order` to `"columns"`.
 
-The panel now fills a column from the top before it starts the next column. A
-panel of 4 rows inside the border and 8 cores gives two columns. The first
-column holds `C0` to `C3`, and the second column holds `C4` to `C7`. The order
-`"rows"` gives the same two columns, with `C0 C1` in the first row.
-
-The panel balances its columns. A panel of 6 rows inside the border and 10 cores
-gives two columns of 5 cores. It does not give 6 cores and 4 cores. The panel
-draws a note and uses every row only when some cores do not fit.
+The panel now fills a column from the top before it starts the next column. The
+section
+[Arrangement of the cells](../reference/panels/grid.md#arrangement-of-the-cells)
+shows the place of each cell in both orders.
 
 ## Set limits for the columns and the rows
+
+The panel takes the fewest columns that show every core, so each cell is as wide
+as possible. A panel of 4 rows inside the border and 8 cores gives 2 columns. A
+panel of 2 rows and 8 cores gives 4 columns. You can limit that choice:
 
 1. Add the fields `columns` and `rows` after the field `by`:
 
@@ -194,7 +194,8 @@ draws a note and uses every row only when some cores do not fit.
 
 The panel uses 4 columns at the most, and 6 rows at the most. A number states an
 exact count, as in `columns = 2`. The panel draws a note in its last row when
-the limits leave no room for a core.
+the limits leave no room for a core. A line or a box of the field `border` also
+takes room, so such a panel can need more columns.
 
 ## Draw lines between the cells
 
@@ -254,7 +255,7 @@ shows each form as a text picture.
 A chart takes `flex = 1`, and the charts share the room that stays. A part can
 state a fixed width, or a share of that room:
 
-1. Add the key `flex = 2` to the chart of the load.
+1. Change `flex = 3` of the chart of the load to `flex = 2`.
 2. Add the key `width = 6` to the label.
 
 The chart of the load now takes twice the room of the chart of the temperature.
@@ -262,18 +263,19 @@ The label takes exactly 6 cells.
 
 ## Let a chart shrink to nothing
 
-A flex part takes 4 cells at the least. A chart of the temperature can be a flat
-line, because a machine can report one temperature for every core. You can let
-that chart leave its room to the other chart:
+A machine can report one temperature for every core. The chart of the
+temperature is then a flat line, and the chart of the load needs the room more.
+The file of this guide therefore states `min_width = 0` and `flex = 1` for the
+chart of the temperature, and `flex = 3` for the chart of the load:
 
-1. Add the key `min_width = 0` to the chart of the temperature.
-2. Add the key `flex = 3` to the chart of the load.
+- In a wide cell, the chart of the load takes three quarters of the room of the
+  two charts.
+- In a narrow cell, the chart of the temperature shrinks to nothing, and the
+  chart of the load takes the room that stays.
 
-The file of step 1 in this guide holds both keys. The chart of the load now takes
-three quarters of the room of the two charts. A cell that is too narrow for both
-charts draws the chart of the temperature at the width 0, which means that it
-draws nothing. The chart of the load keeps its room. The cell drops the chart of
-the load only when the label, the values, and that chart do not fit. The section
+A chart with no `min_width` takes 4 cells at the least. If the chart of the
+temperature must always keep 4 cells, remove its key `min_width`. A cell that is
+too narrow for the parts then drops both charts. The section
 [The smallest width of a part](../reference/panels/grid.md#the-smallest-width-of-a-part)
 states the order.
 
@@ -287,16 +289,14 @@ marker of the dashboard, and each chart of the grid follows it:
 The marker `block` draws the bars `▄` and `█`. The markers `line` and
 `heavy line` draw the eight bars from `▁` to `█`. Each number draws a bar, so a
 blank cell of a chart holds no data. The guide
-[Change the glyph of a chart](change-the-glyph-of-a-chart.md#read-the-bars-of-a-small-chart)
-shows the bars.
+[Change the glyph of a chart](change-the-glyph-of-a-chart.md) gives the order of
+the key, and the section
+[Bars of a small chart](../reference/dashboard-file.md#bars-of-a-small-chart) lists the bars.
 
 ## Draw a bar in place of a chart
 
 A part of the kind `bar` draws the last number of a series as a bar of one row.
-The built-in dashboard, which floc shows now, once held a grid of bars with the title `cores`.
-[ADR 0179](../../contributor/adr/0179-the-built-in-dashboard-shows-no-bar-of-each-core.md)
-removed that panel, because the grid `core charts` shows the same load. You can
-write such a panel in a dashboard file:
+To show the load of each core as a bar, follow this step:
 
 1. Add this panel to the dashboard file of step 1. It stands under the panel
    `core charts`.
@@ -346,11 +346,8 @@ The bar in the example states no smallest width, so it keeps 4 cells. A panel
 that has room for 2 columns of such cells can then draw a note for the cores
 that do not fit. Add the key `min_width = 0` to the bar. The bar can then give
 its room to the label and to the number, and the panel can take a third column.
-The old built-in panel `cores` stated this key. On a terminal of 110 by 32
-cells it showed all 16 cores of a machine in 3 columns. Each cell is 10 cells wide there,
-so the bar would be 1 cell wide. A bar with `min_width = 0` draws only when it
-is 3 cells wide or more. The bar leaves, and each cell shows the label and the
-number.
+Such a bar draws only when it is 3 cells wide or more. In a cell with less room,
+the bar leaves, and the cell shows the label and the number.
 
 A bar takes the form `"full"` in the example. The key `bar` selects another
 form, as in `bar = "half"`. The page
@@ -367,8 +364,10 @@ states the rule.
 To try the panel with no data of the machine, change the data source:
 
 1. Change the field `kind` of `[source.machine]` to `"testdata"`.
-2. Add the field `series = 8` to that table. One series stands for one core.
-3. Add the field `efficiency_cores = 2` to that table when the panel shows the
+2. Remove the line `history = "24h"` from that table. The data source testdata
+   returns an error for that option.
+3. Add the field `series = 8` to that table. One series stands for one core.
+4. Add the field `efficiency_cores = 2` to that table when the panel shows the
    type of each core. The first two cores then have the letter `E`.
 
 The panel then shows invented numbers. Both charts show a temperature.

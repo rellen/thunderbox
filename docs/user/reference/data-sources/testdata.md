@@ -17,11 +17,10 @@ The data source has two properties:
 
 - The data does not change between two runs. One window and one seed always
   give the same values.
-- Each value of `random_walk`, `sine`, `ramp`, `gappy`, `cpu.cores`,
-  `cpu.user`, `cpu.system`, `temperature.cores`, and the queries of the memory
-  depends on its own moment alone. A wider panel therefore
+- Each value of a query depends on its own moment alone. The query `processes` is
+  the exception, because it reads the end of the window. A wider panel therefore
   shows the same shape at a higher resolution. The same moment keeps its value
-  while the window moves. The query `processes` reads the end of the window.
+  while the window moves.
 
 ## Options
 
@@ -54,7 +53,7 @@ ignores the spaces around the name.
 | `cpu.user` | A share of the processor that user code takes. It moves slowly between 5 and 65 percent. |
 | `cpu.system` | A share of the processor that system code takes. It moves slowly between 2 and 27 percent, and it does not follow `cpu.user`. The sum of the two shares stays between 7 and 92 percent, so a stacked chart of the two stays inside 0 to 100. |
 | `temperature.cores` | A temperature that moves slowly between 35 and 95 degrees Celsius. Each series moves in its own way, and it stands for one core. |
-| `memory.bytes` | The memory in use of an invented machine that has 16 Gi of memory. It moves slowly between 30 and 65 percent of the total. |
+| `memory.bytes` | The memory in use of an invented machine that has 16 Gi of memory. It moves slowly between 30 and 65 percent of the total. The section [The queries of the memory](#the-queries-of-the-memory) states the rules. |
 | `memory.cache` | The cache of the same machine. It moves slowly between 10 and 30 percent of the total. |
 | `memory.free` | The free memory of the same machine. It is what `memory.bytes` and `memory.cache` leave of the total. |
 | `memory.apps` | The memory of programs of the same machine. It is a part of `memory.bytes`, and it moves slowly between 45 and 65 percent of that memory. |
@@ -66,9 +65,9 @@ ignores the spaces around the name.
 | `memory.pressure` | The share of time in which a task waits for memory. It rests at 0, and it rises in bursts to 30 percent. |
 | `network.rx` | The bytes that an invented machine received in each second. It is the sum of the three interfaces of `network.rx.interfaces` at each point. |
 | `network.tx` | The bytes that the same machine sent in each second. It is the sum of the three interfaces of `network.tx.interfaces` at each point. |
-| `network.rx.interfaces` | The bytes that each of three invented interfaces received in each second: `eth0`, `tun0`, and `wlan0`. The section "The queries of the network" below states the rules. |
+| `network.rx.interfaces` | The bytes that each of three invented interfaces received in each second: `eth0`, `tun0`, and `wlan0`. The section [The queries of the network](#the-queries-of-the-network) states the rules. |
 | `network.tx.interfaces` | The bytes that each of the same three interfaces sent in each second. |
-| `processes` | A list of 12 invented processes. The section below states the list. |
+| `processes` | A list of 12 invented processes. The section [List of the processes](#list-of-the-processes) states the list. |
 
 A query of another name gives this error in the panel:
 
@@ -89,19 +88,22 @@ frame:
 - The name of each such column is the text of the query. Every series of one
   answer therefore carries the same name.
 - Each such column carries the label `series`. The label holds `0` for the first
-  series, `1` for the second series, and so on.
-- Each such column carries the unit `percent` and the range 0 to 100. The
-  query `temperature.cores` is the exception: its column carries the label
-  `core` in place of the label `series`, and the unit `celsius`. The label
-  holds `0` for the first core and `1` for the second core. The label of the
-  query `cpu.cores` of the data source `sysinfo` follows the same rule.
+  series, `1` for the second series, and so on. Write `{{series}}` in the
+  `legend` field to give each series a different name. The page
+  [Legend patterns](../legend-patterns.md) states the rule.
+- Each such column carries the unit `percent` and the range 0 to 100.
+- The queries `cpu.cores` and `temperature.cores` are the exceptions. Each of
+  their columns carries the label `core` in place of the label `series`. The
+  label holds `0` for the first core and `1` for the second core, as in the data
+  source `sysinfo`. Write `{{core}}` in the `legend` field of such a query. The
+  query `temperature.cores` has the unit `celsius`.
 - Each column of `cpu.cores` and of `temperature.cores` also carries the label
   `core_type`, as in the data source `sysinfo`. The label holds `E` for an
   efficiency core, `P` for a performance core, and `C` with no option
   `efficiency_cores`.
-- The queries of the memory and of the network are exceptions too. The
-  sections "The queries of the memory" and "The queries of the network" below
-  state their columns.
+- The queries of the memory and of the network are exceptions too. The sections
+  [The queries of the memory](#the-queries-of-the-memory) and
+  [The queries of the network](#the-queries-of-the-network) state their columns.
 - The answer holds exactly the point limit of the panel. The window is divided
   into steps of one width: the width of the window divided by the point limit.
   The steps count from the Unix epoch, and they do not move with the window.
@@ -115,7 +117,7 @@ frame:
 
 ## The queries of the memory
 
-The seven queries of the memory have the names, the units, and the limits of the
+The ten queries of the memory have the names, the units, and the limits of the
 queries of the data source `sysinfo`. A panel that reads them from `sysinfo`
 can read them from this data source instead. The picture then shows nothing of
 the machine that draws it.
@@ -145,9 +147,6 @@ the machine that draws it.
   answers an empty series for `swap.in`, `swap.out`, `memory.apps`,
   `memory.wired`, and `memory.compressed` too. This data source always
   answers numbers, so a scene can draw those charts on every system.
-
-Write `{{series}}` in the `legend` field to give each series a different name.
-The page [Legend patterns](../legend-patterns.md) states the rule.
 
 ## The queries of the network
 

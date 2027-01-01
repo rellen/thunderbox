@@ -81,32 +81,21 @@ thunderbox dashboards/stacked.toml
   legend in its top border, where it takes no row of the plot. The page
   [Time series panel](../reference/panels/timeseries.md#field-legend) states
   the rules.
-- A cell of braille shows one colour. In each column, a band of one row of
-  dots or more keeps a cell of its own colour where the column has room. A
-  thin band can therefore look a little thicker than it is.
-- A cell of half blocks can show two bands, one in each half. Press the key
-  `m` two times to select the half blocks.
-- The key `m` also selects the glyphs `line` and `heavy line`. A stacked chart
-  draws with braille while one of those glyphs is on, so each band still shows.
-- A hole in one series leaves a hole in its band and in each band above it.
+- A cell of braille shows one colour, so a thin band can look a little thicker
+  than it is. Press the key `m` two times to select the half blocks. One cell
+  then shows two bands, one in each half.
 
 ## Choose the top of the axis
 
-The axis of a stacked chart starts at 0. Its top comes from the first of these
-rules that applies:
+The axis of a stacked chart starts at 0. State the field `max` when the whole is
+a fixed number, and the data source attaches no largest value to its columns.
+Without the field, the top is the largest value of the data source, or the round
+number above the largest sum. The data source `sysinfo` attaches 100 to a share
+of use, for example.
 
-1. The field `max` of the panel.
-2. The largest value that the data source attaches to the columns, while the
-   sum stays at or below it. A share of use has the largest value 100.
-3. The round number above the largest sum.
-
-The field `max_percentile` can lower that top to a top that follows a
-percentile of the sums. The section
+The field `max_percentile` can lower that top. The section
 [Top at a percentile](../reference/panels/timeseries.md#top-at-a-percentile)
 states the rule.
-
-State the field `max` when the whole is a fixed number, and the data source
-attaches no such value.
 
 ## The rules
 

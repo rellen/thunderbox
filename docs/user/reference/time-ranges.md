@@ -2,8 +2,9 @@
 
 This page states the form of a moment and the form of a duration. It also
 states the limits of the width of a time range and the steps of the keys `-`
-and `+`. It then states the form of a label of the axis of time. The program returns an error for a dashboard file that does not
-keep a limit of this page.
+and `+`. It then states the form of a label of the axis of time. The last sections
+state the clock of a dashboard and the time zone of a local clock. The program returns an error for
+a dashboard file that does not keep a limit of this page.
 
 A time range names two moments, a start and an end. A window holds three
 moments: the start and the end that a time range names, and the present moment
@@ -270,56 +271,41 @@ every time of day that the dashboard writes.
   Unix epoch, on each clock. The field `clock` changes only the text on the
   screen.
 
-## The text of the title bar
+### Time zone of a local clock
 
-The title bar names the range in its first row. A live range writes the two ends
-as a dashboard file writes them, for example `now-2m to now`. A range that
-follows the clock behind writes each end in the unit of its width, for example
-`now-6m to now-2m` for a window of 4 minutes. [The command line](command-line.md#title-bar) states the rule. A held range writes the two moments, for example
-`14:00:00 to 14:02:00 UTC`. A range with one fixed end writes that end on the
-clock, for example `14:00:00 UTC to now`. Each key of the range changes this text
-at once.
-A dashboard that states `clock = "local"` writes each such moment in local time,
-with the offset from UTC, for example `01:00:00 to 01:02:00 +11:00`.
+A time zone is the set of rules that gives a place its local time. The program
+reads the time zone of the machine one time, when it first draws a local time. It
+takes the zone from the first of these places that applies:
+
+1. The environment variable `TZ`, when the machine sets it.
+2. The file `/etc/localtime`, which Linux and macOS both hold.
+3. No zone. The program then shows UTC, and it writes the offset `+00:00`.
+
+The variable `TZ` can hold one of these texts:
+
+| text | example | what the program does |
+|---|---|---|
+| the name of a zone | `Europe/Paris` | The program reads the file of the zone from the machine. It searches the folders `/usr/share/zoneinfo`, `/share/zoneinfo`, and `/etc/zoneinfo`. |
+| the rules of a zone, in the form that the C library reads | `AAA-10BBB,M10.1.0,M4.1.0/3` | The program needs no file. The example names a standard time that is 10 hours ahead of UTC, and a daylight saving time from October to April. |
+| a text that names no zone | `Nowhere` | The program shows UTC, with the offset `+00:00`. It does not read the file `/etc/localtime`. |
+
+Start the program again after you give the machine another time zone. The start
+and the end of daylight saving time need no new start.
+
+The guide [Show the local time](../how-to/show-the-local-time.md) shows the time
+of another zone.
+
+## Text of the range on the screen
+
+The title bar names the time range that the panels show. The section
+[Title bar](command-line.md#title-bar) states the text of each mode of the range,
+on each clock. The status row also names a window that ends before the present
+moment. The section [Status row](command-line.md#status-row) states that
+sentence, and its short form.
+
 The text of a range that follows the clock behind holds no time of day, so it is
-the same on each clock.
-A line can go through the title bar. The line stands between the texts, and it
-does not change them.
-The section "Title bar" of [The command line](command-line.md) states the rules.
-
-## The sentence of the status row
-
-The status row names a window that ends before the present moment. A held range
-has a fixed moment at each end. The row then writes the two moments in
-Coordinated Universal Time. It also names the keys that follow the clock behind
-and that return:
-
-```
-The panels hold 14:00:00 to 14:02:00 UTC. Press f to follow the clock behind, or 0 to return.
-```
-
-The row writes the short form
-`Held 14:00:00 to 14:02:00. f follows, 0 returns.` when the sentence does not
-fit. A window that is one day wide or wider writes each moment
-as `MM-DD HH:MM`.
-
-A dashboard that states `clock = "local"` writes the two moments in local time.
-The sentence and its short form then hold the offset from UTC:
-
-```
-The panels hold 01:00:00 to 01:02:00 +11:00. Press f to follow the clock behind, or 0 to return.
-Held 01:00:00 to 01:02:00 +11:00. f follows, 0 returns.
-```
-
-A following range ends before the present moment, and it moves with the clock.
-It writes a sentence of this form:
-
-```
-The panels show 5 minutes that ended 1 hour ago. Press f to hold, or 0 to return.
-```
-
-The sentence writes each length in seconds, minutes, hours, or days. It rounds
-each count to a whole number.
+the same on each clock. The section [Grid of time](panels/timeseries.md#grid-of-time)
+of the time series panel states which moments a plot shows.
 
 ## Pages that give the reason
 
