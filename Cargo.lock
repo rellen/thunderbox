@@ -1822,6 +1822,7 @@ dependencies = [
 name = "thunderbox-core"
 version = "0.0.0"
 dependencies = [
+ "proptest",
  "serde",
  "thiserror",
  "toml",
