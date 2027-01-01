@@ -279,6 +279,12 @@ This command runs a short example of this way:
 cargo run -p thunderbox-dashboard --example full_embed
 ```
 
+This command runs an example that holds a data source of its own:
+
+```
+cargo run -p thunderbox-dashboard --example own_source
+```
+
 ## Crate `thunderbox-core`
 
 | item | what it is |
@@ -288,7 +294,7 @@ cargo run -p thunderbox-dashboard --example full_embed
 | `Part`, `PartKind`, `GridOrder`, `Limit` | The parts of a cell (`label`, `chart`, `bar`, and `value`) of a grid panel, the order in which the cells fill the panel, and the smallest and the largest count of columns or of rows. A `Panel` holds its parts in the field `parts`. |
 | `GRID_COLUMNS` | The width of the grid: 24 columns. |
 | `Frame`, `Field`, `FieldConfig`, `Values`, `Threshold` | The answer of a data source, and the configuration of a column. A `Frame` holds the field `target`, which the runtime sets to the name of the target that the frame answers. A data source never sets that field. `FieldConfig` holds the unit, the decimal places, the scale, the short form, the form in bits, the range, the thresholds, the width, and the weight of a column. `FieldConfig::flex` states the weight of the column in the share of the free room of a table panel or a top panel. A column that states no weight has the weight 1. `FieldConfig::below` states that a diverging chart draws the column below its zero line. |
-| `Query`, `QueryRequest`, `SourceUid` | A query, and the context that a data source needs to answer it. `QueryRequest::reduce` holds the step of a panel that shows one number for each series. A data source can write the number of that step into `Field::reduced`, and `Field::reduce` returns it to the panel. |
+| `Query`, `QueryRequest`, `SourceUid` | A query, and the context that a data source needs to answer it. The section [Fields of `QueryRequest`](#fields-of-queryrequest) lists the context. |
 | `max_data_points` | The function that returns the point limit of a panel. |
 | `Reduce` | The step that reduces a column of numbers to one number. |
 | `Scale` | The scale that writes a count of bytes: `Iec` or `Si`. |
@@ -306,7 +312,18 @@ cargo run -p thunderbox-dashboard --example full_embed
 | `now_ms`, `parse_duration_ms` | The functions that read the clock, and that read a duration. `parse_duration_ms` returns an error for a duration that does not fit. |
 | `legend` | The module that applies a pattern. |
 | `variable` | The module that puts the value of a variable into a query. |
-| `Error`, `Result` | The error of this crate. |
+| `Error`, `Result` | The error of this crate. A data source returns the variant `Error::Query` with a text. The panel writes `The data source returned an error.` before that text. |
+
+### Fields of `QueryRequest`
+
+| field | what it holds |
+|---|---|
+| `query` | The query. Its field `expr` holds the text of the target, with the value of each variable in its place. Its field `source` holds the name of the data source. |
+| `from`, `to` | The two ends of the window, in milliseconds after the Unix epoch. |
+| `now` | The present moment. It is not equal to `to` when a person moved the window. A data source that measures a value gives the new sample this time. |
+| `max_data_points` | The [point limit](data-sources/README.md#the-point-limit), which is 1 or more. |
+| `step_ms` | The width of the window divided by the point limit, in milliseconds. It is rounded down, and it is 1 or more. Points at this distance can therefore pass the limit. |
+| `reduce` | The step of a panel that shows one number for each series, or `None`. A data source can write the number of that step into `Field::reduced`, and `Field::reduce` returns it to the panel. |
 
 ## Crate `thunderbox-source`
 
@@ -317,7 +334,33 @@ cargo run -p thunderbox-dashboard --example full_embed
 | `Registry` | The data sources of a dashboard, by name. |
 
 A program that holds a dashboard can supply a data source of its own. It
-implements `DataSource`, and it adds the data source to a `Registry`.
+implements `DataSource`, and it adds the data source to a `Registry`. The guide
+[Write a data source of your own](../how-to/write-a-data-source-of-your-own.md)
+gives the steps.
+
+### Methods of a data source
+
+These are the methods of the trait `DataSource`. The trait needs the macro of the
+crate `async-trait`.
+
+| method | what it does |
+|---|---|
+| `descriptor` | It returns a `SourceDescriptor`. The dashboard runtime calls it for each query, so it must be fast. |
+| `query` | It takes a `QueryRequest`, and it returns a list of frames or an error. An empty list makes the panel show `no data`. |
+| `label_values` | It takes the text `expr` of the query of a variable as a `&str`, and it returns the choices as a `Vec<String>` or an error. The default returns an empty list. The dashboard runtime calls it only when the descriptor states `with_label_values`. |
+
+These are the methods that make a `SourceDescriptor`:
+
+| method | what it states |
+|---|---|
+| `new` | The kind and the name of the data source. |
+| `with_answer_limit` | The [longest wait](data-sources/README.md#the-longest-wait) for one query. |
+| `with_label_values` | The data source returns choices for a variable. |
+| `downsampling` | The data source reduces its points to the point limit. thunderbox reduces no points itself, with this statement or without it. |
+
+A `Registry` starts empty with `new`. The methods `with` and `insert` each add one
+data source under a name. A second data source of the same name replaces the first
+one.
 
 ### Duties of a data source
 
@@ -326,13 +369,26 @@ A data source has five duties:
 1. It gives each column a name that is different from the name of every other
    column of the answer.
 2. It attaches one label to the column for each property that separates one
-   series from another. The host and the job are two examples.
+   series from another. The host and the job are two examples. When the names of
+   the columns already separate the series, it also states a short name in
+   `FieldConfig::display_name`. A legend otherwise writes the labels after the name
+   of the column.
 3. It ends every query in a limited time, and it returns an error when it cannot
    answer. A data source that reads another machine states its longest time in
    `SourceDescriptor::answer_limit`.
 4. It returns the moments of the time column in order, from the oldest to the
    newest.
 5. It gives every column of one `Frame` the same number of rows.
+
+The dashboard runtime checks the fifth duty, and it applies the limit of the third
+duty. It checks no other duty, so a fault there can give a wrong screen with no error.
+
+The dashboard runtime can stop a query only at an await point, which is a place
+where an `async` function waits. A query that blocks its thread runs to its end, and
+the limit does not stop it. Such a query also stops each other query of that thread.
+The function `tokio::task::spawn_blocking` moves such work to another thread. The
+limit ends the wait of the panel, and that work still runs to its end. A program that
+drops its async runtime also waits for that work.
 
 A data source applies no pattern of the field `legend`. The crate
 `thunderbox-dashboard` applies the pattern after the answer.

@@ -36,5 +36,11 @@ toml = { workspace = true }
 name = "full_embed"
 test = true
 
+# A guide shows the code of this example. A test of the example compares the two,
+# so the tests of the example must run. See ADR 0240 in docs/contributor/adr.
+[[example]]
+name = "own_source"
+test = true
+
 [lints]
 workspace = true

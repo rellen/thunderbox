@@ -41,11 +41,14 @@ pub struct QueryRequest {
     /// then not the present moment. A data source that measures the machine
     /// stamps a new sample with this field, and never with `to`.
     pub now: Timestamp,
-    /// The largest number of points that the data source returns. The usable
-    /// width of the panel supplies this number. A data source reduces the
-    /// number of points to this limit when it can.
+    /// The largest number of points that the data source returns. The width of
+    /// the panel, with its border, supplies this number. A data source reduces
+    /// the number of points to this limit when it can. No code reduces the
+    /// points after it. An answer on a [`crate::TimeGrid`] can hold one point
+    /// more, because both ends of the range belong to the range.
     pub max_data_points: u32,
-    /// The suggested distance between two points, in milliseconds.
+    /// The suggested distance between two points, in milliseconds. The number
+    /// is rounded down, so points at this distance can pass the limit.
     pub step_ms: i64,
     /// The step that reduces each series to the one number of the panel. The
     /// value is `None` for a panel that shows no such number.

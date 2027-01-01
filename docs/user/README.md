@@ -94,6 +94,7 @@ the need of the reader. A person who contributes to thunderbox reads
 | page | the task |
 |---|---|
 | [Show two data sources on one dashboard](how-to/show-two-data-sources-on-one-dashboard.md) | Declare two data sources, and read both. |
+| [Write a data source of your own](how-to/write-a-data-source-of-your-own.md) | Show your own data in a program that embeds the dashboard. |
 | [Give the Prometheus source a CA file](how-to/give-the-prometheus-source-a-ca-file.md) | Repair the error `No CA certificates were loaded from the system`. |
 
 ## Reference

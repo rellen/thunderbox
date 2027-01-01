@@ -50,6 +50,7 @@
 - [Show the local time](user/how-to/show-the-local-time.md)
 - [Put a space or a corner beside each panel title](user/how-to/put-a-space-or-a-corner-beside-each-panel-title.md)
 - [Show two data sources on one dashboard](user/how-to/show-two-data-sources-on-one-dashboard.md)
+- [Write a data source of your own](user/how-to/write-a-data-source-of-your-own.md)
 - [Give the Prometheus source a CA file](user/how-to/give-the-prometheus-source-a-ca-file.md)
 
 # Reference
@@ -326,6 +327,7 @@
   - [ADR 0233: The start copies the store file of an older release into the day files](contributor/adr/0233-the-start-copies-the-store-file-of-an-older-release-into-the-day-files.md)
   - [ADR 0238: The index groups the guides, and one reference page owns each fact](contributor/adr/0238-the-index-groups-the-guides-and-one-page-owns-each-fact.md)
   - [ADR 0239: The panels, the parser, and the time take property tests, and extreme numbers have limits](contributor/adr/0239-the-panels-the-parser-and-the-time-take-property-tests-and-extreme-numbers-have-limits.md)
+  - [ADR 0240: A test compares the code of a guide with an example](contributor/adr/0240-a-test-compares-the-code-of-a-guide-with-an-example.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)

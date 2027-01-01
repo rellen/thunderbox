@@ -28,9 +28,9 @@
 //! the column and not a moment. `Reduce::Last` takes the last value of the
 //! column, and `Reduce::First` takes the first one. A stat panel, a gauge panel
 //! and a bar gauge panel each show the number that `Reduce` returns. An answer
-//! in another order therefore shows a number that is not the newest one. All
-//! three data sources of this repository answer in order, so no test of this
-//! repository holds this duty.
+//! in another order therefore shows a number that is not the newest one. The
+//! runtime does not check this duty. A test of the example `own_source` of
+//! `thunderbox-dashboard` holds it for the data source of that example.
 //!
 //! The fifth duty holds because each panel reads a frame of two lengths in its
 //! own way. A frame of two lengths holds columns with different numbers of
@@ -86,13 +86,14 @@ use thunderbox_core::{Error, Frame, QueryRequest, Result};
 
 /// The name of a data source, and the operations that it supports.
 ///
-/// The user interface and the dashboard checks both read this description.
+/// The runtime of `thunderbox-dashboard` reads the fields `answer_limit` and
+/// `supports_label_values`. The other fields state facts for a reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceDescriptor {
     /// The type of the data source. This value matches the `kind` field in the
     /// `[source.*]` table of a dashboard.
     pub kind: String,
-    /// The name that the user interface shows for this data source.
+    /// The name of this data source for a person. No panel shows it.
     pub name: String,
     /// `true` if [`DataSource::label_values`] returns useful values. A variable
     /// can then take its choices from this data source.
@@ -175,7 +176,9 @@ pub trait DataSource: Send + Sync {
     /// Returns the choices for a variable.
     ///
     /// A data source that does not support this operation returns an empty
-    /// list. An empty list is not an error.
+    /// list. An empty list is not an error. The runtime of
+    /// `thunderbox-dashboard` calls this method only when
+    /// [`SourceDescriptor::supports_label_values`] is `true`.
     ///
     /// # Errors
     ///
