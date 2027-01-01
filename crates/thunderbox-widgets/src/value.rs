@@ -334,9 +334,13 @@ impl NumberFormat<'_> {
     /// bits.
     ///
     /// The `suffix` argument is the text at the end of the unit. A rate of
-    /// bytes passes `/s`, and a count of bytes passes the empty text.
+    /// bytes passes `/s`, and a count of bytes passes the empty text. A count
+    /// of bits above the largest finite number returns [`MISSING`].
     fn bytes(&self, v: f64, suffix: &str) -> (String, String) {
         let v = if self.bits { v * BITS_IN_A_BYTE } else { v };
+        if !v.is_finite() {
+            return (MISSING.into(), String::new());
+        }
         let (number, letter) = with_letter(v, self.decimals, self.scale);
         let unit = match (self.bits, self.short) {
             (false, false) => "B",
@@ -860,6 +864,16 @@ mod tests {
         assert_eq!(format.parts(-4_445_000.0), pair("-1234", "h"));
         assert_eq!(format.text(-0.5), "0:00:00");
         assert_eq!(format.text(-0.0), "0:00:00");
+    }
+
+    #[test]
+    fn a_count_of_bits_that_is_not_finite_shows_the_symbol() {
+        // The format writes 8 times the count of bytes.
+        for value in [f64::MAX, f64::MIN] {
+            let format = bits("bytes", Scale::Iec, false);
+            assert_eq!(format.parts(value), (MISSING.into(), String::new()));
+            assert_eq!(bits("bytes/s", Scale::Si, true).text(value), MISSING);
+        }
     }
 
     #[test]
