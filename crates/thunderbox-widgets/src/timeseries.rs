@@ -18,7 +18,7 @@ use thunderbox_core::{
 };
 
 use crate::axis::{
-    PercentileRule, axis_ends, percentile, percentile_ends, percentile_top, round_up,
+    PercentileRule, axis_ends, drawable_ends, percentile, percentile_ends, percentile_top, round_up,
 };
 use crate::bands::{
     self, LOWER_HALF, Runs, UPPER_HALF, column_owners, dot_owners, dots_of, symbol_of,
@@ -2690,6 +2690,7 @@ impl<'a> TimeSeriesPanel<'a> {
         // data. The meter panels follow the same order.
         let (min, max) = self.options.limits_of_panel(&plot.config);
         apply_limits(&mut plot, min, max);
+        plot.y_bounds = drawable_ends(plot.y_bounds);
         let now = match self.window {
             Some(window) => {
                 cover_window(&mut plot, window);

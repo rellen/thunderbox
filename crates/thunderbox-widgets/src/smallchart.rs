@@ -22,6 +22,7 @@ use ratatui_widgets::sparkline::{RenderDirection, Sparkline};
 use thunderbox_core::{StepWidth, TimeWindow, Timestamp};
 
 use crate::Marker;
+use crate::axis::LARGEST_END;
 use crate::marker::MarkerDraw;
 use crate::timecolumns::TimeColumns;
 
@@ -455,6 +456,13 @@ impl<'a> SmallChart<'a> {
         let sub = self.marker.horizontal_subcells();
         let room = usize::from(area.width) * usize::from(sub);
         let (min, max) = self.limits(&self.shown(area.width));
+        // The axis and the points take one factor, so the shape stays the same.
+        let factor = if min.abs().max(max.abs()) > LARGEST_END {
+            LARGEST_END / f64::MAX
+        } else {
+            1.0
+        };
+        let (bottom, top) = (min * factor, max * factor);
         let mut runs: Vec<Vec<(f64, f64)>> = Vec::new();
         // The column of the last number, and whether a hole follows it.
         let mut last = None;
@@ -469,7 +477,7 @@ impl<'a> SmallChart<'a> {
                 runs.push(Vec::new());
             }
             if let Some(run) = runs.last_mut() {
-                run.push((column as f64, v.clamp(min, max)));
+                run.push((column as f64, v.clamp(min, max) * factor));
             }
             last = Some(column);
             hole = false;
@@ -480,7 +488,7 @@ impl<'a> SmallChart<'a> {
                 Dataset::default()
                     .marker(self.marker.to_symbol())
                     .graph_type(GraphType::Area)
-                    .fill_to_y(min)
+                    .fill_to_y(bottom)
                     .style(Style::default().fg(self.color))
                     .data(run)
             })
@@ -490,7 +498,7 @@ impl<'a> SmallChart<'a> {
         let right = (room.saturating_sub(1) as f64).max(1.0);
         Chart::new(datasets)
             .x_axis(Axis::default().bounds([0.0, right]))
-            .y_axis(Axis::default().bounds([min, max]))
+            .y_axis(Axis::default().bounds([bottom, top]))
             .legend_position(None)
             .render(area, buf);
     }
@@ -589,6 +597,14 @@ mod tests {
         for marker in [Marker::Braille, Marker::Line, Marker::HeavyLine] {
             assert_eq!(bar_set(marker), symbols::bar::NINE_LEVELS, "{marker:?}");
         }
+    }
+
+    #[test]
+    fn a_chart_of_the_largest_numbers_has_the_shape_of_a_chart_of_small_numbers() {
+        let small = [Some(-1.0), Some(-0.2), Some(1.0), Some(0.4)];
+        let large = small.map(|v| v.map(|v| v * f64::MAX));
+        let wanted = draw(SmallChart::new(&small), 2, 2);
+        assert_eq!(draw(SmallChart::new(&large), 2, 2), wanted);
     }
 
     /// Returns a chart with the limits 0 and 100.
