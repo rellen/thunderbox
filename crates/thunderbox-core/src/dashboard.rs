@@ -302,7 +302,7 @@ impl Dashboard {
                 }
             }
             if let (Some(min), Some(max)) = (panel.min, panel.max)
-                && min >= max
+                && !is_range(min, max)
             {
                 return Err(Error::Dashboard(format!(
                     "panel {:?} has min {min} and max {max}; min must be smaller than max",
@@ -1264,7 +1264,7 @@ impl Dashboard {
                 )));
             }
             if let (Some(min), Some(max)) = (part.min, part.max)
-                && min >= max
+                && !is_range(min, max)
             {
                 return Err(Error::Dashboard(format!(
                     "{place} has min {min} and max {max}; min must be smaller than max"
@@ -2414,6 +2414,14 @@ impl Panel {
     }
 }
 
+/// Returns `true` when `min` is smaller than `max`.
+///
+/// A number that is not a number (`nan`) is smaller than no number, so a range
+/// with such an end returns `false`.
+pub(crate) fn is_range(min: f64, max: f64) -> bool {
+    min < max
+}
+
 /// Returns `true` when a value of the field `max_percentile` is more than 0
 /// and not more than 100. A value that is not a number returns `false`.
 pub(crate) fn percentile_is_correct(percent: f64) -> bool {
@@ -3465,6 +3473,42 @@ grid = { x = 0, y = 0, w = 4, h = 4 }
             err.contains("smaller than max"),
             "The message is wrong. {err}"
         );
+    }
+
+    #[test]
+    fn validate_returns_an_error_for_a_min_or_a_max_that_is_not_a_number() {
+        let target = "target = [{ name = 'a', source = 'a', expr = 'a' }]";
+        for (min, max) in [("nan", "1.0"), ("1.0", "nan"), ("nan", "nan")] {
+            let range = format!("min = {min}, max = {max}");
+            let lines = range.replace(", ", "\n");
+            for (place, fields) in [
+                ("panel \"load\"", format!("kind = 'gauge'\n{lines}")),
+                (
+                    "part 1 of panel \"load\"",
+                    format!(
+                        "kind = 'grid'\nby = 'core'\n{target}\n\
+                         part = [{{ kind = 'bar', target = 'a', {range} }}]"
+                    ),
+                ),
+                (
+                    "chart 1 of panel \"load\"",
+                    format!(
+                        "kind = 'strip'\n{target}\n\
+                         chart = [{{ title = 'a', targets = ['a'], {range} }}]"
+                    ),
+                ),
+            ] {
+                let text = format!(
+                    "title = 'a'\n[[panel]]\ntitle = 'load'\n\
+                     grid = {{ x = 0, y = 0, w = 8, h = 4 }}\n{fields}"
+                );
+                let err = Dashboard::from_toml(&text)
+                    .expect_err("A range needs two numbers.")
+                    .to_string();
+                let start = format!("The dashboard is not correct. {place} has min ");
+                assert!(err.starts_with(&start), "{err}");
+            }
+        }
     }
 
     /// Returns the text of a dashboard that holds one panel of this kind. The

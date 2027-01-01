@@ -365,7 +365,7 @@ fn check_chart(place: &str, chart: &StripChart, panel: &Panel, names: &[&str]) -
         }
     }
     if let (Some(min), Some(max)) = (fields.min, fields.max)
-        && min >= max
+        && !crate::dashboard::is_range(min, max)
     {
         return Err(Error::Dashboard(format!(
             "{place} has min {min} and max {max}; min must be smaller than max"
