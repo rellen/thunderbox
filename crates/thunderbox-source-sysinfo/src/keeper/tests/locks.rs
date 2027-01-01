@@ -301,7 +301,7 @@ fn a_dashboard_program_reads_the_file_that_the_logger_wrote_for_it() {
         .expect("The folder must be made.")
         .expect("A logger must take a free file.");
     let (opened, keeper) =
-        open_for_logger(&recorded, &path, KEY, HOUR, WriteFault::default(), locks);
+        open_for_logger(&recorded, &path, KEY, HOUR, SharedReport::default(), locks);
     assert_eq!(
         opened,
         StoreFileState::Kept {
@@ -323,7 +323,7 @@ fn a_dashboard_program_reads_the_file_that_the_logger_wrote_for_it() {
         drop(keeper);
     });
     let dashboard = Arc::new(Shared::new(History::new()));
-    let (opened, keeper) = open(&dashboard, &path, KEY, HOUR, WriteFault::default());
+    let (opened, keeper) = open(&dashboard, &path, KEY, HOUR, SharedReport::default());
     logger.join().expect("The thread must end.");
     assert_eq!(
         opened,

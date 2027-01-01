@@ -15,7 +15,7 @@ replace = "        let before = faults.len();\n        let _ = self.retire();\n"
 [[mutant]]
 rule = "the program compares the temporary file before the rename"
 file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
-find = "        if !days::are_same(&joined, &scan.samples) {"
+find = "        if !days::holds(&self.disk.read(&temp, u64::MAX)?, &self.key, &joined) {"
 replace = "        if false {"
 expect = "missed"
 reason = "A disk that gives other bytes than the program wrote is the only way to this check. The disk of the tests gives the same bytes."
@@ -71,7 +71,7 @@ replace = ">= KEEP_IMPORTED_MS"
 [[mutant]]
 rule = "the import joins the samples of the day file"
 file = "crates/thunderbox-source-sysinfo/src/day_files.rs"
-find = "days::join(&samples, &found.scan.samples)"
+find = "days::join(&samples, &held)"
 replace = "days::join(&samples, &Joined::new())"
 
 [[mutant]]

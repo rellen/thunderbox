@@ -1298,7 +1298,7 @@ records govern the data sources that exist:
 
 - sysinfo: [0038](adr/0038-a-sysinfo-sample-carries-the-moment-of-the-machine.md), [0047](adr/0047-the-process-list-of-sysinfo-keeps-no-past.md), [0048](adr/0048-the-process-list-reads-the-machine-through-its-own-system.md), [0049](adr/0049-the-number-of-a-process-is-text.md), [0083](adr/0083-a-column-can-hold-identifiers.md), [0088](adr/0088-the-process-list-names-its-memory-column-memb-and-states-no-unit.md), [0097](adr/0097-a-count-of-bytes-uses-the-iec-scale-and-a-panel-can-choose-the-scale-and-the-short-form.md), [0104](adr/0104-the-temperature-of-a-core-is-its-own-sensor-or-the-average-of-the-processor-sensors.md), [0120](adr/0120-the-process-list-shows-the-user-of-each-process.md), [0135](adr/0135-the-process-list-asks-the-operating-system-for-the-name-of-a-system-user.md), [0144](adr/0144-the-data-sources-give-the-categories-of-the-memory-for-each-system.md), [0148](adr/0148-a-module-of-the-data-source-sysinfo-reads-the-memory-statistics-of-macos-with-unsafe-code.md), [0150](adr/0150-the-data-source-sysinfo-reads-the-user-share-and-the-system-share-of-the-processor.md), [0153](adr/0153-the-built-in-memory-panel-splits-the-memory-in-use-and-it-drops-the-swap-traffic.md), [0160](adr/0160-the-data-source-sysinfo-can-state-how-long-it-keeps-its-history.md), [0171](adr/0171-the-data-source-sysinfo-collects-on-its-own-clock-apart-from-the-refresh.md), [0180](adr/0180-the-list-of-the-processes-shows-the-cpu-time-of-each-process.md), [0182](adr/0182-the-store-of-sysinfo-keeps-its-samples-in-memory-alone.md), [0185](adr/0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md), [0187](adr/0187-the-built-in-dashboard-keeps-one-day-and-the-write-of-the-store-file-holds-the-lock-only-for-a-snapshot.md), [0189](adr/0189-the-column-cputime-holds-seconds-and-the-unit-duration-writes-them-as-h-mm-ss.md), [0192](adr/0192-an-area-fills-up-to-the-end-of-its-axis-and-sysinfo-reduces-the-parts-of-one-stack-from-one-sample.md), [0195](adr/0195-the-list-of-the-processes-shows-the-share-over-the-life-and-sorts-by-the-lazy-order-of-btop.md), [0197](adr/0197-on-macos-the-process-list-reads-the-kernel-with-its-own-code.md), [0198](adr/0198-the-data-source-sysinfo-keeps-the-load-average-as-three-series-and-the-built-in-dashboard-draws-no-chart-of-it.md);
 - the faults of the store file of sysinfo: [0222](adr/0222-the-program-moves-only-a-damaged-store-file-and-the-exit-names-each-fault-of-the-file.md);
-- the day files of sysinfo: [0231](adr/0231-the-start-joins-the-store-file-with-one-file-for-each-utc-day.md), [0232](adr/0232-the-program-appends-the-new-samples-to-the-file-of-each-utc-day-and-keeps-eight-files.md), [0233](adr/0233-the-start-copies-the-store-file-of-an-older-release-into-the-day-files.md);
+- the day files of sysinfo: [0231](adr/0231-the-start-joins-the-store-file-with-one-file-for-each-utc-day.md), [0232](adr/0232-the-program-appends-the-new-samples-to-the-file-of-each-utc-day-and-keeps-eight-files.md), [0233](adr/0233-the-start-copies-the-store-file-of-an-older-release-into-the-day-files.md), [0234](adr/0234-a-logger-holds-only-the-samples-that-no-write-saved.md);
 - the one number of a panel over sysinfo: [0223](adr/0223-the-data-source-sysinfo-reduces-a-panel-of-one-number-from-each-sample-of-the-window.md);
 - the network of sysinfo: [0169](adr/0169-a-chart-can-show-one-group-of-series-at-a-time-and-the-person-chooses-it.md), [0207](adr/0207-on-macos-the-data-source-sysinfo-reads-the-network-with-its-own-code.md), [0224](adr/0224-the-sum-of-the-network-adds-the-rate-of-each-interface-that-two-reads-hold.md);
 - the types of the cores of sysinfo: [0213](adr/0213-the-data-source-sysinfo-gives-each-core-the-letter-of-its-type-and-floc-shows-it.md);
@@ -1446,14 +1446,15 @@ the locks, and the day files. These are the parts:
   encodes them, and `decode` gives each bit of each sample again.
   `decompress` wraps the crate `flate2`.
 - `crates/thunderbox-source-sysinfo/src/days.rs` holds the format of a day file,
-  which is a sequence of chunks. `scan` reads the chunks, and it tells a cut end
-  from damage. `join` joins the samples of a store file and of a day file.
+  which is a sequence of chunks. `scan_chunks` gives one chunk at a time to its
+  caller, and it tells a cut end from damage. `scan` joins the samples of the chunks.
+  `join` joins the samples of a store file and of a day file.
 - `crates/thunderbox-source-sysinfo/src/unsaved.rs` holds the queue `Unsaved`.
   `Store::take_from` adds each new sample to the store and to that queue.
 - `crates/thunderbox-source-sysinfo/src/day_files.rs` holds the type `DayFiles`.
   `read` reads the files of the history. `save` appends one chunk to the file of
   each day. `import` copies the samples of a store file into the day files.
-  `delete_old` keeps 8 files.
+  `delete_old` keeps 8 files. `take_faults` returns the damage that the writes found.
 - `crates/thunderbox-source-sysinfo/src/disk.rs` holds the trait `Disk`, through
   which the two modules above and below reach the disk. A test uses a disk in
   memory in its place.
@@ -1532,11 +1533,13 @@ A logger keeps the store file while no dashboard runs. The option
 `--log` of either program runs one. These are the parts:
 
 - `crates/thunderbox-source-sysinfo/src/logger.rs` holds the type
-  `Logger`. It is the store, the collector thread, and the thread
+  `Logger`. It is a store, the collector thread, and the thread
   `thunderbox-store-file`, with no data source, no query, and no list of the
   processes. It sets the flags `sensors` and `interfaces` of `Shared`, which
-  a dashboard sets through a query. It keeps 24 hours, takes one sample each
-  second, and writes the new samples each 60 seconds.
+  a dashboard sets through a query. It takes one sample each second, and it writes
+  the new samples each 60 seconds. The constant `HISTORY_MS` gives its store no
+  history, so the store holds the newest sample of each series alone. The queue
+  `Unsaved` holds the samples that no write saved.
 - `keeper.rs` holds three locks of `flock`. `NAME.lock` is the lock of the
   writer, as before. A logger also holds `NAME.logger`. A dashboard
   program that waits for a logger holds a shared lock on `NAME.request`.
@@ -1545,9 +1548,8 @@ A logger keeps the store file while no dashboard runs. The option
   `NAME.logger`. `Request::asked` tells a logger that a dashboard program
   waits.
 - The function `room_of` of `crates/thunderbox-source-sysinfo/src/file.rs`
-  gives the buffer of a read of the store file its whole room first. A
-  logger reads the file again after each dashboard, and a buffer that grows
-  cost 73 MiB more at each read.
+  gives the buffer of a read of the store file its whole room first. A buffer
+  that grows takes more memory.
 - `crates/thunderbox/src/logger.rs` holds the loop of the logger. Four
   times each second, the loop reads the stop signals and the request. For a
   request, it drops the `Logger`, which writes the file and lets the locks
@@ -1583,8 +1585,8 @@ records these rules.
 [ADR 0219](adr/0219-a-logger-keeps-the-store-file-of-sysinfo-while-no-dashboard-runs.md)
 records each rule, each measurement, and each design that the project
 rejected.
-[ADR 0220](adr/0220-the-logger-holds-a-whole-store-and-writes-a-whole-file.md)
-states the cost that remains.
+[ADR 0234](adr/0234-a-logger-holds-only-the-samples-that-no-write-saved.md)
+records what a logger holds in its memory.
 
 ## 10. The program, and the keys
 

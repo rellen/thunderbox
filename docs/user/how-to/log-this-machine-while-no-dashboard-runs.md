@@ -99,7 +99,7 @@ It then writes the line `Another program writes the store file. The logger waits
    The logger writes one line, and it then waits:
 
    ```
-   2026-12-26 03:12:45 UTC The logger keeps the samples of this machine in the files of /home/alex/.local/state/thunderbox/sysinfo-host-a.bin.gz. It read 0 samples from them.
+   2026-12-26 03:12:45 UTC The logger keeps the samples of this machine in the files of /home/alex/.local/state/thunderbox/sysinfo-host-a.bin.gz.
    ```
 
 2. Wait for one minute or more.
@@ -285,7 +285,5 @@ gives the options and the variables of the store file.
 - Each account of a machine has its own store file, so each account needs its
   own logger.
 
-On a Mac with 10 cores, a logger with a full day of samples took 206 MiB to
-238 MiB of memory. The writes of one day take about 27 MiB at the disk.
 [The data source sysinfo](../reference/data-sources/sysinfo.md#logger)
-states each rule and each measurement.
+states each rule of the logger, its memory, and its writes to the disk.

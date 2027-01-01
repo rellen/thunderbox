@@ -325,6 +325,7 @@
   - [ADR 0231: The start joins the store file with one file for each UTC day](contributor/adr/0231-the-start-joins-the-store-file-with-one-file-for-each-utc-day.md)
   - [ADR 0232: The program appends the new samples to the file of each UTC day, and keeps eight files](contributor/adr/0232-the-program-appends-the-new-samples-to-the-file-of-each-utc-day-and-keeps-eight-files.md)
   - [ADR 0233: The start copies the store file of an older release into the day files](contributor/adr/0233-the-start-copies-the-store-file-of-an-older-release-into-the-day-files.md)
+  - [ADR 0234: A logger holds only the samples that no write saved](contributor/adr/0234-a-logger-holds-only-the-samples-that-no-write-saved.md)
   - [ADR 0238: The index groups the guides, and one reference page owns each fact](contributor/adr/0238-the-index-groups-the-guides-and-one-page-owns-each-fact.md)
   - [ADR 0239: The panels, the parser, and the time take property tests, and extreme numbers have limits](contributor/adr/0239-the-panels-the-parser-and-the-time-take-property-tests-and-extreme-numbers-have-limits.md)
   - [ADR 0240: A test compares the code of a guide with an example](contributor/adr/0240-a-test-compares-the-code-of-a-guide-with-an-example.md)

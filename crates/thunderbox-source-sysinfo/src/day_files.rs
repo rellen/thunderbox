@@ -13,7 +13,7 @@ use thunderbox_core::Timestamp;
 
 use crate::days::{self, DAY_MS, Joined, Scan, day_of};
 use crate::disk::{Disk, DiskFile};
-use crate::file::{self, Limits, Series};
+use crate::file::{self, Limits};
 use crate::history::Samples;
 use crate::keeper::{beside, free_bad_name};
 use crate::unsaved::Part;
@@ -34,7 +34,7 @@ const KEEP_IMPORTED_MS: i64 = 8 * DAY_MS;
 /// The end of the name of the old store file after the import.
 const IMPORTED: &str = ".imported";
 
-/// A fault of a day file that the open of the files found.
+/// A fault of a day file that the open of the files or a later write found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DayFault {
     /// A part of a day file is damaged. The program keeps each other sample of
@@ -72,6 +72,9 @@ pub struct DayFiles<D> {
     /// The samples that no write saved yet, with the count of the writes that
     /// returned an error for them.
     waiting: Vec<(Part, u32)>,
+    /// The damage that the writes found since the last
+    /// [`DayFiles::take_faults`].
+    faults: Vec<DayFault>,
 }
 
 /// What the read of one day file found.
@@ -118,6 +121,7 @@ impl<D: Disk> DayFiles<D> {
             tail: None,
             named: None,
             waiting: Vec::new(),
+            faults: Vec::new(),
         }
     }
 
@@ -242,8 +246,13 @@ impl<D: Disk> DayFiles<D> {
         for day in day_of(from).min(today)..=today {
             let found = self.read_day(day, from, now);
             faults.extend(found.fault);
-            for (name, mut more) in found.scan.samples {
-                samples.entry(name).or_default().append(&mut more);
+            for (name, more) in found.scan.samples {
+                let held: &mut Samples = samples.entry(name).or_default();
+                if held.is_empty() {
+                    *held = more;
+                } else {
+                    more.iter().for_each(|sample| held.push_back(sample));
+                }
             }
             if day == today {
                 newest = found.scan.newest;
@@ -308,6 +317,11 @@ impl<D: Disk> DayFiles<D> {
         result
     }
 
+    /// Returns the damage that the writes found since the last call.
+    pub fn take_faults(&mut self) -> Vec<DayFault> {
+        std::mem::take(&mut self.faults)
+    }
+
     /// Appends the parts of one day to its file.
     fn append(&mut self, day: i64, now: Timestamp) -> io::Result<()> {
         let mut bytes = Vec::new();
@@ -336,6 +350,7 @@ impl<D: Disk> DayFiles<D> {
             None => {
                 // The read needs no sample, so it takes those after the last moment.
                 let found = self.read_day(day, Timestamp::MAX, Timestamp::MAX);
+                self.faults.extend(found.fault);
                 (found.length?, found.is_new)
             }
         };
@@ -411,16 +426,16 @@ impl<D: Disk> DayFiles<D> {
     ///
     /// A day whose file takes no sample leaves the store file in its place. The
     /// other days still get their samples.
-    pub fn import(&mut self, saved: &[Series], faults: &mut Vec<DayFault>) -> bool {
+    pub fn import(&mut self, saved: &Joined, faults: &mut Vec<DayFault>) -> bool {
         self.tail = None;
-        let samples = saved.iter().flat_map(|(_, samples)| samples);
-        let days: BTreeSet<i64> = samples.map(|(at, _)| day_of(*at)).collect();
+        let samples = saved.values().flat_map(Samples::iter);
+        let days: BTreeSet<i64> = samples.map(|(at, _)| day_of(at)).collect();
         let before = faults.len();
         for day in &days {
             let mut samples = Joined::new();
             for (name, all) in saved {
                 let of_day = all.iter().filter(|(at, _)| day_of(*at) == *day);
-                let of_day: Vec<(Timestamp, f64)> = of_day.copied().collect();
+                let of_day: Samples = of_day.collect();
                 if !of_day.is_empty() {
                     samples.insert(name.clone(), of_day);
                 }
@@ -474,16 +489,16 @@ impl<D: Disk> DayFiles<D> {
         if starts {
             mark_start(day, &mut samples, &found.scan.samples);
         }
-        let joined = days::join(&samples, &found.scan.samples);
-        if days::are_same(&joined, &found.scan.samples) {
+        let held = found.scan.samples;
+        let joined = days::join(&samples, &held);
+        drop(samples);
+        if days::are_same(&joined, &held) {
             // A program that stopped can have left bytes that no sync covered.
             return self.disk.append(&days::file_of(&self.path, day))?.sync();
         }
+        drop(held);
         let temp = self.write_temp(&days::chunks_of(&self.key, &joined)?)?;
-        let written = self.disk.read(&temp, u64::MAX)?;
-        let all = Timestamp::MIN..Timestamp::MAX;
-        let scan = days::scan(&written, &self.key, &all, Timestamp::MIN, Limits::default());
-        if !days::are_same(&joined, &scan.samples) {
+        if !days::holds(&self.disk.read(&temp, u64::MAX)?, &self.key, &joined) {
             return Err(io::Error::other(
                 "The file that the program wrote does not hold each sample.",
             ));
@@ -519,13 +534,14 @@ impl<D: Disk> DayFiles<D> {
 fn mark_start(day: i64, series: &mut Joined, held: &Joined) {
     let start = day.saturating_mul(DAY_MS);
     for (name, samples) in series {
-        let Some(&(first, value)) = samples.first() else {
+        let Some((first, value)) = samples.front() else {
             continue;
         };
-        let held = held.get(name).and_then(|held| held.first());
-        let follows = held.is_some_and(|(at, _)| *at <= first);
+        let held = held.get(name).and_then(Samples::front);
+        let follows = held.is_some_and(|(at, _)| at <= first);
         if !follows && !value.is_nan() && start < first {
-            samples.insert(0, (start, f64::NAN));
+            let hole = std::iter::once((start, f64::NAN));
+            *samples = hole.chain(samples.iter()).collect();
         }
     }
 }

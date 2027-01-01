@@ -70,9 +70,22 @@ fn parts(samples: &[(Timestamp, f64)]) -> Vec<Part> {
 /// Returns the samples of `cpu` in some bytes of a day file.
 fn cpu_in(bytes: &[u8]) -> OneSeries {
     let all = Timestamp::MIN..Timestamp::MAX;
-    let mut scan = days::scan(bytes, KEY, &all, Timestamp::MIN, Limits::default());
+    let scan = days::scan(bytes, KEY, &all, Timestamp::MIN, Limits::default());
     assert!(!scan.is_damaged && !scan.is_cut, "The file must be whole.");
-    scan.samples.remove("cpu").unwrap_or_default()
+    scan.samples.get("cpu").map_or_else(Vec::new, list)
+}
+
+/// Returns the samples of one series as a list.
+fn list(samples: &Samples) -> OneSeries {
+    samples.iter().collect()
+}
+
+/// Returns the samples of a store file in the form that the import takes.
+fn joined(saved: &[(String, OneSeries)]) -> Joined {
+    let series = saved.iter();
+    series
+        .map(|(name, samples)| (name.clone(), samples.iter().copied().collect()))
+        .collect()
 }
 
 /// Returns the moment and the bits of each sample.
@@ -139,7 +152,7 @@ fn a_cut_end_goes_before_the_next_chunk_and_gives_no_fault() {
         if reads {
             let now = START + 120_000;
             let saved = files.read(START, now, &mut faults);
-            assert_eq!(saved.samples["cpu"], run(0, 60));
+            assert_eq!(list(&saved.samples["cpu"]), run(0, 60));
             assert_eq!(machine.get(&day_file(TODAY)).unwrap(), whole);
         }
         files.save(parts(&run(120, 60)), START).unwrap();
@@ -212,7 +225,7 @@ fn damage_goes_to_a_copy_and_the_file_keeps_each_whole_chunk() {
     let mut faults = Vec::new();
     let saved = files.read(START, START + 200_000, &mut faults);
     assert_eq!(
-        saved.samples["cpu"],
+        list(&saved.samples["cpu"]),
         [run(0, 60), run(120, 60)].concat(),
         "Damage must cost one chunk."
     );
@@ -229,6 +242,28 @@ fn damage_goes_to_a_copy_and_the_file_keeps_each_whole_chunk() {
     faults.clear();
     files.read(START, START + 200_000, &mut faults);
     assert_eq!(faults, []);
+}
+
+#[test]
+fn a_write_reports_the_damage_that_it_finds_one_time() {
+    let machine = Machine::default();
+    let whole = chunk(KEY, &run(0, 60));
+    machine.put(&day_file(TODAY), &whole);
+    let mut files = files(machine.program());
+    files.read(START, START + 60_000, &mut Vec::new());
+    files.save(parts(&run(60, 60)), START).unwrap();
+    assert_eq!(files.take_faults(), [], "The file is whole.");
+    let damaged = [b"damage", &whole[..]].concat();
+    machine.put(&day_file(TODAY), &damaged);
+    files.save(parts(&run(120, 60)), START).unwrap();
+    let copy = beside(&path(), ".bad");
+    let fault = DayFault::Damaged {
+        file: day_file(TODAY),
+        copy: Some(copy.clone()),
+    };
+    assert_eq!(files.take_faults(), [fault]);
+    assert_eq!(files.take_faults(), [], "One fault must give one report.");
+    assert_eq!(machine.get(&copy).unwrap(), damaged);
 }
 
 #[test]
@@ -253,11 +288,11 @@ fn damage_stays_in_the_file_when_no_name_for_a_copy_is_free() {
     assert!(bytes.starts_with(&damaged), "No damaged byte may go.");
     let all = Timestamp::MIN..Timestamp::MAX;
     let scan = days::scan(&bytes, KEY, &all, Timestamp::MIN, Limits::default());
-    assert_eq!(scan.samples["cpu"], run(60, 120));
+    assert_eq!(list(&scan.samples["cpu"]), run(60, 120));
     // The import would write the file again, so it leaves the store file.
     let saved = [("cpu".to_string(), run(0, 10))];
     machine.put(&path(), &chunk(KEY, &saved[0].1));
-    assert!(!files.import(&saved, &mut faults));
+    assert!(!files.import(&joined(&saved), &mut faults));
     assert_eq!(machine.get(&day_file(TODAY)).unwrap(), bytes);
 }
 
@@ -370,7 +405,7 @@ fn an_import_moves_each_sample_to_its_day_and_keeps_the_old_file_for_8_days() {
     machine.put(&day_file(TODAY - 1), &chunk(KEY, &run(-3_800, 150)));
     let mut files = files(machine.program());
     let mut faults = Vec::new();
-    assert!(files.import(&saved, &mut faults));
+    assert!(files.import(&joined(&saved), &mut faults));
     assert_eq!(faults, []);
     let day = |day| cpu_in(&machine.get(&day_file(TODAY + day)).unwrap());
     assert_eq!(day(-1), run(-3_800, 300));
@@ -400,7 +435,7 @@ fn a_stop_of_the_power_after_an_import_costs_no_sample_that_a_stopped_program_wr
     // A store file of the release before this one holds the same samples.
     machine.put(&path(), &chunk(KEY, &run(0, 10)));
     let saved = [("cpu".to_string(), run(0, 10))];
-    assert!(files(machine.program()).import(&saved, &mut Vec::new()));
+    assert!(files(machine.program()).import(&joined(&saved), &mut Vec::new()));
     for seed in 0..32 {
         machine.stop_the_power(seed);
         let bytes = machine.get(&day_file(TODAY)).unwrap();
@@ -414,7 +449,7 @@ fn a_stop_of_the_power_after_an_import_does_not_return_the_old_store_file() {
         let machine = Machine::default();
         machine.put(&path(), &chunk(KEY, &run(0, 10)));
         let saved = [("cpu".to_string(), run(0, 10))];
-        assert!(files(machine.program()).import(&saved, &mut Vec::new()));
+        assert!(files(machine.program()).import(&joined(&saved), &mut Vec::new()));
         machine.stop_the_power(seed);
         let imported = beside(&path(), IMPORTED);
         assert_eq!(machine.paths(), [day_file(TODAY), imported]);
@@ -448,7 +483,7 @@ fn a_second_import_keeps_the_first_old_file() {
     machine.put(&imported, b"first");
     machine.put(&path(), &chunk(KEY, &run(0, 10)));
     let saved = [("cpu".to_string(), run(0, 10))];
-    assert!(files(machine.program()).import(&saved, &mut Vec::new()));
+    assert!(files(machine.program()).import(&joined(&saved), &mut Vec::new()));
     assert_eq!(machine.get(&imported).unwrap(), b"first");
     assert_eq!(machine.get(&path()), None);
 }
@@ -462,7 +497,7 @@ fn an_import_leaves_the_store_file_while_a_day_takes_no_sample() {
     let saved = [("cpu".to_string(), run(86_398, 4))];
     let mut faults = Vec::new();
     let mut files = files(machine.program());
-    assert!(!files.import(&saved, &mut faults));
+    assert!(!files.import(&joined(&saved), &mut faults));
     assert!(
         matches!(&faults[..], [DayFault::NotCopied { file, .. }] if *file == day_file(TODAY)),
         "{faults:?}"
@@ -504,7 +539,7 @@ fn an_import_after_an_earlier_day_starts_with_a_hole() {
         }
         // The second import finds each sample in its place.
         for _ in 0..2 {
-            assert!(files(machine.program()).import(&saved, &mut Vec::new()));
+            assert!(files(machine.program()).import(&joined(&saved), &mut Vec::new()));
             let held = cpu_in(&machine.get(&day_file(TODAY)).unwrap());
             assert_eq!(bits(&held), bits(&expected));
             machine.put(&path(), &chunk(KEY, &saved[0].1));
@@ -522,7 +557,7 @@ fn a_read_gives_the_newest_sample_of_the_present_day_also_before_the_history() {
     let now = START + 80_000;
     let saved = files.read(now - 1_000, now, &mut Vec::new());
     assert!(
-        saved.samples.values().all(Vec::is_empty),
+        saved.samples.values().all(Samples::is_empty),
         "The history is one second."
     );
     assert_eq!(saved.newest["cpu"], (START + 9_000, false));
@@ -554,7 +589,7 @@ fn read_folder(test: &str, days: &[i64], from: Timestamp, to: Timestamp) -> Vec<
     assert_eq!(faults, []);
     let cpu = saved.samples.get("cpu");
     cpu.map_or_else(Vec::new, |samples| {
-        samples.iter().map(|(at, _)| *at).collect()
+        samples.iter().map(|(at, _)| at).collect()
     })
 }
 

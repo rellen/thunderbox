@@ -122,7 +122,7 @@ pub use crate::day_files::DayFault;
 pub use crate::file::Fault as StoreFileFault;
 use crate::history::{DEFAULT_HISTORY_MS, History, MAX_HISTORY_MS, MIN_HISTORY_MS};
 pub use crate::keeper::SAVE_INTERVAL;
-use crate::keeper::{Keeper, WriteFault};
+use crate::keeper::{Keeper, SharedReport, lock_report};
 pub use crate::keeper::{StoreFileState, file_name as store_file_name, machine_key};
 pub use crate::logger::Logger;
 use crate::process::{PROCESSES, ProcessSampler};
@@ -308,7 +308,7 @@ pub struct SysinfoSource {
     /// The thread that writes the store file, while the data source keeps one.
     keeper: Mutex<Option<Keeper>>,
     /// The text of the fault of the last write of the store file.
-    write_fault: WriteFault,
+    report: SharedReport,
 }
 
 /// The sampler of the store, and the facts of its last sample.
@@ -445,7 +445,7 @@ impl SysinfoSource {
             list: Mutex::new(Part::Idle(Box::new(ProcessSampler::new()))),
             store_file: true,
             keeper: Mutex::new(None),
-            write_fault: WriteFault::default(),
+            report: SharedReport::default(),
         }
     }
 
@@ -470,7 +470,7 @@ impl SysinfoSource {
             list: Mutex::new(list),
             store_file: true,
             keeper: Mutex::new(None),
-            write_fault: WriteFault::default(),
+            report: SharedReport::default(),
         }
     }
 
@@ -587,7 +587,7 @@ impl SysinfoSource {
             path,
             key,
             SAVE_INTERVAL,
-            Arc::clone(&self.write_fault),
+            Arc::clone(&self.report),
         );
         *kept = keeper;
         state
@@ -611,10 +611,15 @@ impl SysinfoSource {
     /// Returns the text of the fault of the last write of the store file, or
     /// `None` when the last write worked or no write ran.
     pub fn store_file_fault(&self) -> Option<String> {
-        self.write_fault
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        lock_report(&self.report).fault.clone()
+    }
+
+    /// Returns the damage of the day files that the writes found.
+    ///
+    /// The state of the open holds the damage that the open found. This method
+    /// returns no fault of that state again.
+    pub fn day_faults_of_writes(&self) -> Vec<DayFault> {
+        lock_report(&self.report).days.clone()
     }
 
     /// Makes the store ready for a query of a signal.
@@ -1242,7 +1247,7 @@ mod tests {
             .expect("The day files must hold the series.");
         let values = later.iter().filter(|(_, value)| !value.is_nan());
         assert_eq!(
-            values.copied().collect::<Vec<_>>(),
+            values.collect::<Vec<_>>(),
             saved,
             "The series must keep each sample."
         );
