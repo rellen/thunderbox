@@ -88,26 +88,6 @@ fn draw(dashboard: Dashboard, size: Size) -> Arc<Snapshot> {
     snapshot
 }
 
-/// Returns `true` when a file holds a number that the draw does not support.
-///
-/// - A chart with an end of its axis above 1e300 or below -1e300 does not end
-///   its draw. ratatui multiplies the height of the axis by the count of the
-///   rows of dots, and the product is then not finite.
-/// - A width of a part near 65535 leaves no room for the frame of a cell. The
-///   sum of the two does not fit in its type.
-fn holds_a_huge_number(file: &toml::Table) -> bool {
-    let mut file = file.clone();
-    cases::paths(&file).iter().any(|path| {
-        let value = cases::at(&mut file, path);
-        let number = value.as_ref().and_then(|value| value.as_float());
-        let count = value.as_ref().and_then(|value| value.as_integer());
-        match cases::key_of(path) {
-            "width" | "min_width" => count.is_some_and(|count| count > 60_000),
-            _ => number.is_some_and(|number| number.is_finite() && number.abs() > 1.0e300),
-        }
-    })
-}
-
 /// Returns the size of a terminal: a small one, or a usual one.
 fn size() -> impl Strategy<Value = Size> {
     let size = prop_oneof![(0..30_u16, 0..12_u16), (30..130_u16, 12..50_u16)];
@@ -122,7 +102,6 @@ proptest! {
     /// states an input unit, and the answer holds a share or a time.
     #[test]
     fn a_file_that_follows_the_page_draws(file in cases::dashboard(), size in size()) {
-        prop_assume!(!holds_a_huge_number(&file.0));
         let dashboard = Dashboard::from_toml(&file.text()).expect("The file follows the page.");
         let snapshot = draw(dashboard, size);
         for error in snapshot.panels.iter().filter_map(|panel| panel.error()) {
@@ -135,9 +114,6 @@ proptest! {
     #[test]
     fn a_changed_file_that_the_parser_accepts_draws(file in cases::changed(), size in size()) {
         let Ok(dashboard) = Dashboard::from_toml(&file.text()) else { return Ok(()) };
-        if holds_a_huge_number(&file.0) {
-            return Ok(());
-        }
         let snapshot = draw(dashboard, size);
         for panel in &snapshot.panels {
             let error = panel.error().unwrap_or_default();

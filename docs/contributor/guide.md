@@ -207,17 +207,20 @@ A change to a Nix file, to `flake.lock`, to `Cargo.lock`, or to
 
 ## Run the property tests with other inputs
 
-A property test makes many inputs and checks one rule for each of them. The store
-file and the layout of the grid hold such tests, in `file_properties.rs` and in
-`grid_properties.rs`. The usual run takes a fixed seed, so one commit always tests
+A property test makes many inputs and checks one rule for each of them. The
+files with a name that ends in `_properties.rs` hold such tests. The usual run takes a fixed seed, so one commit always tests
 the same inputs.
 
-Run more inputs with another seed after a change to the store file or to the
-layout:
+Run more inputs with another seed after a change to one of these parts: the store
+file, the layout, the panels, the parser of a dashboard file, the time range, or
+the grid of time. This command tests the store file and the layout:
 
 ```
 PROPTEST_RNG_SEED=1 PROPTEST_CASES=20000 cargo test --no-fail-fast -p thunderbox-source-sysinfo -p thunderbox-dashboard --lib properties
 ```
+
+For the parser, the time range, and the grid of time, name the package
+`thunderbox-core`. For the panels, name `thunderbox-widgets`.
 
 Each number for the seed gives other inputs. The command takes about one minute.
 nextest can stop such a long run at its limit of time, so the command uses
@@ -236,7 +239,8 @@ The command takes about 12 minutes. The usual run tests 512 sequences.
 A failure prints the smallest input that the library found, and it writes no
 file. First decide whether the rule or the code is wrong. For a fault of the code,
 write a named test that holds that input, and repair the code.
-[ADR 0230](adr/0230-the-property-tests-of-the-store-file-and-of-the-layout-use-proptest-with-a-fixed-seed.md) records the decision.
+[ADR 0230](adr/0230-the-property-tests-of-the-store-file-and-of-the-layout-use-proptest-with-a-fixed-seed.md) and
+[ADR 0239](adr/0239-the-panels-the-parser-and-the-time-take-property-tests-and-extreme-numbers-have-limits.md) record the decisions.
 
 ## Add a key, an option, or a variable
 

@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR 0239](0239-the-panels-the-parser-and-the-time-take-property-tests-and-extreme-numbers-have-limits.md) replaces the rule for the place of a held table among the rows of one time. |
 | Recorded | 2026-12-18 |
 | Source | A request of the owner of the project, on 2026-12-18, and the answers of the owner to four questions of the same day. |
 | Code | `crates/thunderbox-widgets/src/scroll.rs`, `crates/thunderbox-widgets/src/sheet_panel.rs`, `crates/thunderbox-widgets/src/table.rs`, `crates/thunderbox-widgets/src/top.rs`, `crates/thunderbox-dashboard/src/view.rs`, `crates/thunderbox-dashboard/src/mouse.rs`, `crates/thunderbox-dashboard/examples/full_embed.rs`, and `captures_mouse`, `start_mouse`, `end_mouse`, `end_mouse_on_panic`, `translate`, `translate_mouse`, `apply_events`, and `HELP` in `crates/thunderbox/src/main.rs` |

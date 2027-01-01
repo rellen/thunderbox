@@ -161,8 +161,11 @@ replace = "        if !self.focused {"
 [[mutant]]
 rule = "a new order of the sort returns the view to the default place"
 file = "crates/thunderbox-dashboard/src/view.rs"
-find = "            self.rows.remove(&panel);"
-replace = "            let _ = &panel;"
+find = """
+            self.rows.remove(&panel);
+            // A new column"""
+replace = """
+            // A new column"""
 
 [[mutant]]
 rule = "the key PgDn moves the rows by one page"
