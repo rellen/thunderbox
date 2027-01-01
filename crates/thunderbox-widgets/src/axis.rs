@@ -329,7 +329,7 @@ pub(crate) fn percentile_top(at: f64, rule: PercentileRule, format: &NumberForma
     {
         return match kept.filter(|end| SHRINK * end <= at && at <= *end) {
             Some(end) => end,
-            None => two_digits_up(HEADROOM * at, format),
+            None => two_digits_up((HEADROOM * at).min(f64::MAX), format),
         };
     }
     let rule = Rule::of(format);
@@ -358,10 +358,15 @@ pub(crate) fn percentile_top(at: f64, rule: PercentileRule, format: &NumberForma
 /// A result that the label writes with the next letter takes the rule again
 /// in that letter. 1010Ki is 0.99Mi, and the label writes one decimal place,
 /// so the result is 1Mi. A `value` of 0 or less, and a value that is not
-/// finite, give 0. ADR 0167 in `docs/contributor/adr` records the rule.
+/// finite, give 0. A finite `value` above [`LARGEST_END`] gives the largest
+/// finite number, because no chart draws an end there. ADR 0167 in
+/// `docs/contributor/adr` records the rule.
 pub(crate) fn two_digits_up(value: f64, format: &NumberFormat<'_>) -> f64 {
     if !(value > 0.0 && value.is_finite()) {
         return 0.0;
+    }
+    if value > LARGEST_END {
+        return f64::MAX;
     }
     let mut value = value;
     // Each pass can move the label to the next letter. The second pass then
@@ -425,7 +430,8 @@ pub(crate) fn percentile_ends(
     if top <= bottom {
         top = unit.above(top.max(bottom));
     }
-    [ends[0], top / unit.factor]
+    // The top in bits can be infinite, so the end stops at the largest number.
+    [ends[0], (top / unit.factor).min(f64::MAX)]
 }
 
 #[cfg(test)]
@@ -471,6 +477,16 @@ mod tests {
         for format in [decimal(), bytes(Scale::Iec, false)] {
             let end = two_digits_up(5e-324, &format);
             assert!(end.is_finite() && end > 0.0, "{end}");
+        }
+    }
+
+    #[test]
+    fn the_end_above_the_largest_percentile_is_the_largest_number() {
+        // 1.2 times the value is not finite. 8 times the value is not finite.
+        for format in [decimal(), bytes(Scale::Iec, false), bytes(Scale::Iec, true)] {
+            let end = percentile_top(f64::MAX, PercentileRule::Band(None), &format);
+            assert_eq!(end, f64::MAX);
+            assert_eq!(two_digits_up(1.6e308, &format), f64::MAX);
         }
     }
 
