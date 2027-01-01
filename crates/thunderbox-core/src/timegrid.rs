@@ -932,3 +932,7 @@ mod tests {
         assert_eq!(TimeGrid::round_reach(120_000, 0, 50), 250_000);
     }
 }
+
+#[cfg(test)]
+#[path = "timegrid_properties.rs"]
+mod properties;

@@ -1,0 +1,39 @@
+# The mutants of the grid of time for ADR 0239 in docs/contributor/adr. Each
+# mutant takes one rule of the grid out of the code. The property tests report
+# each one, and no test of before reported one of them. Run them with this
+# command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0239-timegrid.toml
+#
+# The command runs the property tests alone.
+command = "cargo nextest run --no-fail-fast --retries 0 -p thunderbox-core --lib -E 'test(/^timegrid::properties/)'"
+
+[[mutant]]
+rule = "a reach reads the last count of the range"
+file = "crates/thunderbox-core/src/timegrid.rs"
+find = "(low..=high)\n            .filter_map"
+replace = "(low..high.max(low + 1))\n            .filter_map"
+
+[[mutant]]
+rule = "a reach that does not fit is the largest number"
+file = "crates/thunderbox-core/src/timegrid.rs"
+find = "clamp_i64(i128::from(step) * i128::from(columns))"
+replace = "step.wrapping_mul(i64::from(columns))"
+
+[[mutant]]
+rule = "a window that ends before it starts inside one step covers no step"
+file = "crates/thunderbox-core/src/timegrid.rs"
+find = "let last = if to < from {\n            first - 1\n        } else {\n            self.step_of(to)\n        };"
+replace = "let last = self.step_of(to);"
+
+[[mutant]]
+rule = "the first of two equal numbers wins in two runs of one step"
+file = "crates/thunderbox-core/src/timegrid.rs"
+find = "*slot = larger(*slot, largest);"
+replace = "*slot = larger(largest, *slot);"
+
+[[mutant]]
+rule = "two grids compare with whole numbers"
+file = "crates/thunderbox-core/src/timegrid.rs"
+find = "        left.cmp(&right)"
+replace = "        (left as f64).total_cmp(&(right as f64))"
