@@ -355,7 +355,8 @@ fn raw_file(column: u32, series: &[RawSeries]) -> Vec<u8> {
 /// The bytes give an error, or they give a store that the next write keeps. No
 /// single allocation is larger than the bytes justify. The rule does not cover
 /// the sum of the allocations. Many series can name one run and one copy, so a
-/// small file can state a large store.
+/// small file can state a large store. The property
+/// `a_read_returns_at_most_the_samples_of_the_limit` covers that sum.
 fn check_read(bytes: &[u8]) -> Result<(), TestCaseError> {
     LARGEST.set(0);
     let read = decode(bytes, KEY);
@@ -418,6 +419,24 @@ proptest! {
         let is_correct = series.iter().enumerate().all(follows);
         prop_assert_eq!(decode(&bytes, KEY).is_ok(), is_correct);
         check_read(&bytes)?;
+    }
+
+    /// A read counts the samples of each series against one limit. The limit
+    /// changes no read that stays inside it.
+    #[test]
+    fn a_read_returns_at_most_the_samples_of_the_limit(
+        column in 0..8_u32,
+        series in vec(raw_series(), 0..5),
+        limit in 0..16_usize,
+    ) {
+        let bytes = raw_file(column, &series);
+        let sum: usize = series.iter().map(|one| one.count as usize).sum();
+        let read = decode_at_most(&bytes, KEY, limit);
+        if sum > limit {
+            prop_assert!(read.is_err(), "The file states {sum} samples.");
+        } else {
+            prop_assert_eq!(read, decode(&bytes, KEY));
+        }
     }
 
     /// The format has room for 65,535 bytes of a name. A longer name loses its
