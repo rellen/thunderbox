@@ -21,6 +21,7 @@ own list of keys. The scenes are these:
                     inside it, which reads the data source testdata alone.
     panel_embed     The example that draws one panel.
     full_embed      The example that holds a whole dashboard.
+    own_source      The example that holds a data source of its own.
     stack_none      Two charts in one column, under no rule.
     stack_column    The same two charts, under the rule `align = "column"`.
     too_small       A terminal that is too small for one panel of its dashboard.
@@ -1569,6 +1570,16 @@ SCENES = {
             (1.6, "x"),  # thunderbox does not use this key. The program keeps it.
             (1.6, "\t"),
             (3.0, ""),  # Let the chart move.
+            (0.4, "q"),  # The example holds no dialog, so the key q stops it at once.
+        ],
+    },
+    # The example makes its own data, which moves slowly. One frame shows it all.
+    "own_source": {
+        "program": "target/debug/examples/own_source",
+        "cols": 100,
+        "rows": 20,
+        "steps": [
+            (3.0, ""),  # Let the first queries answer.
             (0.4, "q"),  # The example holds no dialog, so the key q stops it at once.
         ],
     },
