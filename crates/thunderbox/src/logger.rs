@@ -836,6 +836,40 @@ mod tests {
         PathBuf::from(name)
     }
 
+    /// Makes a folder at the place of the temporary file, which stops each
+    /// write of the logger.
+    ///
+    /// A write of the logger can hold a file at that place for a moment. The
+    /// system then refuses the folder, so the function tries again until the
+    /// rename of the write takes that file away.
+    fn stop_the_writes(path: &Path) {
+        let begin = Instant::now();
+        while let Err(error) = std::fs::create_dir(temporary_of(path)) {
+            assert!(
+                error.kind() == std::io::ErrorKind::AlreadyExists && begin.elapsed() < LONG,
+                "The test cannot make the folder. {error}"
+            );
+            std::thread::sleep(FAST);
+        }
+    }
+
+    #[test]
+    fn the_folder_that_stops_the_writes_waits_for_the_file_of_a_write() {
+        let scratch = Scratch::new("temporary");
+        let path = scratch.file();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // A file stands at the place, as it does during a write.
+        std::fs::write(temporary_of(&path), b"").unwrap();
+        let waits = {
+            let path = path.clone();
+            std::thread::spawn(move || stop_the_writes(&path))
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        std::fs::rename(temporary_of(&path), &path).unwrap();
+        waits.join().expect("The function must wait for the file.");
+        assert!(temporary_of(&path).is_dir());
+    }
+
     /// A folder at the place of the temporary file stops each write.
     #[test]
     fn a_write_that_returns_an_error_gives_one_line_and_the_next_good_write_gives_one() {
@@ -848,7 +882,7 @@ mod tests {
         };
         let running = Running::start_with(&path, pace);
         running.wait_for(KEEPS, 1);
-        std::fs::create_dir_all(temporary_of(&path)).unwrap();
+        stop_the_writes(&path);
         running.wait_for(CANNOT, 1);
         // Some more writes return the same error in this time.
         std::thread::sleep(Duration::from_millis(200));
@@ -868,7 +902,7 @@ mod tests {
         let path = scratch.file();
         let running = Running::start(&path);
         running.wait_for(KEEPS, 1);
-        std::fs::create_dir_all(temporary_of(&path)).unwrap();
+        stop_the_writes(&path);
         let error = running
             .stop()
             .expect_err("The logger must report the write.");
