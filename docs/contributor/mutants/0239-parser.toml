@@ -1,0 +1,33 @@
+# The mutants of ADR 0239 in docs/contributor/adr for the parser of a dashboard.
+# Each mutant takes one rule of a dashboard file out of the code. A property of
+# the parser reports each one. No other test of `thunderbox-core` did so when the
+# project added them. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0239-parser.toml
+#
+# The command runs the properties of the parser alone.
+command = "cargo nextest run --no-fail-fast --retries 0 -p thunderbox-core --lib -E 'test(dashboard_properties)'"
+
+[[mutant]]
+rule = "a panel of zero height is an error"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "if g.w == 0 || g.h == 0 {"
+replace = "if g.w == 0 {"
+
+[[mutant]]
+rule = "the input unit of a part is the unit of its own target"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = ".find(|t| t.name.as_deref() == Some(target))"
+replace = ".find(|t| t.input.is_some())"
+
+[[mutant]]
+rule = "a part after a value with no unit takes a check"
+file = "crates/thunderbox-core/src/dashboard.rs"
+find = "            let Some(unit) = part.unit.as_deref() else {\n                continue;"
+replace = "            let Some(unit) = part.unit.as_deref() else {\n                break;"
+
+[[mutant]]
+rule = "a chart checks the input of its own targets"
+file = "crates/thunderbox-core/src/strip.rs"
+find = "                && chart.targets.iter().any(|named| named == name)\n"
+replace = ""

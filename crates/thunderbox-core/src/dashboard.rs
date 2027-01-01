@@ -7440,3 +7440,7 @@ mod ignored_fields_tests;
 #[cfg(test)]
 #[path = "column_ranges_tests.rs"]
 mod column_ranges_tests;
+
+#[cfg(test)]
+#[path = "dashboard_properties.rs"]
+mod dashboard_properties;
