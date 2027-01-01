@@ -6,7 +6,7 @@
 | Recorded | 2026-12-31 |
 | Source | A request of the owner of the project, on 2026-12-31. |
 | Code | `crates/thunderbox-source-sysinfo/src/file_properties.rs`, `crates/thunderbox-dashboard/src/grid_properties.rs`, the entry `proptest` of `Cargo.toml` |
-| Tests | The 8 properties of `file_properties.rs` and the 8 properties of `grid_properties.rs`. The file `docs/contributor/mutants/0230-property-tests.toml` takes 23 rules out of the code that only these tests hold. |
+| Tests | The 8 properties of `file_properties.rs` and the 8 properties of `grid_properties.rs`. A later change added the property `a_read_returns_at_most_the_samples_of_the_limit` to the first file. The file `docs/contributor/mutants/0230-property-tests.toml` takes 23 rules out of the code that only these tests hold. |
 | Related | [ADR 0050](0050-a-row-panel-holds-panels-by-their-place.md), [ADR 0051](0051-a-row-panel-takes-one-line.md), [ADR 0139](0139-a-key-shows-the-selected-panel-on-the-whole-screen.md), [ADR 0184](0184-each-test-and-each-step-of-the-workflow-has-a-limit-of-time.md), [ADR 0185](0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md), [ADR 0186](0186-one-script-of-the-project-takes-each-rule-out-of-the-code-and-reports-the-tests-that-fail.md) |
 
 ## Context
@@ -62,9 +62,12 @@ These rules apply to each property test:
   then keeps the older release of the crate.
 - The property tests of the store file install an allocator for the test program
   of `thunderbox-source-sysinfo`. It notes the largest allocation of each thread.
-- The limit of one allocation has a gap. Many series of a file can name one run
-  and one copy, so a small file can state a store of many samples. The property
-  covers each single allocation, and not their sum.
+- The property of the damaged bytes covers each single allocation, and not their
+  sum. Many series of a file can name one run and one copy, so a small file can
+  state a store of many samples. The limit of the samples in
+  [ADR 0185](0185-the-store-of-sysinfo-saves-its-samples-to-a-file-and-reads-them-at-the-start.md)
+  covers the sum, and the property
+  `a_read_returns_at_most_the_samples_of_the_limit` holds that limit.
 
 ## Measurements
 

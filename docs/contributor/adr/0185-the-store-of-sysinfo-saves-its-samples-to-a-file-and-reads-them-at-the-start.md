@@ -107,8 +107,14 @@ A read returns an error for each of these faults, and it never panics:
 
 - The stream is not gzip, or it ends before its end mark.
 - The bytes inside the stream are more than 1 GiB. A store of 24 hours of 56
-  series holds about 38 MiB inside the stream. The limit stops a damaged file
-  before it takes all of the memory.
+  series holds about 38 MiB inside the stream.
+- The headers of the series state more than 134,217,728 samples in sum. That
+  many samples take 2 GiB of memory. The limit accepts 24 hours of 1,553 series
+  at one sample each second, or of 388 series at the shortest step of 250
+  milliseconds. Many series can name one run and one copy, so the count of the
+  bytes does not limit the count of the samples. A read checks the sum before it
+  takes memory for the samples. This limit and the limit of the bytes stop a
+  damaged file before it takes all of the memory.
 - The bytes do not start with the magic number.
 - The version is not 1.
 - The key is not the key of this machine.

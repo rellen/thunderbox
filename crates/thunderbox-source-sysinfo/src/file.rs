@@ -43,6 +43,16 @@ pub const VERSION: u16 = 1;
 /// or a file of another program, before it takes all of the memory.
 const MAX_INNER_BYTES: u64 = 1 << 30;
 
+/// The largest count of samples that a read accepts, over all series of the
+/// file.
+///
+/// The value is 134,217,728, which take 2 GiB of memory. [`MAX_INNER_BYTES`]
+/// has room for the bits of as many values. Many series can share one run of
+/// the column and one copy of the values. A small file can therefore state many
+/// more samples than it holds bytes. ADR 0185 in `docs/contributor/adr` records
+/// the limit.
+const MAX_SAMPLES: usize = 1 << 27;
+
 /// The form of the moments of a series that is a run of the shared column.
 const TIMES_RUN: u8 = 0;
 
@@ -66,6 +76,8 @@ pub enum Fault {
     Gzip(String),
     /// The bytes inside the stream are more than the limit of a read.
     TooLarge,
+    /// The headers of the series state more samples than the limit of a read.
+    TooMany,
     /// The bytes inside the stream do not start with the magic number.
     Magic,
     /// The file holds a version of the format that this program does not
@@ -84,6 +96,7 @@ impl fmt::Display for Fault {
         match self {
             Self::Gzip(cause) => write!(f, "The file is not a complete gzip stream. {cause}"),
             Self::TooLarge => write!(f, "The file holds more than 1 GiB of samples."),
+            Self::TooMany => write!(f, "The file states more than 134,217,728 samples."),
             Self::Magic => write!(f, "The file does not start with the magic number TBXSTORE."),
             Self::Version(version) => write!(
                 f,
@@ -324,7 +337,17 @@ fn same_values(a: &Samples, b: &Samples) -> bool {
 /// - The bytes do not start with the magic number.
 /// - The bytes hold another version, or the key of another machine.
 /// - A field is cut, or it holds a value that the format forbids.
+/// - The headers of the series state more samples than [`MAX_SAMPLES`].
 pub fn decode(bytes: &[u8], key: &str) -> Result<Vec<Series>, Fault> {
+    decode_at_most(bytes, key, MAX_SAMPLES)
+}
+
+/// Reads the bytes of the format, as [`decode`] does, with a limit of `limit`
+/// samples over all series.
+///
+/// The function checks the sum of the counts before it reads the column, so a
+/// file past the limit takes no memory for its samples.
+fn decode_at_most(bytes: &[u8], key: &str, limit: usize) -> Result<Vec<Series>, Fault> {
     let mut cursor = Cursor { bytes, at: 0 };
     if cursor.take(MAGIC.len(), "magic number").ok() != Some(&MAGIC[..]) {
         return Err(Fault::Magic);
@@ -339,11 +362,16 @@ pub fn decode(bytes: &[u8], key: &str) -> Result<Vec<Series>, Fault> {
     }
     let count = cursor.count("count of the series")?;
     let mut headers: Vec<(String, usize)> = Vec::new();
+    let mut samples: usize = 0;
     for _ in 0..count {
         let name = cursor.text("name of a series")?;
         let length = cursor.count("count of the samples")?;
         if length == 0 {
             return Err(Fault::Shape("count of the samples"));
+        }
+        samples = samples.saturating_add(length);
+        if samples > limit {
+            return Err(Fault::TooMany);
         }
         headers.push((name, length));
     }
@@ -1016,6 +1044,67 @@ mod tests {
                 let _ = decode(&damaged, KEY);
             }
         }
+    }
+
+    #[test]
+    fn a_small_file_that_states_too_many_samples_returns_an_error() {
+        // Each series names the same run and the same copy, so each one costs
+        // 16 bytes of the file and states 1,000 samples.
+        let samples: Samples = (0..1_000).map(|i| (i, 0.0)).collect();
+        let names: Vec<String> = (0..300).map(|i| format!("{i:03}")).collect();
+        let series: Vec<(&str, &Samples)> = names.iter().map(|n| (n.as_str(), &samples)).collect();
+        let bytes = encode(KEY, &series);
+        assert!(
+            bytes.len() < 30_000,
+            "The file must be small. {}",
+            bytes.len()
+        );
+        assert_eq!(
+            decode_at_most(&bytes, KEY, 299_999).map(|read| read.len()),
+            Err(Fault::TooMany),
+            "A file of one sample more than the limit must return an error."
+        );
+        assert_eq!(
+            decode_at_most(&bytes, KEY, 300_000).map(|read| read.len()),
+            Ok(300),
+            "A file of exactly the limit must return its samples."
+        );
+    }
+
+    #[test]
+    fn the_limit_of_the_samples_counts_before_the_read_of_the_column() {
+        // The file ends after the headers, so only the sum can give this fault.
+        let headers = |counts: &[usize]| {
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(&MAGIC);
+            bytes.extend_from_slice(&VERSION.to_le_bytes());
+            put_text(&mut bytes, KEY).unwrap();
+            put_count(&mut bytes, counts.len()).unwrap();
+            for count in counts {
+                put_text(&mut bytes, "a").unwrap();
+                put_count(&mut bytes, *count).unwrap();
+            }
+            bytes
+        };
+        assert_eq!(
+            decode(&headers(&[MAX_SAMPLES, 1]), KEY),
+            Err(Fault::TooMany)
+        );
+        assert_eq!(
+            decode(&headers(&[MAX_SAMPLES - 1, 1]), KEY),
+            Err(Fault::Shape("count of the moments")),
+            "The limit itself must pass."
+        );
+    }
+
+    /// One day of 388 series at the shortest step of the option `collect`,
+    /// which is 250 ms, fits the limit. So does one day of 1,553 series at one
+    /// sample each second.
+    #[test]
+    fn the_limit_of_the_samples_accepts_a_day_of_a_large_machine() {
+        let each_day = |step_ms: usize| 86_400_000 / step_ms;
+        assert!(388 * each_day(250) <= MAX_SAMPLES);
+        assert!(1_553 * each_day(1_000) <= MAX_SAMPLES);
     }
 
     #[test]
