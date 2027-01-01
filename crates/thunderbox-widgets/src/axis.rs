@@ -351,7 +351,10 @@ pub(crate) fn two_digits_up(value: f64, format: &NumberFormat<'_>) -> f64 {
         let number = value / size;
         // The place of the second significant digit, as a power of 10. A
         // label that writes fewer places takes its last place.
-        let exponent = ((power_of_ten(number).log10().round() as i32) - 1).max(-places);
+        // The power of a number next to 0 is 0, and its logarithm gives the
+        // smallest `i32`.
+        let power = power_of_ten(number).log10().round() as i32;
+        let exponent = power.saturating_sub(1).max(-places);
         let rounded = if exponent >= 0 {
             let digit = 10_f64.powi(exponent);
             (number / digit * (1.0 - TOLERANCE)).ceil() * digit
@@ -438,6 +441,15 @@ mod tests {
             (4_300.0, 5_000.0),
         ] {
             assert_eq!(round_up(value, &decimal()), top, "The value is {value}.");
+        }
+    }
+
+    #[test]
+    fn two_digits_up_takes_the_smallest_number_above_zero() {
+        // No power of 10 of the type lies below this number.
+        for format in [decimal(), bytes(Scale::Iec, false)] {
+            let end = two_digits_up(5e-324, &format);
+            assert!(end.is_finite() && end > 0.0, "{end}");
         }
     }
 
