@@ -162,15 +162,18 @@ impl TimeGrid {
     /// that lies between `low` and `high`. A plot of
     /// `n` columns shows `n` round steps, and [`TimeGrid::round`] gives that
     /// step. The time is never less than the window, because a round step is
-    /// not less than the exact step. It is less than 2.5 times the window.
+    /// not less than the exact step. It is less than 2.5 times the window when
+    /// the window holds one millisecond or more for each column. The smallest
+    /// round step is one millisecond, so a shorter window has no such limit.
     ///
     /// The count of the columns is not known before a chart draws, because the
     /// width of its label column depends on its unit. A caller can ask a data
     /// source for the largest time of the range of counts. Each column then
     /// holds a point.
     ///
-    /// The method returns `width_ms` when the width is 0 or less, and when
-    /// `high` is 0.
+    /// The two counts can come in either order, and a count of 0 shows nothing.
+    /// The method returns `width_ms` when the width is 0 or less, and when both
+    /// counts are 0.
     ///
     /// # Examples
     ///
@@ -913,5 +916,19 @@ mod tests {
         assert_eq!(TimeGrid::round_reach(0, 10, 20), 0);
         assert_eq!(TimeGrid::round_reach(-5, 10, 20), -5);
         assert_eq!(TimeGrid::round_reach(60_000, 0, 0), 60_000);
+    }
+
+    #[test]
+    fn the_reach_of_a_window_shorter_than_its_columns_has_no_limit_of_2_5_windows() {
+        // Each column shows one step of 1 millisecond, the smallest round step.
+        assert_eq!(TimeGrid::round_reach(1, 100, 100), 100);
+        assert_eq!(TimeGrid::round_reach(100, 100, 100), 100);
+    }
+
+    #[test]
+    fn the_reach_reads_the_range_of_counts_when_one_of_the_two_counts_is_0() {
+        // The count 50 gives a step of 5 seconds.
+        assert_eq!(TimeGrid::round_reach(120_000, 50, 0), 250_000);
+        assert_eq!(TimeGrid::round_reach(120_000, 0, 50), 250_000);
     }
 }
