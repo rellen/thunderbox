@@ -80,6 +80,8 @@ mod marker;
 mod menu;
 mod order;
 mod panel;
+#[cfg(test)]
+mod panel_properties;
 mod plan;
 mod row;
 mod scroll;
