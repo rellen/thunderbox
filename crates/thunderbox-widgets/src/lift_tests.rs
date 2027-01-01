@@ -112,6 +112,16 @@ fn a_calm_row_stays_in_the_lazy_order() {
 }
 
 #[test]
+fn a_share_that_is_not_finite_lifts_no_row() {
+    let theme = Theme::default();
+    for share in [f64::INFINITY, f64::NAN] {
+        let frames = processes(share, true);
+        let panel = TopPanel::new("processes", PanelData::Frames(&frames), &theme).sort_by("lazy");
+        assert_eq!(names_in_order(&panel, 8), NAMES.to_vec(), "{share}");
+    }
+}
+
+#[test]
 fn a_key_that_chooses_the_column_lazy_lifts_the_rows_too() {
     let theme = Theme::default();
     let frames = processes(50.0, true);

@@ -833,6 +833,30 @@ mod tests {
     }
 
     #[test]
+    fn a_bar_with_no_number_ends_at_the_nearest_cell_beside_its_middle_cell() {
+        // The number needs more than the 10 cells of the bar. The bar reaches
+        // the middle cell, which is the sixth one, for a value above 55.
+        for (value, filled) in [(52.0, 5), (56.0, 6)] {
+            let f = frames(&[("usage", value)]);
+            let theme = Theme::default();
+            let options = PanelOptions {
+                decimals: Some(12),
+                ..percent()
+            };
+            let p = GaugePanel::new("Load", PanelData::Frames(&f), &theme).options(options);
+            let bar: String = row(&render(&p, 12, 3), 1)
+                .chars()
+                .skip(1)
+                .take(10)
+                .collect();
+            let wanted: String = (0..10)
+                .map(|x| if x < filled { FULL } else { TRACK })
+                .collect();
+            assert_eq!(bar, wanted, "The value is {value}.");
+        }
+    }
+
+    #[test]
     fn the_panel_draws_the_meters_side_by_side_in_a_wide_area() {
         let f = frames(&[("aa", 10.0), ("bb", 20.0), ("cc", 30.0)]);
         let theme = Theme::default();
@@ -1234,6 +1258,13 @@ mod tests {
     fn side_by_side_returns_true_for_few_meters_in_a_wide_area() {
         assert!(side_by_side(Rect::new(0, 0, 58, 6), 3));
         assert!(side_by_side(Rect::new(0, 0, 24, 8), 2));
+    }
+
+    #[test]
+    fn side_by_side_holds_four_meters_and_no_more_in_the_widest_area() {
+        let inner = Rect::new(0, 0, 200, 6);
+        assert!(side_by_side(inner, 4));
+        assert!(!side_by_side(inner, 5));
     }
 
     #[test]
