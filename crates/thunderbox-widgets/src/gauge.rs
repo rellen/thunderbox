@@ -26,6 +26,7 @@ use ratatui_core::text::{Line, Span};
 use ratatui_core::widgets::Widget;
 use ratatui_widgets::gauge::Gauge;
 
+use crate::bar::ratio_of;
 use crate::panel::{
     NO_DATA, Reduced, clip, dropped_text, frames_or_message, panel_block, reduce_frames,
     render_message, spread,
@@ -162,6 +163,8 @@ impl<'a> GaugePanel<'a> {
             .color_for(item.value, item.config, data, self.theme, fallback);
         let (number, unit) = self.options.text_parts(item.value, item.config);
         let label = label_text(&format!("{number}{unit}"), bar.width);
+        // `Gauge::ratio` stops the program for a number outside 0.0 to 1.0, and
+        // `ratio_of` returns no such number.
         let ratio = ratio_of(item.value, min, max);
         let no_label = label.is_empty();
         let label_width = u16::try_from(label.chars().count()).unwrap_or(u16::MAX);
@@ -280,26 +283,6 @@ impl Shape {
             named,
             ranged: show_range && left >= 2,
         }
-    }
-}
-
-/// Returns the place of a value inside a range, from 0.0 to 1.0.
-///
-/// The method [`Gauge::ratio`] stops the program for an argument outside those
-/// two bounds. This function therefore returns 0.0 for a value that is not
-/// finite, and for a range that has no width. It also clamps the result.
-fn ratio_of(value: f64, min: f64, max: f64) -> f64 {
-    let span = max - min;
-    if !value.is_finite() || !span.is_finite() || span <= 0.0 {
-        return 0.0;
-    }
-    let place = (value - min) / span;
-    // The division cannot return a value that is not a number here. The
-    // function still checks, because one such value would stop the program.
-    if place.is_nan() {
-        0.0
-    } else {
-        place.clamp(0.0, 1.0)
     }
 }
 
@@ -1101,6 +1084,20 @@ mod tests {
         assert_eq!(ratio_of(0.0, 0.0, 100.0), 0.0);
         assert_eq!(ratio_of(100.0, 0.0, 100.0), 1.0);
         assert_eq!(ratio_of(-5.0, -10.0, 10.0), 0.25);
+    }
+
+    #[test]
+    fn a_gauge_fills_its_bar_at_the_largest_bound_of_the_widest_range() {
+        let theme = Theme::default();
+        let series = frames(&[("a", f64::MAX)]);
+        let options = PanelOptions {
+            min: Some(f64::MIN),
+            max: Some(f64::MAX),
+            ..PanelOptions::default()
+        };
+        let panel = GaugePanel::new("Load", PanelData::Frames(&series), &theme).options(options);
+        let buf = render(&panel, 20, 6);
+        assert!(!text(&buf).contains(TRACK), "{}", text(&buf));
     }
 
     #[test]
