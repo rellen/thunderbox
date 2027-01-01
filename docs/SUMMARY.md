@@ -320,6 +320,7 @@
   - [ADR 0228: The lint script reports a back quote or a fence that no line closes](contributor/adr/0228-the-lint-script-reports-a-back-quote-or-a-fence-that-no-line-closes.md)
   - [ADR 0229: A comment states the rule of today, and the record holds the history](contributor/adr/0229-a-comment-states-the-rule-of-today-and-the-record-holds-the-history.md)
   - [ADR 0230: The property tests of the store file and of the layout use proptest with a fixed seed](contributor/adr/0230-the-property-tests-of-the-store-file-and-of-the-layout-use-proptest-with-a-fixed-seed.md)
+  - [ADR 0231: The start joins the store file with one file for each UTC day](contributor/adr/0231-the-start-joins-the-store-file-with-one-file-for-each-utc-day.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)

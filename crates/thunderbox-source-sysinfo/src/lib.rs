@@ -63,6 +63,7 @@
 mod collect;
 mod core_types;
 mod cpu_times;
+mod days;
 mod file;
 mod history;
 mod keeper;

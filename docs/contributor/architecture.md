@@ -1438,6 +1438,11 @@ reads that file at the start. These are the parts:
   blocks of each series and copies no sample. It encodes the snapshot and
   writes `NAME.tmp` with no lock. The thread then calls `sync_all` and renames
   the file. The drop of `Keeper` writes one last time and joins the thread.
+- `crates/thunderbox-source-sysinfo/src/days.rs` reads the day files, which
+  hold one UTC day each, and joins their samples with the store file. No part of
+  the program writes a day file yet.
+  [ADR 0231](adr/0231-the-start-joins-the-store-file-with-one-file-for-each-utc-day.md)
+  records the rules.
 - `History::restore` drops each saved sample that is older than the history
   or later than the time now. It adds a hole between the saved samples and the
   new samples. A chart then draws a gap for the time while the program did not
@@ -1969,7 +1974,7 @@ documents of each feature that exists.
 | a terminal that is too small | [how-to](../user/how-to/read-a-dashboard-on-a-small-terminal.md), [explanation](../user/explanation/panels-that-the-terminal-cannot-hold.md) | 0024, 0027, 0031, 0060 |
 | the data source sysinfo | [reference](../user/reference/data-sources/sysinfo.md) | 0038, 0047, 0048, 0088, 0097, 0104, 0120, 0135, 0144, 0148, 0150, 0153, 0160, 0171, 0172, 0180, 0182, 0185, 0187, 0189, 0192, 0195, 0198, 0223, 0225 |
 | the three series `load.1m`, `load.5m`, and `load.15m` of the data source sysinfo, which keep the load average in the store and in the store file | [reference](../user/reference/data-sources/sysinfo.md#the-load-average), [how-to](../user/how-to/chart-the-load-average-of-this-machine.md), [command line](../user/reference/command-line.md#title-bar) | 0122, 0198 |
-| the store file of the data source sysinfo, which keeps the samples after a restart, the options `--no-store`, `--store-file`, and `--state-dir`, the variables of the store, and the field `store` | [how-to](../user/how-to/keep-move-or-turn-off-the-history.md), [store file](../user/reference/data-sources/sysinfo.md#store-file), [command line](../user/reference/command-line.md#store-file), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0185, 0187, 0198, 0222 |
+| the store file of the data source sysinfo, which keeps the samples after a restart, the options `--no-store`, `--store-file`, and `--state-dir`, the variables of the store, and the field `store` | [how-to](../user/how-to/keep-move-or-turn-off-the-history.md), [store file](../user/reference/data-sources/sysinfo.md#store-file), [command line](../user/reference/command-line.md#store-file), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0185, 0187, 0198, 0222, 0231 |
 | the history of 24 hours of the built-in dashboard, and the growth of its footprint over the first day | [memory of the store](../user/reference/data-sources/sysinfo.md#memory-of-the-store), [how-to](../user/how-to/keep-move-or-turn-off-the-history.md#keep-a-shorter-history), [command line](../user/reference/command-line.md#footprint-of-the-program), [tutorial](../user/tutorials/watch-this-machine.md) | 0160, 0187 |
 | the option `history` of the data source sysinfo, which states how long the store keeps each sample | [reference](../user/reference/data-sources/sysinfo.md#options), [store of samples](../user/reference/data-sources/sysinfo.md#store-of-samples), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0160 |
 | the option `collect` of the data source sysinfo, which takes the samples on a clock apart from the refresh | [reference](../user/reference/data-sources/sysinfo.md#collector), [reference of the dashboard file](../user/reference/dashboard-file.md#field-refresh), [explanation](../user/explanation/the-time-range-and-the-window.md) | 0171 |

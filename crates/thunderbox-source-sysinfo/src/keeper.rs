@@ -3,7 +3,8 @@
 //!
 //! ADR 0185 in `docs/contributor/adr` records the rules of this module, and ADR
 //! 0222 records the rules of a file that the module cannot use. The module
-//! `file` holds the format.
+//! `file` holds the format. The module `days` reads the day files beside the
+//! store file, as ADR 0231 states.
 
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions};
@@ -20,6 +21,7 @@ use rustix::fs::{FlockOperation, flock};
 use thunderbox_core::now_ms;
 
 use crate::collect::Shared;
+use crate::days;
 use crate::file;
 use crate::history::Samples;
 
@@ -76,7 +78,7 @@ pub fn file_name(key: &str) -> String {
 }
 
 /// Returns a path beside `path`, with `suffix` after its file name.
-fn beside(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn beside(path: &Path, suffix: &str) -> PathBuf {
     let mut name: OsString = path.file_name().unwrap_or_default().to_os_string();
     name.push(suffix);
     path.with_file_name(name)
@@ -92,7 +94,7 @@ pub enum StoreFileState {
         restored: usize,
         /// The fault of a store file that the data source could not use, and
         /// the path that the data source moved that file to. The data source
-        /// then starts with no saved sample.
+        /// then starts with the samples of the day files alone.
         moved: Option<(file::Fault, PathBuf)>,
     },
     /// Another program holds the lock of the file. The data source keeps no
@@ -519,8 +521,10 @@ pub type WriteFault = Arc<Mutex<Option<String>>>;
 ///    an empty file gives none either. The function moves a store file that it
 ///    cannot use to a free name of [`BAD`]. For each other fault, it changes
 ///    nothing at the path and returns no keeper.
-/// 4. It puts the samples of the file into the store with
-///    [`crate::history::History::restore`].
+/// 4. It reads the day files of the history with [`days::read`], and it joins
+///    their samples with the samples of the store file. It puts the result into
+///    the store with [`crate::history::History::restore`]. The function changes
+///    no day file.
 /// 5. It starts the thread that writes the file each `interval`, and one last
 ///    time when the [`Keeper`] drops.
 ///
@@ -570,12 +574,20 @@ fn open_with(
         }
         Err(error) => return (StoreFileState::CannotRead(error.to_string()), None),
     };
+    let now = now_ms();
+    let keep_ms = shared
+        .store
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .history
+        .keep_ms();
+    let saved = days::join(saved, days::read(path, key, now - keep_ms, now));
     let restored = shared
         .store
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .history
-        .restore(saved, now_ms());
+        .restore(saved, now);
     let paths = Paths {
         file: path.to_path_buf(),
         temp: beside(path, ".tmp"),
@@ -980,6 +992,151 @@ mod tests {
                 "The case {name} must start with the samples of this run alone."
             );
         }
+    }
+
+    /// Writes one sample of `cpu` for each moment into the day files of a store
+    /// file, with one chunk for each sample. It returns the files and their
+    /// content.
+    fn write_days(path: &Path, moments: &[i64]) -> Vec<(PathBuf, Vec<u8>)> {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut files: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+        for at in moments {
+            let samples: Samples = [(*at, *at as f64)].into_iter().collect();
+            let mut chunk = Vec::new();
+            file::write(KEY, &[("cpu", &samples)], &mut chunk).unwrap();
+            let day = days::file_of(path, *at);
+            match files.iter_mut().find(|(file, _)| *file == day) {
+                Some((_, bytes)) => bytes.append(&mut chunk),
+                None => files.push((day, chunk)),
+            }
+        }
+        for (file, bytes) in &files {
+            fs::write(file, bytes).unwrap();
+        }
+        files
+    }
+
+    /// Returns the moments of the samples of `cpu` that are no hole.
+    fn moments_of(shared: &Shared) -> Vec<i64> {
+        let samples = cpu_of(shared).into_iter();
+        samples
+            .filter(|(_, value)| !value.is_nan())
+            .map(|(at, _)| at)
+            .collect()
+    }
+
+    /// Returns a shared store of `hours` hours that holds no sample.
+    fn empty_store(hours: i64) -> Arc<Shared> {
+        Arc::new(Shared::new(History::with_duration(hours * 3_600_000)))
+    }
+
+    #[test]
+    fn an_open_joins_the_store_file_with_the_day_files_and_changes_no_day_file() {
+        let scratch = Scratch::new("days");
+        let path = scratch.file();
+        let now = now_ms();
+        // 20 hours ago, 10 hours ago, and now lie in two UTC days or in one.
+        let hour = 3_600_000;
+        let of_days = [now - 20 * hour, now - 10 * hour, now - 3_000];
+        let files = write_days(&path, &of_days);
+        let of_store = shared_with(&[now - 3_000, now - 2_000]);
+        write_store(&of_store, KEY, File::create(&path).unwrap()).unwrap();
+
+        let shared = empty_store(24);
+        let (opened, keeper) = open_at(&shared, &path, HOUR);
+        assert_eq!(
+            opened,
+            StoreFileState::Kept {
+                restored: 4,
+                moved: None
+            },
+            "A moment of both files must count once."
+        );
+        let all = [of_days[0], of_days[1], now - 3_000, now - 2_000];
+        assert_eq!(moments_of(&shared), all);
+        drop(keeper);
+        for (file, bytes) in &files {
+            assert_eq!(
+                &fs::read(file).unwrap(),
+                bytes,
+                "A day file must not change."
+            );
+        }
+        let saved = file::decompress(&fs::read(&path).unwrap()).unwrap();
+        let saved = file::decode(&saved, KEY).unwrap();
+        let in_file = saved[0].1.iter().filter(|(_, value)| !value.is_nan());
+        assert_eq!(
+            in_file.map(|(at, _)| *at).collect::<Vec<_>>(),
+            all,
+            "The program must still write the whole store into the store file."
+        );
+    }
+
+    #[test]
+    fn a_store_of_one_hour_takes_one_hour_of_the_day_files() {
+        let scratch = Scratch::new("days-hour");
+        let now = now_ms();
+        write_days(&scratch.file(), &[now - 2 * 3_600_000, now - 1_000]);
+        let shared = empty_store(1);
+        let (_, _keeper) = open_at(&shared, &scratch.file(), HOUR);
+        assert_eq!(moments_of(&shared), [now - 1_000]);
+    }
+
+    #[test]
+    fn a_damaged_store_file_leaves_the_samples_of_the_day_files() {
+        let scratch = Scratch::new("days-bad");
+        let now = now_ms();
+        write_days(&scratch.file(), &[now - 1_000]);
+        let whole = file_of(KEY, |_| {});
+        fs::write(scratch.file(), &whole[..whole.len() - 4]).unwrap();
+        let shared = empty_store(1);
+        let (opened, _keeper) = open_at(&shared, &scratch.file(), HOUR);
+        assert!(
+            matches!(
+                opened,
+                StoreFileState::Kept {
+                    restored: 1,
+                    moved: Some(_)
+                }
+            ),
+            "{opened:?}"
+        );
+        assert_eq!(moments_of(&shared), [now - 1_000]);
+    }
+
+    /// The store file of an older program can hold samples of a day whose file
+    /// is already in a higher version of the format.
+    #[test]
+    fn a_day_file_of_a_higher_version_stays_and_the_samples_of_the_store_file_count_once() {
+        let scratch = Scratch::new("days-newer");
+        let path = scratch.file();
+        let now = now_ms();
+        let moments = [now - 3_000, now - 2_000];
+        let of_store = shared_with(&moments);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        write_store(&of_store, KEY, File::create(&path).unwrap()).unwrap();
+        let newer = file_of(KEY, |inner| inner[8] = 2);
+        for at in moments {
+            fs::write(days::file_of(&path, at), &newer).unwrap();
+        }
+        let before = names_beside(&scratch);
+        let shared = empty_store(1);
+        let (opened, keeper) = open_at(&shared, &path, HOUR);
+        assert_eq!(
+            opened,
+            StoreFileState::Kept {
+                restored: 2,
+                moved: None
+            }
+        );
+        assert_eq!(moments_of(&shared), moments);
+        drop(keeper);
+        for at in moments {
+            assert_eq!(fs::read(days::file_of(&path, at)).unwrap(), newer);
+        }
+        let mut after = names_beside(&scratch);
+        after.retain(|name| !name.ends_with(".lock"));
+        assert_eq!(after, before, "The program must move no day file.");
     }
 
     /// Writes `bytes` at the path of the store file, and opens the path.

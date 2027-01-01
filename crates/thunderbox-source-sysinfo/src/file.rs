@@ -23,8 +23,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, BufWriter, Read, Write};
 
 use flate2::Compression;
-use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
+use flate2::{bufread, read::GzDecoder};
 use thunderbox_core::Timestamp;
 
 use crate::history::Samples;
@@ -52,6 +52,26 @@ const MAX_INNER_BYTES: u64 = 1 << 30;
 /// more samples than it holds bytes. ADR 0185 in `docs/contributor/adr` records
 /// the limit.
 const MAX_SAMPLES: usize = 1 << 27;
+
+/// What the read of one file can still take. A file of several gzip streams has
+/// one such value for all of its streams.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// The count of bytes inside the gzip streams.
+    pub bytes: u64,
+    /// The count of samples, over all series.
+    pub samples: usize,
+}
+
+impl Default for Limits {
+    /// Returns the limits of a whole file.
+    fn default() -> Self {
+        Self {
+            bytes: MAX_INNER_BYTES,
+            samples: MAX_SAMPLES,
+        }
+    }
+}
 
 /// The form of the moments of a series that is a run of the shared column.
 const TIMES_RUN: u8 = 0;
@@ -347,7 +367,7 @@ pub fn decode(bytes: &[u8], key: &str) -> Result<Vec<Series>, Fault> {
 ///
 /// The function checks the sum of the counts before it reads the column, so a
 /// file past the limit takes no memory for its samples.
-fn decode_at_most(bytes: &[u8], key: &str, limit: usize) -> Result<Vec<Series>, Fault> {
+pub fn decode_at_most(bytes: &[u8], key: &str, limit: usize) -> Result<Vec<Series>, Fault> {
     let mut cursor = Cursor { bytes, at: 0 };
     if cursor.take(MAGIC.len(), "magic number").ok() != Some(&MAGIC[..]) {
         return Err(Fault::Magic);
@@ -578,6 +598,28 @@ fn decompress_at_most(file: &[u8], limit: u64) -> Result<Vec<u8>, Fault> {
         return Err(Fault::TooLarge);
     }
     Ok(inner)
+}
+
+/// Reads the first gzip stream of `file` into `inner`, which is empty, and
+/// returns the count of the bytes of that stream in `file`.
+///
+/// More streams can follow the first one. After an error, `inner` holds the bytes
+/// that the read produced before it.
+///
+/// # Errors
+///
+/// This function returns [`Fault::Gzip`] for a stream that is not gzip or that
+/// ends early, and [`Fault::TooLarge`] for more than `limit` bytes inside it.
+pub fn decompress_first(file: &[u8], limit: u64, inner: &mut Vec<u8>) -> Result<usize, Fault> {
+    let mut stream = bufread::GzDecoder::new(file).take(limit.saturating_add(1));
+    stream
+        .read_to_end(inner)
+        .map_err(|error| Fault::Gzip(error.to_string()))?;
+    if inner.len() as u64 > limit {
+        return Err(Fault::TooLarge);
+    }
+    let rest = stream.into_inner().into_inner();
+    Ok(file.len() - rest.len())
 }
 
 #[cfg(test)]

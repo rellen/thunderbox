@@ -320,6 +320,11 @@ impl History {
         }
     }
 
+    /// Returns the history that the store keeps, in milliseconds.
+    pub fn keep_ms(&self) -> i64 {
+        self.keep_ms
+    }
+
     /// Adds one sample to one series.
     ///
     /// The method first drops the samples that the rule of time or the rule of
