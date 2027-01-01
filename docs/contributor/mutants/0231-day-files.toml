@@ -1,0 +1,240 @@
+# The mutants of ADR 0231 in docs/contributor/adr. Each mutant takes one rule of
+# the read of the day files, or of the limit of the samples in ADR 0185, out of
+# the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0231-day-files.toml
+#
+# The command runs the tests of the store file and of the day files.
+command = "cargo nextest run --no-fail-fast --retries 0 -p thunderbox-source-sysinfo --lib -E 'test(file::) or test(days::) or test(keeper::)'"
+
+[[mutant]]
+rule = "the count of the samples has a limit"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "        if samples > limit {\n"
+replace = "        if samples > limit && limit == usize::MAX {\n"
+
+[[mutant]]
+rule = "the limit itself passes"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "        if samples > limit {\n"
+replace = "        if samples >= limit {\n"
+
+[[mutant]]
+rule = "the limit counts the sum of all series"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "samples = samples.saturating_add(length);"
+replace = "samples = length;"
+
+[[mutant]]
+rule = "the limit accepts one day of a large machine"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "const MAX_SAMPLES: usize = 1 << 27;"
+replace = "const MAX_SAMPLES: usize = 1 << 26;"
+
+[[mutant]]
+rule = "the first stream reports its own length"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "    Ok(file.len() - rest.len())"
+replace = "    Ok(file.len() - rest.len().min(1))"
+
+[[mutant]]
+rule = "the limit of the bytes counts inside one chunk"
+file = "crates/thunderbox-source-sysinfo/src/file.rs"
+find = "    if inner.len() as u64 > limit {\n        return Err(Fault::TooLarge);\n    }\n    let rest"
+replace = "    let rest"
+
+[[mutant]]
+rule = "the calendar has a leap day in 2000"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = " + of_era / 36_524 - of_era / 146_096) / 365"
+replace = " + of_era / 36_524) / 365"
+
+[[mutant]]
+rule = "the calendar has no leap day in 2100"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "- year_of_era / 100);"
+replace = ");"
+
+[[mutant]]
+rule = "a moment before 1970 has its own day"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "at.div_euclid(DAY_MS)))"
+replace = "at / DAY_MS))"
+
+[[mutant]]
+rule = "January and February belong to the next year"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "i64::from(month <= 2)"
+replace = "i64::from(month <= 1)"
+
+[[mutant]]
+rule = "a sample outside the day of the name does not count"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "            .filter(|(at, _)| moments.contains(at))\n"
+replace = ""
+
+[[mutant]]
+rule = "a later chunk replaces the samples that are not before it"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = ".is_some_and(|(at, _)| *at >= first)"
+replace = ".is_some_and(|(at, _)| *at > first)"
+
+[[mutant]]
+rule = "two samples of one moment in one chunk both stay"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "*before > at)"
+replace = "*before >= at)"
+
+[[mutant]]
+rule = "a sample drops each later sample before it in its chunk"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "*before > at)"
+replace = "*before > at && false)"
+
+[[mutant]]
+rule = "the search continues after damage"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "                at += 1;\n                continue;"
+replace = "                break;"
+
+[[mutant]]
+rule = "the search starts inside the damaged chunk"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "                at += 1;\n                continue;"
+replace = "                at = (at + 4096).min(bytes.len());\n                continue;"
+
+[[mutant]]
+rule = "a file with a chunk of a higher version gives no sample"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "=> return Joined::new(),"
+replace = "=> {}"
+
+[[mutant]]
+rule = "a lower version is no higher version"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "if version > file::VERSION"
+replace = "if version != file::VERSION"
+
+[[mutant]]
+rule = "the limit of the samples counts all chunks"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "                limits.samples -= count;\n"
+replace = "                let _ = count;\n"
+
+[[mutant]]
+rule = "the limit of the bytes counts all chunks"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "        limits.bytes = limits.bytes.saturating_sub(inner.len() as u64);\n"
+replace = ""
+
+[[mutant]]
+rule = "the reader stops at the chunk past the limit of the samples"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "            Err(Fault::TooMany) => break,\n"
+replace = ""
+
+[[mutant]]
+rule = "the reader stops at the chunk past the limit of the bytes"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "            Err(Fault::TooLarge) => break,\n"
+replace = ""
+expect = "missed"
+reason = "No room is left for the bytes, so each later chunk also passes the limit. The line only saves the time of the search."
+
+[[mutant]]
+rule = "the buffer starts empty for each chunk"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "        inner.clear();\n"
+replace = ""
+
+[[mutant]]
+rule = "the read takes the day of the present moment"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "..=to.div_euclid(DAY_MS)"
+replace = "..to.div_euclid(DAY_MS)"
+
+[[mutant]]
+rule = "the read takes no sample before the first moment"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "start.max(from).."
+replace = "start.."
+
+[[mutant]]
+rule = "the read takes no sample after the present moment"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = ".min(to + 1)"
+replace = ""
+
+[[mutant]]
+rule = "a folder with the name of a day is no day file"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = ".is_ok_and(|about| about.is_file())"
+replace = ".is_ok()"
+expect = "missed"
+reason = "The read of a folder returns an error of the system, and the day then gives no sample. The line stops the read of a pipe, which could wait for ever."
+
+[[mutant]]
+rule = "a day that the system cannot read costs no other day"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "        let Ok(bytes) = fs::read(&file) else {\n            continue;"
+replace = "        let Ok(bytes) = fs::read(&file) else {\n            break;"
+
+[[mutant]]
+rule = "the join keeps a series of the day files alone"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "    out.extend(days);\n"
+replace = ""
+
+[[mutant]]
+rule = "the store file wins at a moment of both"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "if holds_value || of_day.is_empty()"
+replace = "if of_day.is_empty()"
+
+[[mutant]]
+rule = "a value of the day file wins over a hole"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "if holds_value || of_day.is_empty()"
+replace = "if !of_store.is_empty() || of_day.is_empty()"
+
+[[mutant]]
+rule = "a store file that starts later gets a hole before it"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "                    out.push((last + half, f64::NAN));\n"
+replace = ""
+
+[[mutant]]
+rule = "the join adds no hole when both hold the first moment"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "                && of_day.is_empty()\n"
+replace = ""
+
+[[mutant]]
+rule = "the join adds no second hole"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "                && !of_store[0].1.is_nan()\n"
+replace = ""
+
+[[mutant]]
+rule = "the join adds one hole at most"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "            is_first = false;\n"
+replace = ""
+
+[[mutant]]
+rule = "the hole stands halfway"
+file = "crates/thunderbox-source-sysinfo/src/days.rs"
+find = "i128::from(last)) / 2)"
+replace = "i128::from(last)) / 3)"
+
+[[mutant]]
+rule = "the start joins the day files"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "    let saved = days::join(saved, days::read(path, key, now - keep_ms, now));\n"
+replace = ""
+
+[[mutant]]
+rule = "the start reads the days of the whole history"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "now - keep_ms, now)"
+replace = "now - keep_ms / 2, now)"
