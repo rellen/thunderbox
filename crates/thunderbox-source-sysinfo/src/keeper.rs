@@ -304,9 +304,17 @@ fn logger_holds(path: &Path) -> bool {
     let Ok(file) = File::open(beside(path, ".logger")) else {
         return false;
     };
-    // The close of the file lets a lock that the try took go.
+    is_taken(LockFile(file))
+}
+
+/// Returns `true` while another open file holds an exclusive lock on this lock file.
+///
+/// The function tries a shared lock. The drop of the file lets that lock go for each
+/// copy of the descriptor, as [`LockFile`] states. A close alone would leave the lock
+/// with a child process that starts at that moment.
+fn is_taken(file: LockFile) -> bool {
     matches!(
-        try_lock(&file, FlockOperation::NonBlockingLockShared),
+        try_lock(&file.0, FlockOperation::NonBlockingLockShared),
         Ok(false)
     )
 }
@@ -1003,6 +1011,22 @@ mod tests {
         assert!(
             take_lock(&path).expect("The open must work.").is_some(),
             "The drop must let the lock go, also while a copy stays open."
+        );
+        drop(copy);
+    }
+
+    #[test]
+    fn a_read_of_the_logger_lock_lets_it_go_while_a_copy_of_the_file_is_open() {
+        let scratch = Scratch::new("read-copy");
+        let path = scratch.file();
+        let file = lock_file(&path, ".logger").expect("The file must open.");
+        let copy = file.try_clone().expect("The descriptor must copy.");
+        assert!(!is_taken(LockFile(file)), "No program holds the lock.");
+        assert!(
+            take_for_logger(&path)
+                .expect("The open must work.")
+                .is_some(),
+            "The read must not stop a logger, also while a copy stays open."
         );
         drop(copy);
     }

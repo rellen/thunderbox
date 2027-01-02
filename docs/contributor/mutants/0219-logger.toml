@@ -48,8 +48,8 @@ replace = "    let Ok(file) = lock_file(path, \".logger\") else {"
 [[mutant]]
 rule = "a logger lock that another program holds is a logger"
 file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
-find = "        try_lock(&file, FlockOperation::NonBlockingLockShared),\n        Ok(false)"
-replace = "        try_lock(&file, FlockOperation::NonBlockingLockShared),\n        Ok(true)"
+find = "        try_lock(&file.0, FlockOperation::NonBlockingLockShared),\n        Ok(false)"
+replace = "        try_lock(&file.0, FlockOperation::NonBlockingLockShared),\n        Ok(true)"
 
 [[mutant]]
 rule = "the drop lets the lock of the store file go before the logger lock"
