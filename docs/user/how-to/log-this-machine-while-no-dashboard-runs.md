@@ -277,7 +277,8 @@ gives the options and the variables of the store file.
   logger at its start, and the logger takes it again after floc stops.
   Each change loses 2 samples at most. A chart draws a gap of 1 to 3 seconds
   there. A chart whose columns of dots are wider than that time shows no gap.
-- The logger takes no sample while the machine sleeps.
+- The logger takes no sample while the machine sleeps. A chart then draws an empty
+  part for that time.
 - A logger that gets no new sample for 60 seconds stops with the exit code
   1. The service manager then starts it again.
 - A dashboard file of your own that states a shorter `history` removes no sample from

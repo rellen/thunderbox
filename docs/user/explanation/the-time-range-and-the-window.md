@@ -185,7 +185,8 @@ the newest sample of the same series. A series that gets no new sample
 therefore keeps its last samples until it gets a new sample, or until the
 program stops. The program saves the store to a file, and the next run reads
 that file. The next run keeps each saved sample that is not older than the
-history. It draws a gap for the time when no dashboard and no logger ran. A run
+history. It draws a gap for the time when no dashboard and no logger ran, and for the
+time when the machine slept. A run
 with the option `--no-store` keeps the store in memory alone, and a restart of
 that run empties it.
 [Keep, move, or turn off the history](../how-to/keep-move-or-turn-off-the-history.md)

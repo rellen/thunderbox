@@ -34,7 +34,7 @@ const GAP_MS: i64 = MIN_SAMPLE_GAP.as_millis() as i64;
 pub const BLOCK: usize = 1024;
 
 /// One sample: its moment and its value.
-type Sample = (Timestamp, f64);
+pub type Sample = (Timestamp, f64);
 
 /// The samples of one series, in the order that the machine produced them.
 ///
@@ -341,6 +341,12 @@ impl History {
     /// Returns each series, with its name, in the order of the names.
     pub fn series(&self) -> impl Iterator<Item = (&String, &Samples)> {
         self.series.iter()
+    }
+
+    /// Returns the samples of one series, or `None` for a series that the store does
+    /// not hold.
+    pub fn samples(&self, name: &str) -> Option<&Samples> {
+        self.series.get(name)
     }
 
     /// Returns the history that the store keeps, in milliseconds.

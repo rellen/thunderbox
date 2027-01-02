@@ -96,6 +96,11 @@ struct Run {
     pending: Vec<Pending>,
     /// The samples that an older program holds in its memory.
     memory: BTreeMap<Key, f64>,
+    /// The moment of the last sample of this run, and its value.
+    last: Option<(Timestamp, f64)>,
+    /// The day of the last sample before each long time with no sample. The hole of
+    /// that time can wait for the file of that day.
+    gap_days: BTreeSet<i64>,
 }
 
 /// Some samples that wait for a write. They are in one day, and their moments rise.
@@ -138,6 +143,10 @@ struct World {
     foreign: BTreeMap<i64, Vec<u8>>,
     /// `true` after the test damaged the store file.
     store_is_damaged: bool,
+    /// The two samples of `cpu` on the sides of each long time with no sample, while
+    /// a program of this release ran. A step that does not end, and damage, can lose
+    /// the hole between them, so each of these forgets the list.
+    gaps: Vec<[(Timestamp, f64); 2]>,
 }
 
 type Check = Result<(), TestCaseError>;
@@ -159,6 +168,7 @@ impl World {
             damaged: BTreeSet::new(),
             foreign: BTreeMap::new(),
             store_is_damaged: false,
+            gaps: Vec::new(),
         }
     }
 
@@ -191,6 +201,7 @@ impl World {
             Action::End(stop) => self.end(stop),
             Action::Halt(how) => {
                 self.run = None;
+                self.gaps.clear();
                 self.power(how);
                 Ok(())
             }
@@ -250,6 +261,7 @@ impl World {
                         b"A note of a person.".to_vec()
                     };
                     self.machine.put(&path, &bytes);
+                    self.gaps.clear();
                     self.foreign.insert(day, bytes);
                 }
                 Ok(())
@@ -264,6 +276,7 @@ impl World {
         if files.is_empty() {
             return;
         }
+        self.gaps.clear();
         let day = *which.get(&files.keys().copied().collect::<Vec<_>>());
         let mut bytes = files.remove(&day).unwrap();
         change(&mut bytes);
@@ -294,12 +307,23 @@ impl World {
                     run.memory.insert(key, value);
                 }
             }
-            run.shared.store.lock().unwrap().take_from(&mut staging);
-            if run.files.is_some() {
+            let mut store = run.shared.store.lock().unwrap();
+            if run.files.is_none() {
+                store.take_from(&mut staging);
+            } else {
+                let interval = Timestamp::from(step) * 1000;
+                store.add(&mut staging, self.now, Some(interval));
                 let sample = (self.now, f64::from(self.count));
+                let last = run.last.replace(sample);
+                let gap = last.filter(|(at, _)| self.now - at > (3 * interval).max(10_000));
+                run.gap_days.extend(gap.map(|(at, _)| day_of(at)));
+                self.gaps.extend(gap.map(|last| [last, sample]));
                 let fits = |part: &&mut Pending| {
                     let last = part.samples[part.samples.len() - 1].0;
-                    !part.is_tried && last <= self.now && day_of(last) == day_of(self.now)
+                    gap.is_none()
+                        && !part.is_tried
+                        && last <= self.now
+                        && day_of(last) == day_of(self.now)
                 };
                 match run.pending.last_mut().filter(fits) {
                     Some(part) => part.samples.push(sample),
@@ -374,12 +398,17 @@ impl World {
         }
         let met = run.disk.met_the_plan();
         let is_dead = run.disk.is_dead();
+        if met || result.is_err() {
+            self.gaps.clear();
+        }
         let blocked = |day: i64| self.foreign.contains_key(&day) || self.damaged.contains(&day);
         if let Err(error) = &result
             && !met
         {
             let mut days = run.pending.iter().map(Pending::day);
-            let has_cause = blocked(run.first_day) || days.any(blocked);
+            let has_cause = blocked(run.first_day)
+                || days.any(blocked)
+                || run.gap_days.iter().any(|day| blocked(*day));
             prop_assert!(has_cause, "The write returned an error: {}", error);
         }
         let mut rest = Vec::new();
@@ -496,6 +525,8 @@ impl World {
             first_day: day_of(self.now),
             pending: Vec::new(),
             memory: BTreeMap::new(),
+            last: None,
+            gap_days: BTreeSet::new(),
         };
         if is_old {
             self.start_old(&mut run);
@@ -653,14 +684,23 @@ impl World {
         self.damaged.retain(|day| files.contains_key(day));
 
         let mut held: BTreeMap<Key, Vec<f64>> = BTreeMap::new();
+        let mut cpu: Vec<(Timestamp, f64)> = Vec::new();
         for (day, bytes) in &files {
             let moments = day * DAY_MS..(day + 1) * DAY_MS;
             let scan = days::scan(bytes, KEY, &moments, moments.start, Limits::default());
+            cpu.extend(scan.samples.get("cpu").into_iter().flat_map(Samples::iter));
             let series = scan.samples.into_iter();
             let series = series.map(|(name, own)| (name, own.iter().collect()));
             for (key, value) in values_of(series.collect()) {
                 held.entry(key).or_default().push(value);
             }
+        }
+        for pair in cpu.windows(2) {
+            prop_assert!(
+                !self.gaps.iter().any(|gap| gap == pair),
+                "The files hold no hole between {:?}.",
+                pair
+            );
         }
         let mut of_store: BTreeMap<Key, Vec<f64>> = BTreeMap::new();
         for (key, value) in self.store_file().unwrap_or_default() {

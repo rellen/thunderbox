@@ -2,7 +2,7 @@
 
 | field | value |
 |---|---|
-| Status | Accepted. [ADR 0226](0226-the-option-install-logger-gives-the-logger-to-the-service-manager.md) replaces the rule that the program installs no service. [ADR 0232](0232-the-program-appends-the-new-samples-to-the-file-of-each-utc-day-and-keeps-eight-files.md) replaces the rule for the interval of the writes of the logger. [ADR 0234](0234-a-logger-holds-only-the-samples-that-no-write-saved.md) replaces the rule that the logger holds 24 hours. |
+| Status | Accepted. [ADR 0226](0226-the-option-install-logger-gives-the-logger-to-the-service-manager.md) replaces the rule that the program installs no service. [ADR 0232](0232-the-program-appends-the-new-samples-to-the-file-of-each-utc-day-and-keeps-eight-files.md) replaces the rule for the interval of the writes of the logger. [ADR 0234](0234-a-logger-holds-only-the-samples-that-no-write-saved.md) replaces the rule that the logger holds 24 hours. [ADR 0244](0244-a-time-with-no-sample-gets-a-hole.md) replaces the consequence that a sleep of the machine gives no hole. |
 | Recorded | 2026-12-26 |
 | Source | A request of the owner of the project, on 2026-12-26. |
 | Code | `crates/thunderbox-source-sysinfo/src/logger.rs`; the function `room_of` of `crates/thunderbox-source-sysinfo/src/file.rs`; the functions `take_for_dashboard`, `take_for_logger`, and `logger_holds`, and the types `Held` and `Request` of `crates/thunderbox-source-sysinfo/src/keeper.rs`; `crates/thunderbox/src/logger.rs`; the function `parse_arguments` and the constant `HELP` of `crates/thunderbox/src/lib.rs` |

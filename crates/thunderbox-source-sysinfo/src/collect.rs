@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use thunderbox_core::{Timestamp, now_ms};
 
+use crate::gaps;
 use crate::history::History;
 use crate::process::{ProcessList, ProcessSampler};
 use crate::sample::{Sampler, Totals};
@@ -43,6 +44,8 @@ pub struct Store {
     /// the order of [`crate::stack::GROUPS`]. [`Store::end_of_group`] states
     /// the rule.
     pub ends: [Option<GroupEnd>; crate::stack::GROUPS.len()],
+    /// The moment of the last sample of this run, or `None` before the first one.
+    last: Option<Timestamp>,
 }
 
 /// The newest sample of a stack group that the first query of one moment
@@ -57,6 +60,45 @@ pub struct GroupEnd {
 }
 
 impl Store {
+    /// Moves the sample of the moment `at` into the store, and leaves `staged`
+    /// empty.
+    ///
+    /// `interval` is the time between two samples of the collector. It is `None` in
+    /// the mode `query`. The method first adds a hole when the last sample of this run
+    /// lies too far back. [`gaps::hole_in`] states the limit.
+    pub fn add(&mut self, staged: &mut History, at: Timestamp, interval: Option<Timestamp>) {
+        if let Some(last) = self.last.replace(at) {
+            self.add_hole(last, at, interval);
+        }
+        self.take_from(staged);
+    }
+
+    /// Adds the hole between the samples of two moments, when it needs one.
+    ///
+    /// Each series that holds a sample of the moment `last` gets the hole. The hole
+    /// also goes into the queue of the keeper, so a day file holds it.
+    fn add_hole(&mut self, last: Timestamp, next: Timestamp, interval: Option<Timestamp>) {
+        let of_queries = || {
+            let clock = self.history.samples(gaps::CLOCK);
+            clock.map_or(0, gaps::interval_of_queries)
+        };
+        let Some(hole) = gaps::hole_in(last, next, interval.unwrap_or_else(of_queries)) else {
+            return;
+        };
+        let has_last = |name: &String| self.history.newest(name) == Some(last);
+        let names = self.history.series().map(|(name, _)| name);
+        let names: Vec<String> = names.filter(|name| has_last(name)).cloned().collect();
+        if let Some(unsaved) = &mut self.unsaved {
+            unsaved.split();
+        }
+        for name in names {
+            self.history.push(&name, hole.at, f64::NAN);
+            if let Some(unsaved) = &mut self.unsaved {
+                unsaved.add(&name, hole.at, f64::NAN);
+            }
+        }
+    }
+
     /// Moves each sample of `staged` into the store, and leaves `staged` empty.
     ///
     /// The method also adds each sample to the queue of the keeper, while one
@@ -131,6 +173,7 @@ impl Shared {
                 unsaved: None,
                 totals: Totals::default(),
                 ends: [None; crate::stack::GROUPS.len()],
+                last: None,
             }),
             sensors: AtomicBool::new(false),
             interfaces: AtomicBool::new(false),
@@ -162,7 +205,16 @@ impl Shared {
     /// temperature before this sample. It starts the records of each network
     /// interface when a query asked for those series before this sample. A
     /// query only sets the flag, so the query takes no sample.
-    pub fn record(&self, sampler: &mut Sampler, staging: &mut History, at: Timestamp) {
+    ///
+    /// `interval` is the time between two samples of the collector, or `None` for a
+    /// sample that no thread takes. [`Store::add`] states its use.
+    pub fn record(
+        &self,
+        sampler: &mut Sampler,
+        staging: &mut History,
+        at: Timestamp,
+        interval: Option<Timestamp>,
+    ) {
         if self.sensors.load(Ordering::Relaxed) {
             sampler.start_sensors();
         }
@@ -175,7 +227,7 @@ impl Shared {
         // A query that panicked while it held the lock leaves the store as it
         // was. The collector therefore keeps the store and continues.
         let mut store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        store.take_from(staging);
+        store.add(staging, at, interval);
         store.totals = sampler.totals();
     }
 
@@ -352,9 +404,13 @@ pub fn run(
 ///
 /// The job gives the sample the moment of the grid. The function `run` states
 /// the reason.
-fn store_job(shared: Arc<Shared>, mut sampler: Sampler) -> impl FnMut(Timestamp, Timestamp) {
+fn store_job(
+    shared: Arc<Shared>,
+    mut sampler: Sampler,
+    plan: Plan,
+) -> impl FnMut(Timestamp, Timestamp) {
     let mut staging = History::new();
-    move |at, _| shared.record(&mut sampler, &mut staging, at)
+    move |at, _| shared.record(&mut sampler, &mut staging, at, Some(plan.interval_ms))
 }
 
 /// Returns the job of the thread of the list of the processes.
@@ -395,7 +451,7 @@ impl Collector {
             "thunderbox-sysinfo",
             plan,
             first,
-            store_job(shared, sampler),
+            store_job(shared, sampler, plan),
         )
     }
 
@@ -485,6 +541,8 @@ mod tests {
         left: usize,
         /// The moment at the end of each wait.
         wakes: Vec<Timestamp>,
+        /// The jump of the clock in the wait that leaves this count of waits.
+        jump: (usize, i64),
     }
 
     impl MadeUpClock {
@@ -493,6 +551,7 @@ mod tests {
                 now,
                 left: waits,
                 wakes: Vec::new(),
+                jump: (0, 0),
             }
         }
     }
@@ -508,6 +567,9 @@ mod tests {
             }
             self.left -= 1;
             self.now += ms;
+            if self.left == self.jump.0 {
+                self.now += self.jump.1;
+            }
             self.wakes.push(self.now);
             true
         }
@@ -541,10 +603,11 @@ mod tests {
         ] {
             let shared = Arc::new(Shared::new(History::with_duration(86_400_000)));
             let mut sampler = Sampler::new();
-            shared.record(&mut sampler, &mut History::new(), FIRST);
+            shared.record(&mut sampler, &mut History::new(), FIRST, None);
             let mut clock = MadeUpClock::new(FIRST + 5, 10);
-            let job = store_job(Arc::clone(&shared), sampler);
-            run(Plan::new(interval), FIRST, &mut clock, job);
+            let plan = Plan::new(interval);
+            let job = store_job(Arc::clone(&shared), sampler, plan);
+            run(plan, FIRST, &mut clock, job);
 
             let expected: Vec<Timestamp> = std::iter::once(FIRST)
                 .chain((0..10).map(|k| first_grid + k * interval))
@@ -555,6 +618,112 @@ mod tests {
                 "An interval of {interval} ms must give one sample on each moment of the grid."
             );
         }
+    }
+
+    /// Runs a collector for 6 samples, and moves its clock by `jump` milliseconds
+    /// before the fourth one. It returns the moments of `cpu` in the store and in the
+    /// queue of the keeper. A hole has its sign changed.
+    fn with_jump(keep_ms: i64, interval: i64, jump: i64) -> (Vec<Timestamp>, Vec<Timestamp>) {
+        let shared = Arc::new(Shared::new(History::with_duration(keep_ms)));
+        shared.store.lock().unwrap().unsaved = Some(Unsaved::new(false));
+        let mut clock = MadeUpClock::new(FIRST, 6);
+        clock.jump = (2, jump);
+        let plan = Plan::new(interval);
+        let job = store_job(Arc::clone(&shared), Sampler::new(), plan);
+        run(plan, FIRST, &mut clock, job);
+        let sign = |(at, value): (Timestamp, f64)| if value.is_nan() { -at } else { at };
+        let mut store = shared.store.lock().unwrap();
+        let parts = store.unsaved.as_mut().unwrap().take();
+        let queue = parts.iter().filter_map(|part| part.series.get("cpu"));
+        let queue = queue.flat_map(|samples| samples.iter().map(sign)).collect();
+        let held = store.history.samples("cpu").unwrap();
+        (held.iter().map(sign).collect(), queue)
+    }
+
+    #[test]
+    fn a_sleep_gives_one_hole_halfway_in_the_store_and_in_the_queue() {
+        let day = crate::history::MAX_HISTORY_MS;
+        for (interval, first) in [(1_000, 1_700_000_041_000), (60_000, 1_700_000_100_000)] {
+            let last = first + 2 * interval;
+            // The read comes 200 ms before the moment of the grid, and it is late.
+            let next = last + interval - LEAD_MS + 600_000;
+            let later = first_after(next + GAP_MS - 1, interval);
+            let expected = vec![
+                first,
+                first + interval,
+                last,
+                -(last + (next - last) / 2),
+                next,
+                later,
+                later + interval,
+            ];
+            let (store, queue) = with_jump(day, interval, 600_000);
+            assert_eq!(store, expected);
+            assert_eq!(queue, expected, "The queue must hold what the store holds.");
+            // A logger keeps one sample of each series, and the same queue.
+            let (store, queue) = with_jump(crate::logger::HISTORY_MS, interval, 600_000);
+            assert_eq!(store, [later + interval]);
+            assert_eq!(queue, expected, "A logger must save the hole too.");
+        }
+    }
+
+    #[test]
+    fn a_late_sample_gives_no_hole() {
+        for (interval, late) in [(1_000, 9_000), (60_000, 100_000)] {
+            let (store, queue) = with_jump(crate::history::MAX_HISTORY_MS, interval, late);
+            assert_eq!(store.len(), 6, "{store:?}");
+            assert!(store.iter().all(|at| *at > 0), "{store:?}");
+            assert_eq!(queue, store);
+        }
+    }
+
+    #[test]
+    fn a_clock_that_moves_back_gives_no_hole_in_the_store() {
+        let (_, queue) = with_jump(crate::history::MAX_HISTORY_MS, 1_000, -600_000);
+        assert!(queue.iter().all(|at| *at > 0), "{queue:?}");
+    }
+
+    /// Adds a sample of each name at the moment `at`, as the mode `query` does.
+    fn add_for_query(store: &mut Store, at: Timestamp, names: &[&str]) {
+        let mut staged = History::new();
+        for name in names {
+            staged.push(name, at, 1.0);
+        }
+        store.add(&mut staged, at, None);
+    }
+
+    /// Returns the moments of the holes of a series.
+    fn holes(store: &Store, name: &str) -> Vec<Timestamp> {
+        let samples = store.history.samples(name).unwrap().iter();
+        let holes = samples.filter(|(_, value)| value.is_nan());
+        holes.map(|(at, _)| at).collect()
+    }
+
+    #[test]
+    fn only_a_series_with_a_sample_before_the_sleep_gets_a_hole() {
+        let shared = Shared::new(History::new());
+        let mut store = shared.store.lock().unwrap();
+        add_for_query(&mut store, 0, &["cpu", "gone", "left"]);
+        add_for_query(&mut store, 1_000, &["cpu", "left"]);
+        add_for_query(&mut store, 601_000, &["cpu", "gone", "new"]);
+        assert_eq!(holes(&store, "cpu"), [301_000]);
+        assert_eq!(holes(&store, "left"), [301_000]);
+        assert_eq!(holes(&store, "gone"), [] as [Timestamp; 0]);
+        assert_eq!(holes(&store, "new"), [] as [Timestamp; 0]);
+    }
+
+    #[test]
+    fn a_slow_refresh_in_the_mode_query_gives_no_hole_and_a_sleep_gives_one() {
+        let shared = Shared::new(History::with_duration(86_400_000));
+        let mut store = shared.store.lock().unwrap();
+        for index in 0..10 {
+            add_for_query(&mut store, index * 150_000, &["cpu"]);
+        }
+        assert_eq!(holes(&store, "cpu"), [] as [Timestamp; 0]);
+        add_for_query(&mut store, 1_350_000 + 450_000, &["cpu"]);
+        assert_eq!(holes(&store, "cpu"), [] as [Timestamp; 0]);
+        add_for_query(&mut store, 1_800_000 + 600_000, &["cpu"]);
+        assert_eq!(holes(&store, "cpu"), [2_100_000]);
     }
 
     #[test]
@@ -729,7 +898,9 @@ mod tests {
         sampler.during_read = Some((started, Duration::from_millis(500)));
         let writer = {
             let shared = Arc::clone(&shared);
-            std::thread::spawn(move || shared.record(&mut sampler, &mut History::new(), 1_000))
+            std::thread::spawn(move || {
+                shared.record(&mut sampler, &mut History::new(), 1_000, None);
+            })
         };
         read_runs
             .recv()

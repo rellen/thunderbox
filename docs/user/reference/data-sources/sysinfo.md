@@ -555,6 +555,8 @@ These rules hold in the mode of an interval:
 - A read that starts late carries the moment of the read. A wake that comes
   late, for example after the machine slept, takes one sample. It takes no
   sample for each interval that passed.
+- A time with no sample gives a hole, as the section
+  [Time with no sample](#time-with-no-sample) states.
 - The thread starts no program. It stops when the program stops.
 - A panic is a stop of the code on a fault that the code did not expect. A
   panic ends the thread, and the program does not start the thread again. Each
@@ -649,6 +651,27 @@ so this data source keeps a store of samples.
   [ADR 0172](../../../contributor/adr/0172-a-moment-of-the-data-source-sysinfo-that-holds-several-samples-gives-the-largest-of-them.md)
   records the rule. A series of a stack group gives the first sample of such a
   moment in place of the largest.
+
+### Time with no sample
+
+The collector takes no sample while the machine sleeps. The store then gets a hole, so
+a chart draws an empty part and no line across that time. These rules apply:
+
+- A hole needs a time of more than 3 intervals of the option `collect`, and of more than
+  10 seconds. With the default interval, one late sample therefore breaks no line.
+- The store file holds the hole too. A logger follows the same rules.
+- The files of an older release hold no hole for a sleep. The program adds it when it
+  reads the files, and it does not change them. It takes the interval from the samples
+  near the gap.
+- With `collect = "query"`, the program takes the usual time between the last samples as
+  the interval, and 60 seconds or more.
+- A clock of the machine that moves forward by more than the limit also gives a hole. A
+  clock that moves back gives none.
+- The hole does not state its reason. A machine that was too busy for a sample also gives
+  an empty part.
+
+[ADR 0244](../../../contributor/adr/0244-a-time-with-no-sample-gets-a-hole.md)
+records the rules.
 
 ### Stack groups
 
@@ -910,8 +933,8 @@ each line and each error of the logger.
   sample, which is 60 seconds, it writes the file and returns 1. A service
   manager then starts it again. A sleep of the machine does not count, because
   the logger does not read while the machine sleeps.
-- **Sleep.** The logger takes no sample while the machine sleeps. The store
-  holds no hole for that time, as for a dashboard that runs across a sleep.
+- **Sleep.** The logger takes no sample while the machine sleeps. It saves a hole
+  for that time, as the section [Time with no sample](#time-with-no-sample) states.
 
 The project measured both costs with made-up values of 59 series, on a Mac with 10
 cores:

@@ -32,6 +32,8 @@ pub struct Unsaved {
     known: BTreeSet<String>,
     /// `true` when the folder holds the file of an earlier day.
     has_older: bool,
+    /// `true` when the next sample starts a new part.
+    is_split: bool,
 }
 
 impl Unsaved {
@@ -49,6 +51,16 @@ impl Unsaved {
     pub fn add_hole(&mut self, name: &str, at: Timestamp) {
         self.know(name);
         self.put(name, at, f64::NAN);
+    }
+
+    /// Lets the next sample start a new part.
+    ///
+    /// The collector calls this method before it adds the holes of a long time with no
+    /// sample. A chunk replaces each older sample from its first value to its last
+    /// sample ([`crate::days::add_chunk`]). A hole at the end of a chunk would then hide
+    /// the saved samples before the hole.
+    pub fn split(&mut self) {
+        self.is_split = true;
     }
 
     /// Marks a series whose saved samples need no other hole.
@@ -75,10 +87,12 @@ impl Unsaved {
     /// Adds one sample to the last part, or to a new one.
     fn put(&mut self, name: &str, at: Timestamp, value: f64) {
         let day = day_of(at);
-        let fits = self.parts.last().is_some_and(|part| {
-            let last = part.series.get(name).and_then(Samples::back);
-            part.day == day && last.is_none_or(|(last, _)| last <= at)
-        });
+        let is_split = std::mem::take(&mut self.is_split);
+        let fits = !is_split
+            && self.parts.last().is_some_and(|part| {
+                let last = part.series.get(name).and_then(Samples::back);
+                part.day == day && last.is_none_or(|(last, _)| last <= at)
+            });
         if !fits {
             self.parts.push(Part {
                 day,
@@ -153,6 +167,23 @@ mod tests {
             [(2, vec![(2 * DAY_MS + 10, 3.0)])],
             "A run needs one hole."
         );
+    }
+
+    #[test]
+    fn a_split_starts_one_new_part() {
+        let mut unsaved = Unsaved::new(false);
+        unsaved.add("cpu", 1, 1.0);
+        unsaved.split();
+        for name in ["cpu", "memory"] {
+            unsaved.add(name, 2, f64::NAN);
+            unsaved.add(name, 3, 1.0);
+        }
+        let count: Vec<usize> = unsaved
+            .take()
+            .iter()
+            .map(|part| part.series.len())
+            .collect();
+        assert_eq!(count, [1, 2]);
     }
 
     #[test]
