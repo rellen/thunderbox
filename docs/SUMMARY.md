@@ -329,6 +329,7 @@
   - [ADR 0238: The index groups the guides, and one reference page owns each fact](contributor/adr/0238-the-index-groups-the-guides-and-one-page-owns-each-fact.md)
   - [ADR 0239: The panels, the parser, and the time take property tests, and extreme numbers have limits](contributor/adr/0239-the-panels-the-parser-and-the-time-take-property-tests-and-extreme-numbers-have-limits.md)
   - [ADR 0240: A test compares the code of a guide with an example](contributor/adr/0240-a-test-compares-the-code-of-a-guide-with-an-example.md)
+  - [ADR 0244: A time with no sample gets a hole](contributor/adr/0244-a-time-with-no-sample-gets-a-hole.md)
   - [ADR NNNN: The decision, as one sentence](contributor/adr/0000-template.md)
 - [Make the pictures again](contributor/pictures.md)
 - [Find where the program spends its processor time](contributor/processor-time.md)

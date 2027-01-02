@@ -1,0 +1,185 @@
+# The mutants of ADR 0244 in docs/contributor/adr. Each mutant takes one rule of the
+# holes for a time with no sample out of the code. Run them with this command:
+#
+#     python3 scripts/mutate.py docs/contributor/mutants/0244-gaps.toml
+command = "cargo nextest run -p thunderbox-source-sysinfo"
+
+[[mutant]]
+rule = "a gap above the limit needs a hole"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "    if next.saturating_sub(last) <= limit {\n        return None;"
+replace = "    if next.saturating_sub(last) > i64::MIN {\n        return None;"
+
+[[mutant]]
+rule = "a late sample gives no hole"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = ".max(MIN_LIMIT_MS)"
+replace = ".max(0)"
+
+[[mutant]]
+rule = "the limit follows the interval"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "interval.saturating_mul(INTERVALS)"
+replace = "interval.saturating_mul(0)"
+
+[[mutant]]
+rule = "the limit is three intervals"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "const INTERVALS: i64 = 3;"
+replace = "const INTERVALS: i64 = 2;"
+
+[[mutant]]
+rule = "a gap of exactly the limit gives no hole"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "saturating_sub(last) <= limit"
+replace = "saturating_sub(last) < limit"
+
+[[mutant]]
+rule = "a hole never stands in a day with neither sample"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "    let at = if day_of(half) == day_of(last) {"
+replace = "    let at = if day_of(half) < i64::MAX {"
+
+[[mutant]]
+rule = "a hole that lies in the day of the second sample stays halfway"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "half.max(day_of(next).saturating_mul(DAY_MS))"
+replace = "day_of(next).saturating_mul(DAY_MS)"
+
+[[mutant]]
+rule = "the rule takes the middle space and not the longest one"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "    let index = spaces.len().saturating_sub(1) / 2;"
+replace = "    let index = spaces.len().saturating_sub(1);"
+
+[[mutant]]
+rule = "the rule takes the middle space and not the shortest one"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "    let index = spaces.len().saturating_sub(1) / 2;"
+replace = "    let index = 0;"
+
+[[mutant]]
+rule = "of two middle spaces, the rule takes the shorter one"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "    let index = spaces.len().saturating_sub(1) / 2;"
+replace = "    let index = spaces.len() / 2;"
+
+[[mutant]]
+rule = "a gap with no other space takes the longest interval"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "unwrap_or(UNKNOWN_MS)"
+replace = "unwrap_or(0)"
+
+[[mutant]]
+rule = "the mode query takes one minute or more"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = ".collect()).max(UNKNOWN_MS)"
+replace = ".collect())"
+
+[[mutant]]
+rule = "the mode query reads the newest spaces alone"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "clock.iter().skip(skip)"
+replace = "clock.iter().skip(skip * 0)"
+
+[[mutant]]
+rule = "the mode query reads no space beyond a hole"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "near.rsplit(|(_, value)| value.is_nan())"
+replace = "near.rsplit(|_| false)"
+
+[[mutant]]
+rule = "the rule of the files reads no space beyond a hole"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "samples.split(|(_, value)| value.is_nan())"
+replace = "samples.split(|_| false)"
+
+[[mutant]]
+rule = "the rule of the files reads the spaces before the gap"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "[before, after].concat()"
+replace = "after.to_vec()"
+
+[[mutant]]
+rule = "the rule of the files reads the spaces after the gap"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "[before, after].concat()"
+replace = "before.to_vec()"
+
+[[mutant]]
+rule = "a series gets a hole only when it holds the sample before the gap"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "hole.at <= at && Some(hole.after) == last"
+replace = "hole.at <= at && last.is_some()"
+
+[[mutant]]
+rule = "a series with a sample before the moment of the hole gets none"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "hole.at <= at && Some(hole.after) == last"
+replace = "Some(hole.after) == last"
+
+[[mutant]]
+rule = "the rule goes on to the next hole"
+file = "crates/thunderbox-source-sysinfo/src/gaps.rs"
+find = "            index += 1;"
+replace = "            break;"
+
+[[mutant]]
+rule = "the collector adds the hole"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = "            self.add_hole(last, at, interval);\n"
+replace = ""
+
+[[mutant]]
+rule = "the collector remembers its last moment"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = "self.last.replace(at)"
+replace = "self.last"
+
+[[mutant]]
+rule = "the collector knows its interval"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = "&mut staging, at, Some(plan.interval_ms)"
+replace = "&mut staging, at, Some(0)"
+
+[[mutant]]
+rule = "the mode query takes the interval from the samples"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = "clock.map_or(0, gaps::interval_of_queries)"
+replace = "clock.map_or(0, |_| 0)"
+
+[[mutant]]
+rule = "only a series with the last sample gets the hole"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = "self.history.newest(name) == Some(last)"
+replace = "self.history.newest(name).is_some()"
+
+[[mutant]]
+rule = "the store gets the hole"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = "            self.history.push(&name, hole.at, f64::NAN);\n"
+replace = ""
+
+[[mutant]]
+rule = "the queue gets the hole"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = "                unsaved.add(&name, hole.at, f64::NAN);"
+replace = "                unsaved.know(&name);"
+
+[[mutant]]
+rule = "the start adds the holes that the files do not hold"
+file = "crates/thunderbox-source-sysinfo/src/keeper.rs"
+find = "clock.map_or_else(Vec::new, gaps::holes_of)"
+replace = "clock.map_or_else(Vec::new, |_| Vec::new())"
+
+[[mutant]]
+rule = "the hole of a gap starts a new chunk, so it hides no saved sample"
+file = "crates/thunderbox-source-sysinfo/src/collect.rs"
+find = "            unsaved.split();\n"
+replace = ""
+
+[[mutant]]
+rule = "one gap starts one new chunk"
+file = "crates/thunderbox-source-sysinfo/src/unsaved.rs"
+find = "std::mem::take(&mut self.is_split)"
+replace = "self.is_split"

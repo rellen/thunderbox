@@ -68,6 +68,7 @@ mod day_files;
 mod days;
 mod disk;
 mod file;
+mod gaps;
 mod history;
 mod keeper;
 mod kernel;
@@ -344,7 +345,7 @@ impl StoreSampler {
     fn sample(&mut self, shared: &Shared, at: Timestamp) {
         self.last = Some(Instant::now());
         self.last_at = Some(at);
-        shared.record(&mut self.sampler, &mut self.staging, at);
+        shared.record(&mut self.sampler, &mut self.staging, at, None);
     }
 }
 
@@ -926,7 +927,7 @@ mod tests {
         fn sample(&mut self, at: Timestamp) {
             self.source
                 .shared
-                .record(&mut self.sampler, &mut self.staging, at);
+                .record(&mut self.sampler, &mut self.staging, at, None);
         }
 
         /// Runs one query at the moment `now`.
@@ -1128,6 +1129,21 @@ mod tests {
             );
         }
         second.close_store_file();
+    }
+
+    #[test]
+    fn a_chart_draws_a_hole_for_a_sleep_of_the_machine_at_each_point_limit() {
+        let mut bench = Bench::new();
+        let now = 1_700_003_600_000;
+        // The machine slept from 25 minutes ago to 20 minutes ago.
+        for second in (1_500..=1_800).rev().chain((1..=1_200).rev()) {
+            bench.sample(now - second * 1_000);
+        }
+        for budget in [10_000, 200] {
+            let values = cpu_hour(&bench.source, now, budget);
+            let count = values.iter().filter(|value| value.is_none()).count();
+            assert_eq!(count, 1, "A budget of {budget} must hold one hole.");
+        }
     }
 
     /// The three signals of the load average.

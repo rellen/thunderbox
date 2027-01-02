@@ -25,6 +25,7 @@ use crate::day_files::{DayFault, DayFiles};
 use crate::days::{self, Joined, day_of};
 use crate::disk::{Disk, SystemDisk};
 use crate::file;
+use crate::gaps;
 use crate::history::hole_between;
 use crate::unsaved::Unsaved;
 
@@ -603,7 +604,8 @@ fn forget_unsaved(shared: &Shared) {
 ///    a store file that stayed in its place.
 /// 4. It puts the samples into the store with
 ///    [`crate::history::History::restore`], and it starts the queue of the new
-///    samples.
+///    samples. It adds a hole to each gap inside a run, which an older release left.
+///    [`gaps::holes_of`] states the rule. No file gets those holes.
 /// 5. It deletes the files that are too old.
 ///
 /// # Errors
@@ -663,7 +665,13 @@ pub(crate) fn prepare<D: Disk>(
             unsaved.add(name, at, value);
         }
     }
-    let restored = store.history.restore(saved.samples, now);
+    let clock = saved.samples.get(gaps::CLOCK);
+    let holes: Arc<[gaps::Hole]> = clock.map_or_else(Vec::new, gaps::holes_of).into();
+    let series = saved.samples.into_iter();
+    let restored = store.history.restore(
+        series.map(|(name, samples)| (name, gaps::with_holes(samples, Arc::clone(&holes)))),
+        now,
+    );
     store.unsaved = Some(unsaved);
     drop(store);
     files.delete_old(now);
@@ -1236,6 +1244,102 @@ mod tests {
             in_file(&machine, later),
             [-(later - days::DAY_MS / 2), later]
         );
+    }
+
+    #[test]
+    fn a_start_shows_a_hole_for_a_sleep_that_an_older_release_saved_with_none() {
+        let machine = Machine::default();
+        let second = 1_000;
+        let sleep = 600 * second;
+        let run = |from: i64| (0..40).map(move |index| from + index * second);
+        let (first, second_part) = (NOON, NOON + 39 * second + sleep);
+        let old: Vec<i64> = run(first).chain(run(second_part)).collect();
+        let cpu: Samples = old.iter().map(|at| (*at, 1.0)).collect();
+        // This network interface came after the sleep.
+        let late: Samples = run(second_part).map(|at| (at, 1.0)).collect();
+        let mut bytes = Vec::new();
+        file::write(KEY, &[("cpu", &cpu), ("late", &late)], &mut bytes).unwrap();
+        let path = Path::new("/state/a");
+        let file = days::file_of(path, day_of(NOON));
+        machine.put(&file, &bytes);
+        let now = old[old.len() - 1] + second;
+        let shared = Arc::new(Shared::new(History::with_duration(86_400_000)));
+        let (state, _) = prepare(machine.program(), &shared, path, KEY, now).unwrap();
+        assert!(
+            matches!(state, StoreFileState::Kept { restored: 120, .. }),
+            "The count must hold no hole. {state:?}"
+        );
+        let holes = |name: &str| -> Vec<i64> {
+            let store = shared.store.lock().unwrap();
+            let samples = store.history.samples(name).unwrap().iter();
+            let holes = samples.filter(|(_, value)| value.is_nan());
+            holes.map(|(at, _)| at).collect()
+        };
+        let of_run = now - second / 2;
+        assert_eq!(holes("cpu"), [NOON + 39 * second + sleep / 2, of_run]);
+        assert_eq!(holes("late"), [of_run]);
+        assert_eq!(
+            machine.get(&file).unwrap(),
+            bytes,
+            "The start must not change the file."
+        );
+    }
+
+    #[test]
+    fn a_sleep_gives_the_file_one_hole_and_the_next_start_adds_none() {
+        let machine = Machine::default();
+        let shared = shared_with(&[]);
+        let path = Path::new("/state/a");
+        let (_, mut files) = prepare(machine.program(), &shared, path, KEY, NOON).unwrap();
+        let moments = [NOON, NOON + 1_000, NOON + 601_000, NOON + 602_000];
+        let mut staging = History::new();
+        for (index, at) in moments.into_iter().enumerate() {
+            staging.push("cpu", at, 1.0);
+            let mut store = shared.store.lock().unwrap();
+            store.add(&mut staging, at, Some(1_000));
+            drop(store);
+            // The write before the sleep saves the first samples.
+            if index == 1 {
+                save(&shared, &mut files, at).unwrap();
+            }
+        }
+        let now = NOON + 603_000;
+        save(&shared, &mut files, now).unwrap();
+        let expected = [
+            NOON,
+            NOON + 1_000,
+            -(NOON + 301_000),
+            NOON + 601_000,
+            now - 1_000,
+        ];
+        assert_eq!(in_file(&machine, NOON), expected);
+        let next = run_once(&machine, now, &[], &[]);
+        let holes = cpu_of(&next)
+            .into_iter()
+            .filter(|(_, value)| value.is_nan());
+        let holes: Vec<i64> = holes.map(|(at, _)| at).collect();
+        assert_eq!(holes, [NOON + 301_000, now - 500]);
+    }
+
+    #[test]
+    fn the_hole_of_a_sleep_hides_no_saved_sample() {
+        let machine = Machine::default();
+        let shared = shared_with(&[]);
+        let path = Path::new("/state/a");
+        // An earlier run saved this sample, and the clock then moved back.
+        let saved = NOON + 60_000;
+        run_once(&machine, saved, &[], &[saved]);
+        let (_, mut files) = prepare(machine.program(), &shared, path, KEY, NOON).unwrap();
+        let mut staging = History::new();
+        for at in [NOON, NOON + 1_000, NOON + 601_000] {
+            staging.push("cpu", at, 1.0);
+            let mut store = shared.store.lock().unwrap();
+            store.add(&mut staging, at, Some(1_000));
+        }
+        save(&shared, &mut files, NOON + 602_000).unwrap();
+        let moments = in_file(&machine, NOON);
+        assert!(moments.contains(&saved), "{moments:?}");
+        assert!(moments.contains(&-(NOON + 301_000)), "{moments:?}");
     }
 
     #[test]
